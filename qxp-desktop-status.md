@@ -5,8 +5,9 @@ extracted from the official Delta Chat clients.
 
 - **Subject:** qxp-desktop — Tauri 2 app, Svelte 5 frontend (`qxp/frontend/`), Rust daemon
   (`qxp/server/`) bridging `deltachat-jsonrpc`. Version **0.17.2**.
-- **Baseline:** `SPEC.md` — 414 feature IDs. The `DT` column there (reference = official
-  `deltachat-desktop`) is the target qxp-desktop is measured against.
+- **Baseline:** `SPEC.md` — 414 feature IDs; this doc tracks **381** (WEBXDC + CALL excluded,
+  out of qxp-desktop scope). The `DT` column there (reference = official `deltachat-desktop`)
+  is the target qxp-desktop is measured against.
 - **Generated:** 2026-05-18, from an automated source scan of `qxp/frontend`, `qxp/server`,
   `qxp/src-tauri`.
 - qxp-desktop is **pre-1.0** — most gaps are "not built yet", not deliberate omissions.
@@ -27,17 +28,23 @@ reference.
 > Status is a source-scan snapshot at qxp v0.17.2. A feature that exists in `deltachat-core`
 > but has no qxp UI is recorded `❌` — this tracks client/UI implementation.
 
+## Out of scope
+
+**WEBXDC** (19 IDs) and **CALL** (14 IDs) are out of scope for qxp-desktop — not planned.
+Those two domains are omitted from this document entirely; see `SPEC.md` for their feature
+definitions. This doc tracks the remaining **381 of the spec's 414** IDs.
+
 ## Summary
 
-| | Count | % of 414 |
+| | Count | % of 381 |
 |---|------:|---------:|
-| ✅ Implemented | 155 | 37% |
-| 🚧 Partial | 79 | 19% |
-| ❌ Missing | 136 | 33% |
-| ➖ Not applicable | 44 | 11% |
+| ✅ Implemented | 155 | 41% |
+| 🚧 Partial | 78 | 20% |
+| ❌ Missing | 113 | 30% |
+| ➖ Not applicable | 35 | 9% |
 
-Excluding the 44 N/A rows, **370 features apply** to qxp-desktop: **155 done (42%)**,
-**234 done-or-partial (63%)**, **136 not started (37%)**.
+Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
+**155 done (45%)**, **233 done-or-partial (67%)**, **113 not started (33%)**.
 
 ### Coverage by domain
 
@@ -56,8 +63,6 @@ Excluding the 44 N/A rows, **370 features apply** to qxp-desktop: **155 done (42
 | QR — QR Codes & Secure Join | 9 | 4 | 2 | 0 | 60% |
 | EPHEMERAL — Disappearing Messages | 0 | 5 | 0 | 0 | 0% |
 | MEDIA — Media & Viewers | 6 | 5 | 6 | 1 | 35% |
-| WEBXDC — Webxdc Apps | 0 | 0 | 13 | 6 | 0% |
-| CALL — Calls | 0 | 1 | 10 | 3 | 0% |
 | NOTIF — Notifications | 3 | 4 | 7 | 5 | 21% |
 | SEARCH — Search | 1 | 3 | 4 | 0 | 13% |
 | BACKUP — Backup & Multi-Device | 7 | 1 | 1 | 0 | 78% |
@@ -68,10 +73,8 @@ Excluding the 44 N/A rows, **370 features apply** to qxp-desktop: **155 done (42
 
 ### Largest gaps (whole areas unbuilt)
 
-- **WEBXDC — 0/13.** No webxdc runtime, bubble, picker or store. Only an inert `'Webxdc'`
-  viewtype string in `chat.svelte.ts`; such messages render as empty bubbles.
-- **CALL — 0/14.** No audio/video calling, no WebRTC anywhere. (Reference desktop calls are
-  Electron-only; qxp is Tauri.)
+> WEBXDC and CALL are out of scope for qxp-desktop (see Out of scope above).
+
 - **QR-driven onboarding.** DCACCOUNT, DCLOGIN and invite-scan signup all missing
   (`ONB-006/007/008/016`); no proxy config during onboarding (`ONB-014`).
 - **OS shell integration.** No system tray, native menu bar, autostart, single-instance,
@@ -426,54 +429,6 @@ Excluding the 44 N/A rows, **370 features apply** to qxp-desktop: **155 done (42
 | MEDIA-014 | Drag image out of app | ✅ | 🚧 | drag-in works; no drag-out |
 | MEDIA-015 | Gallery aspect-ratio option | ✅ | ➖ | fixed `object-fit: cover`; minor DT-only option |
 
-## WEBXDC — Webxdc Apps
-
-> Confirmed absent across `frontend/`, `server/`, `src-tauri/` — only an inert `'Webxdc'`
-> viewtype string exists. Entire domain unimplemented.
-
-| ID | Feature | DT | qxp | Note |
-|----|---------|----|----|------|
-| WEBXDC-001 | Run webxdc apps | ✅ | ❌ | no webxdc runtime / webview host |
-| WEBXDC-002 | Webxdc message bubble | ✅ | ❌ | no Webxdc render branch |
-| WEBXDC-003 | Webxdc status updates | ✅ | ❌ | none |
-| WEBXDC-004 | Webxdc realtime channels | 🧪 | ➖ | none |
-| WEBXDC-005 | Send webxdc to a chat | ✅ | ❌ | `AttachMenu` has no webxdc entry |
-| WEBXDC-006 | Webxdc app picker | ✅ | ❌ | none |
-| WEBXDC-007 | Webxdc app store | ✅ | ❌ | none |
-| WEBXDC-007.1 | Configurable store URL | ❌ | ➖ | DT=❌ |
-| WEBXDC-008 | Recently-used webxdc apps | ✅ | ❌ | none |
-| WEBXDC-009 | Webxdc info / metadata | ✅ | ❌ | none |
-| WEBXDC-009.1 | Source-code link | ✅ | ❌ | none |
-| WEBXDC-010 | Webxdc info messages | ✅ | ❌ | none |
-| WEBXDC-011 | Webxdc `sendToChat` | ✅ | ❌ | none |
-| WEBXDC-012 | Webxdc `importFiles` | ✅ | ❌ | none |
-| WEBXDC-013 | Webxdc notifications | ✅ | ❌ | none |
-| WEBXDC-014 | Webxdc instance lifecycle cleanup | ✅ | ➖ | core-side; no qxp UI to need it |
-| WEBXDC-015 | Webxdc devtools | 🧪 | ➖ | none |
-| WEBXDC-016 | Webxdc → home-screen widget | ❌ | ➖ | DT=❌ (iOS-only) |
-| WEBXDC-017 | Maps webxdc / location map | 🧪 | ➖ | none |
-
-## CALL — Calls
-
-> Confirmed absent — no WebRTC anywhere. (Reference desktop calls are Electron-only; qxp is Tauri.)
-
-| ID | Feature | DT | qxp | Note |
-|----|---------|----|----|------|
-| CALL-001 | Audio & video calls (1:1) | ✅ | ❌ | no WebRTC |
-| CALL-002 | Outgoing call | ✅ | ❌ | none |
-| CALL-003 | Incoming call handling | ✅ | ❌ | none |
-| CALL-003.1 | Answer-elsewhere handling | ✅ | ❌ | none |
-| CALL-004 | In-call controls | ✅ | ❌ | none |
-| CALL-005 | CallKit / system call UI | ➖ | ➖ | iOS-only |
-| CALL-006 | VoIP push | ➖ | ➖ | iOS-only |
-| CALL-007 | Picture-in-Picture | ❌ | ➖ | DT=❌ |
-| CALL-008 | Dedicated call window/UI | ✅ | ❌ | none |
-| CALL-009 | ICE / TURN servers | ✅ | 🚧 | `webrtcInstance` QR config plumbing only; no call uses it |
-| CALL-010 | Call state in message bubble | ✅ | ❌ | no Call render branch |
-| CALL-011 | Calls enable/disable setting | ✅ | ❌ | none |
-| CALL-012 | Ringtone | ✅ | ❌ | none |
-| CALL-013 | Camera-on/off call start | ✅ | ❌ | none |
-
 ## NOTIF — Notifications
 
 | ID | Feature | DT | qxp | Note |
@@ -626,8 +581,9 @@ Excluding the 44 N/A rows, **370 features apply** to qxp-desktop: **155 done (42
 
 ## Maintenance
 
-- Feature IDs and rows mirror `SPEC.md` exactly — keep them in lock-step. When `SPEC.md`
-  gains a feature, add the matching row here.
+- Feature IDs and rows mirror `SPEC.md`, except the out-of-scope WEBXDC and CALL domains.
+  When `SPEC.md` gains an in-scope feature, add the matching row here.
 - On a qxp-desktop change, update only the `qxp` cell and `Note`; re-tally the Summary.
 - Regenerate from a fresh source scan when bumping past qxp v0.17.2.
+- To bring WEBXDC or CALL back into scope, re-scan and re-add their sections from `SPEC.md`.
 - A companion `qxp-ios-status.md` can track the iOS build against `SPEC.md`'s `iOS` column.
