@@ -8,6 +8,61 @@ This is **not a port** of the desktop suite — specs do not transpile. The
 *architecture* ports; the driver, the element-addressing scheme, and the
 peer mechanism are all reimplemented for iOS.
 
+## Implementation progress
+
+_Last updated 2026-05-18._
+
+**Done — Increments 1–3a (all 3 specs green on the iOS 26 Simulator):**
+
+- **Phase 0 — app test-mode.** `qxp/Core/TestMode.swift`: `--qxp-test-mode`
+  launch arg → isolated temp accounts dir (no App Group, no migration),
+  `nine.testrun.org` relay override (`QXP_TEST_RELAY` env var),
+  notification prompt suppressed. Wired into `AppState.initialize`,
+  `AppState.createInstantAccount`, `LocalNotificationCenter`.
+- **Phase 0 — identifiers.** `qxp/Support/AccessibilityID.swift` (`enum
+  TID`). Onboarding + app-shell swept: Welcome / Instant / Manual views,
+  `MainTabBarController`.
+- **Phase 0 — scaffold.** `qxpUITests` target (created in Xcode, added to
+  `qxpTests.xctestplan`). Helpers `AppLaunch`, `Wait`, `Pool`. `make
+  test-e2e`.
+- **Phase 1 specs — green:** `LaunchTests` (smoke), `InstantOnboardingTests`,
+  `ManualLoginTests`.
+- **Pool — unified JSON.** Both suites read one `pool.json`. Desktop
+  `ensure-pool.mjs` + `accounts.ts` switched off `.env` to `pool.json`.
+  iOS pool at `qxpUITests/Support/pool.json` (gitignored, placed by hand,
+  must be a `qxpUITests` target resource).
+
+**NEXT — Increment 3b: headless peer + messaging specs.**
+
+1. Xcode steps (the user does these — the agent has no Xcode/Mac): link
+   `libdeltachat.xcframework` into `qxpUITests` + set bridging header
+   `qxp/Bridge/qxp-Bridging-Header.h`; share `qxp/Core/Dc*.swift` into
+   `qxpUITests` via a synchronized-group membership exception (same
+   mechanism `qxpShare` uses — an exception set for `AccessibilityID.swift`
+   already exists in `project.pbxproj` as a template); bump `qxpUITests`
+   `SWIFT_VERSION` 5.0 → 6.0.
+2. `qxpUITests/Support/Peer.swift` — headless `DcContext`: configure a
+   leased pool account against the relay (poll `isConfigured`), `startIo`,
+   send text to an address (`createContact` → `createChatByContactId` →
+   `newMessage(.text)` → `sendMessage`), markseen incoming for MDN.
+3. UIKit chat-surface identifier sweep — `ChatListTableViewController`,
+   `ChatViewController`, `MessageCell`, input bar.
+4. Phase 3 messaging specs — peer→main + main→peer text round-trip.
+5. Then remaining phases per the coverage matrix below.
+
+**Learned (apply going forward):**
+
+- A SwiftUI `.accessibilityIdentifier` on a container (ZStack / VStack /
+  ScrollView) propagates to and **overwrites** every descendant's
+  identifier. Tag concrete controls only, never containers. UIKit views
+  do not propagate — a UIKit landmark like `appShell` is fine.
+- `confirmationDialog` buttons render a nested `Button > Button`, both
+  carrying the identifier → query with `.firstMatch`.
+- The agent runs on Linux with no Xcode: it writes all Swift and does
+  safe `project.pbxproj` edits (synchronized-group exception sets,
+  build-setting values), but target creation and framework linking are
+  done by the user in Xcode.
+
 ## Mission
 
 Exercise the entire user-visible iOS surface end-to-end through XCUITest,
@@ -35,8 +90,8 @@ on the iOS Simulator, against the Delta Chat chatmail relay
   (fresh `DcAccounts`/`DcContext`, no-network local SQLite) is the
   working template for this.
 - **Account model:** fixed pool of pre-registered persistent chatmail
-  accounts, creds in a gitignored `.env`-equivalent, leased to tests via a
-  helper.
+  accounts in a gitignored `pool.json` (the same JSON file the desktop
+  suite uses), leased to tests via `Pool`.
 
 ## Why the desktop stack does not carry over
 
@@ -51,7 +106,7 @@ daemon. Three of the desktop suite's pillars are daemon/web artifacts:
 | `data-testid` HTML attributes | **`accessibilityIdentifier`** |
 | Peer = 2nd `qxp-web` daemon over JSON-RPC | Peer = headless `DcContext` in the UITest process |
 | Pre-paired template = snapshot accounts-dir copied per test | same idea — snapshot accounts-dir, seeded via launch arg / copied for peer |
-| Real `.env` pool, `nine.testrun.org` | reused as-is |
+| Real `.env` pool, `nine.testrun.org` | shared `pool.json`, `nine.testrun.org` |
 
 Net: the iOS suite is *simpler* in plumbing (no Vite, no proxy, no port
 juggling) and *harder* in two specific places — the
@@ -60,14 +115,11 @@ dialogs.
 
 ## Current state
 
-- `qxpTests/` — XCTest **integration** tests only: in-process core, no UI,
-  no network. ~71 tests (28 pure logic + 41 integration), many stubs
-  still empty.
-- **No XCUITest target. Zero `accessibilityIdentifier` in `qxp/`. No
-  test-mode launch argument handling.**
-- UI is mixed: SwiftUI app shell + settings/onboarding; **UIKit** chat
-  (`qxp/Chat/`, `qxp/Navigation/ChatViewController.swift`). XCUITest
-  handles both — identifiers attach to `UIView` and SwiftUI views alike.
+See "Implementation progress" above for what is built. The UI is mixed —
+SwiftUI app shell + settings/onboarding, **UIKit** chat (`qxp/Chat/`,
+`qxp/Navigation/ChatViewController.swift`); XCUITest drives both.
+`qxpTests/` remains a separate XCTest **integration** suite (in-process
+core, no UI) — untouched by this work.
 
 ## Scope
 
@@ -90,28 +142,26 @@ Out of scope for v1:
 
 ```
 ios/
-  qxpUITests/                 NEW XCUITest target
+  qxp/
+    Core/TestMode.swift              test-mode launch-arg switch
+    Support/AccessibilityID.swift    `enum TID` — shared into qxpUITests
+  qxpUITests/                        XCUITest target
     Support/
-      TIDs.swift              accessibilityIdentifier string constants
-      Pool.swift              .env pool loader + lease/release
-      Peer.swift              headless DcContext peer driver
-      AppFixture.swift        launch helpers (fresh / pre-paired)
-      Wait.swift              expectation/timeout helpers
-      Templates/              pre-paired snapshot accounts-dirs + manifest
-        .env                  real creds (gitignored)
-        .env.example          committed template
-        manifest.json
-    Smoke/
-    Onboarding/
-    ChatList/
-    Messaging/
-    ...                       one folder per phase
-  qxp.xcodeproj               + qxpUITests target, links libdeltachat
-  scripts/ensure-pool.swift   idempotent pool registration / health check
+      AppLaunch.swift     launches XCUIApplication in --qxp-test-mode
+      Wait.swift          named timeouts + waitUntilVisible
+      Pool.swift          pool.json loader + lease/release
+      Peer.swift          headless DcContext peer (Increment 3b)
+      pool.json           real creds (gitignored)
+      pool.example.json   committed template
+    Smoke/  Onboarding/  Messaging/  ...   one folder per phase
+  qxp.xcodeproj                      + qxpUITests target
 ```
 
-The pool `.env` lives under the UITest target (gitignored). The
-committed `e2e-tests-desktop.md` pool format is reused verbatim.
+`pool.json` is the same JSON file the desktop suite uses
+(`qxp-desktop/tests/pool.json`); placed by hand at
+`qxpUITests/Support/pool.json`, gitignored, must be a `qxpUITests` target
+resource. No iOS-side pool-registration script — the desktop
+`ensure-pool.mjs` is the single pool maintainer for both suites.
 
 ## Element-addressing strategy — the `accessibilityIdentifier` sweep
 
@@ -124,8 +174,12 @@ is independent of the visible (localizable) label.
 item — the iOS equivalent of the desktop "Phase 0 `data-testid` sweep."
 
 Rules:
-- One `TIDs.swift` (or namespaced enums) holding kebab-case constants —
-  the compile-time contract, mirroring `helpers/selectors.ts`.
+- One `qxp/Support/AccessibilityID.swift` (`enum TID`) holding kebab-case
+  constants — the compile-time contract, mirroring `helpers/selectors.ts`.
+  Lives in the `qxp` target, shared into `qxpUITests`.
+- Tag concrete controls only. A SwiftUI `.accessibilityIdentifier` on a
+  container propagates to and overwrites every descendant's identifier;
+  UIKit views do not propagate.
 - SwiftUI: `.accessibilityIdentifier(TID.composeButton)`.
 - UIKit: `view.accessibilityIdentifier = TID.composerSend` in the chat
   cells / input bar / table controllers.
@@ -145,27 +199,24 @@ Phases 1–2), the rest added as each phase's specs are drafted.
 
 ## App test-mode (launch arguments)
 
-The app must support a test mode, read once in `AppState.initialize()`
-from `ProcessInfo.processInfo.arguments` / `environment`:
+Implemented in `qxp/Core/TestMode.swift`, read from
+`ProcessInfo.processInfo.arguments` / `environment`:
 
-- `-qxpTestMode 1` — master switch.
-- **Accounts dir override.** Prod stores accounts in the App Group
-  container (`group.chat.qxp`). XCUITest cannot `mkdtemp` inside another
-  app's sandbox, so the *app* must, in test mode, use a fresh dir under
-  its own `NSTemporaryDirectory()` and wipe it on launch → clean state
-  per test without the runner touching the filesystem.
-- `-qxpTestAccountsSeed <path>` — optional: copy a snapshot accounts-dir
-  into place before opening it. This is the iOS form of the desktop
-  pre-paired template (main side). The runner stages the snapshot into a
-  shared location the app can read (e.g. the app's own Documents, pushed
-  via a pre-test step, or bundled into the UITest target's resources).
-- **Relay** → `nine.testrun.org` (the Instant default already; assert it
-  is not overridden).
-- **Push/APNs disabled** in test mode.
-- **QR-scanner stub.** Desktop stubs `BarcodeDetector`. iOS `ScanQrView`
-  uses the camera — the Simulator has no camera. Test mode must expose a
-  paste/inject path for QR payloads (a hidden text field gated on
-  `-qxpTestMode`, or accept the payload via launch env).
+- `--qxp-test-mode` — master switch (`TestMode.isActive`). **Done.**
+- **Accounts dir override** — **done.** In test mode the app uses a fresh
+  dir under its own `NSTemporaryDirectory()`, wiped on launch (no App
+  Group, no legacy migration) → clean state per test.
+- **Relay** — **done.** `QXP_TEST_RELAY` env var overrides the
+  instant-onboarding relay; defaults to `nine.testrun.org`.
+- **Notification prompt suppressed** — **done.** `LocalNotificationCenter`
+  no-ops `requestAuthorization()` in test mode.
+- **QR-scanner inject** — *not yet.* `ScanQrView` uses the camera; the
+  Simulator has none. Phase 8 needs a test-mode paste/inject path for QR
+  payloads.
+- **Accounts-dir seed** — *not yet.* A `--qxp-test-accounts-seed <path>`
+  arg (copy a snapshot accounts-dir before opening) is the iOS form of
+  the desktop pre-paired template; deferred until templates are needed
+  (see Open question 1).
 
 Test-mode code is gated so it is dead weight in release builds.
 
@@ -198,18 +249,23 @@ records a `manifest.json`. A pre-paired spec then:
 
 ## Account pool
 
-Reuse the desktop pool format and `nine.testrun.org`. ~10 real chatmail
-accounts, creds in a gitignored `.env` under `qxpUITests/Support/`.
-`scripts/ensure-pool.swift` is the idempotent maintainer — health-checks
-each slot via `configure`, re-registers dead slots, rewrites `.env`,
-builds the pre-paired pair/trio templates. Pure core JSON-RPC chain
-(`add_account` → `set_config_from_qr "dcaccount:nine.testrun.org"` →
-`configure`), no direct relay HTTP — same as desktop's `ensure-pool.mjs`.
+One shared `pool.json` serves both suites — the desktop suite's
+`ensure-pool.mjs` is the single maintainer (health-checks each slot via
+`configure`, re-registers dead slots, rewrites `pool.json`). The iOS
+suite has **no** registration script; it just reads a copy of `pool.json`
+placed at `qxpUITests/Support/pool.json` (gitignored, bundled into the
+`.xctest`). `pool.json` shape:
 
-Lease/release is a simple in-process registry (`Pool.swift`) — XCUITest
-runs serially by default, so a per-process `Set<Int>` of in-use slots is
-enough. Parallelism (multiple Simulators) is a later optimisation, capped
-at `poolSize ÷ accountsPerTest`.
+```json
+{ "relayQr": "...", "poolSize": 10, "displayNamePrefix": "qxp e2e",
+  "accounts": [ { "email": "...", "password": "..." } ] }
+```
+
+`Pool.swift` decodes it (`Codable`) and leases via a per-process
+`Set<Int>` of in-use slots — XCUITest runs serially, so that is enough.
+Parallelism (multiple Simulators) is a later optimisation, capped at
+`poolSize ÷ accountsPerTest`. Don't run the desktop and iOS suites
+against the same pool concurrently — they lease the same slots.
 
 ## iOS-specific gotchas (no desktop analogue)
 
@@ -235,10 +291,10 @@ at `poolSize ÷ accountsPerTest`.
 Mirrors `e2e-tests-desktop.md` so coverage parity is auditable. Spec
 counts approximate; iOS-renamed phases noted.
 
-- **Phase 0 — infrastructure.** `qxpUITests` target; links
-  `libdeltachat.xcframework`; test-mode launch args in the app; `TIDs.swift`;
-  `Pool` / `Peer` / `AppFixture` / `Wait` helpers; `ensure-pool.swift`;
-  identifier sweep for onboarding + chat list.
+- **Phase 0 — infrastructure.** `qxpUITests` target; test-mode launch
+  args in the app (`TestMode`); `AccessibilityID.swift` (`TID`); `Pool` /
+  `AppLaunch` / `Wait` helpers (`Peer` lands in Increment 3b); identifier
+  sweep, sliced per phase. *(Done.)*
 - **Phase 1 — onboarding** (~4): instant, manual login, backup import,
   backup receive (add-second-device).
 - **Phase 2 — chat list** (~7): load + sort, archive, pin, mute,
@@ -275,26 +331,25 @@ counts approximate; iOS-renamed phases noted.
 ## Make / xcodebuild targets
 
 ```
-# ios/Makefile additions
-make test-accounts   # ensure-pool.swift: health-check pool, rebuild templates
-make test-e2e        # xcodebuild test -scheme qxp -testPlan qxpUITests \
-                     #   -destination 'platform=iOS Simulator,name=iPhone 17'
-make test-e2e-clean  # erase the test Simulator, nuke temp accounts dirs
+# ios/Makefile
+make test-e2e   # xcodebuild test -scheme qxp -only-testing:qxpUITests \
+                #   -destination "$(DESTINATION)"
+                # DESTINATION default: platform=iOS Simulator,name=iPhone 17 Pro Max
 ```
 
-A `qxpUITests.xctestplan` (alongside the existing `qxpTests.xctestplan`)
-selects only the UITest target and sets per-test timeouts.
+`qxpUITests` is a target in the existing `qxpTests.xctestplan` (no
+separate plan). The pool comes from the desktop suite (see Account pool)
+— there is no iOS `make test-accounts`.
 
 ## Plumbing pre-requisites
 
-Before Phase 1 specs can start:
-1. `qxpUITests` target created in `qxp.xcodeproj`, linking
-   `libdeltachat.xcframework` and `@testable import qxp` is **not** used
-   (UI tests are black-box) — the peer uses the core framework directly,
-   not app internals.
-2. Test-mode launch-argument handling merged into `AppState`.
-3. `TIDs.swift` + onboarding/chat-list identifier sweep merged.
-4. Pool registered (`make test-accounts`), `.env` populated, gitignored.
+All four are **done** (Increments 1–3a):
+1. `qxpUITests` target in `qxp.xcodeproj`. (UI tests are black-box — no
+   `@testable import qxp`; the Increment-3b peer links
+   `libdeltachat.xcframework` directly, not app internals.)
+2. Test-mode launch-argument handling (`TestMode`, wired into `AppState`).
+3. `AccessibilityID.swift` + onboarding identifier sweep.
+4. `pool.json` placed at `qxpUITests/Support/pool.json`.
 
 ## Phase ordering and dependencies
 

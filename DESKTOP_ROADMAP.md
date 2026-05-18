@@ -1,0 +1,403 @@
+# qxp-desktop — Implementation & Test Roadmap
+
+Task list to bring **qxp-desktop** to its ideal end state: every in-scope
+`SPEC.md` feature **implemented** and covered by **at least one automated
+test**. Derived from `qxp-desktop-status.md` (v0.17.2 scan, 2026-05-18),
+`SPEC.md`, `reference-map.md`, and a scan of `../desktop/tests/specs/`.
+
+## How to use this roadmap — process rules
+
+1. **One task at a time, in listed order (T001 → end).** Do not batch.
+2. **Get the user's approval before starting each task.** Present the task
+   (ID, spec, plan); wait for explicit go-ahead. No work without approval.
+3. **Get the user's sign-off after each task** before moving to the next.
+4. **Definition of Done** — every task:
+   - 🔨/🧩 tasks: feature implemented/completed to `SPEC.md`.
+   - **≥1 automated test** in `../desktop/tests/specs/` (Playwright e2e)
+     asserting the feature's observable behavior — *unless* a test is
+     genuinely infeasible or unreasonable, in which case state why and get
+     the user to agree to waive it.
+   - Test passes; the full suite stays green.
+5. **🧪 test-only tasks**: feature already shipped — deliverable is the test.
+6. **End state:** one passing test per in-scope SPEC feature.
+
+## Before writing any code — read `../desktop/AGENTS.md`
+
+Every task **must** follow the desktop project conventions in
+[`../desktop/AGENTS.md`](../desktop/AGENTS.md) — architecture, `lib/` reuse,
+DRY / acyclic-deps / delete-by-default, the refuse list, version bumping,
+git control, target platform. Read that file before starting a task; it is
+the source of truth and is not restated here. On conflict,
+`../desktop/AGENTS.md` and direct user instruction win over this roadmap.
+
+## Task types
+
+| Type | Meaning | From `qxp` status |
+|------|---------|-------------------|
+| 🔨 Implement | Feature missing — build it, then test it. | ❌ |
+| 🧩 Complete | Feature partial — close the gap, then test it. | 🚧 |
+| 🧪 Test | Feature shipped but untested — add the test only. | ✅ (no test found) |
+
+Features already ✅ **and** covered by an existing test get **no task** —
+they are at the end state. Reference anchors point into
+`../desktop/references/deltachat-desktop/` (paths from `reference-map.md`).
+
+## Scope
+
+WEBXDC and CALL are out of scope. Six `❌` rows that exist only to render
+webxdc/call content are **excluded** from this roadmap: `MSG-013`, `MSG-014`,
+`COMPOSE-004.4`, `NOTIF-007`, `SEARCH-005`, `DEV-008`. `➖` (not-applicable)
+rows are excluded throughout.
+
+---
+
+## ACCT — Accounts & Profiles
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T001 | ACCT-002.1 | 🧪 Test | Per-account unread badge — shipped (`NavTabs.svelte`). | `AccountListSidebar/AccountItem.tsx → badgeContent` | Test: account tile shows fresh-message count; updates on new msg. |
+| T002 | ACCT-002.2 | 🔨 Implement | Per-account muted indicator — no mute glyph on account tiles. | `AccountItem.tsx → accountMutedIcon` | Mute glyph on muted account; test asserts it appears/clears. |
+| T003 | ACCT-002.3 | 🔨 Implement | Per-account connectivity state — indicator is global only. | `AccountHoverInfo.tsx → Connectivity` | Per-account connectivity shown; test asserts state per account. |
+| T004 | ACCT-002.5 | 🧩 Complete | Account hover info — native `title=` only; no rich hover card. | `AccountHoverInfo.tsx` | Rich hover card; test asserts card content on hover. |
+| T005 | ACCT-002.6 | 🔨 Implement | Manual account reordering — fixed order, no reorder. | `hooks/useAccountDragAndDrop.ts` | Drag-reorder accounts; test asserts new order persists. |
+| T006 | ACCT-004.1 | 🧩 Complete | Switch account mid share/forward — forward picker is active-account only. | `dialogs/SelectAccountDialog.tsx` | Cross-account forward picker; test forwards to other account. |
+| T007 | ACCT-006 | 🧪 Test | Restore last-used account on startup — shipped. | `ScreenController.tsx` | Test: relaunch reopens the previously selected account. |
+| T008 | ACCT-007 | 🧩 Complete | Private profile tag — `privateTag` in state, no view/edit UI. | `AccountListSidebar/EditPrivateTagDialog.tsx` | Tag edit UI; test sets/reads a private tag. |
+| T009 | ACCT-008 | 🔨 Implement | Per-account mute — no account-level mute action. | `AccountItem.tsx`; `stores/accountNotifications.ts` | Account mute action; test mutes account, asserts state. |
+| T010 | ACCT-009 | 🔨 Implement | Mark all account chats as read — no mark-all action. | `AccountItem.tsx` | Mark-all action; test asserts all unread counters clear. |
+| T011 | ACCT-010.2 | 🧩 Complete | Avatar set/crop/remove — set/remove work, no crop step. | `EditProfileDialog/ProfileImageSelector.tsx`; `ImageCropper/index.tsx` | Crop step; test crops then saves an avatar. |
+
+## ONB — Onboarding & Login
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T012 | ONB-002.1 | 🧩 Complete | Set name + avatar during signup — name only; avatar set later. | `WelcomeScreen/InstantOnboardingScreen.tsx` | Avatar step in signup; test sets avatar during onboarding. |
+| T013 | ONB-002.2 | 🧩 Complete | Choose alternative chatmail server — opens browser; no in-app pick. | `WelcomeScreen/UseOtherServerDialog.tsx` | In-app relay picker; test picks a non-default relay. |
+| T014 | ONB-002.3 | 🔨 Implement | Custom chatmail server via QR — `qr` arg unused by UI. | `hooks/useInstantOnboarding.ts`; `useProcessQr.ts` | QR overrides relay; test onboards from scanned DCACCOUNT. |
+| T015 | ONB-004 | 🔨 Implement | Provider database / hints — no auto-detect / before-login hint. | `LoginForm.tsx → providerInfo` | Provider hints shown; test asserts hint for a known provider. |
+| T016 | ONB-005.2 | 🧩 Complete | SMTP settings — no separate SMTP login/password (reuses main). | `LoginForm.tsx → smtpServer/smtpPort` | Distinct SMTP creds; test sets SMTP login ≠ IMAP login. |
+| T017 | ONB-006 | 🔨 Implement | QR account creation (DCACCOUNT) — no DCACCOUNT entry in onboarding. | `useProcessQr.ts`; `useInstantOnboarding.ts` | DCACCOUNT signup; test creates account from QR. |
+| T018 | ONB-007 | 🔨 Implement | QR login (DCLOGIN) — login is email+password only. | `hooks/useProcessQr.ts` | DCLOGIN path; test configures account from a DCLOGIN QR. |
+| T019 | ONB-008 | 🔨 Implement | QR invite → onboarding + secure-join — no invite-scan entry. | `useProcessQr.ts`; `useInstantOnboarding.ts` | Invite-scan signup; test chains signup + secure-join. |
+| T020 | ONB-011 | 🧪 Test | "Backup too new" guard — shipped (`onboarding.svelte.ts`). | `WelcomeScreen/ImportBackupProgressDialog.tsx` | Test: too-new backup surfaces the guard message. |
+| T021 | ONB-012 | 🧪 Test | Configure-progress UI — shipped (`ProgressOverlay.svelte`). | `dialogs/ConfigureProgressDialog.tsx` | Test: progress + success/failure feedback shown during config. |
+| T022 | ONB-014 | 🔨 Implement | Proxy config during onboarding — proxy UI is post-login only. | `dialogs/ProxyConfiguration/index.tsx` | Proxy setup in onboarding; test sets a proxy pre-login. |
+| T023 | ONB-015 | 🧩 Complete | Cancel onboarding — cleanup deferred to next boot. | `WelcomeScreen/index.tsx → onExitWelcomeScreen` | Immediate cleanup; test cancels, asserts no stray account. |
+| T024 | ONB-016 | 🔨 Implement | Scan invitation code in signup — no scan-invite entry in Welcome. | `WelcomeScreen/OnboardingScreen.tsx`; `QrReader/index.tsx` | Scan-invite entry; test reaches scanner from Welcome. |
+
+## CONNECT — Connectivity & Networking
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T025 | CONNECT-001 | 🧩 Complete | Connectivity indicator reflects RPC socket, not core IMAP state. | `Settings/ConnectivityButton.tsx` | Indicator from core connectivity; test asserts states. |
+| T026 | CONNECT-002 | 🧩 Complete | Connectivity report — qxp-specific, not core HTML report. | `dialogs/ConnectivityDialog.tsx` | Report parity; test opens report, asserts per-relay rows. |
+| T027 | CONNECT-003 | 🔨 Implement | Network-change handling — no online/offline / `maybeNetwork`. | `ConnectivityToast.tsx → maybeNetwork` | React to network change; test simulates offline→online. |
+| T028 | CONNECT-004 | 🔨 Implement | Reconnect on resume — no resume/foreground network check. | `ConnectivityToast.tsx` | Reconnect on resume; test asserts network check on focus. |
+| T029 | CONNECT-005.2 | 🔨 Implement | Add proxy via QR scan — add dialog is text/URL only. | `ProxyConfiguration/index.tsx`; `QrReader/index.tsx` | Camera-scan add-proxy; test adds proxy via QR. |
+| T030 | CONNECT-005.3 | 🧪 Test | Proxy from scanned `proxy:` QR — shipped (`QrDispatcher.svelte`). | `hooks/useProcessQr.ts` | Test: scanning a `proxy:` QR offers to configure it. |
+| T031 | CONNECT-005.4 | 🧪 Test | Share proxy — shipped (`ShareProxy.svelte`, QR+link). | `ProxyConfiguration/ProxyItemRow.tsx` | Test: share-proxy yields a valid QR + copyable link. |
+| T032 | CONNECT-006 | 🔨 Implement | Reconnect / "Try now" action — no user-facing reconnect button. | `ConnectivityToast.tsx`; `ConnectivityDialog.tsx` | Try-now button; test triggers a forced network refresh. |
+
+## CHATLIST — Chat List
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T033 | CHATLIST-002.1 | 🧩 Complete | Archive empty-state hint — reuses generic empty state. | `chat/ChatList.tsx` | Archive-specific hint; test asserts it in an empty archive. |
+| T034 | CHATLIST-005 | 🧪 Test | Unread badges / counters — shipped (`ChatListRow.svelte`). | `ChatListItem.tsx → freshMessageCounter` | Test: row shows correct per-chat fresh count. |
+| T035 | CHATLIST-006 | 🧪 Test | Delivery-status indicator on row — shipped (`stateGlyph`). | `ChatListItem.tsx → mapCoreMsgStatus2String` | Test: row reflects latest outgoing msg state. |
+| T036 | CHATLIST-007 | 🔨 Implement | Contact-request / archived row labels — no in-row pills. | `chat/ChatListItem.tsx` | Request/Archived pills; test asserts pill on a request chat. |
+| T037 | CHATLIST-008 | 🧪 Test | Location-streaming row indicator — shipped (map-pin icon). | `chat/ChatListItem.tsx` | Test: streaming chat shows the indicator. |
+| T038 | CHATLIST-008.1 | 🧪 Test | "Recently seen" avatar dot — shipped (`seenRecently`). | `ChatListItem.tsx` | Test: recently-seen contact row shows the dot. |
+| T039 | CHATLIST-010 | 🔨 Implement | Multi-select / edit mode — no batch-select UI. | `chat/ChatList.tsx`; `ChatListItemRow.tsx` | Batch archive/pin/mute/delete/read; test batches ≥2 chats. |
+| T040 | CHATLIST-011 | 🧪 Test | Per-chat quick actions — shipped (`ChatRowMenu.svelte`). | `chat/ChatContextMenu.tsx` | Test: right-click menu fires pin/mute/archive/delete. |
+| T041 | CHATLIST-012 | 🧪 Test | "Saved Messages" self-chat — shipped (`isSelfTalk`). | `chat/ChatListItem.tsx` | Test: Saved Messages chat present and openable. |
+| T042 | CHATLIST-013 | 🧩 Complete | Device / system chat — recognized, no special row styling. | `ChatListItem.tsx`; `deviceMessages.ts` | Distinct styling; test asserts device chat is marked. |
+| T043 | CHATLIST-016 | 🔨 Implement | Add contact / join from search — no synthetic new-email/invite items. | `chat/ChatList.tsx → addContactOnClick` | Synthetic search items; test adds contact from search input. |
+| T044 | CHATLIST-018 | 🔨 Implement | Keyboard chat navigation — no next/prev-chat shortcuts. | `keybindings.ts → ChatList_SelectNext/PreviousChat` | Next/prev shortcuts; test navigates chats by keyboard. |
+| T045 | CHATLIST-020 | 🧪 Test | Aggregate unread on account button — shipped (`NavTabs.svelte`). | `AccountItem.tsx → badgeContent` | Test: account button shows combined unread count. |
+
+## CHAT — Chat View & Messaging Actions
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T046 | CHAT-002 | 🧪 Test | Day-marker date dividers — shipped (`dayMarker()`). | `message/MessageList.tsx → DayMarker` | Test: divider rows appear between days. |
+| T047 | CHAT-003 | 🧪 Test | Scroll-to-bottom button — shipped (`ScrollToLatest.svelte`). | `message/MessageList.tsx` | Test: button appears when scrolled up, jumps to latest. |
+| T048 | CHAT-004 | 🧩 Complete | Scroll to first unread on open — opens at newest, not first-unread. | `stores/messagelist.ts` | Open at first unread; test asserts initial scroll position. |
+| T049 | CHAT-005 | 🧪 Test | Mark-as-read on view — shipped (`markNoticed()`). | `MessageList.tsx → unreadMessageInViewIntersectionObserver` | Test: messages clear unread as they enter viewport. |
+| T050 | CHAT-007.2 | 🔨 Implement | Jump-target back-stack — no return stack after following a quote. | `stores/messagelist.ts → jumpToMessageStack` | Back-stack; test follows quote then returns to origin. |
+| T051 | CHAT-007.3 | 🔨 Implement | Go-to-original (saved/copied msg) — depends on CHAT-016. | `message/Message.tsx` | Go-to-original button; test jumps from saved copy to source. |
+| T052 | CHAT-008.1 | 🔨 Implement | Reply privately — context menu has Reply only. | `hooks/chat/usePrivateReply.ts` | Reply-privately action; test replies to a member 1:1. |
+| T053 | CHAT-010 | 🧪 Test | Message context menu — shipped (`ContextMenu.svelte`). | `message/Message.tsx` | Test: long-press/right-click opens the action menu. |
+| T054 | CHAT-012 | 🧩 Complete | Copy message text/link — copies full text only. | `message/Message.tsx → copy_item` | Selection/link/email copy; test copies a link from a msg. |
+| T055 | CHAT-012.1 | 🔨 Implement | Copy image to clipboard — no `ClipboardItem`/`writeImage`. | `message/Message.tsx` | Copy-image action; test copies an image to clipboard. |
+| T056 | CHAT-013 | 🔨 Implement | Message info / details — no info dialog / receipt UI. | `dialogs/MessageDetail/` | Message-info dialog; test opens it, asserts receipt rows. |
+| T057 | CHAT-014 | 🔨 Implement | Resend failed message — failed bubble shows error only. | `message/Message.tsx → resendMessages` | Resend action; test resends a failed message. |
+| T058 | CHAT-015 | 🧩 Complete | Share message out of app — download/lightbox only, no OS share. | `message/Message.tsx` | Share/export path; test exports an attachment from a msg. |
+| T059 | CHAT-016 | 🔨 Implement | Save / unsave (bookmark) message — no `save_msgs` action. | `message/Message.tsx`; `messageFunctions.ts` | Save/unsave; test bookmarks a msg into Saved Messages. |
+| T060 | CHAT-017 | 🔨 Implement | Saved-message back-reference — depends on CHAT-016. | `message/Message.tsx` | Back-reference; test jumps from a saved copy to original. |
+| T061 | CHAT-020 | 🧪 Test | Chat header / title — shipped (`MainPane.svelte` topbar). | `screens/MainScreen/MainScreen.tsx` | Test: header shows avatar/name; tap opens profile/info. |
+| T062 | CHAT-021 | 🧩 Complete | Contextual empty-chat message — single generic empty state. | `message/EmptyChatMessage.tsx` | Per-chat-type text; test asserts text differs by chat type. |
+| T063 | CHAT-023 | 🔨 Implement | Clear chat (delete all messages) — only delete-chat exists. | `screens/MainScreen/MainScreen.tsx` | Clear-chat action; test clears messages, keeps the chat. |
+| T064 | CHAT-025 | 🔨 Implement | Per-chat background / wallpaper — no wallpaper feature. | `Settings/Appearance.tsx`; `MessageListAndComposer.tsx` | Per-chat wallpaper; test sets and persists a wallpaper. |
+| T065 | CHAT-026 | 🧩 Complete | Tap avatar → contact profile — header only; no per-msg author avatar. | `dialogs/ViewProfile/index.tsx` | Author-avatar tap; test opens profile from a group bubble. |
+| T066 | CHAT-027 | 🧪 Test | Apps & media entry from chat — shipped (`ChatInfo.svelte`). | `Gallery.tsx` | Test: entry opens the chat's media browser. |
+
+## MSG — Message Types & Content
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T067 | MSG-002 | 🧪 Test | Enlarged emoji-only messages — shipped (`jumboCount`). | `message/MessageBody.tsx` | Test: emoji-only msg renders jumbo. |
+| T068 | MSG-003 | 🧩 Complete | Link detection — `linkify.ts`; no suspicious/punycode warning. | `message/Link.tsx`; `MessageParser.tsx` | Punycode warning; test asserts warning on a spoofed URL. |
+| T069 | MSG-003.1 | 🧪 Test | Email-address links — shipped (→ `openChatByEmail`). | `message/Link.tsx`; `hooks/useOpenMailtoLink.ts` | Test: tapping an email link opens/creates a chat. |
+| T070 | MSG-003.2 | 🔨 Implement | Phone-number links — `tel:` rendered as plain link. | `components/message/Link.tsx` | Phone-link handling; test asserts `tel:` tap behavior. |
+| T071 | MSG-003.3 | 🔨 Implement | Hashtag links — no `#tag` detection. | `message/MessageParser.tsx` | `#tag` clickable → chat-list search; test asserts navigation. |
+| T072 | MSG-003.4 | 🔨 Implement | Bot-command links — no `/command` detection. | `MessageParser.tsx`; `Link.tsx` | `/command` tap inserts into composer; test asserts insertion. |
+| T073 | MSG-011 | 🔨 Implement | Sticker messages — no Sticker branch; falls to text. | `components/message/Message.tsx` | Sticker render (no bubble); test asserts sticker rendering. |
+| T074 | MSG-012 | 🧩 Complete | Location / POI messages — `LocationCell` OSM embed, experimental. | `stores/locations.ts`; `message/Message.tsx` | Stabilize cell; test asserts a location msg renders a map. |
+| T075 | MSG-017 | 🧩 Complete | System / info messages — rendered, none interactive. | `components/message/Message.tsx` | Interactive info msgs; test taps an actionable info msg. |
+| T076 | MSG-019 | 🧪 Test | HTML email rendering — shipped (`FullMessageOverlay.svelte`). | `message/Message.tsx (hasHtml)` | Test: "Show full message" opens sandboxed HTML view. |
+| T077 | MSG-021 | 🧪 Test | Override-sender-name (`~name`) — shipped. | `ContactName/`; `message/Message.tsx` | Test: overridden sender name renders on the bubble. |
+| T078 | MSG-022 | 🧪 Test | Delivery status icons — shipped (`messageStateGlyph`). | `message/MessageMetaData.tsx` | Test: bubble shows sending/delivered/read/failed icon. |
+| T079 | MSG-023 | 🔨 Implement | Read-receipt view count (channels) — no view-count UI. | `message/MessageMetaData.tsx` | View count on channel msgs; test asserts count for owner. |
+| T080 | MSG-024 | 🔨 Implement | Download-on-demand state — no partial-download bubble. | `components/message/Message.tsx` | Partial-download bubble + Download button; test triggers it. |
+| T081 | MSG-025 | 🔨 Implement | Per-message encryption indicator — `showPadlock` never rendered. | `message/MessageMetaData.tsx` | Padlock/email icon per bubble; test asserts per-msg indicator. |
+| T082 | MSG-027 | 🔨 Implement | Saved-message indicator — depends on CHAT-016. | `message/MessageMetaData.tsx` | Bookmark icon on saved msgs; test asserts it appears. |
+| T083 | MSG-028 | 🧩 Complete | Message timestamps — shown but static, not live-updating. | `conversations/Timestamp.tsx` | Live relative times; test asserts timestamp updates. |
+| T084 | MSG-029 | 🧩 Complete | Author avatar + name in groups — colored name only, no avatar/tap. | `ContactName/`; `message/Message.tsx` | Per-msg avatar + tap→profile; test asserts both in a group. |
+
+## COMPOSE — Composer
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T085 | COMPOSE-002.1 | 🔨 Implement | Configurable Enter-to-send — hardcoded, no toggle. | `KeyboardShortcutHint.tsx`; `composer/Composer.tsx` | Enter-vs-Ctrl/Cmd+Enter toggle; test asserts both modes. |
+| T086 | COMPOSE-003 | 🧪 Test | Emoji picker — shipped (`EmojiPicker.svelte`). | `EmojiPicker/`; `composer/EmojiAndStickerPicker.tsx` | Test: picker inserts an emoji into the composer. |
+| T087 | COMPOSE-004 | 🧩 Complete | Attachment menu — File + Contact only. | `composer/menuAttachment.tsx` | Add image/camera/voice/etc.; test asserts expanded menu. |
+| T088 | COMPOSE-004.1 | 🧩 Complete | Send image(s) — via generic file picker; no confirm dialog. | `menuAttachment.tsx`; `dialogs/ConfirmSendingFiles.tsx` | Confirm-sending dialog; test sends image(s) with confirm. |
+| T089 | COMPOSE-005 | 🔨 Implement | Sticker sending — no sticker picker. | `composer/EmojiAndStickerPicker.tsx` | Sticker picker; test sends a sticker. |
+| T090 | COMPOSE-007 | 🧩 Complete | Draft saving — text persisted; attachment/quote not. | `hooks/chat/useDraft.ts` | Persist attachment+quote drafts; test restores both. |
+| T091 | COMPOSE-010 | 🧪 Test | Attachment draft preview — shipped (`AttachmentBar.svelte`). | `attachment/messageAttachment`; `composer/Composer.tsx` | Test: staged attachment shows preview + caption + remove. |
+| T092 | COMPOSE-014 | 🔨 Implement | Bot-command pre-fill — depends on MSG-003.4. | `MessageParser.tsx`; `composer/ComposerMessageInput.tsx` | Tapping `/command` pre-fills composer; test asserts it. |
+| T093 | COMPOSE-016 | 🧪 Test | Read-only chat handling — shipped (composer hidden). | `composer/Composer.tsx` | Test: composer hidden for a non-sendable chat. |
+| T094 | COMPOSE-017 | 🔨 Implement | Location streaming toggle — view-only; no own-location share. | `screens/MainScreen/MainScreen.tsx`; `stores/locations.ts` | Start/stop location share; test toggles streaming. |
+
+## GROUP — Groups, Channels, Broadcast, Mailing Lists
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T095 | GROUP-001.1 | 🧪 Test | Auto-verified group on creation — shipped (verified toggle). | `CreateChat/index.tsx → useCreateGroup` | Test: group created verified when all members verified. |
+| T096 | GROUP-002 | 🔨 Implement | Create unencrypted "email" group — no unencrypted-group path. | `CreateChat/index.tsx` | Email-group creation; test creates one, asserts unencrypted. |
+| T097 | GROUP-003 | 🧩 Complete | Create channel — `create_broadcast`; no recipient-privacy hint. | `CreateChat/index.tsx → CreateBroadcastList` | Privacy hint; test asserts hint shown on channel create. |
+| T098 | GROUP-004 | 🔨 Implement | Clone group/channel — no template prefill. | `CreateChat/index.tsx (clone_chat)` | Clone action; test creates a group prefilled from a template. |
+| T099 | GROUP-005 | 🧩 Complete | Edit group/channel profile — name+avatar editable, description not. | `dialogs/ViewGroup.tsx` | Editable description; test edits and persists it. |
+| T100 | GROUP-007 | 🧪 Test | Member list — shipped (`ChatInfo.svelte`). | `dialogs/ViewGroup.tsx` | Test: member list renders all members. |
+| T101 | GROUP-007.1 | 🔨 Implement | Past-members section — `pastContactIds` fetched, no UI. | `dialogs/ViewGroup.tsx → pastContacts` | Past-members section; test asserts a removed member listed. |
+| T102 | GROUP-009 | 🧪 Test | Group/channel QR invite — shipped (`ChatInfo` → `QrShow`). | `dialogs/QrCode.tsx` | Test: group invite QR is generated and scannable. |
+| T103 | GROUP-010 | 🧩 Complete | Verified / protected groups — creatable; no verified badge. | `ViewGroup.tsx`; `VerifiedIcon.tsx` | Verified badge; test asserts badge on a protected group. |
+| T104 | GROUP-011.1 | 🔨 Implement | Channel view count for owner — no view-count rendering. | `message/MessageMetaData.tsx` | Per-msg view count; test asserts count visible to owner. |
+| T105 | GROUP-012 | 🧩 Complete | Mailing-list chats — type handled; no list-specific UI. | `dialogs/MailingListProfile.tsx` | List-specific UI; test asserts mailing-list chat surface. |
+| T106 | GROUP-013 | 🔨 Implement | Group description — input exists but discarded. | `dialogs/ViewGroup.tsx` | Persist description; test sets it, asserts system message. |
+
+## CONTACT — Contacts
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T107 | CONTACT-002 | 🔨 Implement | Create new contact (classic email) — New Contact jumps to QR scan. | `CreateChat/index.tsx`; `hooks/chat/useCreateChatByEmail.ts` | Email-entry contact creation; test creates from an address. |
+| T108 | CONTACT-002.1 | 🧪 Test | Create contact via QR scan — shipped (`QrDispatcher.svelte`). | `useProcessQr.ts`; `QrReader/index.tsx` | Test: scanning a contact QR creates the contact. |
+| T109 | CONTACT-003 | 🔨 Implement | Edit contact name — no rename UI. | `dialogs/ViewProfile/menu.tsx` | Rename UI; test renames a contact, asserts display name. |
+| T110 | CONTACT-004 | 🧩 Complete | View contact profile — no dedicated route; 1:1 `ChatInfo` partial. | `dialogs/ViewProfile/index.tsx` | Standalone profile view; test opens full contact profile. |
+| T111 | CONTACT-005 | 🧩 Complete | Contact profile actions — only block + delete. | `dialogs/ViewProfile/menu.tsx` | Add share/rename/encryption-info; test exercises each. |
+| T112 | CONTACT-008 | 🧩 Complete | Verified-contact indicator — ✓ glyph, no "verified by" line. | `ViewProfile/index.tsx`; `VerifiedIcon.tsx` | "Verified by" line; test asserts verifier attribution. |
+| T113 | CONTACT-009 | 🧪 Test | Contact search — shipped (server-side `get_contacts`). | `contact/ContactList.tsx`; `dialogs/SelectContact/` | Test: search filters the contact list. |
+| T114 | CONTACT-010 | 🧪 Test | Shared chats with a contact — shipped (`ChatInfo.svelte`). | `dialogs/ViewProfile/index.tsx` | Test: "Chats in common" lists shared chats. |
+| T115 | CONTACT-011 | 🧩 Complete | Apps & media with a contact — chat-scoped, not from profile. | `ViewProfile/index.tsx`; `Gallery.tsx` | Profile entry to media; test opens contact media from profile. |
+| T116 | CONTACT-014 | 🧩 Complete | Share a contact — vCard from composer, not from profile. | `ViewProfile/menu.tsx`; `message/VCard.tsx` | Share from profile; test shares a contact as vCard. |
+| T117 | CONTACT-015 | 🔨 Implement | Last-seen display — `lastSeen` on type; no UI text. | `dialogs/ViewProfile/index.tsx` | Last-seen text; test asserts "last seen" on a profile. |
+| T118 | CONTACT-016 | 🔨 Implement | Contact status / bio — `status` field never rendered. | `ViewProfile/index.tsx → statusText` | Render status; test asserts bio text on a profile. |
+| T119 | CONTACT-017 | 🔨 Implement | Bot indicator — `isBot` never rendered. | `dialogs/ViewProfile/index.tsx` | Bot marker; test asserts indicator on a bot contact. |
+| T120 | CONTACT-018 | 🔨 Implement | Encryption info per contact — no encryption-info dialog. | `dialogs/EncryptionInfo.tsx` | Encryption-info dialog; test opens it for a contact. |
+| T121 | CONTACT-019 | 🧩 Complete | Invite friends — own QR exists; no "Invite friends" action. | `dialogs/QrCode.tsx` | Dedicated invite action; test reaches the invite link/QR. |
+
+## ENCRYPT — Security & Encryption
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T122 | ENCRYPT-001 | 🧪 Test | E2E encryption (default) — shipped (core-default). | `message/Message.tsx (core-driven)` | Test: 1:1 chat between two accounts reports encrypted state. *(If a meaningful UI assertion is infeasible, waive with rationale.)* |
+| T123 | ENCRYPT-002 | 🔨 Implement | Encryption-info dialog — no per-chat/contact encryption info. | `dialogs/EncryptionInfo.tsx` | Encryption-info dialog; test opens it, asserts content. |
+| T124 | ENCRYPT-003 | 🧩 Complete | Verified keys / chat protection — no verified-by attribution. | `dialogs/ProtectionStatusDialog.tsx` | Verified-by attribution; test asserts it after secure-join. |
+| T125 | ENCRYPT-004 | 🔨 Implement | Protection-status info — no protection-status surface. | `dialogs/ProtectionStatusDialog.tsx` | Protection-status info + learn-more; test opens it. |
+| T126 | ENCRYPT-005 | 🧩 Complete | Verified badge / icon — only in `ContactRow.svelte`. | `Avatar/index.tsx`; `contact/Contact.tsx` | Badge in chat/title/list; test asserts badge placement. |
+| T127 | ENCRYPT-006 | 🔨 Implement | Fingerprint display & mismatch warning — generic error only. | `EncryptionInfo.tsx`; `hooks/useProcessQr.ts` | Show fingerprint + mismatch warning; test asserts both. |
+| T128 | ENCRYPT-008 | 🧩 Complete | Classic/unencrypted email handling — show-mode only, no email group. | `Settings/ShowClassicEmail.tsx` | Email-group create path; test creates an unencrypted group. |
+| T129 | ENCRYPT-009 | 🧩 Complete | Invalid-unencrypted-mail warning — relies on generic core msg. | `dialogs/InvalidUnencryptedMail.tsx` | Explicit warning; test asserts warning on such a message. |
+
+## QR — QR Codes, Invites & Secure Join
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T130 | QR-002 | 🔨 Implement | Scan QR from image file — scanner is camera-only. | `QrReader/index.tsx` | Load QR from image; test scans a QR from a file. |
+| T131 | QR-003 | 🧩 Complete | Scan QR from clipboard — pastes text only, not image. | `QrReader/index.tsx` | Clipboard image QR; test reads a QR from a clipboard image. |
+| T132 | QR-004.2 | 🧩 Complete | Share invite link — copyable link; no OS share-sheet. | `dialogs/QrCode.tsx` | OS share-sheet; test invokes share of an invite link. |
+| T133 | QR-004.3 | 🔨 Implement | Copy QR image to clipboard — only the link is copyable. | `QrCode.tsx`; `QrCodeCopyConfirmationDialog.tsx` | Copy QR PNG; test copies the QR image to clipboard. |
+| T134 | QR-010 | 🧩 Complete | Fingerprint-mismatch warning — generic error, no mismatch detail. | `useProcessQr.ts`; `EncryptionInfo.tsx` | Mismatch detail; test asserts a clear mismatch warning. |
+| T135 | QR-011 | 🧪 Test | Unknown-content fallback — shipped (`QrDispatcher.svelte`). | `hooks/useProcessQr.ts` | Test: unknown QR shows a copy/open dialog. |
+| T136 | QR-012 | 🧩 Complete | Tabbed scan/show QR UI — show & scan are separate routes. | `dialogs/QrCode.tsx` | Single tabbed screen; test switches show/scan tabs. |
+
+## EPHEMERAL — Disappearing Messages & Auto-Delete
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T137 | EPHEMERAL-001 | 🧩 Complete | Per-chat timer — has 30s/4w, missing 5w/1y vs spec. | `dialogs/DisappearingMessages.tsx` | Spec option set (off/5m/1h/1d/1w/5w/1y); test sets a timer. |
+| T138 | EPHEMERAL-001.1 | 🧩 Complete | Timer-change system messages — rendered generically. | `message/SystemMessage.tsx` | Distinct timer-change msg; test asserts it on timer change. |
+| T139 | EPHEMERAL-002 | 🧩 Complete | Auto-delete from device — raw-seconds input, not named picker. | `Settings/Autodelete.tsx` | Named-duration picker; test selects a named duration. |
+| T140 | EPHEMERAL-003 | 🧩 Complete | Auto-delete from server — raw-seconds input. | `Settings/Autodelete.tsx` | Named-duration picker; test selects a server-side duration. |
+| T141 | EPHEMERAL-004 | 🧩 Complete | Deletion-count confirmation — preview shown; no confirm gate. | `Settings/Autodelete.tsx` | Explicit confirm dialog; test asserts confirm gate. |
+
+## MEDIA — Media, Gallery & Viewers
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T142 | MEDIA-002 | 🧩 Complete | All-media browser — Gallery/Audio/Files tabs; no webxdc tab (out of scope). | `components/Gallery.tsx` | Confirm tab set sans webxdc; test asserts each tab loads. |
+| T143 | MEDIA-002.1 | 🔨 Implement | Global (all-chats) media view — browser is always chat-scoped. | `components/Gallery.tsx` | All-chats media view; test asserts media across chats. |
+| T144 | MEDIA-003 | 🧩 Complete | Files browser — Files tab present; no filename search. | `Gallery.tsx`; `attachment/galleryAttachment.tsx` | Filename search; test filters files by name. |
+| T145 | MEDIA-004.1 | 🔨 Implement | Image zoom / pan — lightbox has no zoom/pan. | `dialogs/FullscreenMedia.tsx` | Zoom/pan in lightbox; test zooms and pans an image. |
+| T146 | MEDIA-007 | 🔨 Implement | Global voice-message player — no persistent player below chat list. | `GlobalVoiceMessagePlayer/GlobalVoiceMessagePlayer.tsx` | Persistent player w/ auto-advance; test plays across chats. |
+| T147 | MEDIA-009 | 🔨 Implement | Image cropper — avatars uploaded as-is, no crop. | `ImageCropper/index.tsx` | Cropper for avatar/group images; test crops an image. |
+| T148 | MEDIA-010 | 🧩 Complete | Open/save/export attachment — list-tab downloads, not from viewer. | `messageFunctions.ts`; `dialogs/FullscreenMedia.tsx` | Export from viewer; test saves an attachment from lightbox. |
+| T149 | MEDIA-011 | 🔨 Implement | Gallery date header on scroll — no date grouping in grid. | `components/Gallery.tsx` | Floating date label; test asserts it updates on scroll. |
+| T150 | MEDIA-012 | 🧩 Complete | Gallery item context menu — right-click fires Delete only. | `attachment/galleryAttachment.tsx`; `Gallery.tsx` | Add Show-in-chat/share; test exercises each menu item. |
+| T151 | MEDIA-013 | 🔨 Implement | Fullscreen avatar view — avatars not tappable to enlarge. | `dialogs/FullscreenAvatar.tsx` | Tap-to-enlarge avatar; test opens fullscreen avatar. |
+| T152 | MEDIA-014 | 🧩 Complete | Drag image out of app — drag-in works; no drag-out. | `message/Message.tsx`; `system-integration/index.ts` | Drag-out; test drags an image message out (or waive if infeasible). |
+
+## NOTIF — Notifications
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T153 | NOTIF-001 | 🔨 Implement | Global notifications toggle — no Notifications settings section. | `Settings/Notifications.tsx` | Notifications section + master toggle; test toggles it. |
+| T154 | NOTIF-002 | 🧪 Test | System (OS) notifications — shipped (`notifications.ts` plugin). | `system-integration/notifications.ts` | Test: incoming message raises a notification (waive if the OS notification is not observable from Playwright). |
+| T155 | NOTIF-004 | 🔨 Implement | Mention notifications — subscribes to `IncomingMsg` only. | `notifications.ts`; `Settings/Notifications.tsx` | Notify on @mention/reply in muted chats; test asserts it. |
+| T156 | NOTIF-006 | 🔨 Implement | Reaction notifications — no `IncomingReaction` subscription. | `system-integration/notifications.ts` | Reaction notifications; test asserts a reaction notifies. |
+| T157 | NOTIF-008 | 🧩 Complete | Notification grouping — OS per-chat tag only; no summary logic. | `target-electron/src/notifications.ts` | Summary grouping; test asserts grouped notifications. |
+| T158 | NOTIF-009 | 🧪 Test | App badge / unread counter — shipped (`set_badge`). | `system-integration/badge-counter.ts` | Test: dock badge reflects combined unread (waive if badge not observable). |
+| T159 | NOTIF-011.2 | 🧩 Complete | Remote notification clearing — same-device only. | `notifications.ts`; `stores/accountNotifications.ts` | Cross-device clearing; test asserts clear on remote read. |
+| T160 | NOTIF-012 | 🔨 Implement | Notification content privacy — body text always included. | `Settings/Notifications.tsx` | Content-privacy toggle; test hides body when off. |
+| T161 | NOTIF-013 | 🧩 Complete | Connectivity toast / banner — footer pill only; no reconnect. | `components/ConnectivityToast.tsx` | Toast w/ reconnect; test asserts toast + reconnect action. |
+| T162 | NOTIF-014 | 🔨 Implement | In-app sound for open chat — no in-chat sound. | `hooks/useMessageSentNotifier.ts` | In-chat sound + volume; test asserts sound config exists. |
+| T163 | NOTIF-015 | 🧩 Complete | Notification-click navigation — focus-drain queue; no msg target. | `system-integration/notifications.ts` | Click targets account+chat+msg; test asserts navigation. |
+| T164 | NOTIF-016 | 🔨 Implement | Notification health diagnostics — none. | `Settings/Notifications.tsx` | Diagnostics panel; test asserts diagnostics surface. |
+
+## SEARCH — Search
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T165 | SEARCH-001 | 🧩 Complete | Global search — chats + messages; no contacts section. | `chat/ChatList.tsx`; `SearchInput/SearchInputButton.tsx` | Contacts section in results; test asserts all 3 sections. |
+| T166 | SEARCH-001.1 | 🔨 Implement | Search-term highlighting — results render plain text. | `ChatListItem.tsx`; `ChatListHelpers.tsx` | `<mark>` highlighting; test asserts highlighted matches. |
+| T167 | SEARCH-003 | 🧩 Complete | Contact / member search — works; matches not highlighted. | `dialogs/AddMember/AddMemberInnerDialog.tsx` | Highlight matches; test asserts highlight in picker search. |
+| T168 | SEARCH-004 | 🔨 Implement | Gallery file search — Files tab has no search field. | `components/Gallery.tsx` | Filename search on Files tab; test filters by name. |
+| T169 | SEARCH-006 | 🔨 Implement | Help-page search — no bundled help. | `target-electron/src/windows/help.ts` | Bundled help + in-page search; test searches help. |
+| T170 | SEARCH-007 | 🧩 Complete | Empty / no-result states — missing for global msg-search. | `chat/ChatList.tsx`; `Gallery.tsx` | Empty-state for global search; test asserts no-result UI. |
+
+## BACKUP — Backup & Multi-Device
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T171 | BACKUP-003.4 | 🧪 Test | Transfer troubleshooting guidance — shipped (3-step list). | `SetupMultiDevice/SendBackupDialog.tsx` | Test: guidance steps shown in the transfer dialog. |
+| T172 | BACKUP-004 | 🧩 Complete | Multi-device message sync — works via `bcc_self`; no UI toggle. | `Settings/Advanced.tsx (bcc_self)` | BCC-self toggle UI; test toggles it (see SETTINGS-014). |
+| T173 | BACKUP-005 | 🔨 Implement | "Backup too new" guard — import shows generic error only. | `useProcessQr.ts`; `SetupMultiDevice/ReceiveBackupDialog.tsx` | Explicit guard; test asserts the too-new message. |
+
+## SETTINGS — Settings & Appearance
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T174 | SETTINGS-004 | 🔨 Implement | Custom themes — no theme-file loading. | `Settings/Appearance.tsx`; `target-electron/src/themes.ts` | Custom-theme loading; test loads a custom theme. |
+| T175 | SETTINGS-005 | 🔨 Implement | Chat background / wallpaper — no wallpaper feature. | `Settings/Appearance.tsx` | Wallpaper presets + custom; test sets a wallpaper. |
+| T176 | SETTINGS-006 | 🔨 Implement | System-UI font option — none. | `Settings/Appearance.tsx` | "Use system font" toggle; test toggles it. |
+| T177 | SETTINGS-007 | 🧩 Complete | UI zoom — 4-step text-size scale, not UI zoom. | `hooks/useZoomKeyboardShortcuts.ts` | UI zoom in/out/reset; test asserts zoom changes. |
+| T178 | SETTINGS-008 | 🔨 Implement | Language selection — `prefs.language` exists; no picker. | `Settings/Appearance.tsx`; `contexts/I18nContext.tsx` | In-app language picker; test changes language. |
+| T179 | SETTINGS-010 | 🧩 Complete | Download-on-demand limit — free-form bytes, not named picker. | `Settings/DownloadOnDemand.tsx` | Named-size picker; test selects a named limit. |
+| T180 | SETTINGS-014 | 🔨 Implement | Multi-device ("BCC self") toggle — no toggle in settings. | `Settings/Advanced.tsx` | BCC-self toggle + disable-warning; test toggles it. |
+| T181 | SETTINGS-015 | 🔨 Implement | "Show classic emails" mode — no setting. | `Settings/ShowClassicEmail.tsx` | Off/accepted/all picker; test changes the mode. |
+| T182 | SETTINGS-016 | 🔨 Implement | Enter-key-sends toggle — no toggle (see COMPOSE-002.1). | `Settings/ChatsAndMedia.tsx` | Enter-sends toggle; test asserts setting persists. |
+| T183 | SETTINGS-017 | 🔨 Implement | HTML-email remote-content settings — none. | `Settings/Advanced.tsx` | Ask/always-load setting; test changes remote-content mode. |
+| T184 | SETTINGS-018 | 🔨 Implement | Tray-icon toggle — no tray. | `Settings/Advanced.tsx` | Tray-icon toggle (pairs with INTEGRATION-011); test toggles it. |
+| T185 | SETTINGS-019 | 🔨 Implement | Autostart / launch-on-login — no autostart. | `Settings/Advanced.tsx` | Autostart toggle (pairs with INTEGRATION-013); test toggles it. |
+| T186 | SETTINGS-021 | 🔨 Implement | Donate link — none. | `components/Settings/Settings.tsx` | Donate link; test asserts the link present. |
+| T187 | SETTINGS-022 | 🔨 Implement | Window-bounds persistence — fixed window size. | `target-electron/src/windows/main.ts` | Save/restore window bounds; test asserts persistence. |
+
+## INTEGRATION — OS Integrations
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T188 | INTEGRATION-001 | 🔨 Implement | Receive shared content from OS — no argv file-open handling. | `target-electron/src/index.ts`; `system-integration/index.ts` | Open files/`.xdc` via argv; test opens a file into a chat. |
+| T189 | INTEGRATION-002 | 🧩 Complete | URI-scheme handling — fewer schemes than reference. | `target-electron/src/index.ts`; `hooks/useProcessQr.ts` | Full scheme set; test handles each supported scheme. |
+| T190 | INTEGRATION-003 | 🧩 Complete | Universal / deep links — custom schemes only; no https applink. | `target-electron/src/index.ts` | https applink handling; test opens an `i.delta.chat` link. |
+| T191 | INTEGRATION-004 | 🧪 Test | mailto handling — shipped (`deepLink.svelte.ts`). | `hooks/useOpenMailtoLink.ts`; `dialogs/MailtoDialog/` | Test: a mailto link opens compose / starts a chat. |
+| T192 | INTEGRATION-005 | 🧩 Complete | External-link safety — allowlist; no copy-confirm/punycode warn. | `hooks/useOpenLinkSafely.ts` | Copy-confirm + punycode warn; test asserts both. |
+| T193 | INTEGRATION-006 | 🔨 Implement | Single-instance / instance reuse — no single-instance plugin. | `target-electron/src/index.ts` | Single-instance; test second launch forwards to first. |
+| T194 | INTEGRATION-007 | 🧩 Complete | Notification-click handling — best-effort focus-drain, no OS callback. | `system-integration/notifications.ts` | Real OS callback; test asserts click routes correctly. |
+| T195 | INTEGRATION-010 | 🔨 Implement | Native menu bar — `main.rs` builds no menu. | `target-electron/src/menu.ts` | App/File/Edit/View/Window/Help menus; test asserts menu. |
+| T196 | INTEGRATION-011 | 🔨 Implement | System tray — no `TrayIcon`. | `target-electron/src/tray.ts` | Tray icon + menu + unread indicator; test asserts tray. |
+| T197 | INTEGRATION-012 | 🔨 Implement | Minimize to tray — no tray. | `target-electron/src/tray.ts`; `windows/main.ts` | Minimize-to-tray; test asserts window hides to tray. |
+| T198 | INTEGRATION-013 | 🔨 Implement | Autostart / launch-on-login — no autostart plugin. | `target-electron/src/index.ts` | Autostart plugin; test asserts autostart registration. |
+| T199 | INTEGRATION-014 | 🔨 Implement | Multi-window — single `main` window; overlays only. | `target-electron/src/windows/` | Separate windows (help/HTML email); test opens a 2nd window. |
+| T200 | INTEGRATION-015 | 🔨 Implement | Content protection / screenshot block — none. | `target-electron/src/content-protection.ts` | Screenshot/recording block; test asserts the toggle (waive runtime assertion if infeasible). |
+| T201 | INTEGRATION-016 | 🧩 Complete | Media-access permissions — webview prompt; no management UI. | `target-electron/src/index.ts` | Permission management UI; test asserts mic/camera surface. |
+| T202 | INTEGRATION-017 | 🧩 Complete | Cross-platform desktop targets — single Tauri build + headless. | `target-electron/`, `target-tauri/`, `target-browser/` | Confirm/document target matrix; test asserts headless mode. |
+| T203 | INTEGRATION-018 | 🧪 Test | macOS frameless title-bar — shipped (`titleBarStyle: Overlay`). | `target-electron/src/windows/main.ts` | Test: drag regions work on the frameless window (waive if infeasible). |
+| T204 | INTEGRATION-019 | 🔨 Implement | Always-on-top window — no option. | `target-electron/src/windows/main.ts` | Always-on-top toggle; test asserts the option. |
+
+## L10N — Localization & Accessibility
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T205 | L10N-001 | 🧪 Test | Multi-language localization — shipped (22 locale files). | `contexts/I18nContext.tsx`; `_locales/` | Test: switching language re-renders UI strings. |
+| T206 | L10N-002 | 🔨 Implement | RTL layout support — no `dir` / RTL handling. | `contexts/I18nContext.tsx`; `composer/ComposerMessageInput.tsx` | RTL layout; test asserts `dir=rtl` under an RTL locale. |
+| T207 | L10N-003 | 🧩 Complete | Core stock-string localization — no `set_stock_translation`. | `stockStrings.ts` | Feed app strings to core; test asserts a localized core string. |
+| T208 | L10N-004 | 🧩 Complete | Dynamic font scaling — 4-step text-scale picker. | `Settings/Appearance.tsx` | Confirm/extend scaling; test asserts text scales. |
+| T209 | L10N-005 | 🧪 Test | Screen-reader / accessibility — shipped (broad ARIA). | `contexts/RovingTabindex.tsx` | Test: key surfaces expose ARIA roles / roving tabindex. |
+| T210 | L10N-006 | 🔨 Implement | Accessibility-aware behaviors — no in-chat sound (see NOTIF-014). | `hooks/useMessageSentNotifier.ts` | A11y-aware behavior; test asserts the behavior. |
+| T211 | L10N-007 | 🧩 Complete | Keyboard-layout / IME-aware shortcuts — browser-default `e.key`. | `keybindings.ts`; `contexts/KeybindingsContext.tsx` | Non-Latin layout handling; test asserts shortcut under a layout. |
+| T212 | L10N-008 | 🔨 Implement | Localized bundled help — no bundled help. | `target-electron/src/windows/help.ts` | Per-language help w/ fallback; test opens localized help. |
+
+## DEV — Developer, Experimental & Debug
+
+| # | ID | Type | Spec & gap | Reference anchor | Definition of done |
+|---|----|------|------------|------------------|--------------------|
+| T213 | DEV-002 | 🧩 Complete | Log file / folder access — in-app copy only. | `dialogs/Log/index.tsx`; `target-electron/src/index.ts` | Open log file/folder; test asserts the action. |
+| T214 | DEV-003 | 🔨 Implement | Experimental-features panel — no experimental section. | `Settings/ExperimentalFeatures.tsx` | Experimental section; test asserts it groups toggles. |
+| T215 | DEV-005 | 🔨 Implement | Storage-usage report — none. | `components/dialogs/Log/index.tsx` | Storage-usage report; test asserts the report renders. |
+| T216 | DEV-006 | 🧩 Complete | On-demand location streaming — renders received; no own-share. | `stores/locations.ts`; `Settings/ExperimentalFeatures.tsx` | Own-location share; test starts/stops streaming. |
+| T217 | DEV-007 | 🔨 Implement | Content protection toggle — none (see INTEGRATION-015). | `target-electron/src/content-protection.ts` | Experimental toggle; test asserts it. |
+| T218 | DEV-010 | 🔨 Implement | Dev mode — no `--devmode` equivalent. | `debug-tools.ts`; `target-electron/src/application-config.ts` | Dev-mode flag; test asserts dev-mode behavior gated. |
+| T219 | DEV-011 | 🔨 Implement | Experimental JS/RPC console — no `window.exp`. | `experimental.ts`; `debug-tools.ts` | RPC console; test asserts console availability in devmode. |
+| T220 | DEV-012 | 🔨 Implement | JSON-RPC call counter / profiling — none. | `backend-com.ts` | Call counter/profiling; test asserts counter increments. |
+| T221 | DEV-013 | 🧩 Complete | CLI flags — only `RUST_LOG`; no theme/devmode/watch flags. | `target-electron/src/index.ts` | Add flags; test asserts a flag takes effect. |
+| T222 | DEV-014 | 🔨 Implement | Bundled offline help — no bundled help. | `target-electron/src/windows/help.ts` | Bundled help (pairs with SEARCH-006/L10N-008); test opens it. |
+| T223 | DEV-016 | 🧩 Complete | Keyboard-shortcut system — only 4 shortcuts (`shortcuts.ts`). | `keybindings.ts`; `hooks/useKeyBindingAction.ts` | Full shortcut engine; test asserts the shortcut set. |
+| T224 | DEV-016.1 | 🔨 Implement | Keyboard-shortcut cheat sheet — no help dialog. | `dialogs/KeybindingCheatSheet.tsx`; `ShortcutMenu/` | Cheat-sheet dialog (Ctrl/Cmd+/); test opens it. |
+
+---
+
+## Summary
+
+| Type | Count |
+|------|------:|
+| 🔨 Implement (qxp ❌) | 107 |
+| 🧩 Complete (qxp 🚧) | 75 |
+| 🧪 Test-only (qxp ✅, untested) | 42 |
+| **Total tasks** | **224** |
+
+Not listed (already at end state): **113** features that are ✅ implemented
+*and* covered by an existing test in `../desktop/tests/specs/`.
+
+Excluded as out of scope: WEBXDC (19) + CALL (14) domains, plus 6 webxdc/
+call-dependent `❌` rows (`MSG-013`, `MSG-014`, `COMPOSE-004.4`, `NOTIF-007`,
+`SEARCH-005`, `DEV-008`), plus all `➖` not-applicable rows.
+
+## Maintenance
+
+- After a task lands, update `qxp-desktop-status.md` (the `qxp` cell + Note)
+  and tick the task here.
+- The 🧪/🧩/🔨 split is a point-in-time snapshot of qxp v0.17.2. If the code
+  moves ahead independently, re-derive from a fresh scan before resuming.
+- Test→feature mapping was inferred from test filenames; if a 🧪 task finds
+  the feature is in fact already tested, close it as a no-op and note it.
