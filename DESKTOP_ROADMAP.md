@@ -55,15 +55,15 @@ rows are excluded throughout.
 
 | # | ID | Type | Spec & gap | Reference anchor | Definition of done |
 |---|----|------|------------|------------------|--------------------|
-| T001 | ACCT-002.1 | 🧪 Test | Per-account unread badge — shipped (`NavTabs.svelte`). | `AccountListSidebar/AccountItem.tsx → badgeContent` | Test: account tile shows fresh-message count; updates on new msg. |
-| T002 | ACCT-002.2 | 🔨 Implement | Per-account muted indicator — no mute glyph on account tiles. | `AccountItem.tsx → accountMutedIcon` | Mute glyph on muted account; test asserts it appears/clears. |
+| ✅ T001 | ACCT-002.1 | 🧪 Test | Per-account unread badge — shipped (`NavTabs.svelte`). | `AccountListSidebar/AccountItem.tsx → badgeContent` | Done — covered by `tests/specs/08-multi-account/inactive-profile-badge.spec.ts` (asserts badge appears + count on inactive tile after `IncomingMsg`, no switch). |
+| ✅ T002 | ACCT-002.2 | 🔨 Implement | Per-account muted indicator — no mute glyph on account tiles. | `AccountItem.tsx → accountMutedIcon` | Done — `NavTabs.svelte` overlays `bell-off` glyph when `prefs.mutedAccounts[id]`. Bundled with T009. Test `tests/specs/08-multi-account/account-mute.spec.ts`. |
 | T003 | ACCT-002.3 | 🔨 Implement | Per-account connectivity state — indicator is global only. | `AccountHoverInfo.tsx → Connectivity` | Per-account connectivity shown; test asserts state per account. |
 | T004 | ACCT-002.5 | 🧩 Complete | Account hover info — native `title=` only; no rich hover card. | `AccountHoverInfo.tsx` | Rich hover card; test asserts card content on hover. |
 | T005 | ACCT-002.6 | 🔨 Implement | Manual account reordering — fixed order, no reorder. | `hooks/useAccountDragAndDrop.ts` | Drag-reorder accounts; test asserts new order persists. |
 | T006 | ACCT-004.1 | 🧩 Complete | Switch account mid share/forward — forward picker is active-account only. | `dialogs/SelectAccountDialog.tsx` | Cross-account forward picker; test forwards to other account. |
 | T007 | ACCT-006 | 🧪 Test | Restore last-used account on startup — shipped. | `ScreenController.tsx` | Test: relaunch reopens the previously selected account. |
 | T008 | ACCT-007 | 🧩 Complete | Private profile tag — `privateTag` in state, no view/edit UI. | `AccountListSidebar/EditPrivateTagDialog.tsx` | Tag edit UI; test sets/reads a private tag. |
-| T009 | ACCT-008 | 🔨 Implement | Per-account mute — no account-level mute action. | `AccountItem.tsx`; `stores/accountNotifications.ts` | Account mute action; test mutes account, asserts state. |
+| ✅ T009 | ACCT-008 | 🔨 Implement | Per-account mute — no account-level mute action. | `AccountItem.tsx`; `stores/accountNotifications.ts` | Done — pref `mutedAccounts` in `prefs.svelte.ts` (qxp-local; no dc-core surface). Toggle via NavTabs right-click → Mute / Unmute. `notifications.ts` suppresses banners for muted accounts. Bundled with T002. Test `tests/specs/08-multi-account/account-mute.spec.ts`. |
 | T010 | ACCT-009 | 🔨 Implement | Mark all account chats as read — no mark-all action. | `AccountItem.tsx` | Mark-all action; test asserts all unread counters clear. |
 | T011 | ACCT-010.2 | 🧩 Complete | Avatar set/crop/remove — set/remove work, no crop step. | `EditProfileDialog/ProfileImageSelector.tsx`; `ImageCropper/index.tsx` | Crop step; test crops then saves an avatar. |
 
@@ -395,9 +395,32 @@ call-dependent `❌` rows (`MSG-013`, `MSG-014`, `COMPOSE-004.4`, `NOTIF-007`,
 
 ## Maintenance
 
-- After a task lands, update `qxp-desktop-status.md` (the `qxp` cell + Note)
-  and tick the task here.
+After every task lands, **both** files must be updated in the same change:
+
+1. **This file (`DESKTOP_ROADMAP.md`)**:
+   - Prefix the `#` cell with `✅` (e.g. `T003` → `✅ T003`).
+   - Rewrite the *Definition of done* cell to start with `Done — …` and
+     point at the concrete artifacts (state-module path, key component
+     paths, and the e2e spec under `tests/specs/`). If the task was
+     bundled with another (e.g. T002 + T009), say so explicitly so the
+     bundle is auditable from either row.
+
+2. **`qxp-desktop-status.md`** (the per-feature scan):
+   - Flip the `qxp` column to `✅` (or `🚧` if the change closed only part
+     of the gap).
+   - Append the test path to the `Note` cell — exact form
+     `tests/specs/<phase>/<file>.spec.ts` — so future scans can resolve
+     "shipped + tested" without re-grepping.
+   - If the task moved a tally (e.g. `❌` → `✅`), re-run the Summary
+     section's percentages on the next bulk update — not required per
+     task, but flag it so it doesn't drift indefinitely.
+
+Other notes:
+
 - The 🧪/🧩/🔨 split is a point-in-time snapshot of qxp v0.17.2. If the code
   moves ahead independently, re-derive from a fresh scan before resuming.
 - Test→feature mapping was inferred from test filenames; if a 🧪 task finds
-  the feature is in fact already tested, close it as a no-op and note it.
+  the feature is in fact already tested, close it as a no-op and note it
+  (still tick + update status row — the deliverable is the cross-reference).
+- Doc-only closes (no behavior shipped) skip the version bump per AGENTS.md
+  "Versioning". Feature/bugfix tasks always bump (minor/patch).

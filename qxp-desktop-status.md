@@ -102,8 +102,8 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 |----|---------|----|----|------|
 | ACCT-001 | Multi-account support | ✅ | ✅ | `lib/state/accounts.svelte.ts` |
 | ACCT-002 | Account list / switcher | ✅ | ✅ | avatar rail — `shell/NavTabs.svelte` |
-| ACCT-002.1 | Per-account unread badge | ✅ | ✅ | `NavTabs.svelte` badge ← `profiles.svelte.ts` |
-| ACCT-002.2 | Per-account muted indicator | ✅ | ❌ | no mute glyph on account tiles |
+| ACCT-002.1 | Per-account unread badge | ✅ | ✅ | `NavTabs.svelte` badge ← `profiles.svelte.ts`; test `08-multi-account/inactive-profile-badge.spec.ts` |
+| ACCT-002.2 | Per-account muted indicator | ✅ | ✅ | `NavTabs.svelte` mute glyph ← `prefs.mutedAccounts`; test `08-multi-account/account-mute.spec.ts` |
 | ACCT-002.3 | Per-account connectivity state | ✅ | ❌ | `ConnectionIndicator` is global, not per-account |
 | ACCT-002.4 | Background-sync-disabled indicator | ✅ | ➖ | qxp has no selective background-sync (see CONNECT-009) |
 | ACCT-002.5 | Account hover info tooltip | ✅ | 🚧 | native `title=` tooltip only; no rich hover card |
@@ -116,7 +116,7 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 | ACCT-005.1 | Device-owner auth gate on delete | ❌ | ➖ | DT=❌; plain confirm dialog |
 | ACCT-006 | Restore last-used account on startup | ✅ | ✅ | `accounts.svelte.ts` `refreshAccounts` |
 | ACCT-007 | Private profile tag/label | ✅ | 🚧 | `privateTag` plumbed in state but no UI to view/edit |
-| ACCT-008 | Per-account mute | ✅ | ❌ | no account-level mute action |
+| ACCT-008 | Per-account mute | ✅ | ✅ | qxp-local pref `mutedAccounts` (no dc-core surface); NavTabs right-click → Mute / Unmute; `notifications.ts` suppresses banners; test `08-multi-account/account-mute.spec.ts` |
 | ACCT-009 | Mark all account chats as read | ✅ | ❌ | no mark-all action |
 | ACCT-010 | Edit own profile | ✅ | ✅ | `settings/Profile.svelte` |
 | ACCT-010.1 | Display name | ✅ | ✅ | `Profile.svelte`; required in onboarding |
