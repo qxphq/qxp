@@ -5,9 +5,10 @@ extracted from the official Delta Chat clients.
 
 - **Subject:** qxp-desktop — Tauri 2 app, Svelte 5 frontend (`qxp/frontend/`), Rust daemon
   (`qxp/server/`) bridging `deltachat-jsonrpc`. Version **0.17.2**.
-- **Baseline:** `SPEC.md` — 414 feature IDs; this doc tracks **381** (WEBXDC + CALL excluded,
-  out of qxp-desktop scope). The `DT` column there (reference = official `deltachat-desktop`)
-  is the target qxp-desktop is measured against.
+- **Baseline:** `SPEC.md` — 414 feature IDs; this doc tracks **381** SPEC IDs (WEBXDC + CALL
+  excluded, out of qxp-desktop scope) **plus 1 qxp-only extension row** (`COMPOSE-018` — GIF
+  picker) for a total of **382 rows**. The `DT` column there (reference = official
+  `deltachat-desktop`) is the target qxp-desktop is measured against.
 - **Generated:** 2026-05-18, from an automated source scan of `qxp/frontend`, `qxp/server`,
   `qxp/src-tauri`.
 - qxp-desktop is **pre-1.0** — most gaps are "not built yet", not deliberate omissions.
@@ -36,15 +37,15 @@ definitions. This doc tracks the remaining **381 of the spec's 414** IDs.
 
 ## Summary
 
-| | Count | % of 381 |
+| | Count | % of 382 |
 |---|------:|---------:|
-| ✅ Implemented | 155 | 41% |
+| ✅ Implemented | 156 | 41% |
 | 🚧 Partial | 78 | 20% |
 | ❌ Missing | 113 | 30% |
 | ➖ Not applicable | 35 | 9% |
 
-Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
-**155 done (45%)**, **233 done-or-partial (67%)**, **113 not started (33%)**.
+Excluding the 35 N/A rows, **347 features apply** to qxp-desktop:
+**156 done (45%)**, **234 done-or-partial (67%)**, **113 not started (33%)**.
 
 ### Coverage by domain
 
@@ -56,7 +57,7 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 | CHATLIST — Chat List | 14 | 3 | 4 | 1 | 67% |
 | CHAT — Chat View & Actions | 17 | 5 | 11 | 2 | 52% |
 | MSG — Message Types & Content | 18 | 5 | 10 | 1 | 55% |
-| COMPOSE — Composer | 13 | 4 | 5 | 1 | 59% |
+| COMPOSE — Composer | 14 | 4 | 5 | 1 | 61% |
 | GROUP — Groups & Channels | 9 | 4 | 5 | 1 | 50% |
 | CONTACT — Contacts | 8 | 6 | 6 | 0 | 40% |
 | ENCRYPT — Security & Encryption | 2 | 4 | 3 | 3 | 22% |
@@ -93,6 +94,9 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 
 - `CHAT-018` — per-message multi-select with batch forward/copy/delete bar (`DT ❌`).
 - `CONNECT-005.4` — share proxy as a QR code, not just a copyable URL (`DT ⚠️`).
+- `COMPOSE-018` — built-in Giphy GIF picker with per-account recents, inline auto-render of bare
+  giphy URLs in received messages, and label-swap of giphy URLs in chat-list / quote / notification
+  surfaces (`DT ❌` — reference renders the `Gif` viewtype but ships no picker).
 
 ---
 
@@ -104,23 +108,23 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 | ACCT-002 | Account list / switcher | ✅ | ✅ | avatar rail — `shell/NavTabs.svelte` |
 | ACCT-002.1 | Per-account unread badge | ✅ | ✅ | `NavTabs.svelte` badge ← `profiles.svelte.ts`; test `08-multi-account/inactive-profile-badge.spec.ts` |
 | ACCT-002.2 | Per-account muted indicator | ✅ | ✅ | `NavTabs.svelte` mute glyph ← `prefs.mutedAccounts`; test `08-multi-account/account-mute.spec.ts` |
-| ACCT-002.3 | Per-account connectivity state | ✅ | ❌ | `ConnectionIndicator` is global, not per-account |
+| ACCT-002.3 | Per-account connectivity state | ✅ | ✅ | `NavTabs.svelte` footer `globe` icon (above proxy) ← `profiles.connectivity` for selected account (green/yellow/red) (sourced from `get_connectivity`, patched on `ConnectivityChanged`); single-icon design diverges from reference's per-tile dots — same info, calmer rail; global `ConnectionIndicator` still tracks RPC socket separately (see CONNECT-001); test `08-multi-account/account-connectivity.spec.ts` |
 | ACCT-002.4 | Background-sync-disabled indicator | ✅ | ➖ | qxp has no selective background-sync (see CONNECT-009) |
-| ACCT-002.5 | Account hover info tooltip | ✅ | 🚧 | native `title=` tooltip only; no rich hover card |
-| ACCT-002.6 | Manual account reordering | ✅ | ❌ | fixed order; no reorder action |
+| ACCT-002.5 | Account hover info tooltip | ✅ | ✅ | `NavTabs.svelte` custom hover card (300 ms delay) ← `profiles.list` — shows display name, addr, private tag, connectivity label; test `08-multi-account/account-tag-and-tooltip.spec.ts` |
+| ACCT-002.6 | Manual account reordering | ✅ | ✅ | HTML5 drag-and-drop on `NavTabs` tiles ← `prefs.accountOrder` (local pref); order applied in `profiles.svelte.ts → refreshProfiles` via `applyAccountOrder`; test `08-multi-account/account-reorder.spec.ts` |
 | ACCT-002.7 | Encrypted-database warning | ❌ | ➖ | DT=❌ |
 | ACCT-003 | Add account | ✅ | ✅ | `App.svelte` `addAccount()` → onboarding |
 | ACCT-004 | Switch active account | ✅ | ✅ | `App.svelte` `selectAccount()` |
 | ACCT-004.1 | Switch account mid share/forward | ✅ | 🚧 | forward picker scoped to active account only |
 | ACCT-005 | Delete account | ✅ | ✅ | `NavTabs` Remove / `Settings` logout → `remove_account` |
 | ACCT-005.1 | Device-owner auth gate on delete | ❌ | ➖ | DT=❌; plain confirm dialog |
-| ACCT-006 | Restore last-used account on startup | ✅ | ✅ | `accounts.svelte.ts` `refreshAccounts` |
-| ACCT-007 | Private profile tag/label | ✅ | 🚧 | `privateTag` plumbed in state but no UI to view/edit |
+| ACCT-006 | Restore last-used account on startup | ✅ | ✅ | `accounts.svelte.ts` `refreshAccounts`; test `08-multi-account/restore-last-account.spec.ts` |
+| ACCT-007 | Private profile tag/label | ✅ | ✅ | edited inline in Settings → Profile (`settings/Profile.svelte`) → `set_config(.., 'private_tag', ..)`; read via NavTabs hover card (see ACCT-002.5); test `08-multi-account/account-tag-and-tooltip.spec.ts` |
 | ACCT-008 | Per-account mute | ✅ | ✅ | qxp-local pref `mutedAccounts` (no dc-core surface); NavTabs right-click → Mute / Unmute; `notifications.ts` suppresses banners; test `08-multi-account/account-mute.spec.ts` |
-| ACCT-009 | Mark all account chats as read | ✅ | ❌ | no mark-all action |
+| ACCT-009 | Mark all account chats as read | ✅ | ✅ | NavTabs right-click → "Mark all as read" → `marknoticed_all_chats(id)`; test `08-multi-account/mark-all-read.spec.ts` |
 | ACCT-010 | Edit own profile | ✅ | ✅ | `settings/Profile.svelte` |
 | ACCT-010.1 | Display name | ✅ | ✅ | `Profile.svelte`; required in onboarding |
-| ACCT-010.2 | Avatar set / crop / remove | ✅ | 🚧 | set/remove work; no crop step |
+| ACCT-010.2 | Avatar set / crop / remove | ✅ | ✅ | crop via `lib/ImageCropperDialog.svelte` (canvas pan + wheel zoom, 192×192 PNG output); wired in `settings/Profile.svelte` + `info/ChatInfo.svelte`; test `09-settings/avatar-cropper.spec.ts` |
 | ACCT-010.3 | Status / signature text | ✅ | ✅ | `Profile.svelte` `selfstatus` field |
 | ACCT-011 | No-account / unconfigured state | ✅ | ✅ | `App.svelte` renders `Onboarding` |
 
@@ -130,47 +134,47 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 |----|---------|----|----|------|
 | ONB-001 | First-run welcome screen | ✅ | ✅ | `onboarding/Welcome.svelte` |
 | ONB-002 | Instant onboarding (chatmail) | ✅ | ✅ | `onboarding/Instant.svelte`; default relay `qxp.chat` |
-| ONB-002.1 | Set name + avatar during signup | ✅ | 🚧 | name only; avatar set later in Profile |
-| ONB-002.2 | Choose alternative chatmail server | ✅ | 🚧 | opens relay list in browser; no in-app pick |
-| ONB-002.3 | Custom chatmail server via QR | ✅ | ❌ | `createInstantAccount` accepts `qr` arg no UI supplies |
+| ONB-002.1 | Set name + avatar during signup | ✅ | ✅ | `onboarding/Instant.svelte` avatar picker → `ImageCropperDialog` → uploaded path threaded into `createInstantAccount(name, undefined, avatarPath)` → `set_config(.., 'selfavatar', ..)`; test `01-onboarding/instant-with-avatar.spec.ts` |
+| ONB-002.2 | Choose alternative chatmail server | ✅ | ✅ | Sign Up → "Use Other Server" menu (browser link to chatmail.at list + manual login). Matches reference `UseOtherServerDialog.tsx` scope; the missing "scan invitation code" entry is tracked under ONB-016. |
+| ONB-002.3 | Custom chatmail server via QR | ✅ | ✅ | scan from Welcome / Instant alt menu → `SignupScan.svelte` → `dcaccount:` routes back to Instant with `prefilledQr` → `createInstantAccount(name, qr, avatar)`; shared `lib/QrScanArea.svelte`; test `01-onboarding/signup-scan.spec.ts` |
 | ONB-002.4 | User agreement / privacy hint | ✅ | ✅ | `Instant.svelte` privacy-policy link |
 | ONB-003 | Email + password login | ✅ | ✅ | `onboarding/ManualLogin.svelte` |
-| ONB-004 | Provider database / hints | ✅ | ❌ | no provider auto-detect / before-login hint |
+| ONB-004 | Provider database / hints | ✅ | ✅ | `ManualLogin.svelte` debounced `get_provider_info(0, addr)` → renders `before_login_hint` + overview link, red for status=3; test `01-onboarding/provider-hint.spec.ts` (aol.com fixture) |
 | ONB-005 | Advanced server configuration | ✅ | ✅ | `ManualLogin.svelte` Advanced disclosure |
 | ONB-005.1 | IMAP settings | ✅ | ✅ | `ManualLogin.svelte` |
-| ONB-005.2 | SMTP settings | ✅ | 🚧 | no separate SMTP password/login (reuses main pw) |
+| ONB-005.2 | SMTP settings | ✅ | ✅ | `ManualLogin.svelte` Advanced → SMTP fieldset has distinct `send_user` + `send_pw` inputs (blank = fall back to main email/pw); test `01-onboarding/manual-smtp-creds.spec.ts` |
 | ONB-005.3 | Certificate-check mode | ✅ | ✅ | `ManualLogin.svelte` Select |
 | ONB-005.4 | Security mode | ✅ | ✅ | `ManualLogin.svelte` Select |
-| ONB-006 | QR account creation (DCACCOUNT) | ✅ | ❌ | no DCACCOUNT entry in onboarding |
-| ONB-007 | QR login (DCLOGIN) | ✅ | ❌ | login is email+password only |
-| ONB-008 | QR invite → onboarding + secure-join | ✅ | ❌ | no invite-scan entry in onboarding |
+| ONB-006 | QR account creation (DCACCOUNT) | ✅ | ✅ | covered by ONB-002.3 — `SignupScan.svelte` dispatches `dcaccount:` → Instant w/ prefilled QR → `createInstantAccount(.., qr, ..)`; test `01-onboarding/signup-scan.spec.ts` |
+| ONB-007 | QR login (DCLOGIN) | ✅ | ✅ | `loginFromQr(qr)` in `state/onboarding.svelte.ts` → `set_config_from_qr` + `configure`; dispatch from `SignupScan.svelte`; test `01-onboarding/signup-scan.spec.ts` |
+| ONB-008 | QR invite → onboarding + secure-join | ✅ | ✅ | `signupAndSecureJoin(name, qr, avatar)` chains `createInstantAccount` + `secure_join`; `SignupScan.svelte` detects `openpgp4fpr:` invite params + https `i.delta.chat` invites → routes to Instant w/ `prefilledInvite`; "Sign Up & Join" CTA; test `01-onboarding/signup-scan.spec.ts` |
 | ONB-009 | Backup import from file | ✅ | ✅ | `onboarding/BackupImport.svelte` |
 | ONB-010 | Add as second device | ✅ | ✅ | `onboarding/BackupReceive.svelte` |
-| ONB-011 | "Backup too new" guard | ✅ | ✅ | `onboarding.svelte.ts` `receiveBackup` checks `backupTooNew` |
-| ONB-012 | Configure-progress UI | ✅ | ✅ | `onboarding/ProgressOverlay.svelte` |
+| ONB-011 | "Backup too new" guard | ✅ | ✅ | `onboarding.svelte.ts` `receiveBackup` checks `backupTooNew`; test `01-onboarding/backup-too-new.spec.ts` |
+| ONB-012 | Configure-progress UI | ✅ | ✅ | `onboarding/ProgressOverlay.svelte`; test `01-onboarding/configure-progress.spec.ts` (covers success + failure transitions) |
 | ONB-013 | Transport management | ✅ | ✅ | `settings/Connectivity.svelte` Relays section |
 | ONB-013.1 | Add transport via QR | ✅ | ✅ | "Paste Account Code" → `add_transport_from_qr` |
 | ONB-013.2 | Edit transport credentials | ✅ | ✅ | `TransportForm.svelte` |
 | ONB-013.3 | Set default sending transport | ✅ | ✅ | `Connectivity.svelte` `setDefault()` |
 | ONB-013.4 | Hide transport from contacts | ✅ | ✅ | `set_transport_unpublished` |
-| ONB-014 | Proxy config during onboarding | ✅ | ❌ | proxy UI reachable only post-login |
-| ONB-015 | Cancel onboarding | ✅ | 🚧 | `cancelOnboarding` exists; cleanup deferred to next boot |
-| ONB-016 | Scan invitation code in signup | ✅ | ❌ | no scan-invite entry in Welcome |
+| ONB-014 | Proxy config during onboarding | ✅ | ✅ | `Welcome.svelte` "Connection settings" → `ProxyDialog.svelte` stashes URL in `pendingProxy`; `runOnboardingFlow` applies via `set_config_from_qr` + `proxy_enabled=1` before configure; test `01-onboarding/proxy-during-onboarding.spec.ts` |
+| ONB-015 | Cancel onboarding | ✅ | ✅ | `cancelOnboarding` aborts `configure` via `stop_ongoing_process`; `runOnboardingFlow` catch removes the half-configured account inline (the boot-time `purgeUnconfigured` is just a safety net for hard quits); test `01-onboarding/cancel-onboarding.spec.ts` |
+| ONB-016 | Scan invitation code in signup | ✅ | ✅ | "Scan Invitation Code" entry in Welcome + Instant alt menus → `SignupScan.svelte` (uses shared `lib/QrScanArea.svelte`); dispatch handles `dcaccount:` (T014); `dclogin:` + non-signup kinds surface guard message; test `01-onboarding/signup-scan.spec.ts` |
 
 ## CONNECT — Connectivity & Networking
 
 | ID | Feature | DT | qxp | Note |
 |----|---------|----|----|------|
-| CONNECT-001 | Connectivity status indicator | ✅ | 🚧 | indicator reflects RPC socket, not core IMAP connectivity |
-| CONNECT-002 | Connectivity detail report | ✅ | 🚧 | qxp-specific structured report, not core HTML; equivalent |
-| CONNECT-003 | Network-change handling | ✅ | ❌ | no `online`/`offline` / `maybe_network` |
-| CONNECT-004 | Reconnect on resume from sleep | ✅ | ❌ | no resume/foreground network check |
+| CONNECT-001 | Connectivity status indicator | ✅ | ✅ | `NavTabs.svelte` radio-tower icon coloured by selected account's `get_connectivity` (covered by ACCT-002.3 / T003); RPC-socket pill kept as separate `ConnectionIndicator.svelte`; test `08-multi-account/account-connectivity.spec.ts` |
+| CONNECT-002 | Connectivity detail report | ✅ | ✅ | `settings/Connectivity.svelte` consumes `get_connectivity_report` and renders per-relay rows; test `09-settings/connectivity-report.spec.ts` |
+| CONNECT-003 | Network-change handling | ✅ | ✅ | `App.svelte` `online`/`offline` window listeners call `maybe_network` (140 ms debounce); test via `08-multi-account/account-connectivity.spec.ts` |
+| CONNECT-004 | Reconnect on resume from sleep | ✅ | ✅ | `App.svelte` `focus` window listener + native `src-tauri/src/resume_from_sleep.rs` SystemTime-jump probe (emits `qxp:resume-from-sleep` → debounced `maybe_network`); bundled with CONNECT-003 |
 | CONNECT-005 | Proxy configuration | ✅ | ✅ | `settings/Proxy.svelte` |
 | CONNECT-005.1 | Add proxy by URL | ✅ | ✅ | `Proxy.svelte` `submitAdd()` |
-| CONNECT-005.2 | Add proxy via QR scan | ✅ | ❌ | add dialog is text/URL only; no camera |
-| CONNECT-005.3 | Proxy from scanned `proxy:` QR | ✅ | ✅ | `QrDispatcher.svelte` proxy case |
-| CONNECT-005.4 | Share proxy | ⚠️ | ✅ | `settings/ShareProxy.svelte` QR + link — beyond reference |
-| CONNECT-006 | Reconnect / "Try now" action | ✅ | ❌ | no user-facing reconnect button |
+| CONNECT-005.2 | Add proxy via QR scan | ✅ | ✅ | Settings → Proxy add dialog has "Scan QR" toggle → `lib/QrScanArea.svelte` → feeds `submitAdd`; test `09-settings/proxy-scan-add.spec.ts` |
+| CONNECT-005.3 | Proxy from scanned `proxy:` QR | ✅ | ✅ | `QrDispatcher.svelte` proxy case; test `09-settings/proxy-qr-dispatch.spec.ts` |
+| CONNECT-005.4 | Share proxy | ⚠️ | ✅ | `settings/ShareProxy.svelte` QR + link — beyond reference; test `09-settings/share-proxy.spec.ts` |
+| CONNECT-006 | Reconnect / "Try now" action | ✅ | ✅ | `settings/Connectivity.svelte` "Try now" button → `maybe_network`; test `09-settings/connectivity-try-now.spec.ts` |
 | CONNECT-007 | Multiple transports per account | ✅ | ✅ | `Connectivity.svelte` (= ONB-013) |
 | CONNECT-008 | IMAP folder handling | ✅ | ➖ | legacy non-chatmail options; no qxp surface |
 | CONNECT-009 | Background message sync | 🧪 | ➖ | no "sync all accounts" toggle |
@@ -182,7 +186,7 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 |----|---------|----|----|------|
 | CHATLIST-001 | Chat list rendering | ✅ | 🚧 | renders all rows — not virtualized |
 | CHATLIST-002 | Archived chats + archive view | ✅ | ✅ | `ChatListPane.svelte` `openArchive()` |
-| CHATLIST-002.1 | Archive empty-state hint | ✅ | 🚧 | reuses generic empty state |
+| CHATLIST-002.1 | Archive empty-state hint | ✅ | ✅ | `ChatListPane.svelte` branches archive vs inbox; test `02-chatlist/archive-empty-hint.spec.ts` |
 | CHATLIST-003 | Pinned chats | ✅ | ✅ | `ChatRowMenu.svelte` → `set_chat_visibility` |
 | CHATLIST-004 | Muted indicator | ✅ | ✅ | `ChatListRow.svelte` bell-off icon |
 | CHATLIST-005 | Unread badges / counters | ✅ | ✅ | `ChatListRow.svelte` `.unread` |
@@ -256,7 +260,7 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 | MSG-003.4 | Bot-command links | ✅ | ❌ | no `/command` detection |
 | MSG-003.5 | Mention detection | ⚠️ | ➖ | DT=⚠️; qxp has no `@mention` detection |
 | MSG-004 | Image messages | ✅ | ✅ | `chat/cells/ImageCell.svelte` |
-| MSG-005 | GIF messages | ✅ | ✅ | `Gif` viewtype → `ImageCell` |
+| MSG-005 | GIF messages | ✅ | ✅ | `Gif` viewtype → `ImageCell` for attachment-shaped GIFs; bare giphy URLs sent as `Text` are auto-rendered inline by `MessageBubble.svelte` (gif detector `lib/gifs/giphy.ts:isGiphyUrl`) — `cacheGif()` (`lib/gifs/cache.ts`) downloads the asset through `/upload`, the resolved daemon path memoised in-memory + persisted in per-account `gifRecents` (`lib/gifs/recents.svelte.ts`); per-message dedup via `markGifMessageSeen` keeps the recents counter from re-inflating on history re-render; downstream surfaces (chat-list `summaryText2`, quote preview, notification body) route through `gifLabelOr()` so the raw cdn URL never leaks; test `03-messaging/gif.spec.ts` |
 | MSG-006 | Video messages | ✅ | ✅ | `chat/cells/VideoCell.svelte` |
 | MSG-007 | Audio-file messages | ✅ | ✅ | `chat/cells/AudioCell.svelte` |
 | MSG-008 | Voice messages | ✅ | ✅ | `chat/cells/VoiceCell.svelte` (waveform + speed) |
@@ -309,6 +313,7 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 | COMPOSE-015 | Send quick reaction | ✅ | ✅ | `ContextMenu.svelte` quick row + emoji picker |
 | COMPOSE-016 | Read-only chat handling | ✅ | ✅ | `ChatView.svelte` `canSend` |
 | COMPOSE-017 | Location streaming toggle in menu | 🧪 | ❌ | view-only; no own-location share toggle |
+| COMPOSE-018 | GIF picker (Giphy search + recents) | ❌ | ✅ | qxp-only extension (no SPEC.md row — reference DT ships no picker). `chat/GifPicker.svelte` modal opens from composer footer (GIF chip icon, `lib/Icon.svelte` `gif` glyph); empty query → per-account recents grid sorted by use-count then last-used; non-empty → 300 ms-debounced Giphy `search` endpoint (`lib/gifs/giphy.ts`, `VITE_GIPHY_API_KEY` w/ public beta-key fallback, `fixed_height` rendition, `pg-13` rating, stale-response guard via `searchSeq`); right-click on a recent → Popover with Delete (also fires `forgetCachedGif` + `deleteDaemonFile`). On pick: `Composer.svelte:onPickGif` calls `cacheGif()` to stash bytes in the accounts dir and stages a `GifPendingPill` (`chat/GifPendingPill.svelte`) showing the thumb + search term; send fans out as a text-viewtype message whose body is the giphy URL (caption rides a second message so the gif detector sees a single-URL body). Recents persisted in localStorage (`qxp.web.gifRecents`, capped 200/account); per-message-seen set capped 1000/account (`qxp.web.gifRecentsSeen`); test `03-messaging/gif.spec.ts` covers the `Gif` viewtype round-trip (picker UX not yet covered) |
 
 ## GROUP — Groups, Channels, Broadcast, Mailing Lists
 
@@ -421,7 +426,7 @@ Excluding the 35 N/A rows, **346 features apply** to qxp-desktop:
 | MEDIA-006 | Voice-message playback | ✅ | ✅ | `chat/cells/VoiceCell.svelte` |
 | MEDIA-007 | Global voice-message player | ✅ | ❌ | no persistent player below chat list |
 | MEDIA-008 | Voice-message recorder | ✅ | ✅ | `lib/audio/recorder.ts` |
-| MEDIA-009 | Image cropper | ✅ | ❌ | avatars uploaded as-is, no crop |
+| MEDIA-009 | Image cropper | ✅ | ✅ | `lib/ImageCropperDialog.svelte`; consumed by self-avatar + group/channel avatar; test `09-settings/avatar-cropper.spec.ts` |
 | MEDIA-010 | Open / save / export attachment | ✅ | 🚧 | download links on list tabs; not from viewer |
 | MEDIA-011 | Gallery date header on scroll | ✅ | ❌ | no date grouping in grid |
 | MEDIA-012 | Gallery item context menu | ✅ | 🚧 | right-click fires Delete only |
