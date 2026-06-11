@@ -202,7 +202,7 @@ carrying highest seen seq; emitted on chat view/scroll by clients via
 ## 7. Invite URLs (pinned format)
 
 ```
-https://<domain>/i#<token>.<address>.<account_key_b64u>
+https://<domain>/i#<token>:<address>:<account_key_b64u>
 ```
 Fragment (never sent to a web server) = registration-or-contact token +
 issuer address + issuer account key. QR encodes the same URL.
