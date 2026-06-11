@@ -190,51 +190,51 @@ Excluding the 35 N/A rows, **347 features apply** to qxp-desktop:
 | CHATLIST-003 | Pinned chats | ✅ | ✅ | `ChatRowMenu.svelte` → `set_chat_visibility` |
 | CHATLIST-004 | Muted indicator | ✅ | ✅ | `ChatListRow.svelte` bell-off icon |
 | CHATLIST-005 | Unread badges / counters | ✅ | ✅ | `ChatListRow.svelte` `.unread` |
-| CHATLIST-006 | Delivery-status indicator on row | ✅ | ✅ | `ChatListRow.svelte` `stateGlyph` |
-| CHATLIST-007 | Contact-request / archived row labels | ✅ | ❌ | no in-row pills |
-| CHATLIST-008 | Location-streaming row indicator | ⚠️ | ✅ | `ChatListRow.svelte` map-pin icon |
-| CHATLIST-008.1 | "Recently seen" avatar dot | ✅ | ✅ | `ChatListRow.svelte` `seenRecently` |
+| CHATLIST-006 | Delivery-status indicator on row | ✅ | ✅ | `ChatListRow.svelte` `stateGlyph`; `tests/specs/02-chatlist/delivery-status.spec.ts` |
+| CHATLIST-007 | Contact-request / archived row labels | ✅ | ✅ | `ChatListRow.svelte` Request/Archived pills; `tests/specs/02-chatlist/row-labels.spec.ts` |
+| CHATLIST-008 | Location-streaming row indicator | ⚠️ | ✅ | `ChatListRow.svelte` map-pin icon; `tests/specs/02-chatlist/location-indicator.spec.ts` |
+| CHATLIST-008.1 | "Recently seen" avatar dot | ✅ | ✅ | `ChatListRow.svelte` `seenRecently`; `tests/specs/02-chatlist/recently-seen.spec.ts` |
 | CHATLIST-009 | Mark chat read / unread | ✅ | ✅ | `ChatRowMenu.svelte` |
-| CHATLIST-010 | Multi-select / edit mode | ✅ | ❌ | no batch-select UI |
-| CHATLIST-011 | Per-chat quick actions | ✅ | ✅ | right-click → `ChatRowMenu.svelte` |
-| CHATLIST-012 | "Saved Messages" self-chat | ✅ | ✅ | `MainPane.svelte` `isSelfTalk` |
-| CHATLIST-013 | Device / system chat | ✅ | 🚧 | recognized but no special row styling |
+| CHATLIST-010 | Multi-select / edit mode | ✅ | ✅ | Ctrl/Shift+click multiselect + batch context menu (`ChatListPane.svelte`); `tests/specs/02-chatlist/multi-select.spec.ts` |
+| CHATLIST-011 | Per-chat quick actions | ✅ | ✅ | right-click → `ChatRowMenu.svelte`; covered by `tests/specs/02-chatlist/{pin,mute,archive,delete,mark-unread}.spec.ts` |
+| CHATLIST-012 | "Saved Messages" self-chat | ✅ | ✅ | `MainPane.svelte` `isSelfTalk`; `tests/specs/02-chatlist/saved-messages.spec.ts` |
+| CHATLIST-013 | Device / system chat | ✅ | ✅ | `ChatListRow.svelte` `data-chat-kind` + device info glyph; `tests/specs/02-chatlist/device-chat.spec.ts` |
 | CHATLIST-014 | New-chat entry point | ✅ | ✅ | compose button + Cmd/Ctrl+N |
 | CHATLIST-015 | Chat-list search | ✅ | ✅ | `ChatListPane.svelte` `SearchField` |
-| CHATLIST-016 | Add contact / join from search | ✅ | ❌ | no synthetic "new email"/invite-link items |
+| CHATLIST-016 | Add contact / join from search | ✅ | ✅ | `ChatListPane.svelte` synthetic email/invite search items; `tests/specs/02-chatlist/search-add-contact.spec.ts` |
 | CHATLIST-017 | Live re-sort on new activity | ✅ | ✅ | `chatlist.svelte.ts` event-driven reload |
-| CHATLIST-018 | Keyboard chat navigation | ✅ | ❌ | no next/prev-chat shortcuts |
+| CHATLIST-018 | Keyboard chat navigation | ✅ | ✅ | `lib/shortcuts.ts` SHORTCUTS table (next/prev chat, gallery, composer, settings) + About cheat sheet; `tests/specs/02-chatlist/keyboard-nav.spec.ts`, `tests/specs/03-messaging/chat-shortcuts.spec.ts`, `tests/specs/09-settings/shortcuts-cheatsheet.spec.ts` |
 | CHATLIST-019 | Add/remove chat from widget | ❌ | ➖ | DT=❌ (iOS-only) |
-| CHATLIST-020 | Aggregate unread on account button | ✅ | ✅ | `NavTabs.svelte` + dock badge |
+| CHATLIST-020 | Aggregate unread on account button | ✅ | ✅ | `NavTabs.svelte` + dock badge; `tests/specs/08-multi-account/aggregate-unread.spec.ts` |
 
 ## CHAT — Chat View & Messaging Actions
 
 | ID | Feature | DT | qxp | Note |
 |----|---------|----|----|------|
 | CHAT-001 | Open chat / message list | ✅ | ✅ | `chat/ChatView.svelte` + `lib/state/chat.svelte.ts` |
-| CHAT-002 | Day-marker date dividers | ✅ | ✅ | `ChatView.svelte` `dayMarker()` |
-| CHAT-003 | Scroll-to-bottom button | ✅ | ✅ | `chat/ScrollToLatest.svelte` w/ unread count |
-| CHAT-004 | Scroll to first unread on open | ✅ | 🚧 | opens at newest msg, not first-unread |
-| CHAT-005 | Mark-as-read on view | ✅ | ✅ | `markNoticed()` on open / focus |
+| CHAT-002 | Day-marker date dividers | ✅ | ✅ | `ChatView.svelte` `dayMarker()`; `tests/specs/03-messaging/day-marker.spec.ts` |
+| CHAT-003 | Scroll-to-bottom button | ✅ | ✅ | `chat/ScrollToLatest.svelte` w/ unread count; `tests/specs/03-messaging/scroll-to-latest.spec.ts` |
+| CHAT-004 | Scroll to first unread on open | ✅ | ✅ | `chat.svelte` `firstUnreadId` + `ChatView` scroll-to-unread; `tests/specs/03-messaging/open-at-first-unread.spec.ts` |
+| CHAT-005 | Mark-as-read on view | ✅ | ✅ | `markNoticed()` on open / focus; covered by `tests/specs/02-chatlist/fresh-message-counter.spec.ts` |
 | CHAT-006 | In-chat unread divider | ❌ | ➖ | DT=❌; day markers only |
 | CHAT-007 | Jump to message | ✅ | ✅ | `lib/state/jump.ts` `jumpToMessage` + flash |
 | CHAT-007.1 | Jump to quoted message | ✅ | ✅ | `MessageBubble.svelte` `onJumpQuote` |
-| CHAT-007.2 | Jump-target back-stack | ✅ | ❌ | no return stack |
-| CHAT-007.3 | Go-to-original (saved/copied) | ✅ | ❌ | depends on missing CHAT-016 |
+| CHAT-007.2 | Jump-target back-stack | ✅ | ✅ | `chat.jumpStack` + ScrollToLatest back mode; `tests/specs/13-cross-cutting/jump-back-stack.spec.ts` |
+| CHAT-007.3 | Go-to-original (saved/copied) | ✅ | ✅ | `jump.ts` jumpToOriginalMessage; `tests/specs/04-message-actions/save-message.spec.ts` |
 | CHAT-008 | Reply / quote a message | ✅ | ✅ | `setReplyTo` + `QuoteBar.svelte` |
-| CHAT-008.1 | Reply privately | ✅ | ❌ | context menu has Reply only |
+| CHAT-008.1 | Reply privately | ✅ | ✅ | `chatActions.replyPrivately` + cross-chat reply quote; `tests/specs/06-group-management/reply-privately.spec.ts` |
 | CHAT-009 | Forward message(s) | ✅ | ✅ | `state/forward.svelte.ts` + `shell/ForwardFlow.svelte` |
 | CHAT-009.1 | Swipe-to-reply | ❌ | ➖ | DT=❌ (touch gesture) |
-| CHAT-010 | Message context menu | ✅ | ✅ | `chat/ContextMenu.svelte` |
+| CHAT-010 | Message context menu | ✅ | ✅ | `chat/ContextMenu.svelte`; covered by `tests/specs/04-message-actions/reactions.spec.ts` (+reply/forward/save/…) |
 | CHAT-011 | Delete message — for me | ✅ | ✅ | `DeleteMessageDialog.svelte` |
 | CHAT-011.1 | Delete message — for everyone | ✅ | ✅ | `deleteMessagesForAll`, gated by `canRecallMessage` |
-| CHAT-012 | Copy message text / link | ✅ | 🚧 | copies full text only; no selection/link/email copy |
+| CHAT-012 | Copy message text / link | ✅ | ✅ | `MessageBubble` hit-capture → targeted copy (selection/link/email/text); `tests/specs/04-message-actions/copy-link.spec.ts` |
 | CHAT-012.1 | Copy image to clipboard | ✅ | ❌ | no `ClipboardItem`/`writeImage` |
 | CHAT-013 | Message info / details | ✅ | ❌ | no message-info dialog / receipt UI |
 | CHAT-014 | Resend failed message | ✅ | ❌ | failed bubble shows error only |
 | CHAT-015 | Share message out of app | ⚠️ | 🚧 | FileCell download + lightbox; no OS share — ≈ reference |
-| CHAT-016 | Save / unsave (bookmark) message | ✅ | ❌ | no `save_msgs` / bookmark action |
-| CHAT-017 | Saved-message back-reference | ✅ | ❌ | depends on CHAT-016 |
+| CHAT-016 | Save / unsave (bookmark) message | ✅ | ✅ | `chat.svelte` setMessageSaved (save_msgs / delete copy); `tests/specs/04-message-actions/save-message.spec.ts` |
+| CHAT-017 | Saved-message back-reference | ✅ | ✅ | `originalMsgId` → go-to-original; `tests/specs/04-message-actions/save-message.spec.ts` |
 | CHAT-018 | Multi-select messages | ❌ | ✅ | `ChatView.svelte` selection bar — beyond reference |
 | CHAT-019 | Contact-request accept/block/delete bar | ✅ | ✅ | `chat/ContactRequestBar.svelte` |
 | CHAT-020 | Chat header / title | ✅ | ✅ | `shell/MainPane.svelte` topbar |
@@ -282,7 +282,7 @@ Excluding the 35 N/A rows, **347 features apply** to qxp-desktop:
 | MSG-024 | Download-on-demand state | ✅ | ❌ | no partial-download bubble / Download button |
 | MSG-025 | Per-message encryption indicator | ✅ | ❌ | `showPadlock` field exists, never rendered |
 | MSG-026 | Edited-message indicator | ✅ | ✅ | `MessageBubble.svelte` `.edited-tag` |
-| MSG-027 | Saved-message indicator | ✅ | ❌ | depends on missing CHAT-016 |
+| MSG-027 | Saved-message indicator | ✅ | ✅ | `MessageBubble` bookmark glyph (`savedMessageId`); `tests/specs/04-message-actions/save-message.spec.ts` |
 | MSG-028 | Message timestamps | ✅ | 🚧 | shown but static, not live-updating |
 | MSG-029 | Author avatar + name in groups | ✅ | 🚧 | colored name only; no per-message avatar, no tap→profile |
 
