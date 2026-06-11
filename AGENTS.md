@@ -1,6 +1,14 @@
 qxp
 ===
 
+> **Direction change (2026-06): qxp is pivoting to its own protocol.**
+> Current work lives in `protocol/` — the QXP protocol (MLS-based,
+> single-server MVP, federation deferred): `protocol/SPEC.md` (wire
+> protocol), `protocol/FEATURES.md` (feature catalog, supersedes the
+> tracking below), `protocol/FEDERATION.md`, `protocol/plans/`. Read
+> `protocol/AGENTS.md` first. Everything below describes the chatmail era
+> and remains accurate only for the existing (pre-pivot) implementations.
+
 Spec folder for the cross-platform qxp chat app — a minimalist **chatmail
 client**. qxp is *not* a Delta Chat client; Delta Chat is a separate chatmail
 client used here only as a feature reference. Both build on the shared

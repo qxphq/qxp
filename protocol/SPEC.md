@@ -375,14 +375,24 @@ issues the MLS remove commit.
 ```
 PUT    /v1/push        { "provider": "apns"|"fcm", "token": "..." }
 DELETE /v1/push
-PUT    /v1/mutes       { "groups": ["<id>", ...] }
+PUT    /v1/mutes       { "groups": [ { "group": "<id>", "until": 1718003600000 } ] }
+GET    /v1/mutes       → same shape
 ```
 
+- Mutes are **account-level** (one list, filters push to every device) and
+  **full-replace**: PUT sends the complete current list; unmute = omit the
+  group. `until: null` = forever.
+- **Expiry is lazy**: a group is muted iff an entry exists and
+  (`until` is null or `now < until`) — evaluated at push-decision time.
+  No expiry jobs, no client re-PUT at wake-up; timed mutes work even if
+  every device is offline when the timer ends. Expired entries are
+  garbage-collected on the next PUT.
 - On a durable event for an offline device: if the group is not muted,
   server sends `{group, seq}` through the push gateway. Payload never
   contains content; the client/NSE fetches and decrypts.
 - Muted groups send **nothing** — server-side filtering is a first-class
-  feature, not a client workaround.
+  feature, not a client workaround. Other devices learn mute state via
+  GET on sync connect; mid-session cross-device staleness is accepted.
 - Known limit, accepted: servers cannot see mentions, so muted groups are
   fully silent until next sync. Honest minimalism beats encrypted-content
   heuristics.
@@ -466,8 +476,8 @@ The complete server state:
 
 | Table | Contents |
 |-------|----------|
-| users | address, account key, last-seen, visibility flag |
-| devices | device_id, pubkey, cert, push token, mutes, sync cursor |
+| users | address, account key, last-seen, visibility flag, mutes (group, until) |
+| devices | device_id, pubkey, cert, push token, sync cursor |
 | keypackages | unclaimed KeyPackages |
 | groups | group_id, members (account key, address, role), policy, next seq, epoch high-water |
 | mailbox | undelivered envelopes per device |
@@ -482,7 +492,8 @@ dir), runs a family server on a $5 VPS. No external services besides the
 push gateway.
 
 What a server can see: who its users talk with (group membership), event
-timing/sizes/kinds, device counts, push tokens, mute lists. What it can
+timing/sizes/kinds, device counts, push tokens, mute lists incl.
+durations. What it can
 never see: content, reactions, read states, who's typing, attachment
 plaintext. This is the accepted metadata position (vs. chatmail's blind
 relay) — bought: server-side push filtering, ordering, stale-device

@@ -1,0 +1,123 @@
+# QXP Protocol — Decision Log
+
+Settled debates with their rationale, so the spec can stay rationale-free
+("clean and crispy") without the reasoning being lost. One entry per
+decision; newest last. Reopening a decision = new entry, never edit history.
+
+## D1. Leave chatmail (2026-06)
+
+Chatmail's blind relay made server-assisted features impossible: typing
+indicators needed an iroh side channel, muted-chat push filtering needed
+client-side NSE heuristics, group membership rode inside messages (desync).
+Running a server anyway while getting no server features was the worst of
+both worlds. The privacy-by-blindness property was real but paid for daily
+in UX.
+
+## D2. Reject XMPP pivot (2026-06)
+
+Full evaluation done (catalog migrated, plans written — folder since
+deleted, content absorbed into FEATURES.md/plans/). Killer: OMEMO. No
+maintainable Rust implementation — `libsignal` is AGPL and not consumable
+as a crate, `libomemo-c` is GPLv3 (App Store conflict), community ports
+unmaintained. Pragmatic alternative (vodozemac under an OMEMO-shaped
+envelope) would break e2ee interop with the XMPP ecosystem — and a
+closed-ecosystem XMPP has no reason to be XMPP. Plus: XML, XEP
+negotiation sprawl, version fragmentation (legacy vs omemo:2).
+
+## D3. Reject chain backend (2026-06)
+
+MegaETH-as-relay prototype existed (`chain/README.md`). Leak analysis
+killed it: receipt-triggered pruning = deterministic social-graph oracle;
+calldata/event history is permanent (no deletion, harvest-now-decrypt-later
+⇒ forward secrecy mandatory, ciphertext eternal anyway); sender + timing +
+size public to the world, not just to one server; gas funding trail links
+identity; fixes (global padded log, ephemeral senders, cover traffic,
+paymaster) converge on running mixnet infrastructure plus a trusted
+paymaster — complexity without the privacy payoff.
+
+## D4. Own protocol over MLS (2026-06)
+
+Requirements: open, small circles, e2ee, typing/last-seen/media, dead
+simple, Rust, dumb clients. MLS (RFC 9420): IETF standard, group-native
+(1:1 = group of 2, multi-device = leaves), FS + PCS built in, OpenMLS is
+mature Rust under MIT/Apache — the OMEMO problem from D2 evaporates.
+Server provides exactly the Delivery Service role MLS assumes (sequencing,
+one commit per epoch). IETF MIMI validates the shape (HTTPS + MLS
+federation); track its vocabulary.
+
+## D5. JSON wire format, not CBOR (2026-06)
+
+Media bypasses JSON entirely (raw blobs), so the base64 tax falls only on
+the sub-MTU control plane (~100–300 B/message — no packet-count change, no
+user-visible cost). JSON: stdlib everywhere incl. browsers, `curl | jq`
+debugging, readable conformance fixtures, no multiple-valid-encodings
+ambiguity. Versioning (§7) makes a later flip to CBOR a clean break if
+measurement ever justifies it; the reverse migration never happens.
+Rationale deliberately kept out of SPEC.md.
+
+## D6. DNS-anchored addresses, key-anchored identity (2026-06)
+
+Challenge: "why not pubkey identity with interchangeable relays?"
+Resolution: split the concepts. Account key = identity (verification,
+membership, continuity); `user@domain` = mutable locator. Pure-pubkey
+locators just relocate discovery (DHT: NAT/battery/sybil + mailbox nodes
+are servers again; relay-hints-in-links: migration choreography with
+unreachability failure modes). DNS is the deployed zero-build resolver;
+names are dictatable to grandma; domains give consent/spam an
+accountability anchor. Relay-death recovery via `move` (§3.5):
+rosters keyed by account key, member-signed locator updates. Device certs
+and MLS credentials carry no address so they survive moves.
+
+## D7. Web clients as linked devices, not phone-proxies (2026-06)
+
+Old-WhatsApp proxy model rejected: new relay channel, double-hop,
+phone-must-be-online. Modern model adopted and it improved §1.2 for all
+devices: linking = new device shows QR, existing device signs the cert —
+account key never moves; linked devices can't link further devices;
+short-TTL device class for throwaway sessions. Web client itself is open
+question #7 (wasm + IndexedDB is the real cost), not committed scope.
+Honest note: this bought security/UX, not implementation simplicity.
+
+## D8. Federation deferred from MVP (2026-06)
+
+User call: "definitely won't be part of mvp". v0 single-server; §5 keeps
+four binding invariants (user@domain form, key-keyed identity + move,
+well-known + reserved server_key, no single-server shortcuts in
+envelopes/group_ids/blob URLs) so federation lands as an addition.
+Full s2s design preserved in FEDERATION.md (normative draft + activation
+checklist); conformance suite guards the invariants from S0. Known risk
+accepted: deferred federation tends to become never-federation — the
+in-repo draft is the mitigation.
+
+## D9. Mutes: account-level, lazy server-side expiry (2026-06)
+
+Client-side expiry (re-PUT at wake) breaks on iOS: nothing wakes the app
+at timer end — push would, but push is what's muted. So: `until` stored
+server-side, evaluated lazily at push-decision time (no cron, no race),
+expired entries GC'd on next PUT. Account-level not per-device — muting a
+chat means the chat, everywhere (universal messenger mental model).
+Metadata cost (server sees durations) accepted, same category as the
+NOTIF-018 trade.
+
+## D10. SQLite on both sides (2026-06)
+
+Server: state is small but relational — seq assignment + N-device fanout
+must be one ACID transaction; mailbox reads are indexed range queries;
+retention/eviction are predicate scans; blob *bytes* stay on the
+filesystem (only metadata rows in DB). Alternatives lose: Postgres breaks
+single-binary ops, KV stores mean hand-rolling transactions/indexes, flat
+files re-create chatmaild's filedict races. Core: the device is the system
+of record (server deletes on delivery) — and MLS decryption advances the
+ratchet, so MLS-state and plaintext writes must commit atomically or a
+crash loses the message unrecoverably; plus FTS5 = search for free;
+SQLCipher = DEV-009. Every major messenger client made the same choice.
+
+## D11. Group death = clone, not replication (2026-06)
+
+Homing-server outage pauses a group (senders' servers queue ≥48h);
+permanent death kills the group object but nothing of value: history,
+membership, MLS state, verified keys all live on member devices. v0
+recovery = admin clones (GROUP-004). Matrix-style replicated room state
+(the alternative) is the complexity tar pit explicitly refused. v1 path:
+"adoption" — homing state is reconstructible from any member device —
+deferred for split-brain reasons (OQ#1).

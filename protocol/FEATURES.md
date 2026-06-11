@@ -339,7 +339,7 @@ pure client/core-model features over encrypted blobs (§3.4).
 |----|---------|------|-------|
 | NOTIF-001 | Global notifications toggle | ✅ | |
 | NOTIF-002 | System (OS) notifications | ✅ | |
-| NOTIF-003 | Per-chat mute with durations | 🔁 | `PUT /v1/mutes` (§4.5) — durations expire client-side via re-PUT. |
+| NOTIF-003 | Per-chat mute with durations | 🔁 | Account-level mutes with `until`, lazy server-side expiry (§4.5). |
 | NOTIF-004 | Mention notifications | 🧪 | Server can't see mentions (e2ee); client-side on sync. Muted groups stay silent — documented limit (§4.5). |
 | NOTIF-006 | Reaction notifications | 🔁 | `react` events. |
 | NOTIF-008 | Notification grouping / threading | ✅ | |
