@@ -55,7 +55,7 @@ Section references (§) point into `SPEC.md`.
 | ACCT-010.2 | Avatar set / crop / remove | 🔁 | `profile.avatar` blob ref. |
 | ACCT-010.3 | Status / bio text | 🔁 | `profile.bio`. |
 | ACCT-011 | No-account / unconfigured states | ✅ | |
-| ACCT-012 ➕ | Account migration / locator update | ➕ | `move` event (§3.5): identity = account key, address = mutable locator; survives server death. |
+| ACCT-012 ➕ | Account migration / locator update | ➕ | `move` event — deferred with federation (`FEDERATION.md` §3a); identity = account key, address = mutable locator. |
 
 ## ONB — Onboarding & Login
 
@@ -68,13 +68,13 @@ account key on a device.
 | ONB-002 | Instant onboarding | 🔁 | `POST /v1/register` with operator invite (§4.1); generates keys + recovery phrase (§1.2). |
 | ONB-002.1 | Set name + avatar during signup | 🔁 | First `profile` event. |
 | ONB-002.2 | Choose alternative server | 🔁 | Any QXP server; discovery via `/.well-known/qxp` (§1.3). |
-| ONB-002.3 | Custom server via QR | 🔁 | Invite URL carries domain (§4.8). |
+| ONB-002.3 | Custom server via QR | 🔁 | Invite URL carries domain (§4.9). |
 | ONB-002.4 | User agreement / privacy hint | ✅ | |
 | ONB-003 | Log into existing account | 🔁 | Recovery phrase → account key → device cert + `POST /v1/login` (§4.1). |
 | ONB-005 | Manual server URL override | 🔁 | Skip well-known, set server URL directly. |
-| ONB-006 | QR account creation | 🔁 | Invite QR (§4.8). |
+| ONB-006 | QR account creation | 🔁 | Invite QR (§4.9). |
 | ONB-007 | QR device add | 🔁 | New device shows QR; existing device signs its cert — account key never moves (§1.2). |
-| ONB-008 | QR invite → onboarding + contact | 🔁 | Invite chains registration + first contact + key verification in one scan (§4.8). |
+| ONB-008 | QR invite → onboarding + contact | 🔁 | Invite chains registration + first contact + key verification in one scan (§4.9). |
 | ONB-009 | Backup import during setup | ✅ | |
 | ONB-010 | Add as second device | 🔁 | Linked-device cert signing (§1.2) + history via backup transfer (BACKUP-003). |
 | ONB-011 | "Backup too new" guard | ✅ | |
@@ -176,7 +176,7 @@ account key on a device.
 | MSG-001 | Text messages | 🔁 | `text` (§3.2). |
 | MSG-002 | Enlarged emoji-only messages | ✅ | |
 | MSG-003 | Link detection & open | ✅ | |
-| MSG-003.1 | Address links | 🔁 | qxp invite/address links (§4.8). |
+| MSG-003.1 | Address links | 🔁 | qxp invite/address links (§4.9). |
 | MSG-003.2 | Phone-number links | ✅ | |
 | MSG-003.3 | Hashtag links | ✅ | |
 | MSG-003.4 | Bot-command links | 🔁 | `/command` convention (§4.7). |
@@ -226,7 +226,6 @@ account key on a device.
 | COMPOSE-013 | Edit a sent message | 🔁 | `edit` (§3.2). |
 | COMPOSE-014 | Bot-command pre-fill | 🔁 | §4.7. |
 | COMPOSE-015 | Send quick reaction | 🔁 | `react`. |
-| COMPOSE-016 | Read-only chat handling | 🔁 | Member in `policy: admins` group (§3.3). |
 | COMPOSE-017 | Location streaming toggle | 🧪 | |
 
 ## GROUP — Groups & Channels
@@ -234,19 +233,16 @@ account key on a device.
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
 | GROUP-001 | Create encrypted group | 🔁 | MLS group, homed on creator's server (§2). |
-| GROUP-003 | Create channel / broadcast | 🔁 | `policy: admins` (§3.3). |
-| GROUP-004 | Clone group/channel | ✅ | |
-| GROUP-005 | Edit group/channel profile | 🧪 | Group name/avatar = content-layer group-profile event, future addition. |
+| GROUP-004 | Clone group | ✅ | |
+| GROUP-005 | Edit group profile | 🧪 | Group name/avatar = content-layer group-profile event, future addition. |
 | GROUP-006 | Add members | 🔁 | KeyPackage claim + commit with roster delta (§3.1). |
 | GROUP-006.1 | Remove members | 🔁 | Admin roster commit (§3.3). |
 | GROUP-007 | Member list | 🔁 | Roster, client-verified against MLS tree. |
-| GROUP-008 | Leave group / channel | 🔁 | Self-remove commit. |
+| GROUP-008 | Leave group | 🔁 | Self-remove commit. |
 | GROUP-009 | Group QR invite | 🧪 | v0: contact invite, then admin adds. Direct group-join token = future. |
 | GROUP-010 | Verified-group indicator | 🔁 | All member account keys verified. |
-| GROUP-011 | Channels (receiver side) | 🔁 | Member of moderated group. |
-| GROUP-011.2 | Add channel members by QR | 🧪 | Same as GROUP-009. |
 | GROUP-013 | Group description | 🧪 | With GROUP-005. |
-| GROUP-015 ➕ | Roles & moderation | ➕ | Admin/member, posting policy, server+client enforced (§3.3). |
+| GROUP-015 ➕ | Roles & moderation | ➕ | Admin/member; roles govern membership only (add/remove/ban, zero-admin promotion) — no posting policies (§3.3). |
 
 ## CONTACT — Contacts
 
@@ -256,7 +252,7 @@ names; personal address book syncs across own devices via the self-group.
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
 | CONTACT-001 | Contact list | 🔁 | Core-derived, see above. |
-| CONTACT-002 | Create new contact | 🔁 | By address → invite flow (§4.8). |
+| CONTACT-002 | Create new contact | 🔁 | By address → invite flow (§4.9). |
 | CONTACT-002.1 | Create contact via QR scan | 🔁 | Invite QR = address + fingerprint + token. |
 | CONTACT-003 | Edit contact name | 🔁 | Local name; synced via self-group. |
 | CONTACT-004 | View contact profile | ✅ | |
@@ -274,7 +270,7 @@ names; personal address book syncs across own devices via the self-group.
 | CONTACT-016 | Contact status / bio | 🔁 | `profile.bio`. |
 | CONTACT-017 | Bot indicator | 🔁 | `bot` flag (§4.7). |
 | CONTACT-018 | Encryption info per contact | 🔁 | Device list + certs (§4.6). |
-| CONTACT-019 | Invite friends (share invite link) | 🔁 | §4.8. |
+| CONTACT-019 | Invite friends (share invite link) | 🔁 | §4.9. |
 | CONTACT-020 ➕ | Last-seen visibility consent | ➕ | `PUT /v1/last-seen` (§4.6). Recast from XMPP presence subscriptions. |
 
 ## ENCRYPT — Security & Encryption
@@ -297,7 +293,7 @@ MLS (RFC 9420) — see SPEC.md §2. No plaintext path exists in the protocol.
 ## QR — QR Codes & Invites
 
 One artifact: the invite link/QR = `address + account-key fingerprint +
-one-time token` (§4.8). Scanning yields contact + verified key + consent in
+one-time token` (§4.9). Scanning yields contact + verified key + consent in
 one step.
 
 | ID | Feature | Disp | Notes |
@@ -311,7 +307,7 @@ one step.
 | QR-004.3 | Copy QR image to clipboard | ✅ | |
 | QR-005 | Secure contact establishment | 🔁 | Invite redemption + fingerprint from QR = verified on first contact. |
 | QR-006 | Group join QR | 🧪 | See GROUP-009. |
-| QR-007 | Withdraw invite | 🔁 | `DELETE /v1/invites/{token}` (§4.8). |
+| QR-007 | Withdraw invite | 🔁 | `DELETE /v1/invites/{token}` (§4.9). |
 | QR-008 | Revive invite | 🔁 | Issue new token. |
 | QR-009 | URI-scheme processing | 🔁 | qxp invite URIs + device-add + backup-transfer schemes; text/url fallback. |
 | QR-010 | Fingerprint-mismatch warning | 🔁 | Account-key mismatch. |
@@ -415,7 +411,7 @@ days. Backup/transfer flows stay load-bearing.
 |----|---------|------|-------|
 | INTEGRATION-001 | Receive shared content from OS | ✅ | |
 | INTEGRATION-001.1 | Direct-share target | ✅ | |
-| INTEGRATION-002 | URI-scheme handling | 🔁 | qxp invite/device-add URIs (§4.8). |
+| INTEGRATION-002 | URI-scheme handling | 🔁 | qxp invite/device-add URIs (§4.9). |
 | INTEGRATION-003 | Universal / deep links | 🔁 | qxp invite-link domain. |
 | INTEGRATION-005 | External-link safety | ✅ | |
 | INTEGRATION-006 | Single-instance / instance reuse | ✅ | |
@@ -483,6 +479,9 @@ strings now come from `qxp-core`.
   CONNECT-012 (no CSI; background = drop socket + push), ENCRYPT-008
   (no plaintext path exists in QXP), MSG-025 (encryption is uniform;
   per-message indicator meaningless).
+- **Retired in spec refinement (4)** — channels/posting-policy dropped
+  (DECISIONS D15; roles govern membership only): GROUP-003, GROUP-011,
+  GROUP-011.2, COMPOSE-016.
 - **New (➕, 8):** ACCT-012 account migration, CHAT-029 typing, CONNECT-011
   resumable sync, GROUP-015 roles/moderation, CONTACT-020 last-seen
   consent, ENCRYPT-013 own-device management, ENCRYPT-014 trust policy,

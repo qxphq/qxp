@@ -121,3 +121,57 @@ recovery = admin clones (GROUP-004). Matrix-style replicated room state
 (the alternative) is the complexity tar pit explicitly refused. v1 path:
 "adoption" — homing state is reconstructible from any member device —
 deferred for split-brain reasons (OQ#1).
+
+## D12. Keep KeyPackages over join-handshakes (2026-06)
+
+Challenged twice: (a) "invite + join-when-online" (external commits) —
+rejected: kills 1:1 cold start (first message to offline peer lost or
+needs outbox-replay machinery), adds per-commit GroupInfo upload forever,
+join-token mechanism, and rides MLS's least-exercised path; (b) "simple
+knock handshake, B responds with keys when online" — sound (≈ SimpleX)
+but every add becomes a 3-leg rendezvous (A knock → B keys → A commit),
+group assembly takes wall-clock days at family scale, and B's
+auto-response artifact is a KeyPackage generated on demand anyway.
+KeyPackage pool = the same handshake precomputed, 3 legs → 1. Cost: one
+server table + publish/claim endpoints + replenish loop. Exhaustion
+policy deliberately skipped in MVP: empty pool = add fails with clear
+error, retry later.
+
+## D13. Push embedded in server, no gateway binary (2026-06)
+
+Separate push gateways exist so foreign servers can trigger pushes
+without holding the app vendor's APNs/FCM keys — a federation problem.
+Single-server MVP: operator = vendor, so qxp-server delivers to APNs/FCM
+directly (credentials in config; absent = no push, sync unaffected).
+Client-visible protocol unchanged. Gateway extraction is on the
+FEDERATION.md activation checklist; push module kept behind a trait so
+extraction stays mechanical. Closed open question "push gateway
+operation" alongside "group homing failover" (→ FEDERATION.md §4a).
+
+## D14. Zero-admin groups made unrepresentable (2026-06)
+
+Orphaned-group problem (sole admin loses all devices → membership frozen
+forever). Rejected: 30-day server-permitted admin claim (clients can't
+verify "admin-less", would have to trust the server — takeover hole) and
+admin-liveness signatures (subsystem for a corner case). Adopted, ~3
+sentences in §3.3/§4.3: (a) a remove targeting a deviceless member may be
+issued by any member (eviction cleanup no longer admin-gated); (b) a
+commit that would leave zero admins deterministically promotes the
+longest-standing member (earliest join seq) — pure function of group
+state, server and clients verify independently, successor not choosable
+by the issuer. Accepted residue: malicious server + colluder can remove a
+member by faking devicelessness — loud and auditable, and a malicious
+server can already censor that member silently.
+
+## D15. No posting policies, no channels (2026-06)
+
+User's "moderated groups" request meant membership control (admin
+adds/bans), which roles deliver. The `policy: admins` posting restriction
+(read-only channels) was extrapolated from the chatmail-era catalog and
+is an org/community feature, not friends-and-family. It also created the
+member-reactions-in-channels problem (server can't distinguish a react
+from a text inside MLS ciphertext — fixing it needed a cleartext `class`
+hint = protocol-wide metadata leak). Deleted: policy field, §3.3 rule 3,
+server post-rejection path, GROUP-003/011/011.2 + COMPOSE-016 (retired).
+All members of all groups post and react equally; roles govern membership
+only. Re-add later, if ever, = one field via this log.

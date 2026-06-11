@@ -49,10 +49,10 @@ Addresses are case-insensitive, stored and transmitted lowercase.
 **The account key is the identity; the address is a mutable locator.**
 Verification, group membership and contact continuity bind to the key.
 The address can change (server death, migration) without losing either —
-see `move` (§3.5).
+see `move` (`FEDERATION.md`, deferred with federation).
 
 - The account key is generated on first registration (re-registration
-  after a move supplies the existing key, §3.5). Its seed is shown once as
+  on another server supplies the existing key). Its seed is shown once as
   a BIP39 recovery phrase and is included in encrypted backups.
 - A **device certificate** is the account key's signature over
   `(account_pubkey, device_pubkey, created_at)`. `device_id` =
@@ -140,7 +140,7 @@ property, not a privacy downgrade.
 ```json
 {
   "group": "<group_id, 32-byte base64url>",
-  "kind": "app" | "commit" | "move",
+  "kind": "app" | "commit",     // "move" reserved (FEDERATION.md)
   "epoch": 42,                 // commits only
   "roster": {                  // commits only, iff membership/roles change
     "add":    [ { "key": "<account pubkey>", "address": "bob@b.org", "role": "member" } ],
@@ -155,7 +155,8 @@ property, not a privacy downgrade.
 Server adds on acceptance: `seq` (per group), `ts` (server unix-ms).
 
 **Membership is keyed by account key; the address is a routing hint** the
-member can update (§3.5). The `roster` delta is how the homing server
+member can update (`move`, FEDERATION.md). The `roster` delta is how the
+homing server
 learns membership for routing and enforces authorization (§3.3). It
 duplicates, in the clear, what the MLS commit does cryptographically;
 clients verify the two match and reject commits where they diverge.
@@ -182,7 +183,7 @@ Inside the MLS application message, one JSON object:
 | `react` | `to` (event ref), `emoji`, `remove?` | |
 | `edit` | `to`, `body` | own `text` messages only |
 | `delete` | `to` | tombstone request, peers honor |
-| `read` | `upto` (event ref) | read marker; durable so it syncs devices |
+| `read` | `upto` (event ref) | read marker; durable so it syncs devices. Clients SHOULD debounce: at most one `read` per group per 2 s, carrying the highest seen seq. |
 | `typing` | `active` | **ephemeral class only** |
 | `profile` | `name`, `avatar?` (blob), `bio?` | sender's profile; clients keep latest per account. No server-side profile storage — profiles travel e2ee inside groups. |
 | `info` | `body` | rendered as system line |
@@ -201,12 +202,8 @@ Clients SHOULD pad the serialized content to the next 256-byte multiple
 Two roles, no hierarchy beyond them: **admin** and **member**. The creator
 is admin. By client convention a 1:1 group makes both sides admin.
 
-Per-group posting policy, set at creation, changeable by admins:
-
-| `policy` | Meaning |
-|----------|---------|
-| `all` (default) | every member posts |
-| `admins` | moderated group / channel: only admins post durable `app` events |
+All members post equally — there is no posting policy and no channel
+concept; roles govern **membership**, nothing else.
 
 Authorization rules, enforced **twice** — by the homing server on the
 cleartext envelope (spam/abuse guard) and by every client on the decrypted
@@ -215,14 +212,13 @@ commit content (authoritative, server-distrust):
 1. A commit with a non-empty `roster` delta requires an admin sender.
 2. A commit with an empty delta (MLS self-update, PCS) is allowed from any
    member — key hygiene must never be gated.
-3. In `policy: "admins"` groups, durable `app` envelopes from members are
-   rejected (`403 not_authorized`). Ephemeral events stay open to all
-   members (typing in a channel is pointless; clients just don't send it).
-4. Admins can remove any member; members can remove only themselves (leave).
-
-Known v0 limit: the server cannot see content types, so rule 3 blocks
-members' reactions and read markers in moderated groups too — member read
-state stays device-local there. Documented, not worked around.
+3. Admins can remove any member; members can remove only themselves
+   (leave). Exception to rule 1: a remove targeting a member with **zero
+   registered devices** (eviction, §4.4) may be issued by any member.
+4. **A group never has zero admins.** A commit that would leave none
+   automatically promotes the longest-standing remaining member (earliest
+   join `seq`) to admin. Deterministic — server and clients apply the
+   rule independently; no election, no claim.
 
 ### 3.4 Attachments
 
@@ -246,40 +242,6 @@ state stays device-local there. Documented, not worked around.
 - Blob retention mirrors its referencing events: deleted when the mailbox
   copies expire (§4.4). Max blob size: server-declared, ≥ 100 MiB suggested.
 
-### 3.5 Locator updates (`move`)
-
-A member who changed servers announces the new address with a `move`
-envelope, submitted per group from the **new** server:
-
-```json
-{
-  "group": "<id>",
-  "kind": "move",
-  "move": {
-    "key": "<account pubkey>",
-    "to": "alice@b.org",
-    "ts": 1718000000000,
-    "sig": "<account-key signature over 'qxp-move|'+group+'|'+to+'|'+ts>"
-  }
-}
-```
-
-- The homing server verifies `sig` against the member's account key,
-  updates the roster routing entry, and sequences the event like any
-  durable event — members' clients update their contact's locator.
-- Consent is satisfied by membership-by-key: the sender's server is
-  accepted because the key is in the roster, regardless of address.
-- Certs, credentials, devices and history are unaffected — none of them
-  embed the address (§1.2, §2).
-- `move` is exempt from posting policy (§3.3 rule 3 applies to `app`
-  kind only): members of moderated groups can always announce a move.
-- In single-server v0, `move` covers planned whole-community migration
-  (old server still up, announcing the new home). Its full power —
-  recovering contacts through surviving third-party servers after a
-  sudden death — activates with federation (`FEDERATION.md`). Either way
-  the account key makes re-verification unnecessary; contacts with no
-  surviving shared channel need a fresh invite (§4.8).
-
 ---
 
 ## 4. Client–server API
@@ -296,8 +258,9 @@ POST /v1/register   { "invite": "<token>", "address": "alice@example.org",
                   → { "token": "<bearer>" }
 ```
 
-Registration is **invite-only** (server-operator-issued tokens). No open
-signup, no CAPTCHA arms race.
+Registration is **invite-only**. Registration tokens are minted
+out-of-band by the server operator (CLI on the server box) — there is no
+in-protocol way to obtain one. No open signup, no CAPTCHA arms race.
 
 ```
 POST /v1/login      { "device_id": "...", "ts": 1718000000000,
@@ -317,7 +280,7 @@ DELETE /v1/devices/{id}            → 204
 `POST` completes the linking flow (§1.2): the cert was signed out-of-band
 by an existing device; the new device submits it and authenticates as
 itself from then on. `DELETE` revokes: token invalidated, queue dropped,
-KeyPackages deleted, `info` event to the account's groups prompting MLS
+KeyPackages deleted, `notice` to the account's groups prompting MLS
 removes — same effects as TTL/idle eviction (§4.4).
 
 ```
@@ -325,8 +288,8 @@ DELETE /v1/account   → 204
 ```
 
 Deletes the account: devices, mailboxes, KeyPackages, push registrations,
-blobs. Groups homed here with remaining remote members are handed their
-final `info` event before the user's rows go. Irreversible.
+blobs. The account's groups receive a final `notice` before the user's
+rows go. Irreversible.
 
 ### 4.2 Sync — the one socket
 
@@ -340,14 +303,17 @@ GET /v1/sync?cursor=<n>        (WebSocket upgrade)
   ephemerals interleaved.
 - Client → server: `{"ack": <cursor>}` — at-least-once delivery, client
   dedups by `(group, seq)`.
+- Server → client, interleaved: **notices** — cleartext advisory frames
+  authored by the server (it cannot encrypt), e.g. "member X is
+  deviceless, issue a remove". Notices prompt client action; state
+  changes always come from verified events, never from notices.
 - Reconnect with last acked cursor resumes losslessly. This socket is the
   only stateful connection in the protocol.
 
 ### 4.3 Groups & events
 
 ```
-POST /v1/groups                      { "policy": "all"|"admins" }
-                                     → { "group": "<id>" }      (homed here)
+POST /v1/groups                      { } → { "group": "<id>" }  (homed here)
 POST /v1/groups/{id}/events          envelope (§3.1) → { "seq": n, "ts": t }
 POST /v1/groups/{id}/ephemeral       envelope → 204
 POST /v1/groups/{id}/welcome         { "for": ["bob@b.org", ...],
@@ -356,19 +322,21 @@ POST /v1/groups/{id}/welcome         { "for": ["bob@b.org", ...],
 
 Welcome messages are routed to the invitee's devices outside any group
 mailbox.
-A member with no devices left, or whose server returns `410 unknown_user`,
-is reported to the group via an `info` durable event so an admin client
-issues the MLS remove commit.
+A member with no devices left (or deleted account) is reported via a
+server **notice** on the sync stream — cleartext and advisory, because
+servers cannot author encrypted events — so a member client issues the
+MLS remove commit (any member — §3.3 rule 3 exception). Clients render
+the resulting state change from the commit, never from the notice.
 
 ### 4.4 Mailbox semantics
 
 - The server keeps, per device, an undelivered-event queue.
 - A durable event is deleted when **all recipient devices acked it**, or
   after **30 days**, whichever is first.
-- A device idle for **90 days** is evicted: its queue is dropped, its
-  KeyPackages deleted, and an `info` event is emitted to its groups
-  prompting an MLS remove. (Stale-device hygiene is in the protocol, not an
-  afterthought.)
+- A device idle for **90 days** (or past its `ttl`) is evicted: its queue
+  is dropped, its KeyPackages deleted, and a `notice` is sent to its
+  groups prompting an MLS remove. (Stale-device hygiene is in the
+  protocol, not an afterthought.)
 
 ### 4.5 Push
 
@@ -388,8 +356,10 @@ GET    /v1/mutes       → same shape
   every device is offline when the timer ends. Expired entries are
   garbage-collected on the next PUT.
 - On a durable event for an offline device: if the group is not muted,
-  server sends `{group, seq}` through the push gateway. Payload never
-  contains content; the client/NSE fetches and decrypts.
+  the server pushes `{group, seq}` directly to APNs/FCM. Push credentials
+  (APNs key, FCM key) live in server config; absent = no push, clients
+  still sync normally. Payload never contains content; the client/NSE
+  fetches and decrypts.
 - Muted groups send **nothing** — server-side filtering is a first-class
   feature, not a client workaround. Other devices learn mute state via
   GET on sync connect; mid-session cross-device staleness is accepted.
@@ -403,6 +373,9 @@ GET    /v1/mutes       → same shape
 POST /v1/keypackages               { "packages": ["<KeyPackage>", ...] }
 GET  /v1/users/{address}/keypackages?claim=devices
                                    → { "packages": [ ... ] }   (one per device)
+                                   → 409 keypackages_exhausted if any device's
+                                     pool is empty — adder retries later; no
+                                     last-resort reusable package in v0
 GET  /v1/users/{address}/keys      → { "account_key": "...", "bot": false,
                                        "devices": [{device_id, pubkey, cert}] }
 GET  /v1/users/{address}/last-seen → { "last_seen": 1718000000000 }  (consent-gated)
@@ -430,12 +403,21 @@ exactly three small things:
    No command-registry protocol in v0.
 
 Everything else falls out of existing rules: bots reach users only via
-invite or group membership (consent = no bot spam), a bot in a moderated
-group posts only if admin, and the practical SDK is qxp-core itself — a bot
+invite or group membership (consent = no bot spam), and the practical SDK
+is qxp-core itself — a bot
 is a ~50-line script talking JSON-RPC to `qxp-rpc-server`, with all MLS
 handled underneath.
 
-### 4.8 Invites
+### 4.8 Blobs
+
+```
+POST /v1/blobs        raw bytes (Content-Type: application/octet-stream)
+                      → { "id": "<unguessable>", "url": "https://.../v1/blobs/<id>" }
+GET  /v1/blobs/{id}   → raw bytes   (no auth — the id is the capability)
+413 over server-declared max size; expired blobs: 404.
+```
+
+### 4.9 Invites
 
 ```
 POST /v1/invites      { } → { "invite": "<token>", "url": "https://.../#i=<token>" }
@@ -460,8 +442,8 @@ federation lands as an addition, not a redesign:
 
 1. Addresses keep the `user@domain` form; the domain part may be ignored
    at registration but never repurposed.
-2. Identity is the account key; rosters are keyed by it; `move` (§3.5)
-   stays in the protocol.
+2. Identity is the account key; rosters are keyed by it; the `move`
+   envelope kind stays reserved (mechanics in `FEDERATION.md`).
 3. `.well-known/qxp` discovery stays; `server_key` stays reserved.
 4. Envelope model, homing/sequencing (§2.1), and consent-by-invite are
    unchanged by federation — do not let single-server shortcuts leak into
@@ -479,7 +461,7 @@ The complete server state:
 | users | address, account key, last-seen, visibility flag, mutes (group, until) |
 | devices | device_id, pubkey, cert, push token, sync cursor |
 | keypackages | unclaimed KeyPackages |
-| groups | group_id, members (account key, address, role), policy, next seq, epoch high-water |
+| groups | group_id, members (account key, address, role), next seq, epoch high-water |
 | mailbox | undelivered envelopes per device |
 | blobs | id, bytes, expiry |
 | invites | bookkeeping |
@@ -488,8 +470,10 @@ The complete server state:
 `FEDERATION.md` §4.)
 
 Reference implementation target: one Rust binary (axum + SQLite + blob
-dir), runs a family server on a $5 VPS. No external services besides the
-push gateway.
+dir), runs a family server on a $5 VPS. No external services: push goes
+straight to APNs/FCM when credentials are configured (operator = app
+vendor in the single-server world; a vendor-run push gateway becomes
+necessary only with federation — `FEDERATION.md` checklist).
 
 What a server can see: who its users talk with (group membership), event
 timing/sizes/kinds, device counts, push tokens, mute lists incl.
@@ -520,32 +504,14 @@ hygiene, no client-side mailbox scanning.
 - Key transparency / audit logs (QR verification covers the target scale).
 - Any second ciphersuite, transport, or serialization format.
 
-## 9. Open questions
+## 9. Future work
 
-1. **Group homing failover** — v0 accepts pause-when-down. Cheap improvement
-   later: export/import of homing state (member list + next seq) to migrate
-   a group; needs a signed handoff.
-2. **Push gateway operation** — APNs requires the app vendor's key, so the
-   gateway is per-app-vendor, not per-server: the one semi-central component.
-   Spec the gateway API so self-builders can run their own.
-3. **MIMI convergence** — IETF MIMI is solving the same problem over MLS.
-   Track vocabulary; adopt if it lands compatibly.
-4. **Read-marker fan-out cost** — durable `read` events per message could
-   dominate traffic; possibly batch (`upto` already aggregates — verify in
-   the TUI POC).
-5. **Orphaned groups** — if every admin's devices are evicted (§4.4), the
-   group cannot change membership. Possible v1 fix: after 30 admin-less
-   days the homing server permits a first-wins admin-claim roster commit
-   from any member. Needs thought; not in v0.
-6. **Member reactions in moderated groups** — wants an envelope-level
-   distinction the server can check without seeing content; deliberately
-   punted (§3.3).
-7. **Web clients** — work as WhatsApp-style linked devices: browser
-   generates keys, shows QR, phone signs the cert (§1.2) — account key
-   never enters the browser; register with short `ttl`. Phone-offline
-   operation falls out (linked device is a full MLS leaf, no proxy-via-
-   phone). Remaining work: CORS policy on c2s + blob endpoints and a wasm
-   build of qxp-core with an IndexedDB/OPFS storage backend. History is
-   naturally short (MLS forward secrecy + 30d mailbox) — acceptable for
-   this client class. Optional later: encrypted history push from the
-   linking device, WhatsApp-2.0 style.
+1. **Web client** — needed, not MVP. Design settled: WhatsApp-style
+   linked device — browser generates keys, shows QR, phone signs the cert
+   (§1.2), account key never enters the browser; registers with short
+   `ttl`. Phone-offline operation falls out (linked device is a full MLS
+   leaf, no proxy-via-phone). Implementation items: CORS policy on c2s +
+   blob endpoints; wasm build of qxp-core with an IndexedDB/OPFS storage
+   backend. History is naturally short (MLS forward secrecy + 30d
+   mailbox) — acceptable for this client class. Optional later: encrypted
+   history push from the linking device, WhatsApp-2.0 style.

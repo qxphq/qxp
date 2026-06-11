@@ -78,13 +78,68 @@ their welcome onward. (History before join is not available — by design.)
 
 **Cross-server `move`**: after a server death, a member re-registers
 elsewhere with the same account key and submits `move` to each surviving
-group's homing server — full recovery story in SPEC §3.5.
+group's homing server — see §3a below.
+
+## 3a. Locator updates (`move`)
+
+A member who changed servers announces the new address with a `move`
+envelope (`kind: "move"`, reserved in SPEC §3.1), submitted per group from
+the **new** server:
+
+```json
+{
+  "group": "<id>",
+  "kind": "move",
+  "move": {
+    "key": "<account pubkey>",
+    "to": "alice@b.org",
+    "ts": 1718000000000,
+    "sig": "<account-key signature over 'qxp-move|'+group+'|'+to+'|'+ts>"
+  }
+}
+```
+
+- The homing server verifies `sig` against the member's account key,
+  updates the roster routing entry, and sequences the event like any
+  durable event — members' clients update their contact's locator.
+- Consent is satisfied by membership-by-key: the sender's server is
+  accepted because the key is in the roster, regardless of address.
+- Certs, credentials, devices and history are unaffected — none of them
+  embed the address (SPEC §1.2, §2).
+- Any member may submit `move` for themselves — it is not a roster
+  change requiring admin (SPEC §3.3 rule 1 covers commits only).
+- Planned migration: send `move` while the old server is still up. Sudden
+  death: the flow recovers every contact sharing at least one group homed
+  on a surviving server; contacts with no surviving shared channel need a
+  fresh invite (SPEC §4.9). The account key makes re-verification
+  unnecessary either way.
 
 ## 4. Server-state additions
 
 Federation adds to the SPEC §6 table: `s2s dedup` and `outbound retry
 queue` bookkeeping, plus per-member origin-server tracking in `groups`
 (the `server` field, reserved in v0).
+
+## 4a. Future work: group adoption (homing failover)
+
+Outage = paused (origin servers queue ≥48h); permanent homing death = any
+admin clones the group (v0 answer, DECISIONS D11). Beyond that: "adoption"
+— re-homing a group under its original group_id on a surviving member's
+server. Feasible because homing state (roster, epoch high-water, next seq)
+is fully reconstructible from any member device; the homing server holds
+nothing original. Unsolved: split-brain (old server resurrects; two admins
+adopt concurrently) — needs a signed handoff or a deterministic winner
+rule. Only meaningful with federation (single-server: no surviving server
+to adopt from); revisit when activating this document.
+
+## 4b. Watch: IETF MIMI
+
+MIMI ("More Instant Messaging Interoperability") is standardizing
+provider-to-provider IM interop over MLS + HTTPS — the same shape as this
+document. Before activating federation, diff against MIMI's then-current
+drafts and adopt vocabulary/framing where it's free; if MIMI shipped
+meanwhile, evaluate full alignment (potential bridge to mainstream
+networks).
 
 ## 5. Activation checklist (v0 → federated v1)
 
@@ -96,3 +151,7 @@ queue` bookkeeping, plus per-member origin-server tracking in `groups`
 - [ ] Conformance suite: two-server CI topology, retry/dedup property tests.
 - [ ] Registration: reject addresses whose domain doesn't resolve to this
       server (v0 may ignore the domain part).
+- [ ] Extract push into a vendor-run gateway with a spec'd API: foreign
+      servers must trigger pushes without ever holding the app vendor's
+      APNs/FCM keys (v0 embeds push in qxp-server because operator =
+      vendor).
