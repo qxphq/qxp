@@ -81,12 +81,16 @@ see `move` (`FEDERATION.md`, deferred with federation).
 {
   "v": 0,
   "server": "https://qxp.example.org",
+  "address_domain": "example.org",
   "server_key": "<base64url Ed25519 pubkey>"
 }
 ```
 
-`server_key` is reserved for federation (`FEDERATION.md`); unused in v0.
-Cacheable; clients re-fetch on failure or every 24h.
+`address_domain` is the domain part of user addresses (the API may live
+on a subdomain); clients use it to build addresses during onboarding,
+and registration rejects other domains. `server_key` is reserved for
+federation (`FEDERATION.md`); unused in v0. Cacheable; clients re-fetch
+on failure or every 24h.
 
 ---
 

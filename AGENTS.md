@@ -25,6 +25,7 @@ Repo map (each top-level dir is its own git repo):
 | `spec/protocol/` | QXP protocol: SPEC, FEATURES, FEDERATION, DECISIONS, plans | current |
 | `../server/` | `qxp-server` — QXP reference server (Rust, axum + SQLite); S0-S3 done, conformance suite | current |
 | `../core/` | `qxp-core` workspace — client engine (OpenMLS) + jsonrpc + stdio rpc-server; Phases 0-2 done | current |
+| `../tui/` | `qxp-tui` — first client + e2ee POC (ratatui over stdio JSON-RPC) + echo-bot example | current |
 | `../desktop/` | Tauri 2 + Svelte client (chatmail-based, migrates post-TUI-POC) | legacy→migrating |
 | `../ios/` | SwiftUI client (chatmail-based, migrates after desktop) | legacy→migrating |
 | `../relay/` | chatmail relay deploy (cmdeploy) | legacy, untouched until QXP ships |
