@@ -1,1 +1,0 @@
-../spec/plans/e2e-tests-ios.md

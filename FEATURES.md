@@ -1,12 +1,14 @@
 # qxp Feature Catalog — QXP Protocol Edition
 
-The product feature catalog, migrated from the chatmail-era `../SPEC.md`
-(414 IDs / 381 in-scope) to the **QXP protocol** (`SPEC.md`, this folder).
-Section references (§) point into `SPEC.md`.
+The product feature catalog for the **QXP protocol**. IDs originated in the
+chatmail-era Delta Chat client inventory (414 IDs / 381 in-scope) and were
+re-pointed at QXP mechanisms during the pivot; that source doc is gone (git
+history), and this catalog is now self-contained. Section references (§)
+point into `SPEC.md` (same folder).
 
 ## ID rules
 
-- **IDs are inherited and stable** from `../SPEC.md`. Never renumber.
+- **IDs are stable and append-only.** Never renumber.
 - Features that don't survive are removed; their IDs are **retired**
   (Migration summary) and never reused.
 - New features get appended IDs, marked ➕.
@@ -32,24 +34,9 @@ Section references (§) point into `SPEC.md`.
 
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
-| ACCT-001 | Multi-account support | ✅ | One DB per account. |
-| ACCT-002 | Account list / switcher | ✅ | |
-| ACCT-002.1 | Per-account unread badge | ✅ | |
-| ACCT-002.2 | Per-account muted indicator | ✅ | |
-| ACCT-002.3 | Per-account connectivity state | ✅ | Sync-socket state from core. |
-| ACCT-002.4 | Background-sync-disabled indicator | ✅ | |
-| ACCT-002.5 | Account hover info tooltip | ✅ | |
-| ACCT-002.6 | Manual account reordering | ✅ | |
-| ACCT-002.7 | Encrypted-database warning | ✅ | Local DB concern. |
-| ACCT-003 | Add account | ✅ | |
-| ACCT-004 | Switch active account | ✅ | |
-| ACCT-004.1 | Switch account mid share/forward | ✅ | |
 | ACCT-005 | Delete account | 🔁 | `DELETE /v1/account` (§4.1) — server-side wipe incl. push. |
 | ACCT-005.1 | Device-owner auth gate on delete | ✅ | |
-| ACCT-006 | Restore last-used account on startup | ✅ | |
-| ACCT-007 | Private profile tag/label | ✅ | Local-only. |
-| ACCT-008 | Per-account mute | ✅ | |
-| ACCT-009 | Mark all account chats as read | ✅ | |
+| ACCT-009 | Mark all chats as read | ✅ | |
 | ACCT-010 | Edit own profile | 🔁 | `profile` content events (§3.2), e2ee, no server storage. |
 | ACCT-010.1 | Display name | 🔁 | `profile.name`. |
 | ACCT-010.2 | Avatar set / crop / remove | 🔁 | `profile.avatar` blob ref. |
@@ -79,7 +66,6 @@ account key on a device.
 | ONB-010 | Add as second device | 🔁 | Linked-device cert signing (§1.2) + history via backup transfer (BACKUP-003). |
 | ONB-011 | "Backup too new" guard | ✅ | |
 | ONB-012 | Configure-progress UI | ✅ | |
-| ONB-014 | Proxy configuration during onboarding | ✅ | |
 | ONB-015 | Cancel onboarding | ✅ | |
 | ONB-016 | Scan invitation code during onboarding | ✅ | |
 
@@ -91,11 +77,6 @@ account key on a device.
 | CONNECT-002 | Connectivity detail report | 🔁 | Core-generated: socket state, cursor lag, push registration. |
 | CONNECT-003 | Network-change handling | ✅ | |
 | CONNECT-004 | Reconnect on resume | 🔁 | Cursor resume on `/v1/sync` (§4.2) — lossless, cheap. |
-| CONNECT-005 | Proxy configuration | ✅ | |
-| CONNECT-005.1 | Add proxy by URL | ✅ | |
-| CONNECT-005.2 | Add proxy via QR scan | ✅ | |
-| CONNECT-005.3 | Proxy from scanned QR anywhere | ✅ | |
-| CONNECT-005.4 | Share proxy | ✅ | |
 | CONNECT-006 | Connectivity reconnect action | ✅ | |
 | CONNECT-009 | Background message sync | 🔁 | Cursor catch-up on wake; desktop keeps socket open. |
 | CONNECT-010 | Background fetch / push wakeups | 🔁 | Push `{group, seq}` wakes app (§4.5). |
@@ -168,6 +149,7 @@ account key on a device.
 | CHAT-027 | Media entry from chat | ✅ | |
 | CHAT-028 | Responsive single-pane mode | ✅ | |
 | CHAT-029 ➕ | Typing indicators | ➕ | Ephemeral `typing` events (§3.2), e2ee. |
+| CHAT-029.1 ➕ | Reciprocal typing toggle | ➕ | Off = neither send our typing nor show peers'. Local pref. |
 
 ## MSG — Message Types & Content
 
@@ -176,6 +158,7 @@ account key on a device.
 | MSG-001 | Text messages | 🔁 | `text` (§3.2). |
 | MSG-002 | Enlarged emoji-only messages | ✅ | |
 | MSG-003 | Link detection & open | ✅ | |
+| MSG-003.6 | Inline markdown formatting | ✅ | Bold / italic / code spans rendered client-side. |
 | MSG-003.1 | Address links | 🔁 | qxp invite/address links (§4.9). |
 | MSG-003.2 | Phone-number links | ✅ | |
 | MSG-003.3 | Hashtag links | ✅ | |
@@ -227,6 +210,7 @@ account key on a device.
 | COMPOSE-014 | Bot-command pre-fill | 🔁 | §4.7. |
 | COMPOSE-015 | Send quick reaction | 🔁 | `react`. |
 | COMPOSE-017 | Location streaming toggle | 🧪 | |
+| COMPOSE-018 | GIF picker | ✅ | Giphy search panel; client-side integration, protocol-agnostic. |
 
 ## GROUP — Groups & Channels
 
@@ -305,6 +289,7 @@ one step.
 | QR-004.1 | Copy invite link | ✅ | |
 | QR-004.2 | Share invite link | ✅ | |
 | QR-004.3 | Copy QR image to clipboard | ✅ | |
+| QR-004.4 | Render QR image | ✅ | Client-side QR rendering of the invite link. |
 | QR-005 | Secure contact establishment | 🔁 | Invite redemption + fingerprint from QR = verified on first contact. |
 | QR-006 | Group join QR | 🧪 | See GROUP-009. |
 | QR-007 | Withdraw invite | 🔁 | `DELETE /v1/invites/{token}` (§4.9). |
@@ -326,8 +311,31 @@ one step.
 
 ## MEDIA — Media, Gallery & Viewers
 
-Entire domain carries over unchanged (MEDIA-001 … MEDIA-015, all ✅) —
-pure client/core-model features over encrypted blobs (§3.4).
+Pure client UI over encrypted blobs (§3.4) — the viewing/browsing/recording
+surface, distinct from message content types (MSG-*) and sending (COMPOSE-*).
+Blobs are qxp-native (fetched via `fetch_media`), but the rendering carries
+over unchanged.
+
+| ID | Feature | Disp | Notes |
+|----|---------|------|-------|
+| MEDIA-001 | Per-chat gallery | ✅ | Grid of images / video / GIFs. |
+| MEDIA-002 | All-media browser | ✅ | Tabs: images, video, audio, files. |
+| MEDIA-002.1 | Global (all-chats) media view | ✅ | Desktop scopes the gallery across chats. |
+| MEDIA-003 | Files / documents browser | ✅ | With filename search. |
+| MEDIA-004 | Fullscreen media viewer | ✅ | Custom viewer + prev/next. |
+| MEDIA-004.1 | Image zoom / pan | ✅ | |
+| MEDIA-004.2 | Prev/next media navigation | ✅ | Swipe / arrow keys across media. |
+| MEDIA-005 | Audio / video playback | ✅ | In gallery & fullscreen. |
+| MEDIA-006 | Voice-message playback | ✅ | Waveform / progress. |
+| MEDIA-007 | Global voice-message player | ✅ | Desktop: persistent player, auto-advances. |
+| MEDIA-008 | Voice-message recorder | ✅ | |
+| MEDIA-009 | Image cropper | ✅ | For avatars / group / profile images. |
+| MEDIA-010 | Open / save / export attachment | ✅ | |
+| MEDIA-011 | Gallery date header on scroll | ✅ | Floating date label. |
+| MEDIA-012 | Gallery item context menu | ✅ | "Show in chat", share, delete. |
+| MEDIA-013 | Fullscreen avatar view | ✅ | |
+| MEDIA-014 | Drag image out of app | ✅ | Desktop: drag files out. |
+| MEDIA-015 | Gallery aspect-ratio option | ✅ | Desktop: keep-aspect vs cover. |
 
 ## NOTIF — Notifications
 
@@ -479,9 +487,17 @@ strings now come from `qxp-core`.
   CONNECT-012 (no CSI; background = drop socket + push), ENCRYPT-008
   (no plaintext path exists in QXP), MSG-025 (encryption is uniform;
   per-message indicator meaningless).
-- **Retired in spec refinement (4)** — channels/posting-policy dropped
+- **Retired as single-profile (15)** — qxp is one profile per install
+  (DECISIONS D16): no account switcher, add/switch-account, per-account
+  badges/reorder/mute, restore-last-used, or private profile tag:
+  ACCT-001, ACCT-002, ACCT-002.1, ACCT-002.2, ACCT-002.3, ACCT-002.4,
+  ACCT-002.5, ACCT-002.6, ACCT-002.7, ACCT-003, ACCT-004, ACCT-004.1,
+  ACCT-006, ACCT-007, ACCT-008.
+- **Retired in spec refinement (10)** — channels/posting-policy dropped
   (DECISIONS D15; roles govern membership only): GROUP-003, GROUP-011,
-  GROUP-011.2, COMPOSE-016.
+  GROUP-011.2, COMPOSE-016. Proxy support dropped from MVP (client speaks
+  pinned HTTPS+WSS only; censorship circumvention deferred): ONB-014,
+  CONNECT-005, CONNECT-005.1, CONNECT-005.2, CONNECT-005.3, CONNECT-005.4.
 - **New (➕, 8):** ACCT-012 account migration, CHAT-029 typing, CONNECT-011
   resumable sync, GROUP-015 roles/moderation, CONTACT-020 last-seen
   consent, ENCRYPT-013 own-device management, ENCRYPT-014 trust policy,
@@ -493,6 +509,6 @@ strings now come from `qxp-core`.
 
 ## Maintenance
 
-- ID rules from `../SPEC.md` apply: stable, append-only, never renumber.
+- IDs are stable, append-only, never renumbered.
 - Retired IDs are never reused; reintroduce concepts via new appended IDs.
 - When a 🧪 lands in `SPEC.md`, flip it to 🔁 here with the § reference.

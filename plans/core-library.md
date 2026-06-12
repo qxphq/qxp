@@ -14,7 +14,7 @@ core/
   qxp-core/                # engine lib
     src/
       lib.rs
-      accounts.rs          # Accounts manager (create/open/list/delete)
+      accounts.rs          # Account manager — single profile (create/open/delete)
       context.rs           # one Account: db, api client, sync task, emitter
       events.rs            # CoreEvent enum + emitter (tokio broadcast)
       store/
@@ -131,7 +131,7 @@ CREATE TABLE mls_kv (                       -- OpenMLS storage provider
 ```
 
 Account DBs live at `<data_dir>/accounts/<uuid>/qxp.db`, blobs at
-`…/<uuid>/blobs/`. `Accounts` manager keeps an `accounts.toml` index
+`…/<uuid>/blobs/`. `Accounts` manager keeps an `accounts.json` index
 (order, last-selected).
 
 ## 4. OpenMLS integration
@@ -219,7 +219,7 @@ Method catalog (params → result; all take `account_id` unless global):
 
 ```
 get_system_info        {} → {version, data_dir}
-list_accounts          {} → [{account_id, address, selected}]
+list_accounts          {} → [{account_id, address}]   # 0 or 1 (single profile)
 create_account         {invite_url} → {account_id, address, recovery_phrase}
 login_account          {server_url, address, recovery_phrase} → {account_id}
 delete_account         {account_id} → {}
@@ -280,7 +280,7 @@ phase callable end-to-end.
   restart process → message persisted, cursor resumed.
 
 ### Phase 1 — Accounts & devices  *(S1)*
-- [ ] multi-account manager + accounts.toml; delete_account (server+local)
+- [ ] single-account manager (refuses 2nd; DECISIONS D16) + accounts.json index; delete_account (server+local)
 - [ ] login_account from recovery phrase
 - [ ] device linking both roles (get_device_link_qr / start_device_link),
       revoke_device, ttl param

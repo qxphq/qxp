@@ -175,3 +175,18 @@ hint = protocol-wide metadata leak). Deleted: policy field, §3.3 rule 3,
 server post-rejection path, GROUP-003/011/011.2 + COMPOSE-016 (retired).
 All members of all groups post and react equally; roles govern membership
 only. Re-add later, if ever, = one field via this log.
+
+## D16. Single profile per install (2026-06)
+
+qxp is one account per install — no multi-account switcher. The chatmail
+client inherited multi-account (account rail, add/switch, per-account
+badges/reorder/mute, restore-last-used, private profile tag); friends-and-
+family don't juggle profiles, and the switcher is a large slice of client
+state (account list, selection, per-account prefs, cross-account jump,
+per-account id-wiping) for a power-user need qxp doesn't target. Core
+refuses a second account (`single_account_id` guard); `account_id` stays
+as stable RPC plumbing (always `1`) rather than churn ~40 methods across
+three clients to remove a now-constant param. Retired ACCT-001, ACCT-002
+(+.1–.7), ACCT-003, ACCT-004 (+.1), ACCT-006, ACCT-007, ACCT-008 (15 IDs).
+Linked devices stay — multiple devices on one account is not multiple
+profiles. Re-add multi-account later = unguard core + restore the rail.
