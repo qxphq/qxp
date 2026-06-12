@@ -62,7 +62,7 @@ device_idle_days             = 90   # SPEC §4.4
 [push.apns]                          # optional table; absent = no APNs
 team_id  = "ABCDE12345"
 key_id   = "XYZ987"
-key_p8   = "/etc/qxp/apns.p8"
+key_p8   = "/etc/qxp-server/apns.p8"
 topic    = "chat.qxp"
 sandbox  = false
 ```
