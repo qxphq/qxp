@@ -6,8 +6,7 @@ MLS (RFC 9420), and servers are transient encrypted mailboxes that route,
 order, and filter push — and never see content.
 
 v0 is **single-server**: an account talks only to accounts on its own
-server. Federation is designed-for but deferred — binding invariants in
-§5, full mechanics in `FEDERATION.md`.
+server.
 
 Design rules, applied throughout:
 
@@ -46,19 +45,16 @@ Addresses are case-insensitive, stored and transmitted lowercase.
 | Account key | Ed25519 | Long-term identity. Signs device certificates. |
 | Device key | Ed25519 | One per device/install. Authenticates to the server, signs MLS leaf. |
 
-**The account key is the identity; the address is a mutable locator.**
-Verification, group membership and contact continuity bind to the key.
-The address can change (server death, migration) without losing either —
-see `move` (`FEDERATION.md`, deferred with federation).
+**The account key is the identity; the address is the server-local
+locator.** Verification, group membership and contact continuity bind to
+the key.
 
-- The account key is generated on first registration (re-registration
-  on another server supplies the existing key). Its seed is shown once as
-  a BIP39 recovery phrase and is included in encrypted backups.
+- The account key is generated on first registration. Its seed is shown
+  once as a BIP39 recovery phrase and is included in encrypted backups.
 - A **device certificate** is the account key's signature over
   `(account_pubkey, device_pubkey, created_at)`. `device_id` =
   first 16 bytes of SHA-256(device pubkey), hex. Certificates carry no
-  address — the address is a locator, not identity, and certs survive a
-  `move` unchanged.
+  address — the address is a locator, not identity.
 - **Linking a device never moves the account key.** The new device
   generates its own device key and displays it as a QR; an existing device
   scans it, signs the device certificate with the account key, and submits
@@ -81,16 +77,14 @@ see `move` (`FEDERATION.md`, deferred with federation).
 {
   "v": 0,
   "server": "https://qxp.example.org",
-  "address_domain": "example.org",
-  "server_key": "<base64url Ed25519 pubkey>"
+  "address_domain": "example.org"
 }
 ```
 
 `address_domain` is the domain part of user addresses (the API may live
 on a subdomain); clients use it to build addresses during onboarding,
-and registration rejects other domains. `server_key` is reserved for
-federation (`FEDERATION.md`); unused in v0. Cacheable; clients re-fetch
-on failure or every 24h.
+and registration rejects other domains. Cacheable; clients re-fetch on
+failure or every 24h.
 
 ---
 
@@ -104,7 +98,7 @@ on failure or every 24h.
 - MLS credential = basic credential containing the account pubkey,
   `device_id`, and the device certificate. No address in the credential —
   receivers resolve key → address via the roster and verify the certificate
-  chain against the account key. Credentials survive a `move` unchanged.
+  chain against the account key.
 - **KeyPackages**: each device publishes single-use KeyPackages to its home
   server (§4.6). Adding a member claims one KeyPackage per device of the
   invitee.
@@ -152,13 +146,12 @@ property, not a privacy downgrade.
 ```json
 {
   "group": "<group_id, 32-byte base64url>",
-  "kind": "app" | "commit",     // "move" reserved (FEDERATION.md)
+  "kind": "app" | "commit",
   "next_seq": 43,               // durable app only: next log slot the sender expects
   "epoch": 42,                  // app/ephemeral: current MLS epoch; commit: target MLS epoch
-  "roster": {                  // commits only, iff membership/roles change
-    "add":    [ { "key": "<account pubkey>", "address": "bob@b.org", "role": "member" } ],
-    "remove": [ "<account pubkey>" ],
-    "role":   [ { "key": "<account pubkey>", "role": "admin" } ]
+  "roster": {                  // commits only, iff membership changes
+    "add":    [ { "key": "<account pubkey>", "address": "bob@b.org" } ],
+    "remove": [ "<account pubkey>" ]
   },
   "mls": "<base64url MLSMessage>",
   "ephemeral": false
@@ -168,14 +161,12 @@ property, not a privacy downgrade.
 On sync delivery of a durable event, the server adds `seq` (per group) and
 `ts` (server unix-ms).
 
-**Membership is keyed by account key; the address is a routing hint** the
-member can update (`move`, FEDERATION.md). The `roster` delta is how the
-homing server
-learns membership for routing and enforces authorization (§3.3). It
+**Membership is keyed by account key; the address is a routing hint.** The
+`roster` delta is how the homing server learns membership for routing
+(§3.3). It
 duplicates, in the clear, what the MLS commit does cryptographically;
 clients verify the two match and reject commits where they diverge.
-Membership was already server-visible metadata (routing requires it) —
-roles add nothing new to the metadata position.
+Membership is server-visible metadata because routing requires it.
 
 That — group, kind, next_seq, epoch, roster, seq, ts, sender — is the
 complete metadata a server ever learns about a message.
@@ -211,28 +202,24 @@ Event ref = `(group, seq)` of the target. Unknown `type` must be ignored
 Clients SHOULD pad the serialized content to the next 256-byte multiple
 (MLS padding) before encryption.
 
-### 3.3 Roles & moderation
+### 3.3 Membership
 
-Two roles, no hierarchy beyond them: **admin** and **member**. The creator
-is admin. By client convention a 1:1 group makes both sides admin.
+Groups are egalitarian in v0: no admins, no posting policies, no channels.
+All current members may post, add members, remove members, and leave. MLS
+cryptography remains authoritative for whether the commit is valid; the
+server only checks that the sender is a current member and sequences the
+event.
 
-All members post equally — there is no posting policy and no channel
-concept; roles govern **membership**, nothing else.
+Authorization rules:
 
-Authorization rules, enforced **twice** — by the homing server on the
-cleartext envelope (spam/abuse guard) and by every client on the decrypted
-commit content (authoritative, server-distrust):
+1. A durable or ephemeral event requires a sender that is currently in the
+   group roster.
+2. A commit with a non-empty `roster` delta is allowed from any current
+   member.
+3. An empty-delta commit (MLS self-update, PCS) is allowed from any current
+   member.
 
-1. A commit with a non-empty `roster` delta requires an admin sender.
-2. A commit with an empty delta (MLS self-update, PCS) is allowed from any
-   member — key hygiene must never be gated.
-3. Admins can remove any member; members can remove only themselves
-   (leave). Exception to rule 1: a remove targeting a member with **zero
-   registered devices** (eviction, §4.4) may be issued by any member.
-4. **A group never has zero admins.** A commit that would leave none
-   automatically promotes the longest-standing remaining member (earliest
-   join `seq`) to admin. Deterministic — server and clients apply the
-   rule independently; no election, no claim.
+Admin/member roles are intentionally out of v0.
 
 ### 3.4 Attachments
 
@@ -251,8 +238,7 @@ commit content (authoritative, server-distrust):
 - Content encrypted client-side with AES-256-GCM, uploaded to the
   **sender's** home server, fetched by recipients via plain
   authenticated-by-capability GET (the unguessable id is the capability;
-  the `hash` check defeats substitution). URLs are absolute so the model
-  survives federation unchanged.
+  the `hash` check defeats substitution). URLs are absolute.
 - Blob retention mirrors its referencing events: deleted when the mailbox
   copies expire (§4.4). Max blob size: server-declared, ≥ 100 MiB suggested.
 
@@ -452,34 +438,14 @@ DELETE /v1/invites/{token}
 ```
 
 An invite token authorizes one stranger contact: the redeemer's first
-welcome/group-add to the issuer bypasses the consent check (§5.2). Encoded
-in links/QRs together with the issuer's address and account-key fingerprint
-— scanning an invite yields contact + verified key in one step.
+welcome/group-add to the issuer bypasses the normal established-contact
+requirement. Encoded in links/QRs together with the issuer's address and
+account-key fingerprint — scanning an invite yields contact + verified key
+in one step.
 
 ---
 
-## 5. Federation — deferred
-
-v0 is single-server: an account talks only to accounts on its own server;
-all groups are homed there. Full s2s design lives in `FEDERATION.md`
-(normative draft) with an activation checklist.
-
-**Binding invariants** — v0 implementations must preserve these so
-federation lands as an addition, not a redesign:
-
-1. Addresses keep the `user@domain` form; the domain part may be ignored
-   at registration but never repurposed.
-2. Identity is the account key; rosters are keyed by it; the `move`
-   envelope kind stays reserved (mechanics in `FEDERATION.md`).
-3. `.well-known/qxp` discovery stays; `server_key` stays reserved.
-4. Envelope model, homing/sequencing (§2.1), and consent-by-invite are
-   unchanged by federation — do not let single-server shortcuts leak into
-   them (e.g. group_ids must stay globally unique random, blob URLs
-   absolute).
-
----
-
-## 6. What a server is
+## 5. What a server is
 
 The complete server state:
 
@@ -488,19 +454,14 @@ The complete server state:
 | users | address, account key, last-seen, visibility flag, mutes (group, until) |
 | devices | device_id, pubkey, cert, push token, sync cursor |
 | keypackages | unclaimed KeyPackages |
-| groups | group_id, members (account key, address, role), next seq, epoch high-water |
+| groups | group_id, members (account key, address), next seq, epoch high-water |
 | mailbox | undelivered envelopes per device |
 | blobs | id, bytes, expiry |
 | invites | bookkeeping |
 
-(Federation adds dedup/retry tables and per-member server tracking —
-`FEDERATION.md` §4.)
-
 Reference implementation target: one Rust binary (axum + SQLite + blob
 dir), runs a family server on a $5 VPS. No external services: push goes
-straight to APNs/FCM when credentials are configured (operator = app
-vendor in the single-server world; a vendor-run push gateway becomes
-necessary only with federation — `FEDERATION.md` checklist).
+straight to APNs/FCM when credentials are configured.
 
 What a server can see: who its users talk with (group membership), event
 timing/sizes/kinds, device counts, push tokens, mute lists incl.
@@ -512,7 +473,7 @@ hygiene, no client-side mailbox scanning.
 
 ---
 
-## 7. Versioning & errors
+## 6. Versioning & errors
 
 - Protocol version in `.well-known` (`"v": 0`) and the URL path (`/v1`).
   Breaking change = new version, no in-protocol negotiation.
@@ -520,25 +481,10 @@ hygiene, no client-side mailbox scanning.
 - Errors: HTTP status + `{ "error": "<snake_case_code>", "msg": "..." }`.
   Codes are part of the spec surface; keep the list short and exact.
 
-## 8. Non-goals (v0, deliberate)
+## 7. Non-goals (v0, deliberate)
 
-- **Live federation** — designed-for, not in MVP; invariants in §5,
-  mechanics in `FEDERATION.md`.
 - Calls, bridges, server-side bot runtimes (bots are clients, §4.7).
-- Multi-server group replication / homing migration.
 - Server-side history, server-side search, infinite archive.
 - Public user directory; mention-aware push for muted groups.
 - Key transparency / audit logs (QR verification covers the target scale).
 - Any second ciphersuite, transport, or serialization format.
-
-## 9. Future work
-
-1. **Web client** — needed, not MVP. Design settled: WhatsApp-style
-   linked device — browser generates keys, shows QR, phone signs the cert
-   (§1.2), account key never enters the browser; registers with short
-   `ttl`. Phone-offline operation falls out (linked device is a full MLS
-   leaf, no proxy-via-phone). Implementation items: CORS policy on c2s +
-   blob endpoints; wasm build of qxp-core with an IndexedDB/OPFS storage
-   backend. History is naturally short (MLS forward secrecy + 30d
-   mailbox) — acceptable for this client class. Optional later: encrypted
-   history push from the linking device, WhatsApp-2.0 style.

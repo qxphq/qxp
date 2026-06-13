@@ -42,8 +42,7 @@ simple, Rust, dumb clients. MLS (RFC 9420): IETF standard, group-native
 (1:1 = group of 2, multi-device = leaves), FS + PCS built in, OpenMLS is
 mature Rust under MIT/Apache — the OMEMO problem from D2 evaporates.
 Server provides exactly the Delivery Service role MLS assumes (sequencing,
-one commit per epoch). IETF MIMI validates the shape (HTTPS + MLS
-federation); track its vocabulary.
+one commit per epoch).
 
 ## D5. JSON wire format, not CBOR (2026-06)
 
@@ -51,22 +50,21 @@ Media bypasses JSON entirely (raw blobs), so the base64 tax falls only on
 the sub-MTU control plane (~100–300 B/message — no packet-count change, no
 user-visible cost). JSON: stdlib everywhere incl. browsers, `curl | jq`
 debugging, readable conformance fixtures, no multiple-valid-encodings
-ambiguity. Versioning (§7) makes a later flip to CBOR a clean break if
-measurement ever justifies it; the reverse migration never happens.
+ambiguity. A breaking version can replace JSON if measurement ever
+justifies it; the reverse migration never happens.
 Rationale deliberately kept out of SPEC.md.
 
 ## D6. DNS-anchored addresses, key-anchored identity (2026-06)
 
 Challenge: "why not pubkey identity with interchangeable relays?"
 Resolution: split the concepts. Account key = identity (verification,
-membership, continuity); `user@domain` = mutable locator. Pure-pubkey
-locators just relocate discovery (DHT: NAT/battery/sybil + mailbox nodes
-are servers again; relay-hints-in-links: migration choreography with
-unreachability failure modes). DNS is the deployed zero-build resolver;
-names are dictatable to grandma; domains give consent/spam an
-accountability anchor. Relay-death recovery via `move` (§3.5):
-rosters keyed by account key, member-signed locator updates. Device certs
-and MLS credentials carry no address so they survive moves.
+membership, continuity); `user@domain` = server-local locator.
+Pure-pubkey locators just relocate discovery (DHT:
+NAT/battery/sybil + mailbox nodes are servers again; relay-hints-in-links:
+migration choreography with unreachability failure modes). DNS is the
+deployed zero-build resolver; names are dictatable to grandma; domains
+give consent/spam an accountability anchor. Device certs and MLS
+credentials carry no address.
 
 ## D7. Web clients as linked devices, not phone-proxies (2026-06)
 
@@ -74,20 +72,8 @@ Old-WhatsApp proxy model rejected: new relay channel, double-hop,
 phone-must-be-online. Modern model adopted and it improved §1.2 for all
 devices: linking = new device shows QR, existing device signs the cert —
 account key never moves; linked devices can't link further devices;
-short-TTL device class for throwaway sessions. Web client itself is open
-question #7 (wasm + IndexedDB is the real cost), not committed scope.
-Honest note: this bought security/UX, not implementation simplicity.
-
-## D8. Federation deferred from MVP (2026-06)
-
-User call: "definitely won't be part of mvp". v0 single-server; §5 keeps
-four binding invariants (user@domain form, key-keyed identity + move,
-well-known + reserved server_key, no single-server shortcuts in
-envelopes/group_ids/blob URLs) so federation lands as an addition.
-Full s2s design preserved in FEDERATION.md (normative draft + activation
-checklist); conformance suite guards the invariants early. Known risk
-accepted: deferred federation tends to become never-federation — the
-in-repo draft is the mitigation.
+short-TTL device class for throwaway sessions. Honest note: this bought
+security/UX, not implementation simplicity.
 
 ## D9. Mutes: account-level, lazy server-side expiry (2026-06)
 
@@ -116,11 +102,9 @@ SQLCipher = DEV-009. Every major messenger client made the same choice.
 
 Homing-server outage pauses a group (senders' servers queue ≥48h);
 permanent death kills the group object but nothing of value: history,
-membership, MLS state, verified keys all live on member devices. v0
-recovery = admin clones (GROUP-004). Matrix-style replicated room state
-(the alternative) is the complexity tar pit explicitly refused. v1 path:
-"adoption" — homing state is reconstructible from any member device —
-deferred for split-brain reasons (OQ#1).
+membership, MLS state, verified keys all live on member devices. Recovery
+= member clones (GROUP-004). Matrix-style replicated room state (the
+alternative) is the complexity tar pit explicitly refused.
 
 ## D12. Keep KeyPackages over join-handshakes (2026-06)
 
@@ -133,20 +117,15 @@ but every add becomes a 3-leg rendezvous (A knock → B keys → A commit),
 group assembly takes wall-clock days at family scale, and B's
 auto-response artifact is a KeyPackage generated on demand anyway.
 KeyPackage pool = the same handshake precomputed, 3 legs → 1. Cost: one
-server table + publish/claim endpoints + replenish loop. Exhaustion
-policy deliberately skipped in MVP: empty pool = add fails with clear
-error, retry later.
+server table + publish/claim endpoints + replenish loop. Empty pool = add
+fails with clear error, retry later.
 
 ## D13. Push embedded in server, no gateway binary (2026-06)
 
-Separate push gateways exist so foreign servers can trigger pushes
-without holding the app vendor's APNs/FCM keys — a federation problem.
 Single-server MVP: operator = vendor, so qxp-server delivers to APNs/FCM
 directly (credentials in config; absent = no push, sync unaffected).
-Client-visible protocol unchanged. Gateway extraction is on the
-FEDERATION.md activation checklist; push module kept behind a trait so
-extraction stays mechanical. Closed open question "push gateway
-operation" alongside "group homing failover" (→ FEDERATION.md §4a).
+Client-visible protocol unchanged. A separate gateway would add an
+operational hop without changing privacy.
 
 ## D14. Zero-admin groups made unrepresentable (2026-06)
 
@@ -174,7 +153,7 @@ from a text inside MLS ciphertext — fixing it needed a cleartext `class`
 hint = protocol-wide metadata leak). Deleted: policy field, §3.3 rule 3,
 server post-rejection path, GROUP-003/011/011.2 + COMPOSE-016 (retired).
 All members of all groups post and react equally; roles govern membership
-only. Re-add later, if ever, = one field via this log.
+only.
 
 ## D16. Single profile per install (2026-06)
 
@@ -189,7 +168,7 @@ as stable RPC plumbing (always `1`) rather than churn ~40 methods across
 three clients to remove a now-constant param. Retired ACCT-001, ACCT-002
 (+.1–.7), ACCT-003, ACCT-004 (+.1), ACCT-006, ACCT-007, ACCT-008 (15 IDs).
 Linked devices stay — multiple devices on one account is not multiple
-profiles. Re-add multi-account later = unguard core + restore the rail.
+profiles.
 
 ## D17. CAS sequencer; sync is durable truth (2026-06)
 
@@ -206,3 +185,12 @@ clients sync, discard/rebuild stale attempts, and retry only if the user
 intent still applies. Accepted trade: simultaneous normal messages can
 conflict and cost another round trip. For qxp's small-circle target this
 is simpler than operation-id dedup tables.
+
+## D18. No roles/admins in v0 (2026-06)
+
+Reopened D14/D15 after reviewing MLS/device semantics. MLS has no admin
+concept; roles are application policy layered above MLS commits. Keeping
+roles server-visible made the homing server a partial membership-policy
+authority and created roster-vs-MLS drift risk. Adopted for v0: groups are
+egalitarian. Any current member may post, add, remove, or leave; the server
+only checks membership, sequences events, and fans out.

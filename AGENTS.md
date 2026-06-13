@@ -21,19 +21,18 @@ migrated onto qxp-core.
 Shape: `user@domain` identity (account key = identity, address = mutable
 locator), HTTPS + one WebSocket, MLS (RFC 9420) e2ee, groups homed on one
 server, servers as transient encrypted mailboxes (routing/ordering/push
-metadata only — never content). Admin/member roles govern membership only
-(no posting policies, no channels). Bots are ordinary accounts (`bot`
-flag + headless registration + `/command` convention). Consent before
-contact (invite-gated, no open inbox). **Single profile per install**
-(DECISIONS D16). **Single-server in MVP; federation designed-for but
-deferred** (`FEDERATION.md`). Everything pinned: one ciphersuite, one
-transport, one serialization.
+metadata only — never content). Groups are egalitarian in v0 (no admins,
+posting policies, or channels). Bots are ordinary accounts (`bot` flag +
+headless registration + `/command` convention). Consent before contact
+(invite-gated, no open inbox). **Single profile per install**
+(DECISIONS D16). **Single-server in MVP.** Everything pinned: one
+ciphersuite, one transport, one serialization.
 
 Repo map (each top-level dir is its own git repo):
 
 | Dir | What | Status |
 |-----|------|--------|
-| `spec/` | this folder: the protocol spec, catalog, decisions, federation draft | current |
+| `spec/` | this folder: the protocol spec, catalog, decisions | current |
 | `../server/` | `qxp-server` — reference server (Rust, axum + SQLite); conformance suite | current |
 | `../core/` | `qxp-core` workspace — client engine (OpenMLS) + jsonrpc + stdio rpc-server | current |
 | `../tui/` | `qxp-tui` — first client + e2ee POC (ratatui over stdio JSON-RPC) + echo-bot | current |
@@ -46,13 +45,11 @@ Repo map (each top-level dir is its own git repo):
 ## Spec folder contents
 
 - `SPEC.md` — the QXP protocol, v0 draft. Wire-level: identity & discovery,
-  MLS integration, event model, roles & moderation, c2s API, bots,
-  federation invariants, server state, non-goals, future work (web client).
+  MLS integration, event model, membership, c2s API, bots, server state,
+  non-goals.
 - `FEATURES.md` — the product feature catalog (stable, append-only IDs;
-  dispositions ✅ unchanged / 🔁 QXP mechanism / 🧪 needs a SPEC addition /
-  ➕ new). Backs the `// spec: <ID>` code anchors. The 🧪 set is the backlog.
-- `FEDERATION.md` — normative federation draft, deferred from MVP. Exists
-  so single-server assumptions don't accrete.
+  dispositions ✅ unchanged / 🔁 QXP mechanism / ➕ new). Backs the
+  `// spec: <ID>` code anchors.
 - `DECISIONS.md` — decision log: every settled debate + rationale, kept out
   of SPEC.md by design. Read before reopening an architecture question.
 - `scripts/spec-coverage.py` — verifies every `// spec: <ID>` anchor in code
@@ -127,7 +124,7 @@ doesn't gets a `DECISIONS.md` entry saying why not.
   stylistic preference, or imagined future reuse as findings.
 - **Bar for a new abstraction: ≥2 real existing call sites.** Imagined
   future reuse doesn't count. Three similar lines beat a premature helper.
-- **Validate at system boundaries (user input, wire, federation). Trust
+- **Validate at system boundaries (user input, wire). Trust
   internal code.** Impossible-state defensive checks are noise.
 - **No backwards-compat shims.** qxp is pre-1.0; `_unused` renames,
   re-exports for old paths, deprecation aliases — delete them.
@@ -136,5 +133,5 @@ doesn't gets a `DECISIONS.md` entry saying why not.
 
 chatmail → XMPP pivot (folder deleted; its catalog dispositions live on in
 `FEATURES.md`) → chain backend (rejected: metadata) → QXP. The protocol
-spec, catalog, federation draft and decision log used to live in a nested
-`protocol/` folder; flattened into `spec/` once the pivot was decided.
+spec, catalog and decision log used to live in a nested `protocol/`
+folder; flattened into `spec/` once the pivot was decided.
