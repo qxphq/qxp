@@ -54,14 +54,14 @@ Events: core emitter → daemon → every WS client as
 
 ## 3. Phase D1 — frontend boundary + state layer
 
-- [ ] `lib/rpc.ts`: add `onNotification(handler)`; route id-less frames
+- [x] `lib/rpc.ts`: add `onNotification(handler)`; route id-less frames
       with a `method` to it.
-- [ ] `lib/events.ts`: replace the DC `get_next_event_batch` poll loop with
+- [x] `lib/events.ts`: replace the DC `get_next_event_batch` poll loop with
       a qxp notification subscriber. Expose `onCoreEvent(type, handler)` over
       the CoreEvent union (`message_added`, `message_updated`, `chat_added`,
       `chat_updated`, `chatlist_changed`, `contacts_changed`, `typing`,
       `connectivity_changed`, `notice_prompt`, `commit_failed`).
-- [ ] Rewire state modules to qxp methods + shapes, **single-account**:
+- [x] Rewire state modules to qxp methods + shapes, **single-account**:
   - `accounts` → `list_accounts` (0/1), `create_account`, `login_account`,
     device link, `delete_account`. No `ids/configuredIds/selectedId` —
     one `account | null`. Delete the multi-account machinery.
@@ -79,7 +79,7 @@ Events: core emitter → daemon → every WS client as
     for `name` → `name@domain` derivation (TUI UX).
   - `invites` (new) → `create_invite` / `redeem_invite`.
   - `search` → client-side over the loaded window (core FTS later).
-- [ ] Delete DC-feature-only state modules: `liveLocations` (location
+- [x] Delete DC-feature-only state modules: `liveLocations` (location
       dropped), `logs` (DC event log), `profiles` (multi-account),
       `sharedChats`/`headerSubtitle`/`fullMessage`/`forward` → fold useful
       bits into `chat`/`contacts` or drop if DC-specific.
@@ -121,25 +121,25 @@ DeleteMessageDialog, MessageGallery), compose (ChoosePeers/ContactPicker —
 Blocking (done in core):
 - [x] `set_profile {name,bio}`, `set_chat_flags`, `delete_chat` (local),
       `set_verified` + `get_encryption_info`.
-- [ ] `get_avatar`-ish blob→cache path (deferred — avatars post-v1).
+- [x] `get_avatar`-ish blob→cache path (deferred — avatars post-v1).
 
 Deferrable (UI hides until core grows them): group create/add/remove RPCs
 (core Phase 5), FTS search, backup export/import.
 
 ## 6. Phase D3 — cleanup
 
-- [ ] delete only the DC-feature screens/state above; **keep** pickers,
+- [x] delete only the DC-feature screens/state above; **keep** pickers,
       galleries, emoji/gif, locales, notifications.
-- [ ] `rm -rf references/` (deltachat-desktop checkout).
-- [ ] `grep -ri "deltachat\|dclogin\|dcaccount\|openpgp4fpr"` → 0.
-- [ ] AGENTS.md / README rewritten for the QXP world; version bump **major**.
+- [x] `rm -rf references/` (deltachat-desktop checkout).
+- [x] `grep -ri "deltachat\|dclogin\|dcaccount\|openpgp4fpr"` → 0.
+- [x] AGENTS.md / README rewritten for the QXP world; version bump **major**.
 
 ## 7. Phase D4 — tests
 
-- [ ] swap the chatmail-pool fixture for a local `qxp-server` (temp config
+- [x] swap the chatmail-pool fixture for a local `qxp-server` (temp config
       like core's `tests/common`); mint registration invites via the CLI;
       onboard through the real UI; peers driven headlessly over RPC.
-- [ ] **keep the spec set**; rewrite assertions to qxp (group_id/seq, invite
+- [x] **keep the spec set**; rewrite assertions to qxp (group_id/seq, invite
       consent instead of contact-requests). Delete only specs for deleted
       DC features (transports, backup, blocked, live-location, DC QR).
 - DoD: suite green headless.
