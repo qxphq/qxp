@@ -62,6 +62,9 @@ Repo map (each top-level dir is its own git repo):
   `--matrix` prints the per-platform implementation matrix (anchor = ✓
   implemented) — the living progress view that replaced the per-platform
   status/roadmap docs.
+- `assets/` — the canonical qxp logomark (`qxp.svg`) and the single icon
+  generator (`scripts/generate.mjs`) that produces every platform's icons
+  from it. See `assets/README.md`.
 
 ## Protocol design rules (bind all future changes)
 
