@@ -92,7 +92,7 @@ account key on a device.
 | CHATLIST-003 | Pinned chats | ✅ | |
 | CHATLIST-004 | Muted indicator | ✅ | |
 | CHATLIST-005 | Unread badges / counters | ✅ | |
-| CHATLIST-006 | Delivery-status indicator on row | 🔁 | From `read` events / server ack. |
+| CHATLIST-006 | Delivery-status indicator on row | 🔁 | From own `/sync` echo and `read` events. |
 | CHATLIST-007 | Contact-request & archived row labels | 🔁 | Request = incoming welcome from invite redemption. |
 | CHATLIST-008 | Location-streaming row indicator | 🧪 | Follows DEV-006. |
 | CHATLIST-008.1 | "Recently seen" avatar dot | 🔁 | Last-seen, consent-gated (§4.6). |
@@ -133,7 +133,7 @@ account key on a device.
 | CHAT-012 | Copy message text / link | ✅ | |
 | CHAT-012.1 | Copy image to clipboard | ✅ | |
 | CHAT-013 | Message info / details | 🔁 | Per-member `read` state; server `seq`/`ts`. |
-| CHAT-014 | Resend failed message | 🔁 | Unacked submit (§4.3) retried by core. |
+| CHAT-014 | Resend failed message | 🔁 | Conflicted/lost submit syncs, rebuilds, retries if still valid (§4.3). |
 | CHAT-015 | Share message out of app | ✅ | |
 | CHAT-016 | Save / unsave (bookmark) message | ✅ | |
 | CHAT-017 | Saved-message back-reference | ✅ | |
@@ -178,7 +178,7 @@ account key on a device.
 | MSG-017 | System / info messages | 🔁 | `info` + core-generated. |
 | MSG-018 | Forwarded-message indicator | 🔁 | `fwd` flag (§3.2). |
 | MSG-020 | Quoted-reply rendering | 🔁 | `re` ref; render from local copy. |
-| MSG-022 | Delivery status icons | 🔁 | submitted (server ack) / delivered (device ack visible to sender? no — read events only) / read (`read`). Sent/read in v0; per-device delivered = future. |
+| MSG-022 | Delivery status icons | 🔁 | sent (own `/sync` echo) / delivered (device ack visible to sender? no — read events only) / read (`read`). Sent/read in v0; per-device delivered = future. |
 | MSG-024 | Download-on-demand state | 🔁 | Size-gated blob fetch (§3.4, SETTINGS-010). |
 | MSG-026 | Edited-message indicator | 🔁 | `edit` (§3.2). |
 | MSG-027 | Saved-message indicator | ✅ | |

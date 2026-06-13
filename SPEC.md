@@ -108,7 +108,7 @@ on failure or every 24h.
 - **KeyPackages**: each device publishes single-use KeyPackages to its home
   server (§4.6). Adding a member claims one KeyPackage per device of the
   invitee.
-- Servers never validate MLS cryptography. They sequence commits and store
+- Servers never validate MLS cryptography. They sequence events and store
   ciphertext, nothing else.
 
 ### 2.1 Ordering (the Delivery Service role)
@@ -116,14 +116,22 @@ on failure or every 24h.
 Each group is **homed** on exactly one server — the creator's home server at
 creation time. The homing server:
 
-- assigns a strictly increasing `seq` to every durable event in the group;
+- owns the durable group log and assigns a strictly increasing `seq` to
+  every durable event;
+- accepts an `app` event only if `next_seq` equals the group's next
+  `seq` and `epoch` equals the group's current MLS epoch; otherwise it
+  rejects with `409 seq_conflict` or `409 epoch_conflict`;
 - accepts **at most one commit per MLS epoch**: a commit carries its target
-  `epoch` in the clear envelope; a commit for an epoch that already has one
-  is rejected with `409 epoch_conflict`, and the client rebases and retries.
+  `epoch` in the clear envelope and is accepted only if that value is the
+  current MLS epoch + 1; otherwise it is rejected with
+  `409 epoch_conflict`.
+- relays an ephemeral event only if `epoch` equals the group's current MLS
+  epoch; otherwise it rejects with `409 epoch_conflict`.
 
-That is the entire consensus mechanism. No replicated room state, no state
-resolution. If the homing server is down, the group is paused — accepted
-trade for the target scale.
+That is the entire consensus mechanism: append to the exact group state
+the sender has seen, or sync and try again. No replicated room state, no
+state resolution. If the homing server is down, the group is paused —
+accepted trade for the target scale.
 
 ---
 
@@ -145,7 +153,8 @@ property, not a privacy downgrade.
 {
   "group": "<group_id, 32-byte base64url>",
   "kind": "app" | "commit",     // "move" reserved (FEDERATION.md)
-  "epoch": 42,                 // commits only
+  "next_seq": 43,               // durable app only: next log slot the sender expects
+  "epoch": 42,                  // app/ephemeral: current MLS epoch; commit: target MLS epoch
   "roster": {                  // commits only, iff membership/roles change
     "add":    [ { "key": "<account pubkey>", "address": "bob@b.org", "role": "member" } ],
     "remove": [ "<account pubkey>" ],
@@ -156,7 +165,8 @@ property, not a privacy downgrade.
 }
 ```
 
-Server adds on acceptance: `seq` (per group), `ts` (server unix-ms).
+On sync delivery of a durable event, the server adds `seq` (per group) and
+`ts` (server unix-ms).
 
 **Membership is keyed by account key; the address is a routing hint** the
 member can update (`move`, FEDERATION.md). The `roster` delta is how the
@@ -167,8 +177,8 @@ clients verify the two match and reject commits where they diverge.
 Membership was already server-visible metadata (routing requires it) —
 roles add nothing new to the metadata position.
 
-That — group, kind, epoch, roster, seq, ts, sender — is the complete
-metadata a server ever learns about a message.
+That — group, kind, next_seq, epoch, roster, seq, ts, sender — is the
+complete metadata a server ever learns about a message.
 
 ### 3.2 Content (the part only devices see)
 
@@ -303,14 +313,16 @@ GET /v1/sync?cursor=<n>        (WebSocket upgrade)
 
 - Server → client: every durable event for the device's groups with
   `seq` ordering per group, starting after `cursor` (a device-scoped
-  monotonic position assigned by the server); then live tail, with
-  ephemerals interleaved.
+  monotonic position assigned by the server), including events submitted
+  by this same device; then live tail, with ephemerals interleaved.
 - Client → server: `{"ack": <cursor>}` — at-least-once delivery, client
   dedups by `(group, seq)`.
 - Server → client, interleaved: **notices** — cleartext advisory frames
   authored by the server (it cannot encrypt), e.g. "member X is
   deviceless, issue a remove". Notices prompt client action; state
   changes always come from verified events, never from notices.
+- Clients apply durable state changes **only** from `/sync`. POST responses
+  are submission results, not authoritative local state.
 - Reconnect with last acked cursor resumes losslessly. This socket is the
   only stateful connection in the protocol.
 
@@ -318,11 +330,22 @@ GET /v1/sync?cursor=<n>        (WebSocket upgrade)
 
 ```
 POST /v1/groups                      { } → { "group": "<id>" }  (homed here)
-POST /v1/groups/{id}/events          envelope (§3.1) → { "seq": n, "ts": t }
+POST /v1/groups/{id}/events          envelope (§3.1) → 202
 POST /v1/groups/{id}/ephemeral       envelope → 204
 POST /v1/groups/{id}/welcome         { "for": ["bob@b.org", ...],
                                        "mls": "<Welcome>" } → 204
 ```
+
+`POST /events` appends only if the envelope matches the server's current
+view (§2.1). On `seq_conflict` or `epoch_conflict`, clients sync, discard
+or rebuild the stale attempt, and retry only if the user intent still
+applies. A lost POST response is handled the same way: sync first, then
+decide whether another submission is still needed.
+
+Durable `app` events are queued to devices of the current members. Commit
+events are queued to devices of the pre-commit members, including removed
+members and the submitting device; added members join via Welcome and
+receive future group events after the roster update.
 
 Welcome messages are routed to the invitee's devices outside any group
 mailbox.

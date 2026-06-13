@@ -33,7 +33,7 @@ FEATURES = next(
 DEFAULT_REPOS = ["core", "server", "tui", "desktop", "ios"]
 # Matrix columns: who implements client-catalog features (the engine + the
 # clients). `server` is excluded — it's the relay; its progress is tracked by
-# plans/server.md S-milestones, not FEATURES IDs.
+# the conformance suite, not FEATURES IDs.
 MATRIX_PLATFORMS = ["core", "tui", "desktop", "ios"]
 CODE_GLOBS = ("*.rs", "*.ts", "*.svelte", "*.swift")
 SKIP_DIRS = {"node_modules", "target", "dist", ".git", "libs"}

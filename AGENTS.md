@@ -33,8 +33,8 @@ Repo map (each top-level dir is its own git repo):
 
 | Dir | What | Status |
 |-----|------|--------|
-| `spec/` | this folder: the protocol spec, catalog, decisions, plans | current |
-| `../server/` | `qxp-server` — reference server (Rust, axum + SQLite); S0-S3 done, conformance suite | current |
+| `spec/` | this folder: the protocol spec, catalog, decisions, federation draft | current |
+| `../server/` | `qxp-server` — reference server (Rust, axum + SQLite); conformance suite | current |
 | `../core/` | `qxp-core` workspace — client engine (OpenMLS) + jsonrpc + stdio rpc-server | current |
 | `../tui/` | `qxp-tui` — first client + e2ee POC (ratatui over stdio JSON-RPC) + echo-bot | current |
 | `../desktop/` | Tauri 2 + Svelte client — migrating onto qxp-core | migrating |
@@ -55,8 +55,6 @@ Repo map (each top-level dir is its own git repo):
   so single-server assumptions don't accrete.
 - `DECISIONS.md` — decision log: every settled debate + rationale, kept out
   of SPEC.md by design. Read before reopening an architecture question.
-- `plans/` — implementation plans: `core-library.md`, `server.md`,
-  `tui-client.md`, `desktop-migration.md`.
 - `scripts/spec-coverage.py` — verifies every `// spec: <ID>` anchor in code
   resolves to a `FEATURES.md` row (run after touching anchors or the catalog).
   `--matrix` prints the per-platform implementation matrix (anchor = ✓

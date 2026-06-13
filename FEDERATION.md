@@ -23,7 +23,7 @@ delivery is one of exactly five shapes:
 
 | `type` | Payload | Direction |
 |--------|---------|-----------|
-| `event` | envelope (SPEC §3.1) + `from` (sender account pubkey) | member's server → homing server; homing server → member servers (with `seq`/`ts`) |
+| `event` | envelope (SPEC §3.1) + `from` (sender account pubkey) | member's server → homing server as an unsequenced CAS submit; homing server → member servers with `seq`/`ts` |
 | `welcome` | MLS Welcome + `to` (addresses) + `from` | adder's server → invitee's server |
 | `keypackage_claim` | `user` (address), `count` | request/response pair |
 | `user_read` | `user` (address), `what`: keys \| last-seen, `on_behalf_of` (account pubkey) | proxied SPEC §4.6 reads |
@@ -40,8 +40,12 @@ Auth: detached Ed25519 signature by the origin's `server_key`
 signed POST.
 
 Retries (durable deliveries): at-least-once with exponential backoff for
-≥48h; receivers dedup by `(origin, group, seq)`. Ephemeral events: fire
-once, never retried, never queued.
+≥48h. Sequenced homing-server deliveries are deduped by
+`(origin, group, seq)`. Unsequenced member-server submits use the SPEC
+§2.1 CAS rules (`next_seq`/`epoch` for app events, target `epoch` for
+commits); stale retries get `seq_conflict`/`epoch_conflict`, and the
+origin waits for the sequenced fanout or rebuilds from its refreshed group
+log. Ephemeral events: fire once, never retried, never queued.
 
 ## 2. Consent rule
 
@@ -148,7 +152,8 @@ networks).
 - [ ] Outbound retry queue + dedup tables.
 - [ ] Consent rule on inbound deliveries.
 - [ ] KeyPackage claim + user_read proxying.
-- [ ] Conformance suite: two-server CI topology, retry/dedup property tests.
+- [ ] Conformance suite: two-server CI topology, retry/dedup/CAS property
+      tests, including origin-server receipt of its own homed fanout.
 - [ ] Registration: reject addresses whose domain doesn't resolve to this
       server (v0 may ignore the domain part).
 - [ ] Extract push into a vendor-run gateway with a spec'd API: foreign

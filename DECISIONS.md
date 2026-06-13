@@ -15,8 +15,8 @@ in UX.
 
 ## D2. Reject XMPP pivot (2026-06)
 
-Full evaluation done (catalog migrated, plans written — folder since
-deleted, content absorbed into FEATURES.md/plans/). Killer: OMEMO. No
+Full evaluation done (catalog migrated, implementation notes written,
+then deleted once QXP became the source of truth). Killer: OMEMO. No
 maintainable Rust implementation — `libsignal` is AGPL and not consumable
 as a crate, `libomemo-c` is GPLv3 (App Store conflict), community ports
 unmaintained. Pragmatic alternative (vodozemac under an OMEMO-shaped
@@ -85,7 +85,7 @@ four binding invariants (user@domain form, key-keyed identity + move,
 well-known + reserved server_key, no single-server shortcuts in
 envelopes/group_ids/blob URLs) so federation lands as an addition.
 Full s2s design preserved in FEDERATION.md (normative draft + activation
-checklist); conformance suite guards the invariants from S0. Known risk
+checklist); conformance suite guards the invariants early. Known risk
 accepted: deferred federation tends to become never-federation — the
 in-repo draft is the mitigation.
 
@@ -190,3 +190,19 @@ three clients to remove a now-constant param. Retired ACCT-001, ACCT-002
 (+.1–.7), ACCT-003, ACCT-004 (+.1), ACCT-006, ACCT-007, ACCT-008 (15 IDs).
 Linked devices stay — multiple devices on one account is not multiple
 profiles. Re-add multi-account later = unguard core + restore the rail.
+
+## D17. CAS sequencer; sync is durable truth (2026-06)
+
+Lost submit responses create ambiguity: server may have appended the event
+while the client only saw a timeout. Considered stable operation IDs plus
+a server dedup cache. Rejected for v0: more server state, and not needed
+if the homing server is treated as a compare-and-swap sequencer and the
+sync stream is the only authoritative state source. Adopted: app events
+must carry `next_seq` and current MLS `epoch`; commits carry target
+MLS `epoch`; stale submissions get `seq_conflict`/`epoch_conflict`; the
+submitting device receives its own accepted event over `/sync`; clients
+apply durable state only from `/sync`. On conflict or lost POST response,
+clients sync, discard/rebuild stale attempts, and retry only if the user
+intent still applies. Accepted trade: simultaneous normal messages can
+conflict and cost another round trip. For qxp's small-circle target this
+is simpler than operation-id dedup tables.
