@@ -11,7 +11,7 @@ server.
 Design rules, applied throughout:
 
 1. **One way to do each thing.** One ciphersuite, one transport, one wire
-   format, one auth scheme. Negotiation is a bug factory; we pin instead.
+   format, one auth scheme. No negotiation in v0.
 2. **Server is a mailbox, not an archive.** Ciphertext is stored until
    delivered or expired, then deleted. Content lives on devices.
 3. **Clients are dumb.** A client renders state and submits events. All
@@ -19,7 +19,7 @@ Design rules, applied throughout:
 4. **Consent before contact.** No open inbox. First contact requires an
    invite; everything else requires an established group.
 5. **Small enough to re-implement.** A second interoperable implementation
-   must be a realistic weekend-to-weeks project, not a career.
+   must be feasible as a weeks-scale implementation.
 
 Wire format: deterministic CBOR (RFC 8949). HTTP request/response bodies
 use `Content-Type: application/cbor`; WebSocket frames are binary CBOR
@@ -175,7 +175,8 @@ This serializes membership-changing MLS commits without ordering normal
 messages.
 
 No replicated room state, no state resolution. If the homing server is
-down, the group is paused — accepted trade for the target scale.
+unavailable, the group cannot accept new submissions until it returns or
+members clone/recreate the group.
 
 ---
 
@@ -439,9 +440,10 @@ Admin/member roles are intentionally out of v0.
 
 ## 4. Client–server API
 
-Base: `<server>/v1`. Auth: `Authorization: Bearer <session token>` (all
-endpoints except register, login, and device-link submit). TLS mandatory
-everywhere.
+Base: `<server>/v1`. Authenticated endpoints use
+`Authorization: Bearer <session token>`. Exceptions are `POST /register`,
+`POST /login`, unauthenticated `POST /devices`, and bearer-free
+`GET /blobs/{id}`. TLS mandatory everywhere.
 
 ### 4.1 Registration, login, devices & sessions
 
@@ -459,8 +461,8 @@ POST /v1/register   { "registration_token": "<token>",
 ```
 
 Registration is **invite-only**. Registration tokens are minted
-out-of-band by the server operator (CLI on the server box) — there is no
-in-protocol way to obtain one. No open signup, no CAPTCHA arms race.
+out-of-band by the server operator; there is no in-protocol way to obtain
+one. Open signup is out of scope.
 Registration tokens are server admission only. Contact invites (§4.9) never
 create accounts and never authorize registration.
 
@@ -569,6 +571,33 @@ it with a `devices.add` commit plus matching Welcome sidecar (§4.3), the
 restored device has only local backup history and no live group access.
 Full-restore re-add is user-mediated: another current group recipient must
 add the restored device. v0 has no automatic "new device available" notice.
+
+Device-link local transfer is outside `/v1`. The canonical payloads are
+deterministic CBOR; URI/QR text forms use the same field names and encode
+binary fields as lowercase hex. The new device presents:
+
+```js
+{
+  "v": 1,
+  "server": "https://qxp.example.org",
+  "device_pubkey": h'...',
+  "name"?: "..."
+}
+```
+
+An existing device MUST verify `server` equals its account server, ask for
+local user confirmation, sign the device certificate, and return:
+
+```js
+{
+  "v": 1,
+  "account_key": h'...',
+  "device": {pubkey: h'...', cert: { ... }, name: "..."}
+}
+```
+
+The new device submits that `device` unchanged to `POST /devices`.
+
 If the account key is unknown/deleted, return `404 not_found`. If the
 device id already exists, return
 `409 device_exists`; if it was revoked, return `403 device_revoked`. The
@@ -879,8 +908,7 @@ notice.
   the same horizon as mailbox expiry: its sessions are deleted, its queue
   is dropped, its KeyPackages are deleted, and a `notice` is sent to its
   groups prompting an MLS device-leaf remove. Session TTL expiry alone is
-  only logout; it does not revoke the device. (Stale-device hygiene is in
-  the protocol, not an afterthought.)
+  only logout; it does not revoke the device.
 
 ### 4.5 Push
 
@@ -922,9 +950,8 @@ DELETE /v1/mutes/{group}    → 204
   foregrounding or opening notification settings. Live sync does not push
   mute changes. Mid-session cross-device UI staleness is accepted; the
   server's push decision is authoritative.
-- Known limit, accepted: servers cannot see mentions, so muted groups are
-  fully silent until next sync. Honest minimalism beats encrypted-content
-  heuristics.
+- Known limit: servers cannot see mentions, so muted groups are fully
+  silent until next sync.
 
 ### 4.6 KeyPackages & users
 
@@ -1040,10 +1067,9 @@ not opted in, it returns `404 not_found`.
 
 ### 4.7 Bots
 
-A bot is an ordinary account — same registration, same MLS devices, same
-consent rules. No parallel bot API, no webhook side-channel (a server-side
-bot runtime would have to read plaintext; never). What the protocol adds is
-exactly three small things:
+A bot is an ordinary account: same registration, MLS devices, and consent
+rules. There is no bot-specific API or webhook side channel. The protocol
+adds only:
 
 1. **A flag.** `"bot": true` at registration, echoed by consent-gated user
    key lookup. Clients render the badge and never show a bot in "last seen"
@@ -1055,11 +1081,8 @@ exactly three small things:
    clients render `/cmd` in messages as tappable, pre-filling the composer.
    No command-registry protocol in v0.
 
-Everything else falls out of existing rules: bots reach users only via
-invite or group membership (consent = no bot spam), and the practical SDK
-is qxp-core itself — a bot
-is a ~50-line script talking JSON-RPC to `qxp-rpc-server`, with all MLS
-handled underneath.
+All other bot behavior uses normal account rules. Bots can reach users
+only via invite or group membership, and MLS is handled by qxp-core.
 
 ### 4.8 Blobs
 
@@ -1072,7 +1095,7 @@ GET  /v1/blobs/{id}   → raw bytes   (no auth — the id is the capability)
 413 over server-declared max size; expired blobs: 404.
 ```
 
-Blob fetch is intentionally bearer-token-free. The unguessable id is a
+Blob fetch is bearer-token-free. The unguessable id is a
 capability to encrypted bytes only; possession of the URL may reveal size
 and timing metadata but not plaintext. Server retention is best-effort
 transport caching, not archive semantics (§3.4). Clients SHOULD upload
@@ -1164,60 +1187,57 @@ The complete server state:
 | invites | id, token, issuer account, expiry, consumed/revoked flags |
 
 Reference implementation target: one Rust binary (axum + SQLite + blob
-dir), runs a family server on a $5 VPS. No external services: push goes
-straight to APNs/FCM when credentials are configured.
+dir), suitable for a small VPS. No external services are required except
+APNs/FCM when push credentials are configured.
 
 What a server can see: who its users talk with (group membership), which
 devices receive each group, event sender, event timing/sizes/kinds, device
 counts, push tokens, mute lists incl. durations. What it can
 never see: content, reactions, read states, who's typing, attachment
 plaintext. Group peers also do not receive read state in multi-member
-groups. This is the accepted metadata position (vs. chatmail's blind
-relay) — bought: server-side push filtering, stale-device hygiene, no
-client-side mailbox scanning.
+groups. This metadata model enables server-side push filtering,
+stale-device cleanup, and no client-side mailbox scanning.
 
 ---
 
 ## 6. Errors
 
-- HTTP status + CBOR map `{ "error": "<snake_case_code>",
-  "msg": "..." }`.
-  Clients branch only on `error`; `msg` is debug text and not stable. Codes
-  are part of the spec surface; keep the list short and exact.
-  Malformed request bodies or structurally invalid envelopes use
-  `400 bad_request`.
-  Address parsing/canonicalization failures use `400 invalid_address`;
-  duplicate registration uses `409 address_taken`.
-  Registration failures use `403 invalid_registration_token` when the
-  supplied server admission token is not usable.
-  Duplicate device registration uses `409 device_exists`; revoked or
-  unknown devices creating sessions use `403 device_revoked`.
-  Auth transcript failures use `401 invalid_signature`; nonce reuse uses
-  `409 replay`.
-  Malformed or mismatched device certificates use `400 bad_request`; bad
-  device-certificate signatures use `401 invalid_signature`.
-  Protected account actions without valid account-key proof use
-  `403 account_key_required`.
-  Path/envelope group mismatches use `400 group_mismatch`.
-  Duplicate retained event ids return success with `duplicate: true`, not
-  an error.
-  Duplicate group creation uses `409 group_exists`.
-  Event base-head mismatches use `409 commit_conflict`.
-  Sync cursor mismatches use `409 cursor_conflict` and close the sync
-  connection before frames are sent. Invalid sync acknowledgements use
-  `400 bad_ack` and close the sync connection.
-  Opening a second live sync socket for the same device closes the old
-  socket with `409 sync_replaced`.
-  Unsupported push providers use `400 invalid_push_provider`.
-  Unknown, non-owned, absent, hidden, not-visible, not-shared, and
-  revoked-capability resources use `404 not_found`; the protocol uses this
-  intentionally to avoid existence leaks.
-  Missing or mismatched Welcome sidecars use `400 welcome_mismatch`.
-  Full KeyPackage pools use `409 keypackage_pool_full`; empty target pools
-  during claim use `409 keypackages_exhausted`.
-  Stale pending KeyPackage claims use `409 claim_stale`; structurally
-  mismatched claims use `400 claim_mismatch`.
-  `429 rate_limited` responses SHOULD include `retry_after_ms`.
+Errors use HTTP status plus CBOR map:
+
+```js
+{ "error": "<snake_case_code>", "msg": "..." }
+```
+
+Clients branch only on `error`; `msg` is debug text and not stable.
+
+| Status | Code | Use |
+|--------|------|-----|
+| 400 | `bad_ack` | Invalid sync ack; close sync. |
+| 400 | `bad_request` | Malformed bodies, structurally invalid envelopes, malformed/mismatched device certificates. |
+| 400 | `group_mismatch` | Path group id differs from clear envelope `group`. |
+| 400 | `invalid_address` | Address parsing or canonicalization failure. |
+| 400 | `invalid_push_provider` | Unsupported push provider. |
+| 400 | `welcome_mismatch` | Missing or mismatched Welcome sidecars. |
+| 400 | `claim_mismatch` | Structurally mismatched KeyPackage claims. |
+| 401 | `invalid_signature` | Bad auth transcript or device-certificate signature. |
+| 403 | `account_key_required` | Protected account action without valid account-key proof. |
+| 403 | `device_revoked` | Unknown or revoked device creating a session. |
+| 403 | `invalid_registration_token` | Registration token absent, malformed, used, expired, revoked, or unknown. |
+| 404 | `not_found` | Unknown, non-owned, absent, hidden, not-visible, not-shared, or revoked-capability resources. Used intentionally to avoid existence leaks. |
+| 409 | `address_taken` | Duplicate address registration. |
+| 409 | `claim_stale` | Expired, used, or stale pending KeyPackage claim. |
+| 409 | `commit_conflict` | Event `base_commit` does not equal current group `commit_head`. |
+| 409 | `cursor_conflict` | Sync query cursor differs from stored device cursor; close before sending frames. |
+| 409 | `device_exists` | Duplicate device registration. |
+| 409 | `group_exists` | Duplicate group creation. |
+| 409 | `keypackage_pool_full` | Upload would exceed sender device's KeyPackage pool cap. |
+| 409 | `keypackages_exhausted` | Any target device pool is empty during claim. |
+| 409 | `replay` | Nonce reuse. |
+| 409 | `sync_replaced` | New sync socket for same device replaced old socket. |
+| 429 | `rate_limited` | Rate limit hit; response SHOULD include `retry_after_ms`. |
+
+Duplicate retained event ids return success with `duplicate: true`, not an
+error.
 
 ## 7. Non-goals (v0, deliberate)
 

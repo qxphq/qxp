@@ -55,7 +55,7 @@ account key on a device.
 | ONB-003 | Log into existing account | 🔁 | Existing registered device uses `POST /v1/login`; recovery phrase creates a fresh device cert and registers it with `POST /v1/devices`, but old groups require a later `devices.add` Welcome (§4.1). |
 | ONB-005 | Manual server URL override | 🔁 | Skip well-known, set server URL directly. |
 | ONB-006 | QR account creation | 🔁 | Registration-token QR; contact invite alone cannot create account (§4.1, §4.9). |
-| ONB-007 | QR device add | 🔁 | New device shows QR; existing device signs its cert; new device proves key possession — account key never moves (§1.2, §4.1). |
+| ONB-007 | QR device add | 🔁 | New device shows device-link payload; existing device signs its cert; new device proves key possession — account key never moves (§1.2, §4.1). |
 | ONB-008 | QR invite → onboarding + contact | 🔁 | Contact invite enables first contact after account registration; one scan may carry both tokens, but capabilities stay separate (§4.1, §4.9). |
 | ONB-009 | Backup import during setup | ✅ | |
 | ONB-010 | Add as second device | 🔁 | Linked-device cert signing (§1.2); existing device claims new device KeyPackages and adds it to groups via `devices.add` + Welcome (§4.3, §4.6). History comes from mailbox catch-up plus user backup restore. |
@@ -71,7 +71,7 @@ account key on a device.
 | CONNECT-001 | Connectivity status indicator | ✅ | |
 | CONNECT-002 | Connectivity detail report | 🔁 | Core-generated: session/socket state, cursor lag, push registration. |
 | CONNECT-003 | Network-change handling | ✅ | |
-| CONNECT-004 | Reconnect on resume | 🔁 | Cursor resume on `/v1/sync` (§4.2) — lossless, cheap. |
+| CONNECT-004 | Reconnect on resume | 🔁 | Lossless cursor resume on `/v1/sync` (§4.2). |
 | CONNECT-006 | Connectivity reconnect action | ✅ | |
 | CONNECT-009 | Background message sync | 🔁 | Cursor catch-up on wake; desktop keeps socket open. |
 | CONNECT-010 | Background fetch / push wakeups | 🔁 | Push `{group, event_id}` wakes app (§4.5). |
@@ -274,7 +274,7 @@ contact + verified key + consent in one step.
 | QR-005 | Secure contact establishment | 🔁 | Invite authorizes KeyPackage claim + first add; fingerprint from QR = verified on first contact. |
 | QR-007 | Withdraw invite | 🔁 | Revoke with `DELETE /v1/invites/{id}`; token never appears in API URL (§4.9). |
 | QR-008 | Revive invite | 🔁 | Issue new token; expired/revoked tokens are not reused. |
-| QR-009 | URI-scheme processing | 🔁 | qxp invite URIs + device-add schemes; text/url fallback. |
+| QR-009 | URI-scheme processing | 🔁 | qxp invite URIs (§4.9) + device-link payloads (§4.1); text/url fallback. |
 | QR-010 | Fingerprint-mismatch warning | 🔁 | Account-key mismatch. |
 | QR-011 | Unknown-content fallback | ✅ | |
 | QR-012 | Tabbed scan/show QR UI | ✅ | |
@@ -335,7 +335,7 @@ over unchanged.
 | NOTIF-015 | Notification-click navigation | ✅ | |
 | NOTIF-016 | Notification health diagnostics | ✅ | |
 | NOTIF-017 | Notify-token in debug log | ✅ | |
-| NOTIF-018 ➕ | Server-side muted-chat push filtering | ➕ | §4.5. Muted = zero push. A primary pivot motivation. |
+| NOTIF-018 ➕ | Server-side muted-chat push filtering | ➕ | §4.5. Muted groups produce no push. |
 
 ## SEARCH — Search
 
@@ -390,7 +390,7 @@ days. Backup flows stay load-bearing.
 |----|---------|------|-------|
 | INTEGRATION-001 | Receive shared content from OS | ✅ | |
 | INTEGRATION-001.1 | Direct-share target | ✅ | |
-| INTEGRATION-002 | URI-scheme handling | 🔁 | qxp invite/device-add URIs (§4.9). |
+| INTEGRATION-002 | URI-scheme handling | 🔁 | qxp invite URIs (§4.9) + device-link payloads (§4.1). |
 | INTEGRATION-003 | Universal / deep links | 🔁 | qxp invite-link domain. |
 | INTEGRATION-005 | External-link safety | ✅ | |
 | INTEGRATION-006 | Single-instance / instance reuse | ✅ | |
