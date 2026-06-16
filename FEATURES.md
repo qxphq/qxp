@@ -30,13 +30,13 @@ point into `SPEC.md` (same folder).
 
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
-| ACCT-005 | Delete account | 🔁 | `DELETE /v1/account` (§4.1) — server-side wipe incl. push. |
-| ACCT-005.1 | Device-owner auth gate on delete | ✅ | |
+| ACCT-005 | Delete account | 🔁 | `POST /v1/account/delete` with account-key proof (§4.1) — server-side wipe incl. push. |
+| ACCT-005.1 | Device-owner auth gate on delete | 🔁 | Bearer can delete current session or revoke own device; deleting another device needs account-key proof (§4.1). |
 | ACCT-009 | Mark all chats as read | ✅ | |
-| ACCT-010 | Edit own profile | 🔁 | `profile` content events (§3.2), e2ee, no server storage. |
-| ACCT-010.1 | Display name | 🔁 | `profile.name`. |
-| ACCT-010.2 | Avatar set / crop / remove | 🔁 | `profile.avatar` blob ref. |
-| ACCT-010.3 | Status / bio text | 🔁 | `profile.bio`. |
+| ACCT-010 | Edit own profile | 🔁 | Per-group `profile` events scoped to stamped sender (§3.2), e2ee, no server storage. |
+| ACCT-010.1 | Display name | 🔁 | Per-group `profile.name`. |
+| ACCT-010.2 | Avatar set / crop / remove | 🔁 | Per-group `profile.avatar` blob ref. |
+| ACCT-010.3 | Status / bio text | 🔁 | Per-group `profile.bio`. |
 | ACCT-011 | No-account / unconfigured states | ✅ | |
 
 ## ONB — Onboarding & Login
@@ -47,18 +47,18 @@ account key on a device.
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
 | ONB-001 | First-run welcome screen | ✅ | |
-| ONB-002 | Instant onboarding | 🔁 | `POST /v1/register` with operator invite (§4.1); generates keys + recovery phrase (§1.2). |
-| ONB-002.1 | Set name + avatar during signup | 🔁 | First `profile` event. |
+| ONB-002 | Instant onboarding | 🔁 | `POST /v1/register` with server-issued `registration_token` + device proof-of-possession (§4.1); generates keys + recovery phrase (§1.2). |
+| ONB-002.1 | Set name + avatar during signup | 🔁 | Local default copied into first per-group `profile` event. |
 | ONB-002.2 | Choose alternative server | 🔁 | Any QXP server; discovery via `/.well-known/qxp` (§1.3). |
-| ONB-002.3 | Custom server via QR | 🔁 | Invite URL carries domain (§4.9). |
+| ONB-002.3 | Custom server via QR | 🔁 | Contact invite URL carries domain (§4.9); registration still needs server admission token (§4.1). |
 | ONB-002.4 | User agreement / privacy hint | ✅ | |
-| ONB-003 | Log into existing account | 🔁 | Recovery phrase → account key → device cert + `POST /v1/login` (§4.1). |
+| ONB-003 | Log into existing account | 🔁 | Existing registered device uses `POST /v1/login`; recovery phrase creates a fresh device cert and registers it with `POST /v1/devices`, but old groups require a later `devices.add` Welcome (§4.1). |
 | ONB-005 | Manual server URL override | 🔁 | Skip well-known, set server URL directly. |
-| ONB-006 | QR account creation | 🔁 | Invite QR (§4.9). |
-| ONB-007 | QR device add | 🔁 | New device shows QR; existing device signs its cert — account key never moves (§1.2). |
-| ONB-008 | QR invite → onboarding + contact | 🔁 | Invite chains registration + first contact + key verification in one scan (§4.9). |
+| ONB-006 | QR account creation | 🔁 | Registration-token QR; contact invite alone cannot create account (§4.1, §4.9). |
+| ONB-007 | QR device add | 🔁 | New device shows QR; existing device signs its cert; new device proves key possession — account key never moves (§1.2, §4.1). |
+| ONB-008 | QR invite → onboarding + contact | 🔁 | Contact invite enables first contact after account registration; one scan may carry both tokens, but capabilities stay separate (§4.1, §4.9). |
 | ONB-009 | Backup import during setup | ✅ | |
-| ONB-010 | Add as second device | 🔁 | Linked-device cert signing (§1.2); history comes from mailbox catch-up plus user backup restore. |
+| ONB-010 | Add as second device | 🔁 | Linked-device cert signing (§1.2); existing device claims new device KeyPackages and adds it to groups via `devices.add` + Welcome (§4.3, §4.6). History comes from mailbox catch-up plus user backup restore. |
 | ONB-011 | "Backup too new" guard | ✅ | |
 | ONB-012 | Configure-progress UI | ✅ | |
 | ONB-015 | Cancel onboarding | ✅ | |
@@ -69,13 +69,14 @@ account key on a device.
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
 | CONNECT-001 | Connectivity status indicator | ✅ | |
-| CONNECT-002 | Connectivity detail report | 🔁 | Core-generated: socket state, cursor lag, push registration. |
+| CONNECT-002 | Connectivity detail report | 🔁 | Core-generated: session/socket state, cursor lag, push registration. |
 | CONNECT-003 | Network-change handling | ✅ | |
 | CONNECT-004 | Reconnect on resume | 🔁 | Cursor resume on `/v1/sync` (§4.2) — lossless, cheap. |
 | CONNECT-006 | Connectivity reconnect action | ✅ | |
 | CONNECT-009 | Background message sync | 🔁 | Cursor catch-up on wake; desktop keeps socket open. |
-| CONNECT-010 | Background fetch / push wakeups | 🔁 | Push `{group, seq}` wakes app (§4.5). |
-| CONNECT-011 ➕ | Resumable sync | ➕ | Device cursor + at-least-once + dedup (§4.2). Protocol-native. |
+| CONNECT-010 | Background fetch / push wakeups | 🔁 | Push `{group, event_id}` wakes app (§4.5). |
+| CONNECT-011 ➕ | Resumable sync | ➕ | Server-authoritative device cursor + durable-write ack + at-least-once + dedup + one live sync socket per device (§4.2). Protocol-native. |
+| CONNECT-013 ➕ | Rate-limit backoff | ➕ | `429 rate_limited` with client backoff; no event stored and no KeyPackage claim consumed (§4.10). |
 
 ## CHATLIST — Chat List
 
@@ -87,7 +88,7 @@ account key on a device.
 | CHATLIST-003 | Pinned chats | ✅ | |
 | CHATLIST-004 | Muted indicator | ✅ | |
 | CHATLIST-005 | Unread badges / counters | ✅ | |
-| CHATLIST-006 | Delivery-status indicator on row | 🔁 | From own `/sync` echo and `read` events. |
+| CHATLIST-006 | Delivery-status indicator on row | 🔁 | Sent from own `/sync` echo; read only for 1:1 chats with receipts enabled. |
 | CHATLIST-007 | Contact-request & archived row labels | 🔁 | Request = incoming welcome from invite redemption. |
 | CHATLIST-008.1 | "Recently seen" avatar dot | 🔁 | Last-seen, consent-gated (§4.6). |
 | CHATLIST-009 | Mark chat read / unread | ✅ | |
@@ -111,7 +112,7 @@ account key on a device.
 | CHAT-002 | Day-marker date dividers | ✅ | |
 | CHAT-003 | Scroll-to-bottom button | ✅ | |
 | CHAT-004 | Scroll to first unread on open | ✅ | |
-| CHAT-005 | Mark-as-read on view | 🔁 | Durable `read` event (§3.2) — syncs own devices + receipts. |
+| CHAT-005 | Mark-as-read on view | 🔁 | Local in groups; durable `read` receipt only in 1:1 chats when enabled (§3.2). |
 | CHAT-006 | In-chat unread divider | ✅ | |
 | CHAT-007 | Jump to message | ✅ | |
 | CHAT-007.1 | Jump to quoted message | 🔁 | `re` event ref (§3.2). |
@@ -119,17 +120,17 @@ account key on a device.
 | CHAT-007.3 | Go-to-original (saved msg) | ✅ | |
 | CHAT-008 | Reply / quote a message | 🔁 | `re` field (§3.2). |
 | CHAT-008.1 | Reply privately | ✅ | Group → 1:1. |
-| CHAT-009 | Forward message(s) | 🔁 | Re-send with `fwd: true` (§3.2). We own the schema — no longer custom. |
+| CHAT-009 | Forward message(s) | 🔁 | Re-send with `fwd: true`; attachments reupload as fresh blobs (§3.2, §3.4). |
 | CHAT-009.1 | Swipe-to-reply | ✅ | |
 | CHAT-010 | Message context menu | ✅ | |
 | CHAT-011 | Delete message — for me | ✅ | Local. |
-| CHAT-011.1 | Delete message — for everyone | 🔁 | `delete` tombstone event (§3.2). |
+| CHAT-011.1 | Delete message — for everyone | 🔁 | `delete` tombstone applies only to sender's own messages (§3.2). |
 | CHAT-012 | Copy message text / link | ✅ | |
 | CHAT-012.1 | Copy image to clipboard | ✅ | |
-| CHAT-013 | Message info / details | 🔁 | Per-member `read` state; server `seq`/`ts`. |
+| CHAT-013 | Message info / details | 🔁 | Server `event_id`/`ts`; 1:1 read receipt only when enabled. |
 | CHAT-014 | Resend failed message | 🔁 | Conflicted/lost submit syncs, rebuilds, retries if still valid (§4.3). |
 | CHAT-015 | Share message out of app | ✅ | |
-| CHAT-016 | Save / unsave (bookmark) message | ✅ | |
+| CHAT-016 | Save / unsave (bookmark) message | ✅ | Local; does not pin server blobs. |
 | CHAT-017 | Saved-message back-reference | ✅ | |
 | CHAT-018 | Multi-select messages | ✅ | |
 | CHAT-019 | Contact-request accept/block/delete bar | 🔁 | Welcome accept/reject; delete = local discard; block = local ignore. |
@@ -149,7 +150,7 @@ account key on a device.
 
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
-| MSG-001 | Text messages | 🔁 | `text` (§3.2). |
+| MSG-001 | Text messages | 🔁 | `text` content with inner group binding (§3.2). |
 | MSG-002 | Enlarged emoji-only messages | ✅ | |
 | MSG-003 | Link detection & open | ✅ | |
 | MSG-003.6 | Inline markdown formatting | ✅ | Bold / italic / code spans rendered client-side. |
@@ -163,17 +164,17 @@ account key on a device.
 | MSG-007 | Audio-file messages | 🔁 | `file`, audio mime. |
 | MSG-008 | Voice messages | 🔁 | `voice` + duration/waveform (§3.2). |
 | MSG-009 | File / document attachments | 🔁 | `file`. |
-| MSG-015 | Reactions on messages | 🔁 | `react` (§3.2). |
+| MSG-015 | Reactions on messages | 🔁 | `react`; removals apply only to sender's own reaction; unknown targets ignored (§3.2). |
 | MSG-016 | Reaction detail (who reacted) | 🔁 | |
-| MSG-017 | System / info messages | 🔁 | `info` + core-generated. |
+| MSG-017 | System / info messages | 🔁 | Local UI derived from verified events/notices/errors; no wire `info` type (§3.2). |
 | MSG-018 | Forwarded-message indicator | 🔁 | `fwd` flag (§3.2). |
-| MSG-020 | Quoted-reply rendering | 🔁 | `re` ref; render from local copy. |
-| MSG-022 | Delivery status icons | 🔁 | sent (own `/sync` echo) / read (`read`). No per-device delivered receipt in v0. |
-| MSG-024 | Download-on-demand state | 🔁 | Size-gated blob fetch (§3.4, SETTINGS-010). |
-| MSG-026 | Edited-message indicator | 🔁 | `edit` (§3.2). |
+| MSG-020 | Quoted-reply rendering | 🔁 | `re` ref; render from local copy, or unavailable-placeholder if missing (§3.2). |
+| MSG-022 | Delivery status icons | 🔁 | sent (own `/sync` echo) / read only in 1:1 when receipts enabled. No per-device delivered receipt in v0. |
+| MSG-024 | Download-on-demand state | 🔁 | Size-gated transport-cache blob fetch (§3.4, SETTINGS-010). |
+| MSG-026 | Edited-message indicator | 🔁 | `edit` applies only to sender's own known text messages (§3.2). |
 | MSG-027 | Saved-message indicator | ✅ | |
 | MSG-028 | Message timestamps | 🔁 | Server `ts` (§3.1) — single clock per group, no skew. |
-| MSG-029 | Author avatar + name in groups | 🔁 | From `profile` events. |
+| MSG-029 | Author avatar + name in groups | 🔁 | Server-stamped sender key/device + per-group e2ee `profile` events. |
 
 ## COMPOSE — Composer
 
@@ -203,10 +204,10 @@ account key on a device.
 
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
-| GROUP-001 | Create encrypted group | 🔁 | MLS group, homed on creator's server (§2). |
-| GROUP-004 | Clone group | ✅ | |
-| GROUP-006 | Add members | 🔁 | KeyPackage claim + commit with roster delta (§3.1). |
-| GROUP-006.1 | Remove members | 🔁 | Membership commit (§3.3). |
+| GROUP-001 | Create encrypted group | 🔁 | Client-generated group id; creator account/device bootstrapped as first member/recipient (§4.3). |
+| GROUP-004 | Clone group | 🔁 | Recovery path for homing-server death or locally broken MLS commit state (§3.3). |
+| GROUP-006 | Add members | 🔁 | Consent-gated KeyPackage claim + `base_commit`-guarded commit with `roster`/`devices` deltas and atomic Welcome sidecars; every `devices.add` is claim-bound (§4.3, §4.6). |
+| GROUP-006.1 | Remove members | 🔁 | Account roster + device leaf commit (§3.3). |
 | GROUP-007 | Member list | 🔁 | Roster, client-verified against MLS tree. |
 | GROUP-008 | Leave group | 🔁 | Self-remove commit. |
 | GROUP-010 | Verified-group indicator | 🔁 | All member account keys verified. |
@@ -219,7 +220,7 @@ names; personal address book syncs across own devices via the self-group.
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
 | CONTACT-001 | Contact list | 🔁 | Core-derived, see above. |
-| CONTACT-002 | Create new contact | 🔁 | By address → invite flow (§4.9). |
+| CONTACT-002 | Create new contact | 🔁 | By canonical address → invite token required for first contact (§1.1, §4.9). |
 | CONTACT-002.1 | Create contact via QR scan | 🔁 | Invite QR = address + fingerprint + token. |
 | CONTACT-003 | Edit contact name | 🔁 | Local name; synced via self-group. |
 | CONTACT-004 | View contact profile | ✅ | |
@@ -230,11 +231,11 @@ names; personal address book syncs across own devices via the self-group.
 | CONTACT-011 | Media with a contact | ✅ | |
 | CONTACT-012 | Delete contact | ✅ | Local removal. |
 | CONTACT-013 | Start chat from contact | ✅ | |
-| CONTACT-015 | Last-seen display | 🔁 | §4.6, consent-gated, contacts only. |
-| CONTACT-016 | Contact status / bio | 🔁 | `profile.bio`. |
+| CONTACT-015 | Last-seen display | 🔁 | Server-stamped, minute-rounded, consent-gated, contacts only (§4.6). |
+| CONTACT-016 | Contact status / bio | 🔁 | Latest local per-group `profile.bio`; local contact name may override. |
 | CONTACT-017 | Bot indicator | 🔁 | `bot` flag (§4.7). |
-| CONTACT-018 | Encryption info per contact | 🔁 | Device list + certs (§4.6). |
-| CONTACT-019 | Invite friends (share invite link) | 🔁 | §4.9. |
+| CONTACT-018 | Encryption info per contact | 🔁 | Consent-gated device list + certs (§4.6). |
+| CONTACT-019 | Invite friends (share invite link) | 🔁 | Short-lived invite tokens (§4.9). |
 | CONTACT-020 ➕ | Last-seen visibility consent | ➕ | `PUT /v1/last-seen` (§4.6). Recast from XMPP presence subscriptions. |
 
 ## ENCRYPT — Security & Encryption
@@ -244,21 +245,21 @@ MLS (RFC 9420) — see SPEC.md §2. No plaintext path exists in the protocol.
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
 | ENCRYPT-001 | End-to-end encryption (default) | 🔁 | MLS, always, everything — incl. typing, reactions, profiles. |
-| ENCRYPT-002 | Encryption-info dialog | 🔁 | Peer devices, certs, verification state. |
+| ENCRYPT-002 | Encryption-info dialog | 🔁 | Consent-gated peer devices, certs, verification state; claimed KeyPackages must match device certs (§4.6). |
 | ENCRYPT-003 | Verified keys | 🔁 | Account-key fingerprint QR (§1.2); covers all that account's devices. |
 | ENCRYPT-004 | Protection-status info | ✅ | |
 | ENCRYPT-005 | Verified badge / icon | ✅ | |
-| ENCRYPT-006 | Fingerprint display & mismatch warning | 🔁 | Warn on account-key change; device adds shown as info events. |
-| ENCRYPT-007 | Read receipts toggle | 🔁 | Suppress outgoing `read` events. |
-| ENCRYPT-009 | Cannot-encrypt warning | 🔁 | KeyPackage claim / welcome failures → `info`. |
-| ENCRYPT-013 ➕ | Own device management | ➕ | Device list + revoke; protocol-level 90-day eviction (§4.4). The "14 stale devices" fix. |
+| ENCRYPT-006 | Fingerprint display & mismatch warning | 🔁 | Warn on account-key change; device adds shown as local system lines. |
+| ENCRYPT-007 | Read receipts toggle | 🔁 | Off by default; enables outgoing `read` only in 1:1 chats. |
+| ENCRYPT-009 | Cannot-encrypt warning | 🔁 | KeyPackage pool/claim/verification / Welcome-sidecar failures → local system line. |
+| ENCRYPT-013 ➕ | Own device management | ➕ | Device list + sessions/logout + proof-of-possession link + revoke; own-device group adds use self-claim + `devices.add`; group device-recipient cleanup; protocol-level 30-day eviction (§4.4). |
 | ENCRYPT-014 ➕ | Trust policy | ➕ | TOFU on account keys (default) vs strict verified-only mode. |
 
 ## QR — QR Codes & Invites
 
-One artifact: the invite link/QR = `address + account-key fingerprint +
-one-time token` (§4.9). Scanning yields contact + verified key + consent in
-one step.
+One artifact: the invite link/QR fragment carries `i` invite token, `a`
+canonical address, and `k` account-key fingerprint (§4.9). Scanning yields
+contact + verified key + consent in one step.
 
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
@@ -270,9 +271,9 @@ one step.
 | QR-004.2 | Share invite link | ✅ | |
 | QR-004.3 | Copy QR image to clipboard | ✅ | |
 | QR-004.4 | Render QR image | ✅ | Client-side QR rendering of the invite link. |
-| QR-005 | Secure contact establishment | 🔁 | Invite redemption + fingerprint from QR = verified on first contact. |
-| QR-007 | Withdraw invite | 🔁 | `DELETE /v1/invites/{token}` (§4.9). |
-| QR-008 | Revive invite | 🔁 | Issue new token. |
+| QR-005 | Secure contact establishment | 🔁 | Invite authorizes KeyPackage claim + first add; fingerprint from QR = verified on first contact. |
+| QR-007 | Withdraw invite | 🔁 | Revoke with `DELETE /v1/invites/{id}`; token never appears in API URL (§4.9). |
+| QR-008 | Revive invite | 🔁 | Issue new token; expired/revoked tokens are not reused. |
 | QR-009 | URI-scheme processing | 🔁 | qxp invite URIs + device-add schemes; text/url fallback. |
 | QR-010 | Fingerprint-mismatch warning | 🔁 | Account-key mismatch. |
 | QR-011 | Unknown-content fallback | ✅ | |
@@ -307,7 +308,7 @@ over unchanged.
 | MEDIA-007 | Global voice-message player | ✅ | Desktop: persistent player, auto-advances. |
 | MEDIA-008 | Voice-message recorder | ✅ | |
 | MEDIA-009 | Image cropper | ✅ | For avatars / group / profile images. |
-| MEDIA-010 | Open / save / export attachment | ✅ | |
+| MEDIA-010 | Open / save / export attachment | ✅ | Save/export uses local decrypted cache; expired server blob may be unavailable. |
 | MEDIA-011 | Gallery date header on scroll | ✅ | Floating date label. |
 | MEDIA-012 | Gallery item context menu | ✅ | "Show in chat", share, delete. |
 | MEDIA-013 | Fullscreen avatar view | ✅ | |
@@ -320,14 +321,14 @@ over unchanged.
 |----|---------|------|-------|
 | NOTIF-001 | Global notifications toggle | ✅ | |
 | NOTIF-002 | System (OS) notifications | ✅ | |
-| NOTIF-003 | Per-chat mute with durations | 🔁 | Account-level mutes with `until`, lazy server-side expiry (§4.5). |
+| NOTIF-003 | Per-chat mute with durations | 🔁 | Account-level per-group mute ops with `until`, lazy server-side expiry (§4.5). |
 | NOTIF-006 | Reaction notifications | 🔁 | `react` events. |
 | NOTIF-008 | Notification grouping / threading | ✅ | |
 | NOTIF-009 | App badge / unread counter | ✅ | |
-| NOTIF-010 | Push notifications | 🔁 | §4.5: `{group, seq}` only, via server APNs/FCM config. Registration first-class, deletable. |
-| NOTIF-011 | Notification Service Extension | 🔁 | Fetches exactly `(group, seq)`, decrypts. No mailbox-wide scan. |
+| NOTIF-010 | Push notifications | 🔁 | §4.5: `{group, event_id}` only for recipient devices without live sync, via server APNs/FCM config. Push registration is per session, replaceable, deletable. |
+| NOTIF-011 | Notification Service Extension | 🔁 | Uses `(group, event_id)` push hint, syncs/decrypts matching event. No content in push. |
 | NOTIF-011.1 | Silent badge-only notification | ✅ | |
-| NOTIF-011.2 | Remote notification clearing | 🔁 | `read` events from other devices. |
+| NOTIF-011.2 | Remote notification clearing | 🔁 | 1:1 only when read receipts enabled; group notification clearing is local. |
 | NOTIF-012 | Notification content privacy | ✅ | Protocol-native: push payload never has content. |
 | NOTIF-013 | Connectivity toast / banner | ✅ | |
 | NOTIF-014 | In-app sound for open chat | ✅ | |
@@ -357,7 +358,7 @@ days. Backup flows stay load-bearing.
 |----|---------|------|-------|
 | BACKUP-001 | Backup export to file | ✅ | Encrypted archive: DB + account key + blobs. |
 | BACKUP-002 | Backup import from file | ✅ | |
-| BACKUP-004 | Multi-device message sync | 🔁 | Protocol-native: every device is an MLS leaf with its own mailbox (§2, §4.4). |
+| BACKUP-004 | Multi-device message sync | 🔁 | Protocol-native: every group recipient device is an MLS leaf with its own mailbox; restored devices need Welcome re-add for live group access (§2, §4.1, §4.4). |
 | BACKUP-005 | "Backup too new" guard | ✅ | |
 
 ## SETTINGS — Settings & Appearance
@@ -365,7 +366,7 @@ days. Backup flows stay load-bearing.
 | ID | Feature | Disp | Notes |
 |----|---------|------|-------|
 | SETTINGS-001 | Settings screen with sections | ✅ | |
-| SETTINGS-002 | Profile settings | 🔁 | `profile` events. |
+| SETTINGS-002 | Profile settings | 🔁 | Local profile defaults emitted as per-group `profile` events. |
 | SETTINGS-003 | Light / dark / system theme | ✅ | |
 | SETTINGS-004 | Custom themes | ✅ | |
 | SETTINGS-005 | Chat background / wallpaper | ✅ | |
@@ -374,7 +375,7 @@ days. Backup flows stay load-bearing.
 | SETTINGS-008 | Language selection | ✅ | |
 | SETTINGS-009 | Outgoing media quality | ✅ | |
 | SETTINGS-010 | Download-on-demand size limit | 🔁 | Gates blob fetch (§3.4). |
-| SETTINGS-011 | Read receipts toggle | 🔁 | See ENCRYPT-007. |
+| SETTINGS-011 | Read receipts toggle | 🔁 | Off by default; 1:1 only. See ENCRYPT-007. |
 | SETTINGS-013 | Auto-delete settings | ✅ | |
 | SETTINGS-016 | Enter-key-sends toggle | ✅ | |
 | SETTINGS-018 | Tray-icon toggle | ✅ | |
@@ -453,14 +454,14 @@ strings now come from `qxp-core`.
   CONNECT-012 (no CSI; background = drop socket + push), ENCRYPT-008
   (no plaintext path exists in QXP), MSG-025 (encryption is uniform;
   per-message indicator meaningless).
-- **Retired as single-profile (15)** — qxp is one profile per install
-  (DECISIONS D16): no account switcher, add/switch-account, per-account
+- **Retired as single-profile (15)** — qxp is one profile per install:
+  no account switcher, add/switch-account, per-account
   badges/reorder/mute, restore-last-used, or private profile tag:
   ACCT-001, ACCT-002, ACCT-002.1, ACCT-002.2, ACCT-002.3, ACCT-002.4,
   ACCT-002.5, ACCT-002.6, ACCT-002.7, ACCT-003, ACCT-004, ACCT-004.1,
   ACCT-006, ACCT-007, ACCT-008.
-- **Retired in spec refinement (10)** — channels/posting-policy dropped
-  (DECISIONS D15): GROUP-003, GROUP-011,
+- **Retired in spec refinement (10)** — channels/posting-policy dropped:
+  GROUP-003, GROUP-011,
   GROUP-011.2, COMPOSE-016. Proxy support dropped from MVP (client speaks
   pinned HTTPS+WSS only): ONB-014,
   CONNECT-005, CONNECT-005.1, CONNECT-005.2, CONNECT-005.3, CONNECT-005.4.
@@ -472,7 +473,7 @@ strings now come from `qxp-core`.
   EPHEMERAL-001.1, GROUP-005, GROUP-009, GROUP-013, GROUP-015,
   INTEGRATION-015, MSG-003.5, MSG-010, MSG-011, MSG-012, NOTIF-004,
   QR-006, SETTINGS-012.
-- **New (➕, 6):** CHAT-029 typing, CONNECT-011
+- **New (➕, 7):** CHAT-029 typing, CONNECT-011, CONNECT-013
   resumable sync, CONTACT-020 last-seen consent, ENCRYPT-013 own-device
   management, ENCRYPT-014 trust policy, NOTIF-018 server-side mute
   filtering.

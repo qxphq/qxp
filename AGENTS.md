@@ -24,15 +24,15 @@ server, servers as transient encrypted mailboxes (routing/ordering/push
 metadata only — never content). Groups are egalitarian in v0 (no admins,
 posting policies, or channels). Bots are ordinary accounts (`bot` flag +
 headless registration + `/command` convention). Consent before contact
-(invite-gated, no open inbox). **Single profile per install**
-(DECISIONS D16). **Single-server in MVP.** Everything pinned: one
-ciphersuite, one transport, one serialization.
+(invite-gated, no open inbox). **Single profile per install.**
+**Single-server in MVP.** Everything pinned: one ciphersuite, one
+transport, one serialization.
 
 Repo map (each top-level dir is its own git repo):
 
 | Dir | What | Status |
 |-----|------|--------|
-| `spec/` | this folder: the protocol spec, catalog, decisions | current |
+| `spec/` | this folder: the protocol spec, feature catalog, assets | current |
 | `../server/` | `qxp-server` — reference server (Rust, axum + SQLite); conformance suite | current |
 | `../core/` | `qxp-core` workspace — client engine (OpenMLS) + jsonrpc + stdio rpc-server | current |
 | `../tui/` | `qxp-tui` — first client + e2ee POC (ratatui over stdio JSON-RPC) + echo-bot | current |
@@ -40,7 +40,7 @@ Repo map (each top-level dir is its own git repo):
 | `../ios/` | SwiftUI client — migrates after desktop | migrating |
 | `../relay/` | chatmail relay deploy (cmdeploy) | legacy, untouched until QXP ships |
 | `../chatmail-core/` | deltachat-core-rust checkout | legacy reference |
-| `../chain/` | rejected MegaETH prototype (DECISIONS D3) | archive |
+| `../chain/` | rejected MegaETH prototype | archive |
 
 ## Spec folder contents
 
@@ -50,8 +50,6 @@ Repo map (each top-level dir is its own git repo):
 - `FEATURES.md` — the product feature catalog (stable, append-only IDs;
   dispositions ✅ unchanged / 🔁 QXP mechanism / ➕ new). Backs the
   `// spec: <ID>` code anchors.
-- `DECISIONS.md` — decision log: every settled debate + rationale, kept out
-  of SPEC.md by design. Read before reopening an architecture question.
 - `scripts/spec-coverage.py` — verifies every `// spec: <ID>` anchor in code
   resolves to a `FEATURES.md` row (run after touching anchors or the catalog).
   `--matrix` prints the per-platform implementation matrix (anchor = ✓
@@ -63,14 +61,14 @@ Repo map (each top-level dir is its own git repo):
 
 ## Protocol design rules (bind all future changes)
 
-1. One way to do each thing — no negotiation, pin and version.
+1. One way to do each thing — no negotiation; pin the protocol surface.
 2. Server = mailbox, not archive.
 3. Clients dumb; protocol logic in qxp-core.
 4. Consent before contact.
 5. Small enough that a second implementation is realistic.
 
-Complexity that survives evaluation goes in the spec; complexity that
-doesn't gets a `DECISIONS.md` entry saying why not.
+Complexity that survives evaluation goes in the spec; complexity that does
+not survive is deleted.
 
 ## Approach
 
@@ -81,7 +79,7 @@ doesn't gets a `DECISIONS.md` entry saying why not.
 - **Minimalistic, dependency-free implementations of everything.** Stdlib
   + hand-rolled first. Adding a dependency is always the last resort —
   justify why hand-rolling loses, pick widely used + well maintained,
-  check the license (DECISIONS D2 shows why), and treat the dep as owned.
+  check the license, and treat the dep as owned.
 - **Adding complexity must be thoroughly evaluated.** New concept, table,
   endpoint, field: present the case against it first. Robustness comes
   from less surface — prefer deleting a failure mode over handling it.
@@ -133,5 +131,5 @@ doesn't gets a `DECISIONS.md` entry saying why not.
 
 chatmail → XMPP pivot (folder deleted; its catalog dispositions live on in
 `FEATURES.md`) → chain backend (rejected: metadata) → QXP. The protocol
-spec, catalog and decision log used to live in a nested `protocol/`
-folder; flattened into `spec/` once the pivot was decided.
+spec and catalog used to live in a nested `protocol/` folder; flattened
+into `spec/` once the pivot was decided.
