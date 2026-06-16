@@ -712,6 +712,8 @@ GET /v1/sync?cursor=<n>        (WebSocket upgrade)
   client's view of the last acked cursor and must equal the server-stored
   device cursor. If it differs, the server closes sync with
   `409 cursor_conflict` and sends no frames; clients must not skip ahead.
+  A restored server MAY perform the cursor-forward repair described in
+  §5.2 before applying this check.
   On each accepted sync connection, the server tracks `sent_high_water`.
   It accepts an ack only when `stored_cursor < ack <= sent_high_water`;
   otherwise it closes sync with `400 bad_ack` and does not advance stored
@@ -1185,6 +1187,7 @@ The complete server state:
 | auth_nonces | device_id, nonce, expiry |
 | account_action_nonces | account key, nonce, purpose, expiry |
 | invites | id, token, issuer account, expiry, consumed/revoked flags |
+| server_meta | origin, address_domain, restore_generation |
 
 Reference implementation target: one Rust binary (axum + SQLite + blob
 dir), suitable for a small VPS. No external services are required except
@@ -1197,6 +1200,118 @@ never see: content, reactions, read states, who's typing, attachment
 plaintext. Group peers also do not receive read state in multi-member
 groups. This metadata model enables server-side push filtering,
 stale-device cleanup, and no client-side mailbox scanning.
+
+### 5.1 Server backup export
+
+Server backup is a snapshot of protocol state needed to resume routing on
+the same server origin.
+
+Required backup state:
+
+| State | Rows |
+|-------|------|
+| server_meta | origin, address_domain, restore_generation, next cursor allocator state |
+| users | address, account key, last-seen, visibility flag, mutes |
+| devices | device_id, pubkey, cert, revoked flag, sync cursor, last_active |
+| groups | group_id, account roster, recipient devices, commit_head |
+| keypackages | unclaimed package rows and claimed rows still referenced by pending claims |
+| keypackage_claims | pending claim rows, claimed package hashes, consent path, expiry, used flag |
+| registration_tokens | token, expiry, consumed/revoked flags |
+| auth_nonces | device_id, nonce, expiry |
+| account_action_nonces | account key, nonce, purpose, expiry |
+| invites | id, token, issuer account, expiry, consumed/revoked flags |
+
+Optional backup state:
+
+| State | Effect if omitted |
+|-------|-------------------|
+| sessions | Clients create fresh sessions with `/login`. |
+| push_tokens | Clients re-register push on next session. |
+| events, Welcomes, notices, mailbox refs, event-id dedup rows | Undelivered durable frames accepted after the previous backup may be lost. |
+| blobs | Some attachments may be unavailable unless already cached by clients. |
+
+Export MUST be transactionally consistent: every foreign-key reference in
+the backup must point to a row present in the same backup. A backup MUST NOT
+contain half of an accepted commit transaction; if a commit is present, its
+updated group `commit_head`, roster/device recipient changes, Welcome
+sidecars, mailbox refs, claim consumption, and invite consumption are
+present together.
+
+To preserve social graph while allowing recent app messages to be lost,
+servers SHOULD checkpoint required backup state before returning success
+for these routing-critical transactions:
+
+1. account registration, account deletion, device registration, device
+   revocation, and session deletion;
+2. group creation;
+3. every accepted `commit`;
+4. accepted `devices.add` with Welcome sidecars and claim/invite
+   consumption;
+5. invite creation/revocation and mute changes.
+
+Durable app events and mailbox refs MAY use periodic checkpoints. Losing
+them after restore means only that recipients may miss undelivered messages
+since the last backup.
+
+### 5.2 Server restore
+
+Restore replaces the server protocol database with one backup snapshot. The
+restored server is the same server identity: same API origin, same
+`address_domain`, same account keys, same device ids, and same group ids as
+of the backup. Changing origin or address domain is a migration, not a
+restore.
+
+Restore order:
+
+1. Stop accepting API and sync traffic.
+2. Load `server_meta`.
+3. Load users.
+4. Load devices.
+5. Load groups, account roster, and recipient devices.
+6. Load KeyPackages, pending claims, registration tokens, nonces, invites,
+   mutes, and optional sessions/push tokens.
+7. Load optional retained events, Welcomes, notices, mailbox refs, event-id
+   dedup rows, and blobs.
+8. Drop expired sessions, tokens, claims, nonces, invites, KeyPackages,
+   mailboxes, events, notices, and blobs.
+9. Set `restore_generation = backup.restore_generation + 1`.
+10. Initialize cursor allocation above every restored device cursor and
+    every restored mailbox frame cursor.
+11. Start accepting traffic.
+
+If session rows were restored, existing bearer tokens remain valid until
+their normal expiry because only token hashes are server state. If session
+rows were omitted, clients create fresh sessions with `/login`.
+
+Cursor repair handles clients that acked frames after the backup point and
+then reconnect to a restored server whose stored device cursor is older:
+
+1. If `/sync?cursor=<client_cursor>` has `client_cursor == stored_cursor`,
+   normal sync begins.
+2. If `client_cursor > stored_cursor`, the server MAY atomically advance
+   that device's stored cursor to `client_cursor`, drop mailbox refs at or
+   below `client_cursor`, and begin sync from the repaired cursor. Future
+   cursors for that device MUST be greater than the repaired cursor.
+3. If `client_cursor < stored_cursor`, the server returns
+   `409 cursor_conflict` and sends no frames.
+
+Duplicate event behavior after restore:
+
+1. If `(group, event_id)` exists in restored dedup state, retry returns the
+   original accept result.
+2. If the original accept happened after the backup and is absent after
+   restore, retrying the same `event_id` is treated as a new submission.
+   Recipient clients dedup locally by `(group, event_id)` if they already
+   saw it before restore.
+3. If an accepted post-backup commit was lost, clients whose local
+   `commit_head` advanced beyond the restored server `commit_head` MUST NOT
+   roll MLS state backward. They mark the group read-only and use the normal
+   clone/recreate recovery path.
+
+Restore is lossless only up to the backup point. Required backup state is
+what preserves accounts, devices, contacts, groups, and social graph.
+Optional backup state decides how much undelivered message/blob/session
+state survives.
 
 ---
 

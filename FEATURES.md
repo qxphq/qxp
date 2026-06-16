@@ -440,44 +440,6 @@ strings now come from `qxp-core`.
 
 ---
 
-## Migration summary
-
-- **Retired in the chatmail→pivot migration (33)** — email/webxdc/call
-  artifacts, numbers never reused: ONB-004, ONB-005.1, ONB-005.2, ONB-013,
-  ONB-013.1, ONB-013.2, ONB-013.3, ONB-013.4, CONNECT-007, CONNECT-008,
-  MSG-013, MSG-014, MSG-019, MSG-021, MSG-023, COMPOSE-004.4, GROUP-001.1,
-  GROUP-002, GROUP-007.1, GROUP-011.1, GROUP-012, GROUP-014, ENCRYPT-010,
-  ENCRYPT-011, ENCRYPT-012, NOTIF-005, NOTIF-007, SEARCH-005, SETTINGS-014,
-  SETTINGS-015, SETTINGS-017, INTEGRATION-004, DEV-008.
-- **Retired in the XMPP→QXP move (5)** — XMPP-specific, obsolete under QXP:
-  ONB-005.3, ONB-005.4 (TLS is pinned, no cert/security modes),
-  CONNECT-012 (no CSI; background = drop socket + push), ENCRYPT-008
-  (no plaintext path exists in QXP), MSG-025 (encryption is uniform;
-  per-message indicator meaningless).
-- **Retired as single-profile (15)** — qxp is one profile per install:
-  no account switcher, add/switch-account, per-account
-  badges/reorder/mute, restore-last-used, or private profile tag:
-  ACCT-001, ACCT-002, ACCT-002.1, ACCT-002.2, ACCT-002.3, ACCT-002.4,
-  ACCT-002.5, ACCT-002.6, ACCT-002.7, ACCT-003, ACCT-004, ACCT-004.1,
-  ACCT-006, ACCT-007, ACCT-008.
-- **Retired in spec refinement (10)** — channels/posting-policy dropped:
-  GROUP-003, GROUP-011,
-  GROUP-011.2, COMPOSE-016. Proxy support dropped from MVP (client speaks
-  pinned HTTPS+WSS only): ONB-014,
-  CONNECT-005, CONNECT-005.1, CONNECT-005.2, CONNECT-005.3, CONNECT-005.4.
-- **Retired after scope purge (31)** — not in protocol v0:
-  ACCT-012, BACKUP-003, BACKUP-003.1, BACKUP-003.2, BACKUP-003.3,
-  BACKUP-003.4, CHATLIST-008,
-  COMPOSE-004.3, COMPOSE-005, COMPOSE-017, CONTACT-006, CONTACT-007,
-  CONTACT-014, DEV-006, DEV-007, DEV-017, EPHEMERAL-001,
-  EPHEMERAL-001.1, GROUP-005, GROUP-009, GROUP-013, GROUP-015,
-  INTEGRATION-015, MSG-003.5, MSG-010, MSG-011, MSG-012, NOTIF-004,
-  QR-006, SETTINGS-012.
-- **New (➕, 7):** CHAT-029 typing, CONNECT-011, CONNECT-013
-  resumable sync, CONTACT-020 last-seen consent, ENCRYPT-013 own-device
-  management, ENCRYPT-014 trust policy, NOTIF-018 server-side mute
-  filtering.
-
 ## Maintenance
 
 - IDs are stable, append-only, never renumbered.

@@ -70,66 +70,59 @@ Repo map (each top-level dir is its own git repo):
 Complexity that survives evaluation goes in the spec; complexity that does
 not survive is deleted.
 
-## Approach
-
-- Concise output, thorough reasoning.
-- Think before acting; make sure you understand the problem before
-  solving it. Ask on doubt — never guess. Check reference apps.
-- Challenge the user if their inputs are inconsistent with your reasoning.
-- **Minimalistic, dependency-free implementations of everything.** Stdlib
-  + hand-rolled first. Adding a dependency is always the last resort —
-  justify why hand-rolling loses, pick widely used + well maintained,
-  check the license, and treat the dep as owned.
-- **Adding complexity must be thoroughly evaluated.** New concept, table,
-  endpoint, field: present the case against it first. Robustness comes
-  from less surface — prefer deleting a failure mode over handling it.
-- Don't re-read files already read unless they may have changed.
-- Keep solutions simple and direct. No over-engineering; do everything
-  idiomatically.
-
 ## Control
 
 - Never run mutable Git commands: the user reviews all changes.
 - **Never** run mutable system commands without explicit confirmation
   unless the user asked.
 
-## Efficiency
+## Behavioral guidelines to reduce common LLM coding mistakes.
 
-- Think ahead; optimize steps to cut token expense.
-- Before consuming a really big input, get user confirmation.
+### 1. Think Before Coding
 
-## Code
+Don't assume. Surface tradeoffs. If uncertain → ask.
+- State assumptions explicitly
+- Multiple interpretations → present them, don't pick silently
+- Simpler approach exists → say so, push back
+- Unclear → stop, name confusion, ask
 
-- **Spec anchors.** Every file implementing a spec'd feature carries a
-  spec comment near the top (per-function when a file spans unrelated
-  features): `// spec: <ID>` in `.rs`/`.ts`/`.swift`,
-  `<!-- spec: <ID> -->` in markup. IDs come from `FEATURES.md`. Adding the
-  anchor is part of a task's DoD; `scripts/spec-coverage.py` enforces that
-  anchors resolve. Find code by feature: `grep -rn 'spec:.*<ID>'`.
-- For every bug, first add a failing test (e2e where possible;
-  conformance/integration for server/core), then write the fix.
-- **Priority order:** (1) **DRY** — same logic / predicate / mapping /
-  style shape in ≥2 places must factor into a single source of truth;
-  soft duplication counts (same shape, different names; parallel
-  switches). (2) **Acyclic deps** — mutual imports fine if boundaries
-  are clear (exports = intent, not implementation) and the graph is
-  acyclic; flag cycles and boundary smears. (3) **Delete-by-default** —
-  among survivors of (1)+(2), the shortest correct program wins; for
-  every line ask "what observable behaviour changes if I remove this?"
-  If "nothing", remove it.
-- **Steel-man the inverse before applying any change.** Build the
-  strongest case against; if it wins, skip. Don't ship speculation,
-  stylistic preference, or imagined future reuse as findings.
-- **Bar for a new abstraction: ≥2 real existing call sites.** Imagined
-  future reuse doesn't count. Three similar lines beat a premature helper.
-- **Validate at system boundaries (user input, wire). Trust
-  internal code.** Impossible-state defensive checks are noise.
-- **No backwards-compat shims.** qxp is pre-1.0; `_unused` renames,
-  re-exports for old paths, deprecation aliases — delete them.
+### 2. Simplicity First
 
-## History
+Minimum code solving problem. Nothing speculative.
+- No features beyond asked
+- No abstractions for single-use code
+- No speculative "flexibility"
+- No error handling for impossible scenarios
+- 200 lines could be 50 → rewrite
 
-chatmail → XMPP pivot (folder deleted; its catalog dispositions live on in
-`FEATURES.md`) → chain backend (rejected: metadata) → QXP. The protocol
-spec and catalog used to live in a nested `protocol/` folder; flattened
-into `spec/` once the pivot was decided.
+### 3. Surgical Changes
+
+Touch only what must. Clean only own mess.
+- Don't "improve" adjacent code/comments/formatting
+- Don't refactor unbroken things
+- Match existing style
+- Unrelated dead code → mention, don't delete
+- Remove imports/vars/fns YOUR changes made unused
+- Every changed line traces to user's request
+
+### 4. Goal-Driven Execution
+
+Define success criteria. Loop until verified.
+- "Add validation" → write tests for invalid inputs, make pass
+- "Fix bug" → write reproducing test, make pass
+- "Refactor X" → tests pass before and after
+
+Multi-step plan:
+```
+1. [Step] → verify: [check]
+2. [Step] → verify: [check]
+3. [Step] → verify: [check]
+```
+
+### Problem Solving
+
+1. **Spec First**: Read specs/docs before analyzing impl
+2. **Verify Against Spec**: Trace logic step-by-step with concrete values
+3. **No Premature Conclusions**: STOP → CHECK → TRACE → CONFIRM
+4. **When Stuck**: Re-read spec, add trace logging, question assumptions
+5. **CRITICAL**: Inconsistencies/unsoundness between code+spec → surface immediately, don't proceed
