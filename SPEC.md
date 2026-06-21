@@ -259,6 +259,29 @@ server-visible metadata because routing requires it.
 That — group, event_id, kind, base_commit, roster, devices, ts, sender —
 is the complete metadata a server ever learns about a message.
 
+`mls` is a CBOR byte string containing exactly one complete, TLS-serialized
+RFC 9420 `MLSMessage`; it is not itself CBOR. The message uses MLS 1.0 and
+has no trailing bytes. QXP uses MLS `PrivateMessage` for every in-group
+message:
+
+- For `kind = app`, it has MLS content type `application`. Its decrypted
+  application data is exactly the deterministic CBOR map from §3.2.
+- For `kind = commit`, it has MLS content type `commit`. The MLS `Commit`
+  contains the membership changes and optional update path; there is no
+  §3.2 QXP content map inside it.
+
+MLS `PublicMessage`, standalone proposal, `Welcome`, `GroupInfo`, and
+`KeyPackage` messages are invalid in an event envelope. A `Welcome` is a
+separate `welcomes[].mls` sidecar (§4.3); KeyPackages use the endpoints in
+§4.6. MLS `authenticated_data` is the empty byte string. Clients reject an
+envelope whose `mls` message has the wrong wire format, content type,
+protocol version, non-empty authenticated data, or trailing bytes. Servers
+continue to treat `mls` as opaque and do not perform these checks.
+
+Senders SHOULD configure MLS `PrivateMessage` padding with a 256-byte block
+size. Padding occupies the MLS padding field; it is not appended to the
+deterministic CBOR application data.
+
 ### 3.2 Content (the part only devices see)
 
 Inside the MLS application message, one deterministic CBOR map.
@@ -285,7 +308,7 @@ MLS extension support, while keeping ephemeral events unnumbered.
 | type | Fields | Notes |
 |------|--------|-------|
 | `text` | `body` | UTF-8; client-side markdown subset |
-| `media` | `blob`, `mime`, `w`, `h`, `alt`, `body?` | images & gifs (animation = gif/webp mime); `body` = caption |
+| `media` | `blob`, `mime`, `w`, `h`, `alt`, `body?` | images, GIFs, and videos, distinguished by MIME; `body` = caption |
 | `file` | `blob`, `mime`, `name`, `size` | |
 | `voice` | `blob`, `mime`, `duration`, `waveform?` | |
 | `react` | `to` (`event_id`), `emoji`, `remove?` | |
@@ -341,9 +364,6 @@ Unknown refs degrade locally:
 
 Unread state for multi-member groups is local to each device. The protocol
 does not expose per-member group read state in v0.
-
-Clients SHOULD pad the serialized content to the next 256-byte multiple
-(MLS padding) before encryption.
 
 ### 3.3 Membership
 
