@@ -11,44 +11,39 @@ User instructions **always** override this file.
 ## What qxp is
 
 qxp is a minimalist, e2e-encrypted IM app for small circles (friends &
-families), built on its own **QXP protocol**. The protocol was designed
-from first principles after evaluating and rejecting chatmail (blind
-server, no server-assisted features), XMPP (legacy sprawl, OMEMO
-fragmentation), and a chain backend (metadata leakage). The pivot from
-the old chatmail/deltachat-core base is **decided** — clients are being
-migrated onto qxp-core.
+families), built on its own **QXP protocol**.
 
-Shape: `user@domain` identity (account key = identity, address = mutable
-locator), HTTPS + one WebSocket, MLS (RFC 9420) e2ee, groups homed on one
-server, servers as transient encrypted mailboxes (routing/ordering/push
-metadata only — never content). Groups are egalitarian in v0 (no admins,
-posting policies, or channels). Bots are ordinary accounts (`bot` flag +
-headless registration + `/command` convention). Consent before contact
-(invite-gated, no open inbox). **Single profile per install.**
-**Single-server in MVP.** Everything pinned: one ciphersuite, one
-transport, one serialization.
+Shape: one recovery seed derives a profile signing key and decryption key;
+the same profile keys live on every device. Peer trust is established by an
+independent QR/link handshake. HTTPS relays are identity-blind,
+capability-based mailboxes for opaque per-recipient delivery packets and
+encrypted objects. Relays know no profiles, contacts, conversations, groups,
+or message kinds and may be replaced without migrating identity or history.
+Groups are client-side and have one owner for sequential membership state.
+The protocol deliberately omits forward secrecy, per-device keys,
+exactly-once delivery, server-side history, and metadata privacy.
 
 Repo map (each top-level dir is its own git repo):
 
 | Dir | What | Status |
 |-----|------|--------|
 | `spec/` | this folder: the protocol spec, feature catalog, assets | current |
-| `../server/` | `qxp-server` — reference server (Rust, axum + SQLite); conformance suite | current |
-| `../core/` | `qxp-core` workspace — client engine (OpenMLS) + jsonrpc + stdio rpc-server | current |
-| `../tui/` | `qxp-tui` — first client + e2ee POC (ratatui over stdio JSON-RPC) + echo-bot | current |
-| `../desktop/` | Tauri 2 + Svelte client — migrating onto qxp-core | migrating |
-| `../ios/` | SwiftUI client — migrates after desktop | migrating |
+| `../server/` | Existing pre-v0 server implementation | requires replacement |
+| `../core/` | Existing pre-v0 client engine + JSON-RPC | requires replacement |
+| `../tui/` | Protocol proof-of-concept client | requires replacement |
+| `../desktop/` | Tauri 2 + Svelte client | blocked on new core |
+| `../ios/` | SwiftUI client | blocked on new core |
 | `../relay/` | chatmail relay deploy (cmdeploy) | legacy, untouched until QXP ships |
 | `../chatmail-core/` | deltachat-core-rust checkout | legacy reference |
 | `../chain/` | rejected MegaETH prototype | archive |
 
 ## Spec folder contents
 
-- `SPEC.md` — the QXP protocol, v0 draft. Wire-level: identity & discovery,
-  MLS integration, event model, membership, c2s API, bots, server state,
-  non-goals.
+- `SPEC.md` — the QXP protocol, v0 draft. Wire-level: profile derivation,
+  peer handshakes, capability relays, encrypted event envelopes, group state,
+  opaque objects, device transfer, security limits, and non-goals.
 - `FEATURES.md` — the product feature catalog (stable, append-only IDs;
-  dispositions ✅ unchanged / 🔁 QXP mechanism / ➕ new). Backs the
+  dispositions ✅ client-only / 🔁 QXP mechanism / ➕ new / ❌ retired). Backs the
   `// spec: <ID>` code anchors.
 - `scripts/spec-coverage.py` — verifies every `// spec: <ID>` anchor in code
   resolves to a `FEATURES.md` row (run after touching anchors or the catalog).
@@ -62,10 +57,11 @@ Repo map (each top-level dir is its own git repo):
 ## Protocol design rules (bind all future changes)
 
 1. One way to do each thing — no negotiation; pin the protocol surface.
-2. Server = mailbox, not archive.
-3. Clients dumb; protocol logic in qxp-core.
-4. Consent before contact.
-5. Small enough that a second implementation is realistic.
+2. Relay = disposable opaque mailbox, never identity or chat state.
+3. Peer trust and relay membership are independent.
+4. Chat semantics and history live on clients.
+5. Complexity is accepted only for a demonstrated required behavior.
+6. Small enough that a second implementation is realistic.
 
 Complexity that survives evaluation goes in the spec; complexity that does
 not survive is deleted.
