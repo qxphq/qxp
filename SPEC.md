@@ -4,10 +4,6 @@ qxp is a small end-to-end encrypted messaging protocol for trusted circles.
 Clients own identity and chat state. Relays are replaceable, identity-blind
 mailboxes for opaque encrypted delivery packets.
 
-This is the interoperable core. QR codes, links, push, attachments, calls,
-backup, and device transfer are client features or extensions, not v0 wire
-requirements.
-
 qxp deliberately has no forward secrecy, post-compromise security, global
 ordering, exactly-once delivery, per-device identity, or individual-device
 revocation. Relay loss may lose queued packets. Losing every profile copy and
@@ -29,12 +25,11 @@ There are only three actors:
   encrypted blobs; it cannot read messages or identify qxp users from them.
 - **A peer** is a profile the user has explicitly added and trusts.
 
-When Alice sends Bob a text, qxp creates a signed, encrypted event, puts a
-different encrypted wrapper around it for Bob, and submits that wrapper to
-Bob's relay. Bob's devices fetch the wrapper, decrypt it, verify Alice's
-signature and permissions, save the result, then tell the relay it can delete
-that queued copy. The relay never needs to understand the text, group, or
-sender.
+When Alice sends Bob a text, qxp creates a signed, encrypted event, seals it
+in a delivery packet only Bob's profile can open, and submits that packet to
+Bob's relay. Bob's devices fetch the packet, open it, verify Alice's signature
+and permissions, save the result, then tell the relay it can delete that
+queued copy. The relay never needs to understand the text, group, or sender.
 
 Alice needs Bob's public **destination** (relay web address and mailbox ID)
 and a secret **send token** Bob issued to Alice. If Bob blocks Alice, Bob
@@ -103,6 +98,12 @@ identifiers and capabilities are 32 random bytes; binary values are CBOR byte
 strings; and implementations MUST limit attacker-controlled input before
 allocating or retaining it.
 
+v0 fixes these bounds: an encoded qxp object MUST NOT exceed 65536 bytes; a
+`text` body MUST NOT exceed 8192 bytes; `name` and `bio` MUST NOT exceed 256
+bytes each; and a group-state MUST NOT list more than 256 members. Producers
+MUST stay within these bounds, and receivers MUST reject oversized input before
+parsing, decrypting, or allocating for it.
+
 Peer invitations and relay-provisioning records are deterministic-CBOR objects.
 How they are shared is out of scope. QR, links, NFC, or copied files are
 optional encodings and MUST keep secrets out of HTTP paths and query strings.
@@ -115,7 +116,8 @@ keys are derived. There is no central qxp account service.
 ### 1.1 Seed and keys
 
 A profile starts with 16 random bytes, `profile_seed`, represented for recovery
-by a 12-word BIP-39 English mnemonic without a BIP-39 passphrase. The derived
+by a 12-word BIP-39 English mnemonic without a BIP-39 passphrase. The mnemonic
+encodes the 16 bytes directly; BIP-39 seed derivation is not used. The derived
 keys below remain 32 bytes; their effective security is the seed's 128 bits.
 
 ```text
@@ -150,14 +152,20 @@ devices.
 A relay knows mailboxes, subscriptions, opaque packets, and provisioning
 invites. It does not know profiles, contacts, conversations, groups, or
 plaintext. Its API uses HTTPS and deterministic-CBOR request/response bodies.
+It returns 2xx on success and 4xx on rejection; response bodies are defined
+only for success. Clients treat any non-2xx status as failure.
 
 ### 2.1 Origin and capabilities
 
 A relay origin is the relay's base web address, written in one unambiguous
-form so every client derives the same credentials. It is the ASCII
-serialization of an HTTPS origin: `https`, a
-lowercase ASCII DNS host or bracketed IPv6 address, and a decimal port only if
-not 443; no user information, path, query, or fragment.
+form so every client derives the same credentials. A client canonicalizes an
+origin by parsing it as an HTTPS URL and serializing scheme, host, and port:
+the scheme is lowercase `https`; the host is ASCII (IDN names convert to
+lowercase punycode, IPv4 literals are dotted decimal, IPv6 literals are
+lowercase and bracketed per RFC 5952); a single trailing dot in the host is
+removed; a decimal port appears only if not 443. Origins with user
+information, a path other than empty or `/`, a query, a fragment, or a
+non-HTTPS scheme MUST be rejected.
 
 Capabilities are 32-byte bearer secrets: whoever has one gets its associated
 permission, much like an unguessable password. They are sent only as:
@@ -207,7 +215,8 @@ On success the relay consumes the invite and returns:
 { "limits": { "max_envelope": uint, "max_ttl": uint } }
 ```
 
-It MUST reject existing mailbox IDs, duplicate capability hashes, and malformed
+`max_envelope` is a byte count and `max_ttl` is a duration in milliseconds. It
+MUST reject existing mailbox IDs, duplicate capability hashes, and malformed
 fields; it consumes an invite only after successful creation.
 
 A relay destination is public routing data:
@@ -215,6 +224,8 @@ A relay destination is public routing data:
 ```js
 { "v": 0, "url": "https://relay.example", "mailbox_id": h'32 bytes' }
 ```
+
+`url` is the canonical relay origin defined in §2.1.
 
 Each profile advertises at most one active relay in v0. `owner_cap` and
 subscription capabilities MUST NOT be shared. A peer also needs a separate,
@@ -271,9 +282,9 @@ Authorization: qxp <send_token>
 { "envelope": h'opaque delivery-packet bytes', "ttl": uint }
 ```
 
-`ttl` is positive and no greater than `max_ttl`. The relay accepts only an
-active token for the mailbox, rejects a mailbox with no subscriptions, enforces
-limits, stores the packet, and returns:
+`ttl` is a positive duration in milliseconds no greater than `max_ttl`. The
+relay accepts only an active token for the mailbox, rejects a mailbox with no
+subscriptions, enforces limits, stores the packet, and returns:
 
 ```js
 { "relay_id": h'32 random bytes', "accepted_at": uint, "expires_at": uint }
@@ -291,8 +302,9 @@ Authorization: qxp <subscription_cap>
 { "relay_ids": [h'32 bytes', ...] }
 ```
 
-`wait` is 0 through 25. Receive returns `items`, each with `relay_id`, opaque
-`envelope`, `accepted_at`, and `expires_at`. Acknowledgement is idempotent.
+`wait` is a duration in seconds, 0 through 25. Receive returns `items`, each
+with `relay_id`, opaque `envelope`, `accepted_at`, and `expires_at`.
+Acknowledgement is idempotent.
 After durably recording a processing decision, the client acknowledges the
 item; the relay removes its subscription reference and deletes unreferenced
 bytes.
@@ -317,7 +329,7 @@ optional active relay destination, and local presentation data.
 }
 ```
 
-This is a one-time secret and contains a relay. The recipient sends encrypted
+This is a one-time secret and contains a relay. The scanner sends encrypted
 `peer-hello` content to that relay (a bootstrap delivery packet is allowed):
 
 ```js
@@ -334,6 +346,8 @@ proof = HMAC-SHA256(secret, deterministic_cbor([
 ]))
 ```
 
+Absent optional values in the transcript are encoded as CBOR `null`.
+
 The inviter verifies the proof and envelope signer, atomically consumes the
 invitation, stores the initiator, then returns `peer-accept` containing the
 following body:
@@ -345,8 +359,9 @@ following body:
 ```
 
 The initiator verifies the responder envelope signer, exact profile from the
-invitation, invite ID, and echoed nonce before storing the responder.
-Bootstrap packets are accepted only by a pending-invitation handler.
+invitation, invite ID, and echoed nonce before storing the responder. Until
+then it sends only bootstrap content. Bootstrap packets are accepted only by a
+pending-invitation handler.
 
 ### 3.2 Profile update
 
@@ -363,8 +378,8 @@ destination and token only after successful verification.
 ```
 
 It is accepted only from the stored signing key and only if `profile_seq` is
-higher than the recorded value. A new relay requires a newly issued token. The
-update replaces the advertised destination, token, and presentation fields.
+higher than the recorded value. A new relay requires a newly issued token. Each
+update is a full snapshot: an absent optional field clears the stored value.
 
 ## 4. Encrypted events
 
@@ -389,6 +404,7 @@ and 12-byte nonce, encrypts with ChaCha20-Poly1305, and signs:
 ["qxp-envelope-v0", unsigned_envelope]
 ```
 
+`unsigned_envelope` is the wire envelope below without its `signature` field.
 The AEAD associated data is:
 
 ```js
@@ -412,13 +428,13 @@ associated data and this info:
 
 Its plaintext is `{ "content_key": h'32 bytes', "envelope": h'CBOR bytes' }`;
 the relay-visible packet is `{ "v": 0, "enc": h'...', "sealed": h'...' }`.
-For direct messages and groups, recipients include the sender so all their
-devices can decrypt sent content.
+For direct messages and groups, recipients include the sender so all the
+sender's devices can decrypt sent content.
 
-Recipients validate sizes, HPKE-open with their profile ID, verify the
+Recipients validate sizes (§0), HPKE-open with their profile ID, verify the
 signature, decrypt, authorize under §5, durably record the result, then ack.
 Only pending handshake bootstrap content may be accepted from an unverified
-profile. Invalid and discarded packets are also acknowledged once recoverable.
+profile. Invalid and discarded packets are also acknowledged.
 
 ## 5. Conversations
 
@@ -431,8 +447,8 @@ For direct profiles A and B:
 conversation_id = SHA-256("qxp-dm-v0" || min(A, B) || max(A, B))
 ```
 
-IDs are lexicographically ordered. Direct content is accepted only from the
-verified other profile at this ID.
+`A` and `B` are profile IDs, compared lexicographically. Direct content is
+accepted only from the verified other profile at this ID.
 
 A group ID is random and is its conversation ID. Its owner emits `group-state`:
 
@@ -444,17 +460,24 @@ A group ID is random and is its conversation ID. Its owner emits `group-state`:
 
 Members are unique, sorted by profile ID, and include the owner. Initial state
 has sequence zero and empty `previous`; successors preserve owner and group ID,
-increment sequence by one, and name:
+increment sequence by one, and set `previous` to:
 
 ```text
 SHA-256("qxp-group-state-v0" || deterministic_cbor(previous_group_state))
 ```
 
-Only the owner may send state. The initial state requires owner and recipient
-membership and a verified owner. Successors go to the union of old and new
-members. Conflicting valid states at the same sequence fork the group; v0 has
-no merge or owner transfer. Ordinary group content is accepted only from a
-member in the highest accepted state.
+The hash covers the exact bytes of the previous state as sent. Only the owner
+may send state. A state is accepted only if it is signed by the owner, keeps
+the group ID, lists unique members sorted by profile ID including the owner,
+and has a sequence higher than any accepted state. The initial state
+additionally requires a verified owner and the recipient's own membership;
+states from an unverified owner are rejected. Successors go to the union of old
+and new members. Conflicting valid states at the same sequence fork the group:
+the first accepted state at a sequence is kept and later states at that
+sequence are ignored; v0 has no merge or owner transfer. A member absent from
+the highest accepted state stops sending group content but keeps accepting
+states, so a later state can re-add it. Ordinary group content is accepted only
+from a member in the highest accepted state.
 
 Group membership does not grant relay admission. Before a profile sends to a
 group member, it MUST hold an active send token issued by that recipient; a
@@ -462,7 +485,8 @@ group send may therefore be partially deliverable while members establish
 direct peer relationships. Owner introduction is a distinct local trust fact;
 clients MAY require direct verification instead.
 
-Required kinds are `text`, `profile-update`, and `group-state`:
+Required kinds are `text`, `profile-update`, and `group-state`. The `text`
+body is:
 
 ```js
 { "text": text, "reply_to": h'message_id'? }
@@ -479,10 +503,12 @@ blocked sender to trigger a notification.
 
 Push is an optional relay extension. It is a content-free wake-up; it never
 contains sender, conversation, message ID, or plaintext. The relay cannot see
-an encrypted event kind, so clients request a push only for kinds their local
-policy allows (normally `text`). An active `send_token` is required for every
-submission, so revoking a contact's token prevents both packet delivery and
-push from that contact. No second push-specific token exists.
+an encrypted event kind, so a push is only a generic wake-up; the receiving
+device decides locally whether the packet deserves a notification (normally
+`text`). An active `send_token` is required for every submission, so revoking
+a contact's token stops future packet delivery and pushes from that contact;
+packets already accepted stay queued until acknowledged or expired. No second
+push-specific token exists.
 
 A device registers its provider token on its subscription:
 
@@ -510,7 +536,7 @@ resistance is not a v0 goal.
 
 Capabilities are bearer secrets. A leaked send token can submit packets until
 revoked; a subscription capability can read and ack its subscription; an owner
-capability can manage subscriptions and delete the mailbox. A profile seed or
+capability can manage send tokens and subscriptions. A profile seed or
 complete local backup permits impersonation and decryption of recorded traffic.
 Relays SHOULD limit sends, polling, retained bytes, and provisioning attempts.
 
