@@ -79,6 +79,9 @@ The terms MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are interpreted as in
 BCP 14. All maps use deterministic CBOR (RFC 8949): definite lengths,
 shortest integer encoding, deterministic map-key order, no duplicate keys,
 and text-string keys. Unknown keys MUST be ignored unless stated otherwise.
+Domain-separated transcripts written as `["qxp-...", ...]` are deterministic
+CBOR arrays of the listed values. Throughout this document, `text`, `uint`,
+and `h'...'` denote CBOR text strings, unsigned integers, and byte strings.
 Algorithms and versions are fixed in v0; there is no negotiation.
 
 | Purpose | Algorithm |
@@ -153,7 +156,9 @@ A relay knows mailboxes, subscriptions, opaque packets, and provisioning
 invites. It does not know profiles, contacts, conversations, groups, or
 plaintext. Its API uses HTTPS and deterministic-CBOR request/response bodies.
 It returns 2xx on success and 4xx on rejection; response bodies are defined
-only for success. Clients treat any non-2xx status as failure.
+only for success. Clients treat any non-2xx status as failure. `mailbox_id`
+and `subscription_id` appear in request paths as the unpadded base64url of
+their 32 bytes.
 
 ### 2.1 Origin and capabilities
 
@@ -247,7 +252,9 @@ Authorization: qxp <owner_cap>
 
 The relay stores only
 `SHA-256("qxp-relay-send-token-v0" || send_token)` and its active/revoked
-state. The owner revokes a peer's admission credential with:
+state. A profile also mints one token for its own mailbox to submit
+self-addressed copies of its events for its other devices; that self token is
+never shared. The owner revokes a peer's admission credential with:
 
 ```text
 POST /v0/mailboxes/{mailbox_id}/send-tokens/revoke
@@ -328,6 +335,9 @@ optional active relay destination, and local presentation data.
   "name": text?, "bio": text?
 }
 ```
+
+`peer-hello` and `peer-accept` are content kinds carried in ordinary events,
+using the direct `conversation_id` of the two profiles.
 
 This is a one-time secret and contains a relay. The scanner sends encrypted
 `peer-hello` content to that relay (a bootstrap delivery packet is allowed):
