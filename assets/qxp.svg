@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Canonical QXP logomark. Single source of truth for ALL platform icons.
+<!-- Canonical qxp logomark. Single source of truth for ALL platform icons.
      Solid monochrome silhouette (two fill subpaths); colour + background are
      applied by spec/assets/scripts/generate.mjs. Do not add a background or
      gradient here. Regenerate derivatives: node scripts/generate.mjs -->

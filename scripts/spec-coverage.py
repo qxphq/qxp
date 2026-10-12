@@ -3,7 +3,7 @@
 
 A dangling anchor means the catalog and the code disagree: either the feature
 was retired (drop the anchor) or it was never catalogued (add the row). This
-is the gate that kept the chatmail->QXP merge from orphaning anchored
+is the gate that kept the chatmail->qxp merge from orphaning anchored
 features.
 
 Usage:

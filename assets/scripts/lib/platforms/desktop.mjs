@@ -21,9 +21,9 @@ function emitTs(vb, d) {
     "// the on-screen Logo component and the favicon-generation pipeline in\n" +
     "// `lib/notifications/notifications.ts`.\n" +
     "\n" +
-    `export const QXP_LOGO_VIEWBOX = '0 0 ${vb} ${vb}';\n` +
-    `export const QXP_LOGO_VIEWBOX_SIZE = ${vb};\n` +
-    `export const QXP_LOGO_PATH_D =\n` +
+    `export const qxpLogoViewbox = '0 0 ${vb} ${vb}';\n` +
+    `export const qxpLogoViewboxSize = ${vb};\n` +
+    `export const qxpLogoPathD =\n` +
     `  '${d}';\n`
   );
 }

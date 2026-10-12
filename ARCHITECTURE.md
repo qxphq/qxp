@@ -1,0 +1,46 @@
+# qxp architecture
+
+This document is non-normative implementation guidance. `SPEC.md` defines
+interoperable protocol behavior; this document defines how qxp clients should
+share that behavior without coupling platform code to the core.
+
+## Crate boundaries
+
+```text
+qxp-protocol       Pure protocol primitives
+qxp-client-core    Client state machine and durable-state rules
+platform adapters  iOS / Android / desktop / web
+```
+
+`qxp-protocol` owns deterministic CBOR, key derivation, profile and relay
+identifiers, capability validation, invitation transcripts, signatures, HPKE
+packets, content encryption, and group-state validation. It performs no
+network, filesystem, database, or UI I/O.
+
+`qxp-client-core` owns contacts, handshakes, group state, duplicate
+suppression, send-token lifecycle, blocking decisions, and the durable
+"process then acknowledge" invariant.
+
+Platform adapters own secure key storage, entropy, SQLite or other local
+persistence, HTTPS and long-poll transport, APNs/FCM registration, UI,
+permissions, application lifecycle, and optional QR/link presentation. The
+core must not directly call platform services.
+
+## Client-core boundary
+
+`qxp-client-core` should be an event/effect state machine. Given a user action
+or received bytes, it returns explicit effects such as `PersistEvent`,
+`SendPacket`, and `AckRelayItem`. Platform code executes those effects and
+supplies later inputs. This keeps protocol decisions deterministic and makes
+the durable-store-before-acknowledgement invariant testable.
+
+## Interoperability and bindings
+
+Shared source is not sufficient for interoperability. The project must also
+maintain conformance tests and test vectors for key derivation, canonical CBOR
+bytes, envelope and packet creation/opening, malformed-input rejection, and
+group-state decisions.
+
+Swift/Kotlin bindings may use UniFFI; web clients may compile the pure crates
+to WASM. Bindings should expose a narrow byte-oriented API rather than Rust
+internal data models.

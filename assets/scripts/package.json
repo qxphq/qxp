@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Central QXP icon/asset generator: one canonical SVG -> all platform derivatives.",
+  "description": "Central qxp icon/asset generator: one canonical SVG -> all platform derivatives.",
   "bin": {
     "qxp-assets": "generate.mjs"
   },

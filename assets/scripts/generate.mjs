@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Central QXP icon/asset generator.
+// Central qxp icon/asset generator.
 //
 //   spec/assets/qxp.svg   — the ONE canonical logomark (solid silhouette)
 //        |
@@ -26,15 +26,15 @@ import { generateIos } from "./lib/platforms/ios.mjs";
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url)); // spec/assets/scripts
 const ASSETS_DIR = resolve(SCRIPT_DIR, ".."); // spec/assets
 const SPEC_ROOT = resolve(ASSETS_DIR, ".."); // spec
-const QXP_ROOT = resolve(SPEC_ROOT, ".."); // repo parent (sibling checkouts)
+const qxpRoot = resolve(SPEC_ROOT, ".."); // repo parent (sibling checkouts)
 
 const CANONICAL = join(ASSETS_DIR, "qxp.svg");
 const GEN_DIR = join(ASSETS_DIR, "generated");
 const gen = (name) => join(GEN_DIR, name);
 
 const PLATFORMS = {
-  desktop: (ctx) => generateDesktop({ ...ctx, desktopRoot: join(QXP_ROOT, "desktop") }),
-  ios: (ctx) => generateIos({ ...ctx, iosRoot: join(QXP_ROOT, "ios") }),
+  desktop: (ctx) => generateDesktop({ ...ctx, desktopRoot: join(qxpRoot, "desktop") }),
+  ios: (ctx) => generateIos({ ...ctx, iosRoot: join(qxpRoot, "ios") }),
 };
 
 function parseArgs(argv) {

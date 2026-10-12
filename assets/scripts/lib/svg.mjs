@@ -1,4 +1,4 @@
-// Parse the canonical QXP logomark SVG into a form the platform emitters
+// Parse the canonical qxp logomark SVG into a form the platform emitters
 // can consume: viewBox side, raw paths (d + translate), absolute subpath
 // ops (for SwiftUI), and a single concatenated path-d (for the web Logo /
 // favicon, which want one `d` string).
