@@ -4,10 +4,11 @@ qxp is a small end-to-end encrypted messaging protocol for trusted circles.
 Clients own identity and chat state. Relays are replaceable, identity-blind
 mailboxes for opaque encrypted delivery packets.
 
-qxp deliberately has no forward secrecy, post-compromise security, global
-ordering, exactly-once delivery, per-device identity, or individual-device
-revocation. Relay loss may lose queued packets. Losing every profile copy and
-the recovery phrase loses the profile.
+qxp deliberately has no forward secrecy (a leaked key exposes past messages),
+no post-compromise security (a leaked key keeps exposing future ones), no
+global ordering, exactly-once delivery, per-device identity, or
+individual-device revocation. Relay loss may lose queued packets. Losing every
+profile copy and the recovery phrase loses the profile.
 
 ## Read this first
 
@@ -48,6 +49,7 @@ storing them or creating a push notification.
 | Send token | A random secret that grants one peer permission to put packets in one mailbox. |
 | Subscription | One device's independent queue for a mailbox. |
 | Delivery packet | The encrypted blob the relay stores. Only its intended profile can open it. |
+| Envelope | The signed, encrypted event inside a delivery packet; identical for every recipient. |
 | Capability | A random secret that grants exactly one relay permission. A send token is one kind of capability. |
 
 ### Crypto words used here
@@ -59,9 +61,15 @@ libraries for the algorithms named below and follow the inputs exactly.
   checks rather than encryption.
 - A **signature** proves that the holder of a private signing key approved
   bytes; anyone with the public key can verify it.
+- A **MAC** proves that someone holding a secret produced some bytes.
+- A **KDF** (key-derivation function) turns one secret into named sub-keys.
+- **AEAD** is encryption that also checks attached, unencrypted data.
+- A **transcript** is the exact sequence of bytes that gets signed, MACed, or
+  hashed.
 - **Encryption** hides bytes from everyone except the matching decryption key.
 - **HPKE** is public-key encryption used to give each recipient an encrypted
-  copy of an event's temporary content key.
+  copy of an event's temporary content key; to “open” a packet is to decrypt
+  it with the recipient's private key.
 - **CBOR** is a compact binary format. “Deterministic CBOR” means every
   implementation serializes the same value into identical bytes before signing
   or hashing.
@@ -76,26 +84,28 @@ shared protocol logic in a Rust core without putting platform code in it.
 ## 0. Conventions
 
 The terms MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are interpreted as in
-BCP 14. All maps use deterministic CBOR (RFC 8949): definite lengths,
+RFC 2119 (BCP 14). All maps use deterministic CBOR (RFC 8949): definite lengths,
 shortest integer encoding, deterministic map-key order, no duplicate keys,
 and text-string keys. Unknown keys MUST be ignored unless stated otherwise.
-Domain-separated transcripts written as `["qxp-...", ...]` are deterministic
-CBOR arrays of the listed values. Throughout this document, `text`, `uint`,
-and `h'...'` denote CBOR text strings, unsigned integers, and byte strings.
+Values written as `["qxp-...", ...]` are deterministic CBOR arrays of the
+listed values; the quoted string is that rule's domain string. Throughout this
+document, `text`, `uint`, and `h'...'` denote CBOR text strings, unsigned
+integers, and byte strings; `any` is any CBOR value; a trailing `?` marks an
+optional value; and `...` in an array means repetition.
 Algorithms and versions are fixed in v0; there is no negotiation.
 
 | Purpose | Algorithm |
 |---|---|
 | Hash | SHA-256 |
-| MAC | HMAC-SHA-256 |
-| KDF | HKDF-SHA-256 |
+| Message authentication (MAC) | HMAC-SHA-256 |
+| Key derivation (KDF) | HKDF-SHA-256 |
 | Signatures | Ed25519 |
 | Recipient encryption | HPKE RFC 9180 base mode, X25519/HKDF-SHA256/ChaCha20Poly1305 |
 | Content encryption | ChaCha20-Poly1305 |
-| Recovery words | BIP-39 English, 128-bit entropy |
+| Recovery words | BIP-39 English, 128 random bits |
 
-All hashes, KDF `info` values, signature transcripts, and AEAD associated data
-include the domain string shown below. qxp keys and transcripts MUST NOT be
+All hashes, KDF `info` values, transcripts, and associated-data values include
+the domain string shown in their rule. qxp keys and transcripts MUST NOT be
 reused by another protocol. Timestamps are unsigned Unix milliseconds; random
 identifiers and capabilities are 32 random bytes; binary values are CBOR byte
 strings; and implementations MUST limit attacker-controlled input before
@@ -118,10 +128,10 @@ keys are derived. There is no central qxp account service.
 
 ### 1.1 Seed and keys
 
-A profile starts with 16 random bytes, `profile_seed`, represented for recovery
-by a 12-word BIP-39 English mnemonic without a BIP-39 passphrase. The mnemonic
-encodes the 16 bytes directly; BIP-39 seed derivation is not used. The derived
-keys below remain 32 bytes; their effective security is the seed's 128 bits.
+A profile starts with 16 random bytes, `profile_seed`, shown to the user for
+recovery as a 12-word BIP-39 English phrase (no passphrase). The words encode
+the 16 bytes directly; do not run BIP-39 seed derivation on them. The derived
+keys are 32 bytes but only as strong as the 128-bit seed.
 
 ```text
 sign_seed    = HKDF-SHA256("", profile_seed, "qxp-profile-sign-v0", 32)
@@ -129,8 +139,9 @@ decrypt_seed = HKDF-SHA256("", profile_seed, "qxp-profile-decrypt-v0", 32)
 profile_id   = SHA-256("qxp-profile-id-v0" || sign_public_key)
 ```
 
-`sign_seed` is an Ed25519 seed. `decrypt_seed` is X25519 private material
-after required clamping. Every device for a profile has these same keys.
+`sign_seed` is an Ed25519 seed. `decrypt_seed` is an X25519 private key;
+standard X25519 libraries apply the required key clamping. Every device for a
+profile has these same keys.
 
 ### 1.2 Profile document
 
@@ -197,7 +208,7 @@ owner_cap    = HKDF-SHA256("", relay_root, "qxp-relay-owner-v0", 32)
 
 ### 2.2 Provisioning and destination
 
-An administrator supplies this out of band:
+An administrator supplies this outside qxp:
 
 ```js
 { "v": 0, "type": "relay-provisioning", "origin": "https://relay.example",
@@ -217,10 +228,10 @@ Authorization: qxp <invite_cap>
 On success the relay consumes the invite and returns:
 
 ```js
-{ "limits": { "max_envelope": uint, "max_ttl": uint } }
+{ "limits": { "max_packet": uint, "max_ttl": uint } }
 ```
 
-`max_envelope` is a byte count and `max_ttl` is a duration in milliseconds. It
+`max_packet` is a byte count and `max_ttl` is a duration in milliseconds. It
 MUST reject existing mailbox IDs, duplicate capability hashes, and malformed
 fields; it consumes an invite only after successful creation.
 
@@ -279,14 +290,14 @@ Authorization: qxp <owner_cap>
 { "subscription_id": h'32 random bytes', "subscription_cap": h'32 random bytes' }
 ```
 
-The relay fans each accepted packet to subscriptions existing at acceptance.
-New subscriptions receive no earlier packets.
+The relay copies each accepted packet to all subscriptions that existed when
+the packet was accepted. New subscriptions receive no earlier packets.
 
 ```text
-POST /v0/mailboxes/{mailbox_id}/envelopes
+POST /v0/mailboxes/{mailbox_id}/packets
 Authorization: qxp <send_token>
 
-{ "envelope": h'opaque delivery-packet bytes', "ttl": uint }
+{ "packet": h'opaque delivery-packet bytes', "ttl": uint }
 ```
 
 `ttl` is a positive duration in milliseconds no greater than `max_ttl`. The
@@ -297,10 +308,10 @@ subscriptions, enforces limits, stores the packet, and returns:
 { "relay_id": h'32 random bytes', "accepted_at": uint, "expires_at": uint }
 ```
 
-It does not deduplicate. Delivery is at least once.
+It does not remove duplicates. Delivery is at least once.
 
 ```text
-GET /v0/subscriptions/{subscription_id}/envelopes?wait=25
+GET /v0/subscriptions/{subscription_id}/packets?wait=25
 Authorization: qxp <subscription_cap>
 
 POST /v0/subscriptions/{subscription_id}/ack
@@ -309,12 +320,11 @@ Authorization: qxp <subscription_cap>
 { "relay_ids": [h'32 bytes', ...] }
 ```
 
-`wait` is a duration in seconds, 0 through 25. Receive returns `items`, each
-with `relay_id`, opaque `envelope`, `accepted_at`, and `expires_at`.
-Acknowledgement is idempotent.
-After durably recording a processing decision, the client acknowledges the
-item; the relay removes its subscription reference and deletes unreferenced
-bytes.
+`wait` is a duration in seconds, 0 through 25. The receive call returns
+`items`, each with `relay_id`, opaque `packet`, `accepted_at`, and
+`expires_at`. A repeated acknowledgement has no effect. After durably
+recording a processing decision, the client acknowledges the item; the relay
+removes its subscription reference and deletes unreferenced bytes.
 
 ## 3. Peer trust
 
@@ -323,7 +333,8 @@ shared secret; the handshake proves both sides possess it and exchanges what
 they need for future delivery.
 
 A verified peer record holds a profile document, its highest `profile_seq`, an
-optional active relay destination, and local presentation data.
+optional active relay destination, and local presentation data (display name
+and bio).
 
 ### 3.1 Invitation
 
@@ -358,9 +369,9 @@ proof = HMAC-SHA256(secret, deterministic_cbor([
 
 Absent optional values in the transcript are encoded as CBOR `null`.
 
-The inviter verifies the proof and envelope signer, atomically consumes the
-invitation, stores the initiator, then returns `peer-accept` containing the
-following body:
+The inviter verifies the proof and the signature on the envelope, atomically
+consumes the invitation, stores the initiator, then returns `peer-accept`
+containing the following body:
 
 ```js
 { "invite_id": h'32 bytes', "responder": profile_document,
@@ -368,10 +379,10 @@ following body:
   "nonce": h'hello nonce' }
 ```
 
-The initiator verifies the responder envelope signer, exact profile from the
-invitation, invite ID, and echoed nonce before storing the responder. Until
-then it sends only bootstrap content. Bootstrap packets are accepted only by a
-pending-invitation handler.
+The initiator verifies the signature on the responder's envelope, the exact
+profile from the invitation, the invite ID, and the echoed nonce before
+storing the responder. Until then it sends only bootstrap content. Bootstrap
+packets are accepted only by a pending-invitation handler.
 
 ### 3.2 Profile update
 
@@ -398,7 +409,7 @@ is encrypted once; its temporary content key is separately encrypted for each
 recipient. The relay forwards opaque packets while recipients see one
 identical, signed event.
 
-Every event has a random 32-byte `message_id`. Clients SHOULD suppress a
+Every event has a random 32-byte `message_id`. Clients SHOULD ignore a
 repeated `(sender_profile_id, message_id)` after signature verification.
 
 Plain content is:
@@ -414,14 +425,14 @@ and 12-byte nonce, encrypts with ChaCha20-Poly1305, and signs:
 ["qxp-envelope-v0", unsigned_envelope]
 ```
 
-`unsigned_envelope` is the wire envelope below without its `signature` field.
-The AEAD associated data is:
+`unsigned_envelope` is the envelope below without its `signature` field. The
+associated data for content encryption is:
 
 ```js
 ["qxp-content-aad-v0", message_id, conversation_id, sender_profile_id]
 ```
 
-The wire envelope is:
+The envelope is:
 
 ```js
 { "v": 0, "message_id": h'32 bytes', "conversation_id": h'32 bytes',
@@ -457,7 +468,7 @@ For direct profiles A and B:
 conversation_id = SHA-256("qxp-dm-v0" || min(A, B) || max(A, B))
 ```
 
-`A` and `B` are profile IDs, compared lexicographically. Direct content is
+`A` and `B` are profile IDs, compared as byte strings. Direct content is
 accepted only from the verified other profile at this ID.
 
 A group ID is random and is its conversation ID. Its owner emits `group-state`:
@@ -492,8 +503,8 @@ from a member in the highest accepted state.
 Group membership does not grant relay admission. Before a profile sends to a
 group member, it MUST hold an active send token issued by that recipient; a
 group send may therefore be partially deliverable while members establish
-direct peer relationships. Owner introduction is a distinct local trust fact;
-clients MAY require direct verification instead.
+direct peer relationships. A member may also be trusted because the verified
+owner introduced them; clients MAY require a direct handshake instead.
 
 Required kinds are `text`, `profile-update`, and `group-state`. The `text`
 body is:
@@ -529,20 +540,20 @@ Authorization: qxp <subscription_cap>
 { "provider": "apns" | "fcm", "token": text }
 ```
 
-The relay may coalesce or suppress pushes for rate limiting or provider
-failure. It sends only a generic indication that the subscription may have
-data. This lets the relay stop Apple/FCM pushes from a blocked contact without
-learning that contact's qxp identity.
+The relay may combine or drop pushes for rate limiting or provider failure. It
+sends only a generic indication that the subscription may have data. This lets
+the relay stop Apple/FCM pushes from a blocked contact without learning that
+contact's qxp identity.
 
 QR/link formats, ephemeral events, attachments, reactions, edits, deletes,
 receipts, calls, backup, and device transfer are outside v0. An extension MAY
 add content kinds or relay endpoints, but MUST NOT change v0 identity,
-capabilities, envelopes, delivery, or authorization.
+capabilities, envelope or packet formats, delivery, or authorization.
 
 A relay sees mailbox/subscription IDs, capability use, IP addresses, sizes,
 timing, TTLs, and fetch/ack timing. It cannot derive profiles, senders,
 recipients, conversations, kinds, or plaintext from packets. Traffic analysis
-resistance is not a v0 goal.
+(guessing who talks to whom from sizes and timing) is not a v0 goal.
 
 Capabilities are bearer secrets. A leaked send token can submit packets until
 revoked; a subscription capability can read and ack its subscription; an owner
