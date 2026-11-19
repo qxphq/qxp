@@ -12,13 +12,16 @@ qxp-client-core    Client state machine and durable-state rules
 platform adapters  iOS / Android / desktop / web
 ```
 
-`qxp-protocol` owns deterministic CBOR, key derivation, profile and relay
-identifiers, capability validation, invitation transcripts, signatures, HPKE
-packets, content encryption, and group-state validation. It performs no
+`qxp-protocol` owns strict deterministic-CBOR encoding and rejection, bounds
+checks, key derivation, profile documents and their bindings, key validation,
+relay identifiers and capability hashes, origin canonicalization, invitation
+transcripts, signatures, HPKE packets, content encryption, and the
+profile-update and group-state hash and tie-break rules. It performs no
 network, filesystem, database, or UI I/O.
 
-`qxp-client-core` owns contacts, handshakes, group state, duplicate
-suppression, send-token lifecycle, blocking decisions, and the durable
+`qxp-client-core` owns peer records, handshakes, device sync, group state,
+introductions and forwarding, duplicate suppression, send-token lifecycle
+(including invitation-token retirement), blocking decisions, and the durable
 "process then acknowledge" invariant.
 
 Platform adapters own secure key storage, entropy, SQLite or other local
@@ -36,9 +39,10 @@ the durable-store-before-acknowledgement invariant testable.
 
 ## Interoperability and bindings
 
-Shared source is not sufficient for interoperability. The project must also
-maintain conformance tests and test vectors for key derivation, canonical CBOR
-bytes, envelope and packet creation/opening, malformed-input rejection, and
+Shared source is not sufficient for interoperability. Every implementation
+must pass the normative vectors in `SPEC.md` §8, including the rejection cases
+in §8.9. Beyond those, the project should maintain conformance tests for relay
+status codes and idempotency, handshake retries, device-sync merge rules, and
 group-state decisions.
 
 Swift/Kotlin bindings may use UniFFI; web clients may compile the pure crates
