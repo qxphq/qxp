@@ -13,16 +13,15 @@ platform adapters  iOS / Android / desktop / web
 ```
 
 `qxp-protocol` owns strict deterministic-CBOR encoding and rejection, bounds
-checks, key derivation, profile documents and their bindings, key validation,
-relay identifiers, derived send tokens, and capability hashes, origin
-canonicalization, invitation transcripts, signatures, HPKE packets, and
-content encryption. It performs no
-network, filesystem, database, or UI I/O.
+checks, key derivation and the Ed25519-to-X25519 conversion, key validation,
+origin validation, relay identifiers, derived send tokens, capability hashes,
+event signing and verification, and HPKE packets. It performs no network,
+filesystem, database, or UI I/O.
 
 `qxp-client-core` owns peer records, handshakes, device sync, group state
 and joins, duplicate suppression, token registration and revocation
 (including invitation-token retirement), blocking decisions, and the durable
-"process then acknowledge" invariant.
+"process, then advance the cursor" invariant.
 
 Platform adapters own secure key storage, entropy, SQLite or other local
 persistence, HTTPS and long-poll transport, APNs/FCM registration, UI,
@@ -33,9 +32,9 @@ core must not directly call platform services.
 
 `qxp-client-core` should be an event/effect state machine. Given a user action
 or received bytes, it returns explicit effects such as `PersistEvent`,
-`SendPacket`, and `AckRelayItem`. Platform code executes those effects and
+`SendPacket`, and `AdvanceCursor`. Platform code executes those effects and
 supplies later inputs. This keeps protocol decisions deterministic and makes
-the durable-store-before-acknowledgement invariant testable.
+the durable-store-before-cursor-advance invariant testable.
 
 ## Interoperability and bindings
 

@@ -11,14 +11,18 @@ qxp deliberately does not provide:
 - deniability (signatures let any recipient prove to others who wrote an
   event, §7);
 - global ordering or exactly-once delivery;
-- gap detection (a packet that expires before a device fetches it is lost
+- gap detection (a packet that expires before a device reads it is lost
   silently);
 - per-device identity or individual-device revocation.
+
+When two devices change the same thing at nearly the same time, people may
+briefly see different orders or values; the next change settles it. qxp only
+guards against lasting loss or corruption.
 
 Relay loss may lose queued packets and makes the profile unreachable by peers
 until it provisions a new relay and re-invites them (§3.3). Losing every
 device and the recovery phrase loses the profile. Losing every device but
-keeping the phrase keeps the identity and mailbox but loses contacts (§1.3).
+keeping the phrase keeps the identity and mailbox but loses contacts (§1.2).
 
 ## Read this first
 
@@ -30,19 +34,21 @@ remaining sections are the precise rules an implementation follows.
 
 There are only three actors:
 
-- **A profile** is one person's qxp identity. It can be used on several
-  devices, which all share that profile's keys and keep their contacts and
-  groups in step by sending each other encrypted sync events (§5.2).
-- **A relay** is a simple internet mailbox service. It stores and forwards
-  encrypted blobs; it cannot read messages or identify qxp users from them.
+- **A profile** is one person's qxp identity: a single public key. It can be
+  used on several devices, which share that profile's keys and keep their
+  contacts and groups in step by sending each other encrypted sync events
+  (§5.2).
+- **A relay** is a simple internet mailbox service. It keeps a log of
+  encrypted blobs for each mailbox; it cannot read messages or identify qxp
+  users from them.
 - **A peer** is a profile the user has explicitly added by invitation and
   trusts.
 
-When Alice sends Bob a text, qxp creates a signed, encrypted event, seals it
-in a delivery packet only Bob's profile can open, and submits that packet to
-Bob's relay. Bob's devices fetch the packet, open it, verify Alice's signature
-and permissions, save the result, then tell the relay it can delete that
-queued copy. The relay never needs to understand the text, group, or sender.
+When Alice sends Bob a text, qxp creates a signed event, encrypts it so only
+Bob's profile can open it, and submits the resulting packet to Bob's relay.
+Bob's devices read new packets from the relay, open them, verify Alice's
+signature and permissions, and save the result. The relay never needs to
+understand the text, group, or sender.
 
 Alice needs Bob's public **destination** (relay web address and mailbox ID)
 and a secret **send token** Bob issued to Alice. If Bob blocks Alice, Bob
@@ -54,14 +60,13 @@ storing them or creating a push notification.
 | Term | Plain meaning |
 |---|---|
 | Profile | One user's recoverable identity, shared by their devices. |
-| Profile document | The public part of a profile: its signing and encryption public keys, bound together by a signature. Think “contact card,” not a server account. |
+| Profile key | The profile's 32-byte public key. It identifies the profile, verifies its signatures, and (converted) receives its encrypted packets. |
 | Relay origin | The relay's base web address, such as `https://relay.example`, without a mailbox path. |
-| Mailbox | One profile's encrypted inbox at one relay. |
+| Mailbox | One profile's log of encrypted packets at one relay. |
 | Destination | The public address of a mailbox: relay URL plus mailbox ID. |
-| Send token | A secret, derived from the profile seed, that lets one peer (or one group's members) put packets in one mailbox. |
-| Subscription | One device's independent queue for a mailbox. |
-| Delivery packet | The encrypted blob the relay stores. Only its intended profile can open it. |
-| Envelope | The signed, encrypted event inside a delivery packet; identical for every recipient. |
+| Send token | A secret, derived from the profile seed, that lets one peer (or one group's members) add packets to one mailbox. |
+| Event | A signed message, identical for every recipient. |
+| Delivery packet | An event encrypted to one profile. The relay stores only packets. |
 | Capability | A secret that grants exactly one relay permission. A send token is one kind of capability. |
 | Device sync | Encrypted events a profile sends only to itself so its devices share state. |
 
@@ -74,15 +79,10 @@ libraries for the algorithms named below and follow the inputs exactly.
   checks rather than encryption.
 - A **signature** proves that the holder of a private signing key approved
   bytes; anyone with the public key can verify it.
-- A **MAC** proves that someone holding a secret produced some bytes.
 - A **KDF** (key-derivation function) turns one secret into named sub-keys.
-- **AEAD** is encryption that also checks attached, unencrypted data.
-- A **transcript** is the exact sequence of bytes that gets signed, MACed, or
-  hashed.
-- **Encryption** hides bytes from everyone except the matching decryption key.
-- **HPKE** is public-key encryption used to give each recipient an encrypted
-  copy of an event's temporary content key; to “open” a packet is to decrypt
-  it with the recipient's private key.
+- A **transcript** is the exact sequence of bytes that gets signed or hashed.
+- **HPKE** is public-key encryption: anyone can encrypt to a public key, and
+  only its private key can decrypt. To “open” a packet is to decrypt it.
 - **CBOR** is a compact binary format. “Deterministic CBOR” means every
   implementation serializes the same value into identical bytes before signing
   or hashing.
@@ -90,8 +90,8 @@ libraries for the algorithms named below and follow the inputs exactly.
 ### Normal implementation order
 
 Implement profile creation and recovery first, then relay provisioning and
-delivery, then the peer handshake, then encrypted direct messages, then device
-sync. Groups and optional push build on those pieces. `ARCHITECTURE.md`
+delivery, then the peer handshake, then direct messages, then device sync.
+Groups and optional push build on those pieces. `ARCHITECTURE.md`
 (non-normative) describes how to put the shared protocol logic in a Rust core
 without putting platform code in it.
 
@@ -104,11 +104,9 @@ negotiation.
 | Purpose | Algorithm |
 |---|---|
 | Hash | SHA-256 |
-| Message authentication (MAC) | HMAC-SHA-256 |
 | Key derivation (KDF) | HKDF-SHA-256 |
 | Signatures | Ed25519 (validation rules below) |
-| Recipient encryption | HPKE RFC 9180 base mode, X25519/HKDF-SHA256/ChaCha20Poly1305 |
-| Content encryption | ChaCha20-Poly1305 |
+| Encryption | HPKE RFC 9180 base mode, X25519/HKDF-SHA256/ChaCha20Poly1305 |
 | Recovery words | BIP-39 English, 128 random bits |
 
 ### 0.1 Encoding
@@ -128,22 +126,22 @@ their encodings; no duplicate keys. In addition:
 Receivers MUST reject input that is not in exactly this form: decoding and
 re-encoding an accepted object reproduces the received bytes. Unknown map keys
 MUST be ignored unless stated otherwise, but they remain part of the object;
-anything signed, MACed, or hashed covers them.
+anything signed or hashed covers them.
 
 Values written as `["qxp-...", ...]` are deterministic CBOR arrays of the
 listed values; the quoted string is that rule's domain string. Throughout this
-document, `text`, `uint`, and `h'...'` denote CBOR text strings, unsigned
-integers, and byte strings; `any` is any permitted CBOR value; a trailing `?`
-marks an optional key that is either present or absent (never `null`); and
-`...` in an array means repetition. `||` is byte concatenation. Timestamps are
-unsigned Unix milliseconds; random identifiers and capabilities are 32 random
-bytes; binary values are CBOR byte strings.
+document, `text`, `uint`, `bool`, and `h'...'` denote CBOR text strings,
+unsigned integers, booleans, and byte strings; `any` is any permitted CBOR
+value; a trailing `?` marks an optional key that is either present or absent
+(never `null`); and `...` in an array means repetition. `||` is byte
+concatenation. Timestamps are unsigned Unix milliseconds; random identifiers
+and capabilities are 32 random bytes; binary values are CBOR byte strings.
 
-All hashes, KDF `info` values, transcripts, and associated-data values include
-the domain string shown in their rule. HKDF is always invoked as
-`HKDF-SHA256(salt, ikm, info, L)`: extract with the named salt (an empty salt
-is the RFC 5869 zero-string salt), then expand with `info` to `L` bytes.
-qxp keys and transcripts MUST NOT be reused by another protocol.
+All hashes, KDF `info` values, and transcripts include the domain string shown
+in their rule. HKDF is always invoked as `HKDF-SHA256(salt, ikm, info, L)`:
+extract with the named salt (an empty salt is the RFC 5869 zero-string salt),
+then expand with `info` to `L` bytes. qxp keys and transcripts MUST NOT be
+reused by another protocol.
 
 ### 0.2 Bounds
 
@@ -152,36 +150,40 @@ reject oversized input before parsing, decrypting, or allocating for it.
 
 | Object | Maximum encoded size |
 |---|---|
-| Delivery packet (§4) | 67584 bytes |
-| Envelope (§4) | 66560 bytes |
-| Plain content (§4) | 65536 bytes (so content ciphertext ≤ 65552) |
-| Any other qxp object, including invitations, provisioning records, and relay request or response bodies | 65536 bytes |
+| Delivery packet (§4) | 66560 bytes |
+| Any other qxp object, including events, invitations, provisioning records, and relay request or response bodies | 65536 bytes |
 | `text` body text | 8192 bytes |
 | `name`, `bio` | 256 bytes each |
-| Canonical relay origin | 512 bytes |
+| Relay origin | 512 bytes |
 
-A group-state MUST NOT list more than 128 members, a `relay_ids` list or a
-receive response MUST NOT hold more than 256 entries, and a `device-sync`
-event MUST NOT hold more than 256 records. Each of these objects also obeys
-its size bound; a count limit is a ceiling, not a target.
+A group-state MUST NOT list more than 128 members, a read response MUST NOT
+hold more than 256 items, and a `device-sync` event MUST NOT hold more than
+256 records. Each of these objects also obeys its size bound; a count limit is
+a ceiling, not a target.
 
-### 0.3 Key and signature validation
+### 0.3 Keys and signatures
+
+A profile key (§1.1) MUST be rejected unless it is the canonical encoding of a
+point on the Ed25519 curve that is not of small order. libsodium's
+`crypto_sign_ed25519_pk_to_curve25519` performs exactly this check while
+converting, and fails otherwise.
 
 Ed25519 signatures are verified as in RFC 8032 §5.1.7, and MUST be rejected
-if `S` is not less than the group order `L`, if the encoding of the public key
-`A` or of `R` is non-canonical, or if `A` or `R` is a point of small order.
-(libsodium's `crypto_sign_verify_detached` and ed25519-dalek's
-`verify_strict` apply these rules.) Signing is RFC 8032 Ed25519, which is
-deterministic.
-
-An X25519 public key MUST be rejected if its most significant bit is set, if
-its value as a little-endian integer is not less than 2^255 − 19, or if it is
-of small order. A key is of small order exactly when `X25519(s, key)` is all
-zero for any clamped scalar `s` (for example, 32 bytes of `0x01`). HPKE
-implementations MUST also abort when a Diffie-Hellman output is all zero
+if `S` is not less than the group order `L`, if the encoding of `R` is
+non-canonical, or if `R` is of small order. (libsodium's
+`crypto_sign_verify_detached` and ed25519-dalek's `verify_strict` apply these
+rules.) Signing is RFC 8032 Ed25519, which is deterministic. HPKE
+implementations MUST abort when a Diffie-Hellman output is all zero
 (RFC 9180 §7.1.4).
 
-### 0.4 Sharing and vectors
+### 0.4 Time
+
+Some rules keep “the newer” of two values by comparing `created_at`
+timestamps (§4). A device whose clock runs ahead must not win forever, so
+when comparing, a receiver treats any `created_at` later than its own clock
+at receipt as equal to its clock at receipt, and stores that value.
+
+### 0.5 Sharing and vectors
 
 Peer invitations and relay-provisioning records are deterministic-CBOR objects.
 How they are shared is out of scope. QR, links, NFC, or copied files are
@@ -203,76 +205,54 @@ keys are 32 bytes but only as strong as the 128-bit seed.
 
 ```text
 ; HKDF-SHA256(salt, ikm, info, L) — salt first, then input key material (§0.1).
-sign_seed    = HKDF-SHA256("", profile_seed, "qxp-profile-sign-v0", 32)
-decrypt_seed = HKDF-SHA256("", profile_seed, "qxp-profile-decrypt-v0", 32)
-sign_public_key    = Ed25519 public key generated from the seed sign_seed
-decrypt_public_key = X25519 public key generated from the private key decrypt_seed
-profile_id   = SHA-256("qxp-profile-id-v0" || sign_public_key)
+sign_seed   = HKDF-SHA256("", profile_seed, "qxp-profile-sign-v0", 32)
+profile_key = Ed25519 public key generated from the seed sign_seed
 ```
 
-`sign_seed` is an Ed25519 seed; `sign_public_key` is its 32-byte verification
-key. `decrypt_seed` is an X25519 private key (standard X25519 libraries apply
-the required key clamping); `decrypt_public_key` is its 32-byte public key.
-`profile_id` is a hash of the signing public key. Every device for a profile
-has these same keys.
+`profile_key` is the profile's identity: it is how peers, groups, and
+conversations name the profile, and it verifies the profile's signatures.
 
-### 1.2 Profile document
-
-A profile document is the public contact card shared during a handshake and
-listed in group states.
-
-```js
-{ "v": 0, "sign_key": h'32 bytes', "decrypt_key": h'32 bytes',
-  "binding": h'64 bytes' }
-```
+For encryption, the same key pair is converted to X25519 with the standard
+Ed25519-to-Curve25519 map:
 
 ```text
-binding = Ed25519-Sign(sign_seed, deterministic_cbor([
-  "qxp-profile-binding-v0", sign_key, decrypt_key
-]))
+encrypt_key = Montgomery u-coordinate of profile_key   ; u = (1 + y) / (1 - y) mod 2^255 − 19
+decrypt_key = first 32 bytes of SHA-512(sign_seed), clamped for X25519
+              ; byte 0 &= 248; byte 31 &= 127; byte 31 |= 64
 ```
 
-`sign_key` is `sign_public_key` and `decrypt_key` is `decrypt_public_key`.
-Because Ed25519 signing is deterministic, the whole document is derivable from
-the seed. The binding proves that the holder of the signing key chose this
-decryption key, so nobody else (for example a group owner) can pair a known
-signing key with a decryption key they control.
+libsodium provides these as `crypto_sign_ed25519_pk_to_curve25519` and
+`crypto_sign_ed25519_sk_to_curve25519`. Anyone who knows `profile_key` can
+compute `encrypt_key`; only the profile's devices know `decrypt_key`. Every
+device for a profile has these same keys, and a profile never changes them.
 
-Receivers MUST validate both keys (§0.3) and verify `binding` before using a
-document anywhere. A profile never changes its keys, so a client that already
-stores a document for a `profile_id` MUST reject any different document for
-that ID. A valid document is safe to give to anyone, but does not by itself
-establish trust; trust comes from the handshake (§3) or a group owner listing
-it as a member (§5.3).
+### 1.2 Recovery and new devices
 
-### 1.3 Recovery and new devices
+The recovery phrase restores the seed and keys. Given the relay origin, which
+the phrase does not contain and the user supplies again, the client re-derives
+`mailbox_id` and `owner_cap` (§2.1); no provisioning invite is needed, because
+the mailbox already exists. The device registers `self_token` (§2.2), reads
+the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
 
-The recovery phrase restores the seed, keys, and profile document. Given the
-relay origin, which the phrase does not contain and the user supplies again,
-the client re-derives `mailbox_id` and `owner_cap` (§2.1); no provisioning
-invite is needed, because the mailbox already exists. The device then
-registers `self_token` (§2.3), creates a subscription (§2.4), and sends a
-`device-sync-request` (§5.2).
-
-A new subscription receives no packets accepted before it existed. Contacts,
-invitations, and groups therefore reach a new or recovered device only through
-device sync from another device of the profile. If no other device remains,
-that state is lost and the profile re-invites the peers it wants back. Peers
-it no longer knows still hold valid tokens; it MAY revoke all send tokens
-(§2.3) to cut them off.
+Reading from the start returns every packet the relay still holds, so a new
+device sees recent history up to the relay's `max_ttl`. Contacts,
+invitations, and groups older than that reach it only through device sync from
+another device of the profile. If no other device remains, that state is lost
+and the profile re-invites the peers it wants back. Peers it no longer knows
+still hold valid tokens; it MAY revoke all send tokens (§2.2) to cut them off.
 
 ## 2. Relay
 
-This section defines the intentionally simple server side: creating an inbox,
-granting a peer permission to submit to it, and queuing opaque packets for
-devices.
+This section defines the intentionally simple server side: creating a
+mailbox, granting a peer permission to add to it, and serving its log to the
+profile's devices.
 
-A relay knows mailboxes, subscriptions, opaque packets, and provisioning
+A relay knows mailboxes, opaque packets, push registrations, and provisioning
 invites. It does not know profiles, contacts, conversations, groups, or
 plaintext. Its API uses HTTPS with `Content-Type: application/cbor` for the
-deterministic-CBOR request and response bodies defined here. `mailbox_id` and
-`subscription_id` appear in request paths as the unpadded base64url of their
-32 bytes. Requests without a body section below send no body.
+deterministic-CBOR request and response bodies defined here. `mailbox_id`
+appears in request paths as the unpadded base64url of its 32 bytes. Requests
+without a body section below send no body.
 
 A successful request returns 2xx with the CBOR map shown, or `{}` when none is
 shown. Failures have no defined body and use these statuses:
@@ -280,55 +260,57 @@ shown. Failures have no defined body and use these statuses:
 | Status | Meaning | Client behavior |
 |---|---|---|
 | 400 | Malformed path, header, body, or parameter. | Do not retry unchanged. |
-| 401 | Missing capability, or a capability that is unknown, revoked, or not valid for the named mailbox or subscription. Also returned when the named mailbox or subscription does not exist, so callers cannot probe for them. | Do not retry; a send token that gets 401 is unusable (§7). |
-| 409 | Idempotency conflict, capability hash already in use, or packet sent to a mailbox with no subscriptions. | Do not retry unchanged. |
+| 401 | Missing capability, or a capability that is unknown, revoked, or not valid for the named mailbox. Also returned when the named mailbox does not exist, so callers cannot probe for mailboxes. | Do not retry; a send token that gets 401 is unusable (§7). |
+| 409 | Idempotency conflict, or capability hash already in use. | Do not retry unchanged. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
 | 429 | Rate limited; MAY carry `Retry-After`. | Retry later. |
 | 5xx | Transient relay failure. | MAY retry. |
 
 Network failures are also transient; clients MAY retry any request after one.
-Every write defined here is idempotent under retry.
+Every write defined here is idempotent under retry, except that a retried
+packet submission may store the packet twice (§2.3).
 
 ### 2.1 Origin and capabilities
 
-A relay origin is the relay's base web address, written in one unambiguous
-form so every client derives the same credentials. A client canonicalizes an
-origin with the WHATWG URL Standard's URL parser (which applies UTS #46
-non-transitional IDNA processing and IPv4 number parsing), then:
+A relay origin is the relay's base web address. Credentials are derived from
+it (below), so it has exactly one accepted spelling and clients do not
+normalize it. An origin is valid only if it is:
 
-- rejects it unless the scheme is `https`;
-- rejects it if it has a username or password, a path other than empty or `/`,
-  a query, or a fragment (an empty `?` or `#` counts as present);
-- removes a single trailing dot from a domain host;
-- serializes `https://`, the host as the URL Standard serializes it (lowercase
-  ASCII; IDN labels as punycode; IPv4 dotted decimal; IPv6 compressed,
-  lowercase, and bracketed), and `:port` only if the port is not 443.
+- `https://`, then
+- a host of one or more labels separated by `.`, each label 1 to 63 characters
+  from `a`–`z`, `0`–`9`, and `-`, not starting or ending with `-`; the host is
+  at most 253 characters and has no trailing dot; then
+- optionally `:` and a port from 1 to 65535 in decimal without leading zeros,
+  other than 443.
 
-A canonical origin longer than 512 bytes MUST be rejected.
+Clients MAY lowercase what a user typed before checking, and MUST reject
+anything else: uppercase, paths (even `/`), queries, fragments, user
+information, IPv6 literals, and Unicode host names. An internationalized
+domain is written in its `xn--` form.
 
 Capabilities are 32-byte bearer secrets: whoever has one gets its associated
-permission, much like an unguessable password. There are four kinds:
-`invite_cap` (create one mailbox), `owner_cap` (administer a mailbox),
-`send_token` (submit packets to a mailbox), and `subscription_cap` (read and
-acknowledge one subscription). They are sent to a relay only as:
+permission, much like an unguessable password. There are three kinds:
+`invite_cap` (create one mailbox), `owner_cap` (read and administer a
+mailbox), and `send_token` (add packets to a mailbox). They are sent to a
+relay only as:
 
 ```text
 Authorization: qxp <unpadded-base64url(capability)>
 ```
 
 They MUST NOT occur in URLs or logs. In relay request and response bodies they
-appear only as: a `send_token` in its creation and revocation requests (§2.3)
-and a `subscription_cap` in its creation request (§2.4). An `invite_cap`
-also appears in its out-of-band provisioning record (§2.2), and send tokens
-travel to peers inside invitations and encrypted content (§3). Relays store
-every capability, of every kind, only as:
+appear only as a `send_token` in its registration and revocation requests
+(§2.2). An `invite_cap` also appears in its out-of-band provisioning record,
+and send tokens travel to peers inside invitations and encrypted events (§3).
+Relays store every capability only as:
 
 ```text
 cap_hash = SHA-256("qxp-relay-cap-v0" || capability)
 ```
 
 A relay MUST reject (409) creating a capability whose `cap_hash` is already
-stored for any capability, except the idempotent re-creations defined below.
+stored for a different capability use, except the idempotent re-creations
+defined below.
 
 For a relay origin, derive:
 
@@ -341,19 +323,17 @@ mailbox_id   = SHA-256("qxp-relay-mailbox-v0" || relay_root)
 owner_cap    = HKDF-SHA256("", relay_root, "qxp-relay-owner-v0", 32)
 ```
 
-A profile therefore has exactly one possible mailbox per relay origin.
+A profile therefore has exactly one possible mailbox per relay origin, and a
+relay never learns credentials that work at another relay.
 
-### 2.2 Provisioning and destination
-
-An administrator supplies this outside qxp:
+An administrator supplies this provisioning record outside qxp:
 
 ```js
 { "v": 0, "type": "relay-provisioning", "origin": "https://relay.example",
   "invite_cap": h'32 random bytes' }
 ```
 
-The client canonicalizes the origin, derives credentials, and creates a
-mailbox:
+The client validates the origin, derives credentials, and creates the mailbox:
 
 ```text
 POST /v0/mailboxes
@@ -370,7 +350,7 @@ invite and returns:
 ```
 
 `max_packet` is a byte count and `max_ttl` is a duration in milliseconds. A
-relay MUST advertise `max_packet` of at least 67584, so every valid delivery
+relay MUST advertise `max_packet` of at least 66560, so every valid delivery
 packet fits. It MUST reject a mailbox ID that already exists under a different
 `owner_cap_hash`, a capability hash already in use, and malformed fields.
 Re-creating an existing mailbox with the same `owner_cap_hash` and the invite
@@ -383,14 +363,10 @@ A relay destination is public routing data:
 { "v": 0, "url": "https://relay.example", "mailbox_id": h'32 bytes' }
 ```
 
-`url` is the canonical relay origin defined in §2.1.
+`url` is the relay origin. Each profile advertises at most one active relay
+in v0. `owner_cap` MUST NOT be shared outside the profile.
 
-Each profile advertises at most one active relay in v0. `owner_cap` and
-subscription capabilities MUST NOT be shared outside the profile. A peer also
-needs a separate, recipient-issued `send_token`, defined below, to submit to
-this destination.
-
-### 2.3 Send tokens
+### 2.2 Send tokens
 
 Send tokens are derived from `relay_root`, so every device of a profile
 computes the same token for the same peer or group and no token list ever
@@ -398,17 +374,18 @@ needs to be synced:
 
 ```text
 ; HKDF-SHA256(salt, ikm, info, L) — salt first, then input key material (§0.1).
-peer_token(peer_profile_id) = HKDF-SHA256("", relay_root,
-  deterministic_cbor(["qxp-peer-token-v0", peer_profile_id]), 32)
+peer_token(peer_key) = HKDF-SHA256("", relay_root,
+  deterministic_cbor(["qxp-peer-token-v0", peer_key]), 32)
 group_token(group_id) = HKDF-SHA256("", relay_root,
   deterministic_cbor(["qxp-group-token-v0", group_id]), 32)
 self_token = HKDF-SHA256("", relay_root, "qxp-self-token-v0", 32)
 ```
 
-`peer_token` admits one peer, `group_token` admits every member of one group
-(§5.3), and `self_token` admits the profile's own devices for self-copies
-(§4) and device sync (§5.2). The only random send token is the invitation
-token (§3.1). A token is registered before it is given to anyone:
+`peer_token` admits one peer (named by its profile key), `group_token` admits
+every member of one group (§5.3), and `self_token` admits the profile's own
+devices for self-copies (§4) and device sync (§5.2). The only random send
+token is the invitation token (§3.1). A token is registered before it is given
+to anyone:
 
 ```text
 POST /v0/mailboxes/{mailbox_id}/send-tokens
@@ -436,37 +413,12 @@ Authorization: qxp <owner_cap>
 ```
 
 Blocking a peer revokes its `peer_token`; unblocking registers it again. A
-send token is a bearer secret: possessing it authorizes submission to this
-mailbox, but not reading, acknowledgement, subscription management, or mailbox
-administration.
+send token is a bearer secret: possessing it authorizes adding packets to this
+mailbox, and nothing else.
 
-### 2.4 Subscriptions and delivery
+### 2.3 The mailbox log
 
-Each device generates a fresh random 32-byte `subscription_id` and
-`subscription_cap` locally, then creates its subscription:
-
-```text
-POST /v0/mailboxes/{mailbox_id}/subscriptions
-Authorization: qxp <owner_cap>
-
-{ "subscription_id": h'32 random bytes', "subscription_cap": h'32 random bytes' }
-```
-
-Re-creating an existing subscription ID with the same `subscription_cap` is
-idempotent; with a different one, the relay returns 409. A subscription of a
-lost or retired device is removed with:
-
-```text
-POST /v0/mailboxes/{mailbox_id}/subscriptions/delete
-Authorization: qxp <owner_cap>
-
-{ "subscription_id": h'32 bytes' }
-```
-
-Deletion is idempotent. The relay drops the subscription's queued references,
-its push registration (§6), and its capability.
-
-A sender submits a packet with:
+A sender adds a packet with:
 
 ```text
 POST /v0/mailboxes/{mailbox_id}/packets
@@ -477,123 +429,98 @@ Authorization: qxp <send_token>
 
 `ttl` is a positive duration in milliseconds. Senders cannot see the
 recipient relay's limits, so they SHOULD use 7 days (604800000), and the relay
-clamps a larger `ttl` to its `max_ttl`. The relay accepts only an active token for
-the mailbox, rejects a mailbox with no subscriptions (409), enforces limits,
-copies the packet to every subscription that exists at that moment, and
+clamps a larger `ttl` to its `max_ttl`. The relay accepts only an active token
+for the mailbox, enforces limits, appends the packet to the mailbox's log, and
 returns:
 
 ```js
-{ "relay_id": h'32 random bytes', "accepted_at": uint, "expires_at": uint }
+{ "position": uint, "accepted_at": uint, "expires_at": uint }
 ```
 
-`expires_at = accepted_at + ttl`, using the clamped `ttl`. New subscriptions receive no earlier
-packets. The relay does not remove duplicates; delivery is at least once.
+`position` is the packet's place in the log: positions start at 1, increase
+with every accepted packet, and are never reused. `expires_at = accepted_at +
+ttl`, using the clamped `ttl`. The relay deletes each packet at its
+`expires_at`. It does not remove duplicates; delivery is at least once.
 
-A device receives and acknowledges with:
+A device reads the log with:
 
 ```text
-GET /v0/subscriptions/{subscription_id}/packets?wait=25
-Authorization: qxp <subscription_cap>
-
-POST /v0/subscriptions/{subscription_id}/ack
-Authorization: qxp <subscription_cap>
-
-{ "relay_ids": [h'32 bytes', ...] }
+GET /v0/mailboxes/{mailbox_id}/packets?after=0&wait=25
+Authorization: qxp <owner_cap>
 ```
 
-`wait` is a whole number of seconds from 0 through 25; absent means 0. The
-relay answers as soon as at least one item is queued, or with an empty list
-once `wait` has elapsed:
+`after` is a position (absent means 0); the relay returns packets with a
+higher position. `wait` is a whole number of seconds from 0 through 25
+(absent means 0). The relay answers as soon as at least one such packet
+exists, or with an empty list once `wait` has elapsed:
 
 ```js
-{ "items": [{ "relay_id": h'32 bytes', "packet": h'...',
+{ "items": [{ "position": uint, "packet": h'...',
               "accepted_at": uint, "expires_at": uint }, ...] }
 ```
 
-Items are ordered by `accepted_at`, oldest first, at most 256 per response;
-the rest stay queued. Acknowledging an unknown or already acknowledged
-`relay_id` has no effect. After durably recording a processing decision, the
-client acknowledges the item; the relay removes that subscription's reference
-and deletes bytes no subscription references. Unacknowledged items are deleted
-at `expires_at` without notice.
+Items are in increasing position order, at most 256 per response. Expired
+packets are simply absent. Each device keeps its own **cursor**: the highest
+position it has processed. It advances the cursor only after durably recording
+the outcome of every packet up to that position (including discarding it),
+and reads with `after` set to its cursor.
 
 ## 3. Peer trust
 
 This section is the “add contact” flow. An invitation gives two people a
-shared secret; the handshake proves both sides possess it and exchanges what
-they need for future delivery.
+shared secret; the handshake proves the scanner holds it and exchanges what
+both need for future delivery.
 
-A **peer record** holds the peer's profile document, its latest accepted
-profile data (`profile_seq`, relay destination, the token the peer issued to
-us, name, and bio), and whether we block it. A profile's `profile_seq` starts
-at zero and increases by one with each published profile change (relay, name,
-or bio).
+A **peer record** holds the peer's profile key, its latest profile data
+(relay destination, the token the peer issued to us, name, and bio) with the
+`created_at` of the event that set it, and whether we block it.
 
 ### 3.1 Invitation and handshake
 
 ```js
-{
-  "v": 0, "type": "peer-invite", "invite_id": h'32 random bytes',
-  "secret": h'32 random bytes', "profile": profile_document,
-  "relay": relay_destination, "send_token": h'32 random bytes',
-  "profile_seq": uint, "name": text?, "bio": text?
-}
+{ "v": 0, "type": "peer-invite", "secret": h'32 random bytes',
+  "profile": h'profile_key', "relay": relay_destination,
+  "send_token": h'32 random bytes', "name": text?, "bio": text? }
 ```
 
 The invitation's `send_token` (the **invitation token**) is random and
 registered with the relay before the invitation is shown. An invitation is a
 one-time secret.
 
-`peer-hello` and `peer-accept` are content kinds carried in ordinary events
-(§4) in the direct conversation of the two profiles (§5.1). Together they are
-**bootstrap content**: the only content accepted from a profile that is not yet
-a peer. Bootstrap content is sent only to the other profile, never as a
-self-copy.
+`peer-hello` and `peer-accept` are event kinds in the direct conversation of
+the two profiles (§5.1). Together they are **bootstrap content**: the only
+content accepted from a profile that is not yet a peer. Bootstrap content is
+sent only to the other profile, never as a self-copy.
 
 **Hello.** The scanner (the **initiator**) MUST already have a provisioned
 relay. It registers its `peer_token` for the inviter and sends `peer-hello`
 to the invitation's relay, using the invitation token:
 
 ```js
-{ "invite_id": h'32 bytes', "initiator": profile_document,
-  "initiator_relay": relay_destination, "initiator_send_token": h'32 bytes',
-  "initiator_profile_seq": uint, "initiator_name": text?,
-  "initiator_bio": text?, "nonce": h'32 random bytes', "proof": h'32 bytes' }
+{ "secret": h'32 bytes', "relay": relay_destination,
+  "send_token": h'32 bytes', "name": text?, "bio": text? }
 ```
 
-```text
-proof = HMAC-SHA256(secret, deterministic_cbor([
-  "qxp-peer-hello-v0", invite_id, initiator, initiator_relay,
-  initiator_send_token, initiator_profile_seq, nonce
-]))
-```
-
-The name and bio are outside the proof; the envelope signature covers them.
+`relay` and `send_token` are the initiator's destination and its `peer_token`
+for the inviter. The hello is encrypted to the inviter and signed by the
+initiator, so carrying `secret` proves the initiator saw the invitation.
 
 **Accept.** Any inviter device that holds the invitation (§5.2) accepts the
-hello only if all of these hold:
-
-- the `initiator` document is valid (§1.2);
-- the envelope's `sender_sign_key` equals `initiator.sign_key`, and its
-  `conversation_id` is the direct conversation of the two profiles;
-- `proof` matches, compared in constant time;
-- the invitation is open, or was consumed by this same initiator.
-
-It then marks the invitation consumed, stores the initiator as a peer with the
-hello's relay, token, profile sequence, name, and bio, registers its
-`peer_token` for the initiator, and sends `peer-accept` to the initiator's
-relay with `initiator_send_token`:
+hello only if its `secret` matches (compared in constant time) an invitation
+that is open, or was consumed by this same initiator. It then marks the
+invitation consumed, stores the initiator (the event's `sender`) as a peer
+with the hello's relay, token, name, and bio, registers its `peer_token` for
+the initiator, and sends `peer-accept` to the initiator's relay with the
+hello's token:
 
 ```js
-{ "invite_id": h'32 bytes', "send_token": h'32 bytes', "nonce": h'hello nonce' }
+{ "send_token": h'32 bytes' }
 ```
 
 `send_token` is the inviter's `peer_token` for the initiator. The initiator
-device that sent the hello accepts a `peer-accept` that names its pending
-`invite_id`, echoes its nonce, and is signed by the invitation's
-`profile.sign_key` in the direct conversation. It stores the inviter as a peer
-with the invitation's profile, relay, profile sequence, name, and bio, and the
-accept's `send_token`.
+device that sent the hello accepts a `peer-accept` whose `sender` is the
+invitation's `profile`, and stores the inviter as a peer with the
+invitation's relay, name, and bio, and the accept's `send_token`.
 
 Because tokens are derived, every answer to the same hello is identical, so
 resent hellos, several inviter devices answering, and two people scanning each
@@ -601,14 +528,14 @@ other's invitations at once all end in the same peer records. Until it has
 accepted a `peer-accept`, the initiator sends only bootstrap content and MAY
 resend its `peer-hello`. The inviter revokes the invitation token when it
 receives the first non-bootstrap event from the initiator. An invalid
-`peer-hello` is acknowledged and discarded.
+`peer-hello` is discarded.
 
 ### 3.2 Profile update
 
 `profile-update` content tells one peer about a profile change:
 
 ```js
-{ "profile_seq": uint, "relay": relay_destination?, "send_token": h'32 bytes'?,
+{ "relay": relay_destination?, "send_token": h'32 bytes'?,
   "name": text?, "bio": text? }
 ```
 
@@ -618,71 +545,50 @@ optional field clears the stored value. Because the token differs per peer, a
 profile-update is sent only to that peer, never as a self-copy; the profile's
 own devices learn the change from a `self` sync record (§5.2).
 
-A profile-update is accepted only from the peer's signing key in the direct
-conversation, and only if its `profile_seq` is not lower than the stored one.
-A device publishing a change uses the profile's highest known `profile_seq`
-plus one, sends the `self` sync record, then sends each peer its update. If
-two devices race, peers may briefly disagree; the next update settles it.
+A profile-update is accepted only from the peer, in the direct conversation,
+and only if its `created_at` is not older than that of the event that set the
+stored profile data (§0.4).
 
 ### 3.3 Relay loss
 
-A `profile-update` travels through the sender's old relay to the peer's relay,
-so moving relays normally works by sending each peer an update (and each group
-owner a `group-join`, §5.3). If the old relay is lost before an update reaches
-a peer, the peer's stored destination is dead and ordinary delivery cannot
-reach the profile. Re-establishment is then out of band: the profile MUST send
-that peer a fresh peer invitation (§3.1).
+A `profile-update` travels from the sender to the peer's relay, so moving
+relays normally works by sending each peer an update (and each group owner a
+`group-join`, §5.3). If the old relay is lost before an update reaches a peer,
+that peer cannot reach the profile any more. Re-establishment is then out of
+band: the profile MUST send that peer a fresh peer invitation (§3.1).
 
-## 4. Encrypted events
+## 4. Events and packets
 
-This section is the exact recipe for making and checking a message. The event
-is encrypted once; its temporary content key is separately encrypted for each
-recipient. The relay forwards opaque packets while recipients see one
-identical, signed event.
+This section is the exact recipe for making and checking a message. An event
+is signed once and is identical for every recipient; it is then encrypted
+separately to each recipient.
 
-Every event has a random 32-byte `message_id`. Clients SHOULD ignore a
-repeated `(sender_profile_id, message_id)` after signature verification.
-
-Plain content is:
+An event is:
 
 ```js
-{ "v": 0, "created_at": uint, "kind": text, "body": any }
-```
-
-The sender deterministically encodes it, chooses a random 32-byte content key
-and 12-byte nonce, and encrypts with ChaCha20-Poly1305 using this associated
-data, where `sender_profile_id` is the sender's `profile_id`:
-
-```js
-["qxp-content-aad-v0", message_id, conversation_id, sender_profile_id]
-```
-
-The envelope is:
-
-```js
-{ "v": 0, "message_id": h'32 bytes', "conversation_id": h'32 bytes',
-  "sender_sign_key": h'32 bytes', "content_nonce": h'12 bytes',
-  "content": h'ciphertext and tag', "signature": h'64 bytes' }
+{ "v": 0, "message_id": h'32 random bytes', "conversation_id": h'32 bytes',
+  "sender": h'profile_key', "created_at": uint, "kind": text, "body": any,
+  "signature": h'64 bytes' }
 ```
 
 `signature` is the sender's Ed25519 signature over:
 
 ```js
-["qxp-envelope-v0", unsigned_envelope]
+["qxp-event-v0", unsigned_event]
 ```
 
-`unsigned_envelope` is the envelope map without its `signature` key; a
-receiver builds it from the received map, keeping any unknown keys.
+`unsigned_event` is the event map without its `signature` key; a receiver
+builds it from the received map, keeping any unknown keys. Clients SHOULD
+ignore a repeated `(sender, message_id)` after signature verification.
 
-Create one HPKE packet per distinct recipient profile. HPKE has empty
-associated data and this info:
+For each recipient profile, the sender HPKE-seals the encoded event to that
+profile's `encrypt_key`, with empty associated data and this info:
 
 ```js
-["qxp-delivery-packet-v0", recipient_profile_id]
+["qxp-packet-v0", recipient_profile_key]
 ```
 
-Its plaintext is `{ "content_key": h'32 bytes', "envelope": h'CBOR bytes' }`;
-the relay-visible packet is `{ "v": 0, "enc": h'...', "sealed": h'...' }`.
+The packet the relay stores is `{ "v": 0, "enc": h'...', "sealed": h'...' }`.
 
 The recipients of an event are set by its kind (§5.4). For ordinary direct and
 group content they include the sender's own profile, so the sender's other
@@ -691,17 +597,14 @@ devices receive a **self-copy**, submitted to its own mailbox with
 
 A receiving device:
 
-1. checks the packet size (§0.2) and HPKE-opens it with info naming its own
-   `profile_id`;
-2. checks the envelope and content ciphertext sizes, validates
-   `sender_sign_key` (§0.3), and verifies the signature;
-3. decrypts the content with the associated data built from the envelope's
-   `message_id`, `conversation_id`, and `SHA-256("qxp-profile-id-v0" ||
-   sender_sign_key)`;
-4. authorizes the event under §3 and §5;
-5. durably records the result, then acknowledges the relay item.
+1. checks the packet size (§0.2) and HPKE-opens it with its `decrypt_key` and
+   info naming its own profile key;
+2. checks the event size, validates `sender` (§0.3), and verifies the
+   signature;
+3. authorizes the event under §3 and §5;
+4. durably records the result, then advances its cursor (§2.3).
 
-Invalid and discarded packets are also acknowledged.
+Invalid and unauthorized events are discarded, and the cursor still advances.
 
 ## 5. Conversations
 
@@ -711,16 +614,16 @@ state, not relay state.
 
 ### 5.1 Direct conversations
 
-For profiles A and B:
+For profiles with keys A and B:
 
 ```text
 conversation_id = SHA-256("qxp-dm-v0" || min(A, B) || max(A, B))
 ```
 
-`A` and `B` are profile IDs, compared as byte strings. Content in a direct
-conversation is accepted only from the other profile when it is a peer that is
-not blocked, or from the receiver's own profile (self-copies). Bootstrap
-content is the only exception (§3.1).
+Keys are compared as byte strings. Events in a direct conversation are
+accepted only from the other profile when it is a peer that is not blocked, or
+from the receiver's own profile (self-copies). Bootstrap content is the only
+exception (§3.1).
 
 ### 5.2 Device sync
 
@@ -728,12 +631,11 @@ A profile's devices share contacts, invitations, and groups through events in
 the profile's **self conversation**:
 
 ```text
-self_conversation_id = SHA-256("qxp-self-v0" || profile_id)
+self_conversation_id = SHA-256("qxp-self-v0" || profile_key)
 ```
 
-Content there is accepted only from the profile's own signing key and is sent
-only to the profile itself, using `self_token`. `device-sync` content carries
-records:
+Events there are accepted only from the profile itself and are sent only to
+it, using `self_token`. `device-sync` content carries records:
 
 ```js
 { "records": [record, ...] }
@@ -742,27 +644,28 @@ records:
 Each record is a snapshot of one item:
 
 ```js
-{ "type": "self", "profile_seq": uint, "relay": relay_destination?,
-  "name": text?, "bio": text? }
+{ "type": "self", "relay": relay_destination?, "name": text?, "bio": text? }
 
-{ "type": "peer", "profile": profile_document, "profile_seq": uint,
-  "relay": relay_destination?, "send_token": h'32 bytes'?,
-  "name": text?, "bio": text?, "blocked": bool }
+{ "type": "peer", "profile": h'profile_key', "relay": relay_destination?,
+  "send_token": h'32 bytes'?, "name": text?, "bio": text?,
+  "updated_at": uint, "blocked": bool }
 
 { "type": "invite", "invite": peer_invite, "consumed": bool }
 
-{ "type": "group", "state": group_state }
+{ "type": "group", "event": h'the owner's signed group-state event' }
 ```
 
-A record replaces the stored item with the same key (the single `self`; a
-`peer` by profile ID; an `invite` by `invite_id`; a `group` by `group_id`)
-unless the stored item came from an event with a later `created_at`. A `group`
-record replaces the stored state only if its `seq` is higher. Send tokens are
-derived (§2.3), so records never carry the tokens this profile issued.
+A `self`, `peer`, or `invite` record replaces the stored item with the same
+key (the single `self`; a `peer` by profile key; an `invite` by `secret`)
+unless the stored item came from a newer sync event (§0.4). A `peer` record's
+`updated_at` is the `created_at` the profile data came with. A `group` record
+carries the owner's original event; the device verifies it and applies it
+exactly as if it had arrived from the owner (§5.3). Send tokens are derived
+(§2.2), so records never carry tokens this profile issued.
 
 A device SHOULD send a record whenever the item changes. A new or recovered
 device sends `device-sync-request` content (body `{}`) to the self
-conversation after creating its subscription; every other device that
+conversation after it first reads its mailbox; every other device that
 receives it SHOULD answer with `device-sync` events holding all of its
 records, split to stay within the bounds of §0.2.
 
@@ -772,31 +675,29 @@ A group ID is random and is its conversation ID. Its owner emits
 `group-state`:
 
 ```js
-{ "v": 0, "group_id": h'32 bytes', "seq": uint, "owner": h'profile_id',
-  "members": [{ "profile": profile_document, "relay": relay_destination?,
+{ "v": 0, "group_id": h'32 bytes', "owner": h'profile_key',
+  "members": [{ "profile": h'profile_key', "relay": relay_destination?,
                 "send_token": h'32 bytes'? }, ...],
   "name": text? }
 ```
 
-Members are unique, sorted by profile ID, and include the owner. The owner
+Members are unique, sorted by profile key, and include the owner. The owner
 MUST list only itself and profiles that are its peers. A member's `relay` and
 `send_token` are that member's own destination and `group_token` for this
 group; they are both present or both absent, and are used only to send group
 content, never to change a peer record.
 
 A recipient accepts a group-state, sent in the conversation `group_id`, only
-if it is signed by the profile named `owner`, every member document is valid
-(§1.2) and equals any document the recipient already stores for that profile
-ID, and:
+if its `sender` is the profile named `owner`, every member key is valid
+(§0.3), and:
 
 - for the first state the recipient accepts for this group: the owner is a
   peer of the recipient and the recipient is a member;
-- for later states: `group_id` and `owner` are unchanged and `seq` is higher.
+- for later states: `group_id` and `owner` are unchanged and the event's
+  `created_at` is newer than the current state's (§0.4).
 
-Each state is a full snapshot, and sequence numbers may be skipped. The owner's
-devices see each other's states through self-copies and SHOULD use the highest
-known `seq` plus one; if two race, the next state settles it. v0 has no owner
-transfer.
+Each state is a full snapshot. If two of the owner's devices publish at nearly
+the same time, the next state settles it. v0 has no owner transfer.
 
 A member that accepts a state listing it without the right `relay` and
 `send_token` registers its `group_token` and sends the owner `group-join`
@@ -818,7 +719,7 @@ plus the sender itself, and is accepted only from a member of the receiver's
 current state. Blocking acts on peer tokens only; to stop receiving a group's
 content, leave the group.
 
-### 5.4 Content kinds
+### 5.4 Event kinds
 
 | Kind | Conversation | Sent to |
 |---|---|---|
@@ -835,7 +736,7 @@ All of these kinds are required. The `text` body is:
 { "text": text, "reply_to": h'message_id'? }
 ```
 
-Content of a known kind in a conversation the table does not allow is
+An event of a known kind in a conversation the table does not allow is
 discarded. Unknown kinds are retained as unsupported or ignored without
 invalidating later events.
 
@@ -847,151 +748,146 @@ blocked sender to trigger a notification.
 
 Push is an optional relay extension. It is a content-free wake-up; it never
 contains sender, conversation, message ID, or plaintext. The relay cannot see
-an encrypted event kind, so a push is only a generic wake-up; the receiving
-device decides locally whether the packet deserves a notification (normally
-`text`). An active `send_token` is required for every submission, so revoking
-a contact's token stops future packet delivery and pushes from that contact;
-packets already accepted stay queued until acknowledged or expired. No second
+an event kind, so a push is only a generic wake-up; the receiving device
+decides locally whether the packet deserves a notification (normally `text`).
+An active `send_token` is required for every submission, so revoking a
+contact's token stops future packet delivery and pushes from that contact;
+packets already accepted stay in the log until they expire. No second
 push-specific token exists.
 
-A device registers its provider token on its subscription:
+Each device picks a random 32-byte `device_id` and registers its provider
+token on the mailbox:
 
 ```text
-PUT /v0/subscriptions/{subscription_id}/push
-Authorization: qxp <subscription_cap>
+PUT /v0/mailboxes/{mailbox_id}/push
+Authorization: qxp <owner_cap>
 
-{ "provider": "apns" | "fcm", "token": text }
+{ "device_id": h'32 random bytes', "provider": "apns" | "fcm", "token": text }
 ```
 
-The relay may combine or drop pushes for rate limiting or provider failure. It
-sends only a generic indication that the subscription may have data. This lets
-the relay stop Apple/FCM pushes from a blocked contact without learning that
-contact's qxp identity.
+Registering again with the same `device_id` replaces that device's entry; a
+body with only `device_id` removes it. On each accepted packet the relay MAY
+push to every registered device, and may combine or drop pushes for rate
+limiting or provider failure. This lets the relay stop Apple/FCM pushes from a
+blocked contact without learning that contact's qxp identity.
 
 QR/link formats, ephemeral events, attachments, reactions, edits, deletes,
 receipts, calls, backup, and device transfer are outside v0. An extension MAY
-add content kinds or relay endpoints, but MUST NOT change v0 identity,
-capabilities, envelope or packet formats, delivery, or authorization.
+add event kinds or relay endpoints, but MUST NOT change v0 identity,
+capabilities, event or packet formats, delivery, or authorization.
 
 ## 7. Security considerations
 
-**What a relay sees.** Mailbox and subscription IDs, capability use, IP
-addresses, packet sizes, timing, TTLs, fetch and acknowledgement timing, and,
-with push, provider device tokens. It cannot derive profiles, senders,
-recipients, conversations, kinds, or plaintext from packets. Traffic analysis
-(guessing who talks to whom from sizes and timing) is not a v0 goal.
+**What a relay sees.** Mailbox IDs, capability use, IP addresses, packet
+sizes, timing, TTLs, read timing, and, with push, provider device tokens. It
+cannot derive profiles, senders, recipients, conversations, kinds, or
+plaintext from packets. Traffic analysis (guessing who talks to whom from
+sizes and timing) is not a v0 goal.
 
-**Capabilities are bearer secrets.** A leaked send token can submit packets
-until revoked; a subscription capability can read and acknowledge its
-subscription; an owner capability can manage send tokens and subscriptions.
-Derived tokens cannot be rotated: a peer's token is the same until revoked.
-An invitation leaked before use lets its finder race the intended peer; after
-a completed handshake the invitation token is revoked (§3.1). Relays SHOULD
-limit sends, polling, retained bytes, and provisioning attempts.
+**Capabilities are bearer secrets.** A leaked send token can add packets until
+revoked; a leaked `owner_cap` can read the mailbox's (encrypted) packets and
+manage its tokens. Derived tokens cannot be rotated: a peer's token is the
+same until revoked. An invitation leaked before use lets its finder race the
+intended peer; after a completed handshake the invitation token is revoked
+(§3.1). Relays SHOULD limit sends, reads, retained bytes, and provisioning
+attempts.
 
-**Profile compromise.** A profile seed or a complete local store permits
+**One key for signing and encryption.** The profile's Ed25519 key is also used,
+converted, for X25519 encryption (§1.1). This combination is analyzed in the
+literature and used by widely deployed tools, but it is less conservative than
+two independent keys. qxp accepts it to keep a profile a single public key.
+
+**Profile compromise.** A profile seed or a device's local store permits
 impersonation and decryption of all recorded and future traffic; there is no
 forward secrecy or post-compromise security, and no way to revoke a single
 device. Rotating to a new profile is the only remedy.
 
 **Signatures are transferable.** Every event is Ed25519-signed by its author,
-so a recipient can prove to anyone what the author wrote. qxp offers no
-deniability.
+so a recipient can prove to anyone what the author wrote, and could re-encrypt
+a signed event to someone else. Recipients only accept an event inside the
+conversation it names, so a forwarded event cannot be passed off in another
+chat. qxp offers no deniability.
 
 **Blocking is observable.** A blocked sender's submissions get 401, so the
-sender can tell that its token stopped working (though not why). A 409 for a
-mailbox with no subscriptions likewise tells a sender the recipient has no
-devices.
+sender can tell that its token stopped working (though not why).
 
-**Silent loss.** Packets expire after their TTL whether or not a device
-fetched them, and nothing numbers events per sender, so a device offline
-longer than the TTL misses events without notice.
+**Silent loss.** Packets expire after their TTL whether or not a device read
+them, so a device offline longer than the TTL misses events without notice. It
+SHOULD send `device-sync-request` when it has been offline longer than the
+relay's `max_ttl`.
 
 **Groups trust the owner.** The owner decides membership and sees every
-member's group token. Profile document bindings (§1.2) stop the owner from
-substituting keys for a member. A removed member still knows the other
-members' group tokens and can still submit packets to their mailboxes; their
-clients discard that content. A sender whose group state is stale may send
-content to a member that was just removed; that member can decrypt it but its
-clients discard it.
+member's group token. A removed member still knows the other members' group
+tokens and can still add packets to their mailboxes; their clients discard
+that content. A sender whose group state is stale may send content to a member
+that was just removed; that member can decrypt it but its clients discard it.
 
-**Races are tolerated, not resolved.** qxp is for small groups. When two
-devices change the same thing at nearly the same time, members may briefly
-see different orders or values until the next change; the protocol only
-guards against lasting loss or corruption. A device offline longer than the
-relay's `max_ttl` may have missed sync records and SHOULD send
-`device-sync-request`.
+**Clocks.** Newer-wins rules use sender clocks. A device whose clock runs
+behind can lose an update it should have won; one that runs ahead is capped at
+the receiver's clock (§0.4). Either way the next change settles it.
 
 ## 8. Test vectors
 
 These vectors are normative: a compliant v0 implementation MUST reproduce
 every value in §8.1–§8.8 and MUST reject every input in §8.9. Unless a rule
 says otherwise, each hex value is the exact deterministic-CBOR encoding of the
-structure named at its left. Fixed inputs (seeds, tokens, nonces, the HPKE
+structure named at its left. Fixed inputs (seeds, secrets, IDs, the HPKE
 ephemeral key) are byte patterns such as `0001020304…` for reproducibility;
 production MUST generate them randomly. Optional keys marked `?` are either
 present or absent, never `null`. The HPKE implementation used to produce this
 section validates against RFC 9180 §A.2.1 (X25519/HKDF-SHA256/ChaCha20-Poly1305
-base mode) before any qxp value is computed, and every emitted delivery packet
-is reopened end-to-end before printing. The generator is
+base mode) before any qxp value is computed, the Ed25519-to-X25519 conversion
+is checked against the converted private key, and every emitted delivery
+packet is reopened end-to-end before printing. The generator is
 `scripts/gen-test-vectors.py`.
 
-### 8.1 Origin canonicalization
+### 8.1 Relay origins
 
-| Input origin | Canonical origin |
+| Origin | Valid |
 |---|---|
-| `HTTPS://Example.COM` | `https://example.com` |
-| `https://Example.COM:443/` | `https://example.com` |
-| `https://example.com:0443` | `https://example.com` |
-| `https://example.com:` | `https://example.com` |
-| `https://example.com:8443/` | `https://example.com:8443` |
-| `https://exämple.com` | `https://xn--exmple-cua.com` |
-| `https://faß.de` | `https://xn--fa-hia.de` |
-| `https://ex%61mple.com` | `https://example.com` |
-| `https://[2001:0DB8::0001]:8443` | `https://[2001:db8::1]:8443` |
-| `https://192.0.2.1` | `https://192.0.2.1` |
-| `https://0x7f.1` | `https://127.0.0.1` |
-| `https://3221225985` | `https://192.0.2.1` |
-| `https://example.com./` | `https://example.com` |
-| `http://example.com` | REJECTED |
-| `https://user@example.com` | REJECTED |
-| `https://example.com/path` | REJECTED |
-| `https://example.com/?x=1` | REJECTED |
-| `https://example.com/?` | REJECTED |
-| `https://example.com#frag` | REJECTED |
-| `https://example.com:65536` | REJECTED |
+| `https://relay.example` | yes |
+| `https://relay.example:8443` | yes |
+| `https://xn--exmple-cua.com` | yes |
+| `https://192.0.2.1` | yes |
+| `https://a-b.c0.example` | yes |
+| `https://Relay.example` | REJECTED |
+| `https://relay.example/` | REJECTED |
+| `http://relay.example` | REJECTED |
+| `https://relay.example:443` | REJECTED |
+| `https://relay.example:0443` | REJECTED |
+| `https://relay.example:` | REJECTED |
+| `https://relay.example:65536` | REJECTED |
+| `https://relay.example.` | REJECTED |
+| `https://-relay.example` | REJECTED |
+| `https://exämple.com` | REJECTED |
+| `https://[2001:db8::1]` | REJECTED |
+| `https://user@relay.example` | REJECTED |
+| `https://relay.example?x=1` | REJECTED |
+| `https://relay.example#frag` | REJECTED |
 
-### 8.2 Profile derivation
+### 8.2 Profile keys
 
 `alice` — all values below derive from `alice_profile_seed`:
 
 ```text
-alice_profile_seed:      000102030405060708090a0b0c0d0e0f
-alice_sign_seed:        1899529029b3b49f2014c2c7a684a7f8f9f7a947da29744ef183e7488d7097c5
-alice_decrypt_seed:     525d2ebf0440ba9fd77997ad1b249ca7a039ab504cd6d3aba1592363f5c91f27
-alice_sign_public_key:  7ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89
-alice_decrypt_public_key: 93b629eee1596478134f3ae7ca7f0708d367e04c0475a957dbf10a3e7a243d79
-alice_profile_id:       cc5eee5d1731df1448b88256d7d4983007143413b58f74fcb784198139cd9d5e
-alice_binding_transcript (92 B): 83767178702d70726f66696c652d62696e64696e672d763058207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89582093b629eee1596478134f3ae7ca7f0708d367e04c0475a957dbf10a3e7a243d79
-alice_binding:          ec314cb76f1e2afb0f6159dcc81eae3c6365b05918ed78b27fb9e5feef93d15e53a01e3686e80716fcdd70de398693dcb01b69c0e69df49ef11bf0b9ea8adc07
-alice_profile_document (167 B): a46176006762696e64696e675840ec314cb76f1e2afb0f6159dcc81eae3c6365b05918ed78b27fb9e5feef93d15e53a01e3686e80716fcdd70de398693dcb01b69c0e69df49ef11bf0b9ea8adc07687369676e5f6b657958207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896b646563727970745f6b6579582093b629eee1596478134f3ae7ca7f0708d367e04c0475a957dbf10a3e7a243d79
+alice_profile_seed:  000102030405060708090a0b0c0d0e0f
+alice_sign_seed:     1899529029b3b49f2014c2c7a684a7f8f9f7a947da29744ef183e7488d7097c5
+alice_profile_key:   7ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89
+alice_encrypt_key:   4e7abaf9e4c66a612e21d72c33b783cc1a41f4d85d36f36ad60ae0cb4c306115
+alice_decrypt_key:   30a0092931e70a303888acee2f501d33d697f4d7d9002e3d1f89c51ca256f548
 ```
 
 `bob` — all values below derive from `bob_profile_seed`:
 
 ```text
-bob_profile_seed:      101112131415161718191a1b1c1d1e1f
-bob_sign_seed:        66df695849b05c882b7913c45f61f818c0c576d654e5cc2a55b084fde9d8d1b2
-bob_decrypt_seed:     e10cc58bc1f6c252c15883ae2af722d5b9b5e41ff74f6335fab05f5f9af42a08
-bob_sign_public_key:  650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee8
-bob_decrypt_public_key: fa57bd92cf1debd9d79dddb87abb046f97f43a0bb9fae0afb515e27a9d913f4e
-bob_profile_id:       4c28dfeda293c940e61e905f22899b20613352a0b29f897da348fbcfdd98aebb
-bob_binding_transcript (92 B): 83767178702d70726f66696c652d62696e64696e672d76305820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee85820fa57bd92cf1debd9d79dddb87abb046f97f43a0bb9fae0afb515e27a9d913f4e
-bob_binding:          5d1a8750867544391aa11a768443ac972bb5a2127c1253dc7ecae1b9b2493acbbf85b557048027a7927f611346fb5663323c17b7a8e55420be76cb2b83007609
-bob_profile_document (167 B): a46176006762696e64696e6758405d1a8750867544391aa11a768443ac972bb5a2127c1253dc7ecae1b9b2493acbbf85b557048027a7927f611346fb5663323c17b7a8e55420be76cb2b83007609687369676e5f6b65795820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee86b646563727970745f6b65795820fa57bd92cf1debd9d79dddb87abb046f97f43a0bb9fae0afb515e27a9d913f4e
+bob_profile_seed:  101112131415161718191a1b1c1d1e1f
+bob_sign_seed:     66df695849b05c882b7913c45f61f818c0c576d654e5cc2a55b084fde9d8d1b2
+bob_profile_key:   650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee8
+bob_encrypt_key:   cdfff023d114fee1d5ce4c80340123f3c38ae3488e1a4eaec4e6247fa666fe7b
+bob_decrypt_key:   2866e981033a20e683993d8047607cb51b1de2d62c76c90a8e9522c07d575c49
 ```
 
-### 8.3 Relay credentials
+### 8.3 Relay credentials and send tokens
 
 Both profiles are provisioned on `https://relay.example`:
 
@@ -1012,104 +908,78 @@ Alice's mailbox-creation request body:
 create_mailbox_body (95 B): a26a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6e6f776e65725f6361705f686173685820e2ea96b41a78fe4460bffc005ef7cb7c8d7bac3aad55272ec4d268e9a901e7d7
 ```
 
-Derived send tokens (§2.3). `group_id` is the §8.5 group:
+Derived send tokens (§2.2). `group_id` is the §8.5 group:
 
 ```text
 group_id:                      202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
-alice_peer_token_for_bob:      f5101e4eeda7cf60ca8b3c8a79055130e6a0f58e8ff4874025a5990cf0ac8870
-alice_peer_token_for_bob_hash: 669ce276ba3108ffd254f6bf2aa6eef73babe873b3d793a9251d4e6789b5a47f
-bob_peer_token_for_alice:      395178b608e04b37f768e277225c11707114fed412eb47a64c6d1b4e8993b669
+alice_peer_token_for_bob:      b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
+alice_peer_token_for_bob_hash: 9215347484b0fe6e85c8edeb5de04a6b82dbed25f3ee8036e6ec37d929c80275
+bob_peer_token_for_alice:      4777e9c04c74fee8d5fcea041e91629b9a9a96f88b7db6a21fdaee7b6f2009cb
 alice_group_token:             7623869e097595216d020bfba5d3f4dfdfd97766642ec4740a490e7734f5f621
 bob_group_token:               bfb9623bda5ff907e70f88b22f0764e5869b92587d8c984b036ef35ad874464f
 alice_self_token:              e3a5bedbb9505f9d385b44bab3da08429d8c6e098156129b1cfa09ae9d915291
-register_send_token_body (46 B): a16a73656e645f746f6b656e5820f5101e4eeda7cf60ca8b3c8a79055130e6a0f58e8ff4874025a5990cf0ac8870
+register_send_token_body (46 B): a16a73656e645f746f6b656e5820b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
 ```
 
-### 8.4 Direct message envelope and delivery packets
+### 8.4 Direct message event and delivery packets
 
 Alice sends Bob the text `hello qxp` (no `reply_to`):
 
 ```text
-alice_profile_id:          cc5eee5d1731df1448b88256d7d4983007143413b58f74fcb784198139cd9d5e
-bob_profile_id:            4c28dfeda293c940e61e905f22899b20613352a0b29f897da348fbcfdd98aebb
-conversation_id:           25d72d27007e4748da6ef4b419f98b4dc5f1a63588940bc111385b01b13afc88
+conversation_id:           9676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12
 message_id:                404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f
-content_key:               808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f
-content_nonce:             c0c1c2c3c4c5c6c7c8c9cacb
 created_at:                1791763200000   # 2026-10-12T00:00:00Z
+signature_transcript (205 B): 826c7178702d6576656e742d7630a761760064626f6479a164746578746968656c6c6f20717870646b696e6464746578746673656e64657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a637265617465645f61741b000001a12d68b8006a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6f636f6e766572736174696f6e5f696458209676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12
+signature:                 8b76367b3618d9d43135c82cf20bd3dad6e4692568a3f723912d8bc654defe77ea6cb22f56355d858298505a5fbad32c145fb23e2de5d31bac23e9942cf1d20c
+event (267 B): a861760064626f6479a164746578746968656c6c6f20717870646b696e6464746578746673656e64657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89697369676e617475726558408b76367b3618d9d43135c82cf20bd3dad6e4692568a3f723912d8bc654defe77ea6cb22f56355d858298505a5fbad32c145fb23e2de5d31bac23e9942cf1d20c6a637265617465645f61741b000001a12d68b8006a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6f636f6e766572736174696f6e5f696458209676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12
 ```
 
-```text
-plain_content (55 B): a461760064626f6479a164746578746968656c6c6f20717870646b696e6464746578746a637265617465645f61741b000001a12d68b800
-content_aad (122 B): 84727178702d636f6e74656e742d6161642d76305820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f582025d72d27007e4748da6ef4b419f98b4dc5f1a63588940bc111385b01b13afc885820cc5eee5d1731df1448b88256d7d4983007143413b58f74fcb784198139cd9d5e
-ciphertext (71 B): 87ec2207659ce1914a7848946a3203ac67dabf891d31cb40584361b979dd53db64fe175d6fcb1c8e35bfe7c8d94ea5fcb113e4caaba5516b4520da0ffa0b055a2acb16aa50a7c1
-```
+Recipient `bob` — sealed to `bob_encrypt_key`:
 
 ```text
-signature_transcript (274 B): 826f7178702d656e76656c6f70652d7630a661760067636f6e74656e74584787ec2207659ce1914a7848946a3203ac67dabf891d31cb40584361b979dd53db64fe175d6fcb1c8e35bfe7c8d94ea5fcb113e4caaba5516b4520da0ffa0b055a2acb16aa50a7c16a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6d636f6e74656e745f6e6f6e63654cc0c1c2c3c4c5c6c7c8c9cacb6f636f6e766572736174696f6e5f6964582025d72d27007e4748da6ef4b419f98b4dc5f1a63588940bc111385b01b13afc886f73656e6465725f7369676e5f6b657958207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89
-signature:                 e03e4540e4bca732506bdedfe7bf82a553f5f7426f35f4dc73c065b6e578914f35845889f9c8b891ba0e0c646c7edf04268adefe0e1d43e2ed0b758655bd4a05
-```
-
-```text
-envelope (333 B): a761760067636f6e74656e74584787ec2207659ce1914a7848946a3203ac67dabf891d31cb40584361b979dd53db64fe175d6fcb1c8e35bfe7c8d94ea5fcb113e4caaba5516b4520da0ffa0b055a2acb16aa50a7c1697369676e61747572655840e03e4540e4bca732506bdedfe7bf82a553f5f7426f35f4dc73c065b6e578914f35845889f9c8b891ba0e0c646c7edf04268adefe0e1d43e2ed0b758655bd4a056a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6d636f6e74656e745f6e6f6e63654cc0c1c2c3c4c5c6c7c8c9cacb6f636f6e766572736174696f6e5f6964582025d72d27007e4748da6ef4b419f98b4dc5f1a63588940bc111385b01b13afc886f73656e6465725f7369676e5f6b657958207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89
-hpke_plaintext (392 B): a268656e76656c6f706559014da761760067636f6e74656e74584787ec2207659ce1914a7848946a3203ac67dabf891d31cb40584361b979dd53db64fe175d6fcb1c8e35bfe7c8d94ea5fcb113e4caaba5516b4520da0ffa0b055a2acb16aa50a7c1697369676e61747572655840e03e4540e4bca732506bdedfe7bf82a553f5f7426f35f4dc73c065b6e578914f35845889f9c8b891ba0e0c646c7edf04268adefe0e1d43e2ed0b758655bd4a056a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6d636f6e74656e745f6e6f6e63654cc0c1c2c3c4c5c6c7c8c9cacb6f636f6e766572736174696f6e5f6964582025d72d27007e4748da6ef4b419f98b4dc5f1a63588940bc111385b01b13afc886f73656e6465725f7369676e5f6b657958207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896b636f6e74656e745f6b65795820808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f
-```
-
-Recipient `bob` — one HPKE packet, sealed to `bob_decrypt_public_key`:
-
-```text
-hpke_info (58 B): 82767178702d64656c69766572792d7061636b65742d763058204c28dfeda293c940e61e905f22899b20613352a0b29f897da348fbcfdd98aebb
+hpke_info (49 B): 826d7178702d7061636b65742d76305820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee8
 hpke_enc:                  1045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d
-hpke_sealed (408 B): 0a7f3a78b4fcdc892e6ccb459aca857ee419eb5ece7420bfb9e907d06970f5f5cd18c08e75e363076c9b0d486fdd7cca899c9801242674ee8c8cf974c5beeb36da96ecd896f0023b17ca0901f68044193bf50536c04a1d2bf2c99e5bf419be3471d9024e31c54a0b7d8556fe43a9028076fc5c9e9c7d89c0f7e747afa202647786be145f91475312cf0df409e35f24bf4ecca7355ad545cd3cd082cdb0875968a17bb68ce259085598021c0affa4d73e5aa039b9576153f22e2c4ac3e9ea020ec18e1f43cb359f2406a1d5acba1eccd32ce7469c9d064351ff15866992f9dd25245b4376d16991ce5010c0cb2237f5748383817cb412dc7c50ef09fdfb5e1a948a3962922a37160c6e1e4e1920c1a0fbc4cde933e268753cfd1eb4aab66262f7164f701aa650023ec51d6c013bcffa7918c781a706990e4a04772450845e8b093199428b6f996904ebc84e09df49840df03f295479b35685ec232e18ef7a722fabf018a4d838d88774bb67a21be87f64afd42c70b43bc8f96491596138b2c524749a71f1c102c323c1d38506fe50cb6dd2143e4d350e9118
-delivery_packet (460 B): a361760063656e6358201045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d667365616c65645901980a7f3a78b4fcdc892e6ccb459aca857ee419eb5ece7420bfb9e907d06970f5f5cd18c08e75e363076c9b0d486fdd7cca899c9801242674ee8c8cf974c5beeb36da96ecd896f0023b17ca0901f68044193bf50536c04a1d2bf2c99e5bf419be3471d9024e31c54a0b7d8556fe43a9028076fc5c9e9c7d89c0f7e747afa202647786be145f91475312cf0df409e35f24bf4ecca7355ad545cd3cd082cdb0875968a17bb68ce259085598021c0affa4d73e5aa039b9576153f22e2c4ac3e9ea020ec18e1f43cb359f2406a1d5acba1eccd32ce7469c9d064351ff15866992f9dd25245b4376d16991ce5010c0cb2237f5748383817cb412dc7c50ef09fdfb5e1a948a3962922a37160c6e1e4e1920c1a0fbc4cde933e268753cfd1eb4aab66262f7164f701aa650023ec51d6c013bcffa7918c781a706990e4a04772450845e8b093199428b6f996904ebc84e09df49840df03f295479b35685ec232e18ef7a722fabf018a4d838d88774bb67a21be87f64afd42c70b43bc8f96491596138b2c524749a71f1c102c323c1d38506fe50cb6dd2143e4d350e9118
-delivery_packet_sha256  (32 B): 16935d3a42bc7f6d90f1d350cc91a0b3ae4c6ab99064682d2e9a1696200dd050
+hpke_sealed (283 B): d4a296bdb7a6d95a321b209fe903f174b8aebd251d46c67595c62423d0d11c8c35582171a2f87a093a556c0427e4c3cadaccba00b8404d90fd01fa58162c2cc140e12b03deca56e334e7e3ed7d4420ff727243fde8e164d88a5069620b5a772eca97fc66984a48b2f5e1153887c12407498b3f94e56edb17cbc48004ba3a2788b599f7194bfedcc05b872fe98b3babd706d743c3f9dfcf11791745ca378ee39f9eaae31c16eae1f1b52ef89d6deac251905e016afa6a7314c3200b1bb74883e7a7c8d38e49e29700adc377f656b810f065c41e40601fd4688c9fce4b94a12b90795e57e0803e53d28c933b32783ea3ebe2dbf329f187b46df9a949575dd6672f5e332dcaf917e3d41162d6c6b6af84ecb0aea0b50bfd17a21fd561
+delivery_packet (335 B): a361760063656e6358201045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d667365616c656459011bd4a296bdb7a6d95a321b209fe903f174b8aebd251d46c67595c62423d0d11c8c35582171a2f87a093a556c0427e4c3cadaccba00b8404d90fd01fa58162c2cc140e12b03deca56e334e7e3ed7d4420ff727243fde8e164d88a5069620b5a772eca97fc66984a48b2f5e1153887c12407498b3f94e56edb17cbc48004ba3a2788b599f7194bfedcc05b872fe98b3babd706d743c3f9dfcf11791745ca378ee39f9eaae31c16eae1f1b52ef89d6deac251905e016afa6a7314c3200b1bb74883e7a7c8d38e49e29700adc377f656b810f065c41e40601fd4688c9fce4b94a12b90795e57e0803e53d28c933b32783ea3ebe2dbf329f187b46df9a949575dd6672f5e332dcaf917e3d41162d6c6b6af84ecb0aea0b50bfd17a21fd561
+delivery_packet_sha256  (32 B): 0c86cc898b9514934aaddbf8bff1bba7d507387e28c66e22a46bcc1c8e7546a5
 ```
 
-Recipient `alice_self` — one HPKE packet, sealed to `alice_decrypt_public_key`:
+Recipient `alice_self` — sealed to `alice_encrypt_key`:
 
 ```text
-hpke_info (58 B): 82767178702d64656c69766572792d7061636b65742d76305820cc5eee5d1731df1448b88256d7d4983007143413b58f74fcb784198139cd9d5e
+hpke_info (49 B): 826d7178702d7061636b65742d763058207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89
 hpke_enc:                  1045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d
-hpke_sealed (408 B): 0feaf46ebbe34775df83448a27b7263e087c457ac85e27748e9604c057e0ff2ea7642f5eaec0917d056cba2a992684d49728b9da1371933f776355934b23d85a12422bf18901b9ce2db02fd7d91ec12e07311abbcae1c8c7835f306562d8d81b954278da0175fb91cb830bd91e118feda00209d62a2d83fe9c925ee27b7e1c5e254cc0c0a42135e2a0fa60241fcfd89298256d8f85466cb75aabd236cb700f3f7b13e5bf0120e81688e057c4c54e116c8f8672ac8ec9e1ed1b2d5d29c70a14dd3e8a3fbcaf774a67f3459f283c6df67756cbaff2a72c3d351fd385bb808b16c1e7a1e96a8241d3feda9b95f586687c989110e653d8be27f0f4945be09fd1c4ddc1aeefd6fbbf22b6c3335663372bbdb02010d980466b36193602b61c3b412cb77a0efe2f330e8c349b3adfb7692db07a582e5ff203543a1ab1ca25f09e84b799bb1a4fa6924b34b947c67183630ea99c62298e86e8dba8c327c5bee72e51664d69786f0b463628f0cd1b5a95472f6c591eb399ab9666acb6c4d5c6f42b562a0d6bd4e39a2b074fed2975852b1497eb05823d87da21a41c5d
-delivery_packet (460 B): a361760063656e6358201045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d667365616c65645901980feaf46ebbe34775df83448a27b7263e087c457ac85e27748e9604c057e0ff2ea7642f5eaec0917d056cba2a992684d49728b9da1371933f776355934b23d85a12422bf18901b9ce2db02fd7d91ec12e07311abbcae1c8c7835f306562d8d81b954278da0175fb91cb830bd91e118feda00209d62a2d83fe9c925ee27b7e1c5e254cc0c0a42135e2a0fa60241fcfd89298256d8f85466cb75aabd236cb700f3f7b13e5bf0120e81688e057c4c54e116c8f8672ac8ec9e1ed1b2d5d29c70a14dd3e8a3fbcaf774a67f3459f283c6df67756cbaff2a72c3d351fd385bb808b16c1e7a1e96a8241d3feda9b95f586687c989110e653d8be27f0f4945be09fd1c4ddc1aeefd6fbbf22b6c3335663372bbdb02010d980466b36193602b61c3b412cb77a0efe2f330e8c349b3adfb7692db07a582e5ff203543a1ab1ca25f09e84b799bb1a4fa6924b34b947c67183630ea99c62298e86e8dba8c327c5bee72e51664d69786f0b463628f0cd1b5a95472f6c591eb399ab9666acb6c4d5c6f42b562a0d6bd4e39a2b074fed2975852b1497eb05823d87da21a41c5d
-delivery_packet_sha256  (32 B): cbc57a08f322408c7a413903b2d00e539309c7be3296179e476ebe18e2843c0e
+hpke_sealed (283 B): 716af07762feb925bb228af47b865a35f53c6fe3ea68b29707ee101717db3f5124adaf35c782486d5ee3b692b6685ac039a44e491d7899b2b033715c4f2387fd99b64015b0edae3320c0d2bd8548648ba7503e7de87613c429ce8a3823161485245d5bd4238ec9d1790a678c38e8e7547f3dacbdce649761fce20f9d39a98a54657893b2994b941650b3e26ae808f0493743fb4aa3686651efe4e4cf619191522bc4d7e4740a5b809fee43d67d4063c8d6af071c04c8de926e64271921c18dcc2c5c1cd22a5e1fc23968a06e5327fa0ed72d07888640c2b4fe4b7be23c97ab809ed5e448efd76ac26c0af0b6f5eedcdf45a41f3c823af1fe1a3c1309308741d56fb4c2a58cb071f631f1d1bdac4b126fb4099ecf4afc0caed8bd4b
+delivery_packet (335 B): a361760063656e6358201045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d667365616c656459011b716af07762feb925bb228af47b865a35f53c6fe3ea68b29707ee101717db3f5124adaf35c782486d5ee3b692b6685ac039a44e491d7899b2b033715c4f2387fd99b64015b0edae3320c0d2bd8548648ba7503e7de87613c429ce8a3823161485245d5bd4238ec9d1790a678c38e8e7547f3dacbdce649761fce20f9d39a98a54657893b2994b941650b3e26ae808f0493743fb4aa3686651efe4e4cf619191522bc4d7e4740a5b809fee43d67d4063c8d6af071c04c8de926e64271921c18dcc2c5c1cd22a5e1fc23968a06e5327fa0ed72d07888640c2b4fe4b7be23c97ab809ed5e448efd76ac26c0af0b6f5eedcdf45a41f3c823af1fe1a3c1309308741d56fb4c2a58cb071f631f1d1bdac4b126fb4099ecf4afc0caed8bd4b
+delivery_packet_sha256  (32 B): b13aefbf0808508fd31a085075740a3de5224a81f30be316107b359dd1144965
 ```
 
 ### 8.5 Group state and join
 
-Alice (owner) creates a two-member group. Members are sorted by profile ID,
-so Bob (`4c28…`) precedes Alice (`cc5e…`). The first state has no tokens yet:
+Alice (owner) creates a two-member group. Members are sorted by profile key,
+so `bob` (`650b…`) precedes `alice` (`7ae3…`). The first state has no tokens yet:
 
 ```text
-initial_state (472 B): a66176006373657100646e616d656d4578616d706c652047726f7570656f776e65725820cc5eee5d1731df1448b88256d7d4983007143413b58f74fcb784198139cd9d5e676d656d6265727382a16770726f66696c65a46176006762696e64696e6758405d1a8750867544391aa11a768443ac972bb5a2127c1253dc7ecae1b9b2493acbbf85b557048027a7927f611346fb5663323c17b7a8e55420be76cb2b83007609687369676e5f6b65795820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee86b646563727970745f6b65795820fa57bd92cf1debd9d79dddb87abb046f97f43a0bb9fae0afb515e27a9d913f4ea16770726f66696c65a46176006762696e64696e675840ec314cb76f1e2afb0f6159dcc81eae3c6365b05918ed78b27fb9e5feef93d15e53a01e3686e80716fcdd70de398693dcb01b69c0e69df49ef11bf0b9ea8adc07687369676e5f6b657958207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896b646563727970745f6b6579582093b629eee1596478134f3ae7ca7f0708d367e04c0475a957dbf10a3e7a243d796867726f75705f69645820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
+initial_state (201 B): a5617600646e616d656d4578616d706c652047726f7570656f776e657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89676d656d6265727382a16770726f66696c655820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee8a16770726f66696c6558207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896867726f75705f69645820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
 ```
 
-Bob sends Alice `group-join`; Alice adds her own entry too and publishes
-`seq` 1:
+Bob sends Alice `group-join`; Alice fills in both entries and publishes a
+new state:
 
 ```text
 bob_group_join_body (127 B): a26572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b6a73656e645f746f6b656e5820bfb9623bda5ff907e70f88b22f0764e5869b92587d8c984b036ef35ad874464f
-successor_state (724 B): a66176006373657101646e616d656d4578616d706c652047726f7570656f776e65725820cc5eee5d1731df1448b88256d7d4983007143413b58f74fcb784198139cd9d5e676d656d6265727382a36572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b6770726f66696c65a46176006762696e64696e6758405d1a8750867544391aa11a768443ac972bb5a2127c1253dc7ecae1b9b2493acbbf85b557048027a7927f611346fb5663323c17b7a8e55420be76cb2b83007609687369676e5f6b65795820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee86b646563727970745f6b65795820fa57bd92cf1debd9d79dddb87abb046f97f43a0bb9fae0afb515e27a9d913f4e6a73656e645f746f6b656e5820bfb9623bda5ff907e70f88b22f0764e5869b92587d8c984b036ef35ad874464fa36572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6770726f66696c65a46176006762696e64696e675840ec314cb76f1e2afb0f6159dcc81eae3c6365b05918ed78b27fb9e5feef93d15e53a01e3686e80716fcdd70de398693dcb01b69c0e69df49ef11bf0b9ea8adc07687369676e5f6b657958207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896b646563727970745f6b6579582093b629eee1596478134f3ae7ca7f0708d367e04c0475a957dbf10a3e7a243d796a73656e645f746f6b656e58207623869e097595216d020bfba5d3f4dfdfd97766642ec4740a490e7734f5f6216867726f75705f69645820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
+successor_state (453 B): a5617600646e616d656d4578616d706c652047726f7570656f776e657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89676d656d6265727382a36572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b6770726f66696c655820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee86a73656e645f746f6b656e5820bfb9623bda5ff907e70f88b22f0764e5869b92587d8c984b036ef35ad874464fa36572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6770726f66696c6558207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a73656e645f746f6b656e58207623869e097595216d020bfba5d3f4dfdfd97766642ec4740a490e7734f5f6216867726f75705f69645820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
 ```
 
 ### 8.6 Peer handshake
 
-Bob scans Alice's invitation and sends `peer-hello`; Alice answers with
-`peer-accept`:
+Alice shows an invitation; Bob scans it and sends `peer-hello`; Alice
+answers with `peer-accept`:
 
 ```text
-invite_id:                 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
-invite_secret:             606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f
-hello_nonce:               909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf
-initiator_send_token:      395178b608e04b37f768e277225c11707114fed412eb47a64c6d1b4e8993b669
-accept_send_token:         f5101e4eeda7cf60ca8b3c8a79055130e6a0f58e8ff4874025a5990cf0ac8870
-```
-
-```text
-proof_transcript (364 B): 87717178702d706565722d68656c6c6f2d76305820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fa46176006762696e64696e6758405d1a8750867544391aa11a768443ac972bb5a2127c1253dc7ecae1b9b2493acbbf85b557048027a7927f611346fb5663323c17b7a8e55420be76cb2b83007609687369676e5f6b65795820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee86b646563727970745f6b65795820fa57bd92cf1debd9d79dddb87abb046f97f43a0bb9fae0afb515e27a9d913f4ea36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b5820395178b608e04b37f768e277225c11707114fed412eb47a64c6d1b4e8993b669005820909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf
-proof:                     f5c7b2f4badc23f11fd8776660f92442f4a0f469cebae697b4a736c5159195f3
-peer_hello_body (490 B): a8656e6f6e63655820909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf6570726f6f665820f5c7b2f4badc23f11fd8776660f92442f4a0f469cebae697b4a736c5159195f369696e69746961746f72a46176006762696e64696e6758405d1a8750867544391aa11a768443ac972bb5a2127c1253dc7ecae1b9b2493acbbf85b557048027a7927f611346fb5663323c17b7a8e55420be76cb2b83007609687369676e5f6b65795820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee86b646563727970745f6b65795820fa57bd92cf1debd9d79dddb87abb046f97f43a0bb9fae0afb515e27a9d913f4e69696e766974655f69645820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f6e696e69746961746f725f6e616d6563426f626f696e69746961746f725f72656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b74696e69746961746f725f73656e645f746f6b656e5820395178b608e04b37f768e277225c11707114fed412eb47a64c6d1b4e8993b66975696e69746961746f725f70726f66696c655f73657100
-peer_accept_body (130 B): a3656e6f6e63655820909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf69696e766974655f69645820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f6a73656e645f746f6b656e5820f5101e4eeda7cf60ca8b3c8a79055130e6a0f58e8ff4874025a5990cf0ac8870
+peer_invite (241 B): a7617600646e616d6565416c69636564747970656b706565722d696e766974656572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e667365637265745820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f6770726f66696c6558207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a73656e645f746f6b656e5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+peer_hello_body (177 B): a4646e616d6563426f626572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b667365637265745820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f6a73656e645f746f6b656e58204777e9c04c74fee8d5fcea041e91629b9a9a96f88b7db6a21fdaee7b6f2009cb
+peer_accept_body (46 B): a16a73656e645f746f6b656e5820b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
 ```
 
 ### 8.7 Profile update
@@ -1117,13 +987,13 @@ peer_accept_body (130 B): a3656e6f6e63655820909192939495969798999a9b9c9d9e9fa0a1
 Alice tells Bob her name:
 
 ```text
-profile_update_body (151 B): a4646e616d6565416c6963656572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6a73656e645f746f6b656e5820f5101e4eeda7cf60ca8b3c8a79055130e6a0f58e8ff4874025a5990cf0ac88706b70726f66696c655f73657101
+profile_update_body (138 B): a3646e616d6565416c6963656572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6a73656e645f746f6b656e5820b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
 ```
 
 ### 8.8 Self conversation
 
 ```text
-alice_self_conversation_id: 8a4916de62bb682fa74a2ef29f800bd80afa8c85870e529f3bd13f4b5905b0ff
+alice_self_conversation_id: f4708b42a5073efbd496eac5e7ff3d9bff9523e00afcaf16c9d0dc04a448503e
 ```
 
 ### 8.9 Inputs that MUST be rejected
@@ -1148,23 +1018,22 @@ Each CBOR item below is a small map that violates §0.1:
 
 These are derived from the vectors above:
 
-- The §8.4 envelope with `signature` replaced by the same `R` and `S + L`
+- The §8.4 event with `signature` replaced by the same `R` and `S + L`
   (non-canonical `S`; a lenient verifier accepts it):
 
 ```text
-non_canonical_signature:   e03e4540e4bca732506bdedfe7bf82a553f5f7426f35f4dc73c065b6e578914f22584ee6132ccbe990ab03074b78be19268adefe0e1d43e2ed0b758655bd4a15
+non_canonical_signature:   8b76367b3618d9d43135c82cf20bd3dad6e4692568a3f723912d8bc654defe77d740a88c70986fdd583548fd3db4b241145fb23e2de5d31bac23e9942cf1d21c
 ```
 
-- A profile document whose `decrypt_key` is of small order:
+- These profile keys:
 
-```text
-small_order_decrypt_key:   0000000000000000000000000000000000000000000000000000000000000000
-small_order_decrypt_key:   e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800
-```
+| Key | Reason |
+|---|---|
+| `0100000000000000000000000000000000000000000000000000000000000000` | identity point (small order) |
+| `ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f` | point of order 2 (small order) |
+| `edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f` | non-canonical: y = 2^255 − 19 |
 
-- Alice's §8.2 profile document with the lowest bit of the first `binding`
-  byte flipped.
-- The §8.6 `peer-hello` with `nonce` replaced and `proof` unchanged.
+- The §8.4 event with any byte of `body` changed and `signature` unchanged.
 - The §8.4 Bob delivery packet opened with the HPKE info naming
-  `alice_profile_id`.
-- The §8.5 `initial_state` received after `successor_state`.
+  `alice_profile_key`.
+- The §8.6 `peer-hello` with a different `secret`.

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Emit the normative test-vector section (SPEC.md §8) as markdown to stdout.
 
-Reproduce and regenerate: `python3 scripts/gen-test-vectors.py >> SPEC.md`
-(requires the `cryptography` and `idna` packages)
-after slicing off the old §8 (this file prints exactly one §8 section).
+Regenerate by replacing everything from `## 8. Test vectors` to the end of
+SPEC.md with this script's output (see AGENTS.md). Requires the
+`cryptography` package.
 
 Guarantees before any qxp value is printed:
 - The HPKE implementation below (RFC 9180 base mode, DHKEM(X25519)/
   HKDF-SHA256/ChaCha20-Poly1305 — not shipped by the installed cryptography
   release) first validates against RFC 9180 §A.2.1 published vectors.
-- Every produced delivery packet is opened again end-to-end (HPKE decap,
-  content decryption, Ed25519 signature verification) before printing.
+- The Ed25519 -> X25519 public-key conversion matches the X25519 public key
+  of the converted private key.
+- Every produced delivery packet is opened again end-to-end before printing,
+  and every signature is verified.
 
 CBOR encoding is RFC 8949 core deterministic: minimal ints, definite
 lengths, maps sorted bytewise by encoded keys.
@@ -18,6 +20,7 @@ lengths, maps sorted bytewise by encoded keys.
 import datetime
 import hashlib
 import hmac
+import re
 import sys
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -186,9 +189,60 @@ def check_hpke():
     assert kem_decap(enc, sk_r, pk_r) == ss
 
 
-# --- qxp primitives ----------------------------------------------------------
+# --- Ed25519 point helpers (key validation and Ed25519 -> X25519 conversion) --
 
+P = 2**255 - 19
 L_ORDER = 2**252 + 27742317777372353535851937790883648493
+D = (-121665 * pow(121666, P - 2, P)) % P
+SQRT_M1 = pow(2, (P - 1) // 4, P)
+
+
+def ed_decode(b):
+    """RFC 8032 §5.1.3 decoding; returns (x, y) or None if non-canonical/invalid."""
+    if len(b) != 32:
+        return None
+    n = int.from_bytes(b, "little")
+    sign, y = n >> 255, n & ((1 << 255) - 1)
+    if y >= P:
+        return None
+    u, v = (y * y - 1) % P, (D * y * y + 1) % P
+    x = (u * pow(v, 3, P) * pow(u * pow(v, 7, P), (P - 5) // 8, P)) % P
+    if (v * x * x - u) % P != 0:
+        x = (x * SQRT_M1) % P
+        if (v * x * x - u) % P != 0:
+            return None
+    if x == 0 and sign:
+        return None
+    if x & 1 != sign:
+        x = P - x
+    return x, y
+
+
+def ed_add(a, b):
+    (x1, y1), (x2, y2) = a, b
+    t = D * x1 * x2 * y1 * y2 % P
+    return ((x1 * y2 + x2 * y1) * pow(1 + t, P - 2, P) % P,
+            (y1 * y2 + x1 * x2) * pow(1 - t, P - 2, P) % P)
+
+
+def valid_profile_key(b):
+    """§0.3: canonical point encoding, not of small order."""
+    pt = ed_decode(b)
+    if pt is None:
+        return False
+    q = pt
+    for _ in range(3):
+        q = ed_add(q, q)
+    return q != (0, 1)
+
+
+def ed_to_x25519_public(b):
+    assert valid_profile_key(b)
+    _, y = ed_decode(b)
+    return ((1 + y) * pow(1 - y, P - 2, P) % P).to_bytes(32, "little")
+
+
+# --- qxp primitives ----------------------------------------------------------
 
 
 def ed25519_sign(seed, msg):
@@ -203,34 +257,23 @@ def ed25519_verify(pub, sig, msg):
         return False
 
 
-def binding_transcript(sign_pub, decrypt_pub):
-    return cbor(["qxp-profile-binding-v0", sign_pub, decrypt_pub])
-
-
 def profile_keys(seed):
     sign_seed = hkdf(b"", seed, b"qxp-profile-sign-v0", 32)
-    decrypt_seed = hkdf(b"", seed, b"qxp-profile-decrypt-v0", 32)
-    sign_pub = Ed25519PrivateKey.from_private_bytes(sign_seed).public_key().public_bytes_raw()
-    decrypt_pub = x25519_pub(decrypt_seed)
-    binding = ed25519_sign(sign_seed, binding_transcript(sign_pub, decrypt_pub))
-    assert ed25519_verify(sign_pub, binding, binding_transcript(sign_pub, decrypt_pub))
+    profile_key = Ed25519PrivateKey.from_private_bytes(sign_seed).public_key().public_bytes_raw()
+    h = bytearray(hashlib.sha512(sign_seed).digest()[:32])
+    h[0] &= 248
+    h[31] &= 127
+    h[31] |= 64
+    decrypt_key = bytes(h)  # clamped, as crypto_sign_ed25519_sk_to_curve25519 returns it
+    encrypt_key = ed_to_x25519_public(profile_key)
+    # the converted public key must match the converted private key
+    assert x25519_pub(decrypt_key) == encrypt_key, "Ed25519 -> X25519 conversion mismatch"
     return {
         "seed": seed,
         "sign_seed": sign_seed,
-        "decrypt_seed": decrypt_seed,
-        "sign_public_key": sign_pub,
-        "decrypt_public_key": decrypt_pub,
-        "binding": binding,
-        "profile_id": sha256(b"qxp-profile-id-v0" + sign_pub),
-    }
-
-
-def profile_document(p):
-    return {
-        "v": 0,
-        "sign_key": p["sign_public_key"],
-        "decrypt_key": p["decrypt_public_key"],
-        "binding": p["binding"],
+        "profile_key": profile_key,
+        "decrypt_key": decrypt_key,
+        "encrypt_key": encrypt_key,
     }
 
 
@@ -245,8 +288,8 @@ def relay_credentials(profile_seed, origin):
     return relay_root, mailbox_id, owner_cap
 
 
-def peer_token(relay_root, peer_profile_id):
-    return hkdf(b"", relay_root, cbor(["qxp-peer-token-v0", peer_profile_id]), 32)
+def peer_token(relay_root, peer_key):
+    return hkdf(b"", relay_root, cbor(["qxp-peer-token-v0", peer_key]), 32)
 
 
 def group_token(relay_root, group_id):
@@ -266,18 +309,16 @@ def destination(origin, mailbox_id):
     return {"v": 0, "url": origin, "mailbox_id": mailbox_id}
 
 
-def is_small_order_x25519(pub):
-    try:
-        x25519_dh(b"\x01" * 32, pub)
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+ORIGIN_RE = re.compile(rf"https://({LABEL}(?:\.{LABEL})*)(?::([1-9][0-9]{{0,4}}))?")
+
+
+def valid_origin(s):
+    """§2.1: exact spelling only, no normalization."""
+    m = ORIGIN_RE.fullmatch(s)
+    if not m or len(m.group(1)) > 253 or len(s.encode()) > 512:
         return False
-    except ValueError:  # all-zero shared secret
-        return True
-
-
-def idn(host):
-    import idna  # UTS #46 non-transitional, as the WHATWG URL Standard requires
-
-    return idna.encode(host, uts46=True, transitional=False).decode()
+    return m.group(2) is None or (int(m.group(2)) <= 65535 and int(m.group(2)) != 443)
 
 
 # --- markdown emission -------------------------------------------------------
@@ -301,68 +342,65 @@ def main():
 These vectors are normative: a compliant v0 implementation MUST reproduce
 every value in §8.1–§8.8 and MUST reject every input in §8.9. Unless a rule
 says otherwise, each hex value is the exact deterministic-CBOR encoding of the
-structure named at its left. Fixed inputs (seeds, tokens, nonces, the HPKE
+structure named at its left. Fixed inputs (seeds, secrets, IDs, the HPKE
 ephemeral key) are byte patterns such as `0001020304…` for reproducibility;
 production MUST generate them randomly. Optional keys marked `?` are either
 present or absent, never `null`. The HPKE implementation used to produce this
 section validates against RFC 9180 §A.2.1 (X25519/HKDF-SHA256/ChaCha20-Poly1305
-base mode) before any qxp value is computed, and every emitted delivery packet
-is reopened end-to-end before printing. The generator is
+base mode) before any qxp value is computed, the Ed25519-to-X25519 conversion
+is checked against the converted private key, and every emitted delivery
+packet is reopened end-to-end before printing. The generator is
 `scripts/gen-test-vectors.py`.
 
-### 8.1 Origin canonicalization
+### 8.1 Relay origins
 
-| Input origin | Canonical origin |
+| Origin | Valid |
 |---|---|
 """)
 
-    rows = [
-        ("HTTPS://Example.COM", "https://example.com"),
-        ("https://Example.COM:443/", "https://example.com"),
-        ("https://example.com:0443", "https://example.com"),
-        ("https://example.com:", "https://example.com"),
-        ("https://example.com:8443/", "https://example.com:8443"),
-        ("https://exämple.com", "https://" + idn("exämple.com")),
-        ("https://faß.de", "https://" + idn("faß.de")),
-        ("https://ex%61mple.com", "https://example.com"),
-        ("https://[2001:0DB8::0001]:8443", "https://[2001:db8::1]:8443"),
-        ("https://192.0.2.1", "https://192.0.2.1"),
-        ("https://0x7f.1", "https://127.0.0.1"),
-        ("https://3221225985", "https://192.0.2.1"),
-        ("https://example.com./", "https://example.com"),
-        ("http://example.com", None),
-        ("https://user@example.com", None),
-        ("https://example.com/path", None),
-        ("https://example.com/?x=1", None),
-        ("https://example.com/?", None),
-        ("https://example.com#frag", None),
-        ("https://example.com:65536", None),
-    ]
-    for inp, outp in rows:
-        out(f"| `{inp}` | {'REJECTED' if outp is None else f'`{outp}`'} |\n")
+    for o in [
+        "https://relay.example",
+        "https://relay.example:8443",
+        "https://xn--exmple-cua.com",
+        "https://192.0.2.1",
+        "https://a-b.c0.example",
+        "https://Relay.example",
+        "https://relay.example/",
+        "http://relay.example",
+        "https://relay.example:443",
+        "https://relay.example:0443",
+        "https://relay.example:",
+        "https://relay.example:65536",
+        "https://relay.example.",
+        "https://-relay.example",
+        "https://exämple.com",
+        "https://[2001:db8::1]",
+        "https://user@relay.example",
+        "https://relay.example?x=1",
+        "https://relay.example#frag",
+    ]:
+        out(f"| `{o}` | {'yes' if valid_origin(o) else 'REJECTED'} |\n")
 
     alice = profile_keys(bytes(range(0x00, 0x10)))
     bob = profile_keys(bytes(range(0x10, 0x20)))
+    A, B = alice["profile_key"], bob["profile_key"]
     origin = "https://relay.example"
+    assert valid_origin(origin)
     alice_root, alice_mb, alice_cap = relay_credentials(alice["seed"], origin)
     bob_root, bob_mb, bob_cap = relay_credentials(bob["seed"], origin)
     alice_dest, bob_dest = destination(origin, alice_mb), destination(origin, bob_mb)
 
-    out("\n### 8.2 Profile derivation\n\n")
+    out("\n### 8.2 Profile keys\n\n")
     for name, p in (("alice", alice), ("bob", bob)):
         out(f"`{name}` — all values below derive from `{name}_profile_seed`:\n\n```text\n")
-        print(f"{name}_profile_seed:      {hx(p['seed'])}")
-        print(f"{name}_sign_seed:        {hx(p['sign_seed'])}")
-        print(f"{name}_decrypt_seed:     {hx(p['decrypt_seed'])}")
-        print(f"{name}_sign_public_key:  {hx(p['sign_public_key'])}")
-        print(f"{name}_decrypt_public_key: {hx(p['decrypt_public_key'])}")
-        print(f"{name}_profile_id:       {hx(p['profile_id'])}")
-        kv(f"{name}_binding_transcript", binding_transcript(p["sign_public_key"], p["decrypt_public_key"]))
-        print(f"{name}_binding:          {hx(p['binding'])}")
-        kv(f"{name}_profile_document", cbor(profile_document(p)))
+        print(f"{name}_profile_seed:  {hx(p['seed'])}")
+        print(f"{name}_sign_seed:     {hx(p['sign_seed'])}")
+        print(f"{name}_profile_key:   {hx(p['profile_key'])}")
+        print(f"{name}_encrypt_key:   {hx(p['encrypt_key'])}")
+        print(f"{name}_decrypt_key:   {hx(p['decrypt_key'])}")
         out("```\n\n")
 
-    out("### 8.3 Relay credentials\n\n")
+    out("### 8.3 Relay credentials and send tokens\n\n")
     out(f"Both profiles are provisioned on `{origin}`:\n\n```text\n")
     for name, root, mb, cap in (
         ("alice", alice_root, alice_mb, alice_cap),
@@ -378,9 +416,9 @@ is reopened end-to-end before printing. The generator is
     out("```\n\n")
 
     group_id = bytes(range(0x20, 0x40))
-    alice_to_bob_token = peer_token(alice_root, bob["profile_id"])
-    bob_to_alice_token = peer_token(bob_root, alice["profile_id"])
-    out("Derived send tokens (§2.3). `group_id` is the §8.5 group:\n\n```text\n")
+    alice_to_bob_token = peer_token(alice_root, B)
+    bob_to_alice_token = peer_token(bob_root, A)
+    out("Derived send tokens (§2.2). `group_id` is the §8.5 group:\n\n```text\n")
     print(f"group_id:                      {hx(group_id)}")
     print(f"alice_peer_token_for_bob:      {hx(alice_to_bob_token)}")
     print(f"alice_peer_token_for_bob_hash: {hx(cap_hash(alice_to_bob_token))}")
@@ -393,59 +431,39 @@ is reopened end-to-end before printing. The generator is
 
     # 8.4
     message_id = bytes(range(0x40, 0x60))
-    content_key = bytes(range(0x80, 0xA0))
-    content_nonce = bytes(range(0xC0, 0xCC))
     created_at = int(datetime.datetime(2026, 10, 12, tzinfo=datetime.timezone.utc).timestamp() * 1000)
-    conv = conversation_id(alice["profile_id"], bob["profile_id"])
-    sender_id = alice["profile_id"]
-
-    plain_b = cbor({"v": 0, "created_at": created_at, "kind": "text", "body": {"text": "hello qxp"}})
-    aad = cbor(["qxp-content-aad-v0", message_id, conv, sender_id])
-    ciphertext = ChaCha20Poly1305(content_key).encrypt(content_nonce, plain_b, aad)
-    envelope = {
+    conv = conversation_id(A, B)
+    event = {
         "v": 0,
         "message_id": message_id,
         "conversation_id": conv,
-        "sender_sign_key": alice["sign_public_key"],
-        "content_nonce": content_nonce,
-        "content": ciphertext,
+        "sender": A,
+        "created_at": created_at,
+        "kind": "text",
+        "body": {"text": "hello qxp"},
     }
-    sig_transcript = cbor(["qxp-envelope-v0", envelope])
+    sig_transcript = cbor(["qxp-event-v0", event])
     signature = ed25519_sign(alice["sign_seed"], sig_transcript)
-    envelope["signature"] = signature
-    envelope_b = cbor(envelope)
-    hpke_pt = cbor({"content_key": content_key, "envelope": envelope_b})
-    assert ed25519_verify(alice["sign_public_key"], signature, sig_transcript)
+    assert ed25519_verify(A, signature, sig_transcript)
+    event_b = cbor(dict(event, signature=signature))
 
-    out("### 8.4 Direct message envelope and delivery packets\n\n")
+    out("### 8.4 Direct message event and delivery packets\n\n")
     out("Alice sends Bob the text `hello qxp` (no `reply_to`):\n\n```text\n")
-    print(f"alice_profile_id:          {hx(alice['profile_id'])}")
-    print(f"bob_profile_id:            {hx(bob['profile_id'])}")
     print(f"conversation_id:           {hx(conv)}")
     print(f"message_id:                {hx(message_id)}")
-    print(f"content_key:               {hx(content_key)}")
-    print(f"content_nonce:             {hx(content_nonce)}")
     print(f"created_at:                {created_at}   # 2026-10-12T00:00:00Z")
-    out("```\n\n```text\n")
-    kv("plain_content", plain_b)
-    kv("content_aad", aad)
-    kv("ciphertext", ciphertext)
-    out("```\n\n```text\n")
     kv("signature_transcript", sig_transcript)
     print(f"signature:                 {hx(signature)}")
-    out("```\n\n```text\n")
-    kv("envelope", envelope_b)
-    kv("hpke_plaintext", hpke_pt)
+    kv("event", event_b)
     out("```\n\n")
 
     ikm_e = bytes(range(0xA0, 0xC0))  # fixed only for reproducibility
     for rname, r in (("bob", bob), ("alice_self", alice)):
-        info = cbor(["qxp-delivery-packet-v0", r["profile_id"]])
-        enc, ct = hpke_seal(info, r["decrypt_public_key"], ikm_e, hpke_pt)
+        info = cbor(["qxp-packet-v0", r["profile_key"]])
+        enc, ct = hpke_seal(info, r["encrypt_key"], ikm_e, event_b)
         packet_b = cbor({"v": 0, "enc": enc, "sealed": ct})
-        assert hpke_open(info, r["decrypt_seed"], enc, ct) == hpke_pt, f"open round-trip failed for {rname}"
-        out(f"Recipient `{rname}` — one HPKE packet, sealed to"
-            f" `{rname.split('_')[0]}_decrypt_public_key`:\n\n```text\n")
+        assert hpke_open(info, r["decrypt_key"], enc, ct) == event_b, f"open round-trip failed for {rname}"
+        out(f"Recipient `{rname}` — sealed to `{rname.split('_')[0]}_encrypt_key`:\n\n```text\n")
         kv("hpke_info", info)
         print(f"hpke_enc:                  {hx(enc)}")
         kv("hpke_sealed", ct)
@@ -454,69 +472,51 @@ is reopened end-to-end before printing. The generator is
         out("```\n\n")
 
     # 8.5
-    members = sorted([(alice, alice_root, alice_dest), (bob, bob_root, bob_dest)], key=lambda m: m[0]["profile_id"])
+    members = sorted([(alice, alice_root, alice_dest), (bob, bob_root, bob_dest)],
+                     key=lambda m: m[0]["profile_key"])
     state0 = {
         "v": 0,
         "group_id": group_id,
-        "seq": 0,
-        "owner": alice["profile_id"],
-        "members": [{"profile": profile_document(p)} for p, _, _ in members],
+        "owner": A,
+        "members": [{"profile": p["profile_key"]} for p, _, _ in members],
         "name": "Example Group",
     }
     join = {"relay": bob_dest, "send_token": group_token(bob_root, group_id)}
-    state1 = dict(state0, seq=1, members=[
-        {"profile": profile_document(p), "relay": d, "send_token": group_token(r, group_id)}
+    state1 = dict(state0, members=[
+        {"profile": p["profile_key"], "relay": d, "send_token": group_token(r, group_id)}
         for p, r, d in members
     ])
-
+    first, second = members[0][0], members[1][0]
     out("### 8.5 Group state and join\n\n")
-    out("Alice (owner) creates a two-member group. Members are sorted by profile ID,\n"
-        "so Bob (`4c28…`) precedes Alice (`cc5e…`). The first state has no tokens yet:\n\n```text\n")
+    out("Alice (owner) creates a two-member group. Members are sorted by profile key,\n"
+        f"so `{'bob' if first is bob else 'alice'}` (`{first['profile_key'][:2].hex()}…`) precedes"
+        f" `{'bob' if second is bob else 'alice'}` (`{second['profile_key'][:2].hex()}…`)."
+        " The first state has no tokens yet:\n\n```text\n")
     kv("initial_state", cbor(state0))
     out("```\n\n")
-    out("Bob sends Alice `group-join`; Alice adds her own entry too and publishes\n`seq` 1:\n\n```text\n")
+    out("Bob sends Alice `group-join`; Alice fills in both entries and publishes a\nnew state:\n\n```text\n")
     kv("bob_group_join_body", cbor(join))
     kv("successor_state", cbor(state1))
     out("```\n\n")
 
     # 8.6
-    invite_id = bytes(range(0x00, 0x20))
-    invite_secret = bytes(range(0x60, 0x80))
-    hello_nonce = bytes(range(0x90, 0xB0))
-    token_b_to_a = bob_to_alice_token
-    token_a_to_b = alice_to_bob_token
-    transcript = cbor([
-        "qxp-peer-hello-v0", invite_id, profile_document(bob), bob_dest, token_b_to_a, 0, hello_nonce,
-    ])
-    proof = hmac.new(invite_secret, transcript, hashlib.sha256).digest()
-    hello = {
-        "invite_id": invite_id,
-        "initiator": profile_document(bob),
-        "initiator_relay": bob_dest,
-        "initiator_send_token": token_b_to_a,
-        "initiator_profile_seq": 0,
-        "initiator_name": "Bob",
-        "nonce": hello_nonce,
-        "proof": proof,
+    secret = bytes(range(0x60, 0x80))
+    invite_token = bytes(range(0x00, 0x20))
+    invite = {
+        "v": 0, "type": "peer-invite", "secret": secret, "profile": A,
+        "relay": alice_dest, "send_token": invite_token, "name": "Alice",
     }
-    accept = {"invite_id": invite_id, "send_token": token_a_to_b, "nonce": hello_nonce}
-
+    hello = {"secret": secret, "relay": bob_dest, "send_token": bob_to_alice_token, "name": "Bob"}
+    accept = {"send_token": alice_to_bob_token}
     out("### 8.6 Peer handshake\n\n")
-    out("Bob scans Alice's invitation and sends `peer-hello`; Alice answers with\n`peer-accept`:\n\n```text\n")
-    print(f"invite_id:                 {hx(invite_id)}")
-    print(f"invite_secret:             {hx(invite_secret)}")
-    print(f"hello_nonce:               {hx(hello_nonce)}")
-    print(f"initiator_send_token:      {hx(token_b_to_a)}")
-    print(f"accept_send_token:         {hx(token_a_to_b)}")
-    out("```\n\n```text\n")
-    kv("proof_transcript", transcript)
-    print(f"proof:                     {hx(proof)}")
+    out("Alice shows an invitation; Bob scans it and sends `peer-hello`; Alice\nanswers with `peer-accept`:\n\n```text\n")
+    kv("peer_invite", cbor(invite))
     kv("peer_hello_body", cbor(hello))
     kv("peer_accept_body", cbor(accept))
     out("```\n\n")
 
     # 8.7
-    update = {"profile_seq": 1, "relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice"}
+    update = {"relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice"}
     out("### 8.7 Profile update\n\n")
     out("Alice tells Bob her name:\n\n```text\n")
     kv("profile_update_body", cbor(update))
@@ -524,7 +524,7 @@ is reopened end-to-end before printing. The generator is
 
     # 8.8
     out("### 8.8 Self conversation\n\n```text\n")
-    print(f"alice_self_conversation_id: {hx(sha256(b'qxp-self-v0' + alice['profile_id']))}")
+    print(f"alice_self_conversation_id: {hx(sha256(b'qxp-self-v0' + A))}")
     out("```\n\n")
 
     # 8.9
@@ -548,43 +548,32 @@ is reopened end-to-end before printing. The generator is
     ]:
         out(f"| `{b}` | {why} |\n")
 
-    # semantic rejections, derived from the vectors above
     bad_s = bytearray(signature)
     s = int.from_bytes(bad_s[32:], "little") + L_ORDER
     bad_s[32:] = s.to_bytes(32, "little")
     bad_s = bytes(bad_s)
-    assert not ed25519_verify(alice["sign_public_key"], bad_s, sig_transcript)
-    low_order = [
-        bytes(32),
-        bytes.fromhex("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"),
+    assert not ed25519_verify(A, bad_s, sig_transcript)
+    bad_keys = [
+        ("0100000000000000000000000000000000000000000000000000000000000000", "identity point (small order)"),
+        ("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "point of order 2 (small order)"),
+        ("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "non-canonical: y = 2^255 − 19"),
     ]
-    for k in low_order:
-        assert is_small_order_x25519(k)
-    flipped_binding = bytearray(alice["binding"])
-    flipped_binding[0] ^= 1
-    assert not ed25519_verify(
-        alice["sign_public_key"], bytes(flipped_binding),
-        binding_transcript(alice["sign_public_key"], alice["decrypt_public_key"]))
-    bad_proof_t = cbor([
-        "qxp-peer-hello-v0", invite_id, profile_document(bob), bob_dest, token_b_to_a, 0, bytes(32),
-    ])
-    assert hmac.new(invite_secret, bad_proof_t, hashlib.sha256).digest() != proof
+    for k, _ in bad_keys:
+        assert not valid_profile_key(bytes.fromhex(k))
+    assert valid_profile_key(A) and valid_profile_key(B)
 
     out("\nThese are derived from the vectors above:\n\n")
-    out("- The §8.4 envelope with `signature` replaced by the same `R` and `S + L`\n"
+    out("- The §8.4 event with `signature` replaced by the same `R` and `S + L`\n"
         "  (non-canonical `S`; a lenient verifier accepts it):\n\n```text\n")
     print(f"non_canonical_signature:   {hx(bad_s)}")
     out("```\n\n")
-    out("- A profile document whose `decrypt_key` is of small order:\n\n```text\n")
-    for k in low_order:
-        print(f"small_order_decrypt_key:   {hx(k)}")
-    out("```\n\n")
-    out("- Alice's §8.2 profile document with the lowest bit of the first `binding`\n"
-        "  byte flipped.\n"
-        "- The §8.6 `peer-hello` with `nonce` replaced and `proof` unchanged.\n"
+    out("- These profile keys:\n\n| Key | Reason |\n|---|---|\n")
+    for k, why in bad_keys:
+        out(f"| `{k}` | {why} |\n")
+    out("\n- The §8.4 event with any byte of `body` changed and `signature` unchanged.\n"
         "- The §8.4 Bob delivery packet opened with the HPKE info naming\n"
-        "  `alice_profile_id`.\n"
-        "- The §8.5 `initial_state` received after `successor_state`.\n")
+        "  `alice_profile_key`.\n"
+        "- The §8.6 `peer-hello` with a different `secret`.\n")
 
 
 if __name__ == "__main__":

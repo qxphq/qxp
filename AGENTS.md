@@ -32,7 +32,7 @@ vectors, status codes.
   python3 -I scripts/gen-test-vectors.py | diff - <(sed -n '/^## 8. Test vectors/,$p' SPEC.md)
   ```
 
-  The generator needs the `cryptography` and `idna` Python packages.
+  The generator needs the `cryptography` Python package.
 - `scripts/github-push.sh` force-pushes a single squashed commit to the public
   repo. Run it only when asked.
 
