@@ -6,7 +6,8 @@ mailboxes for opaque encrypted delivery packets.
 
 qxp deliberately does not provide:
 
-- forward secrecy (a leaked key exposes past messages);
+- forward secrecy (pointless when message history lives on the devices
+  holding the key);
 - post-compromise security (a leaked key keeps exposing future ones);
 - deniability (signatures let any recipient prove to others who wrote an
   event, §7);
