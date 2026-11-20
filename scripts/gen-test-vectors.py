@@ -245,6 +245,18 @@ def relay_credentials(profile_seed, origin):
     return relay_root, mailbox_id, owner_cap
 
 
+def peer_token(relay_root, peer_profile_id):
+    return hkdf(b"", relay_root, cbor(["qxp-peer-token-v0", peer_profile_id]), 32)
+
+
+def group_token(relay_root, group_id):
+    return hkdf(b"", relay_root, cbor(["qxp-group-token-v0", group_id]), 32)
+
+
+def self_token(relay_root):
+    return hkdf(b"", relay_root, b"qxp-self-token-v0", 32)
+
+
 def conversation_id(a, b):
     lo, hi = (a, b) if a < b else (b, a)
     return sha256(b"qxp-dm-v0" + lo + hi)
@@ -252,14 +264,6 @@ def conversation_id(a, b):
 
 def destination(origin, mailbox_id):
     return {"v": 0, "url": origin, "mailbox_id": mailbox_id}
-
-
-def profile_hash(update):
-    return sha256(b"qxp-profile-update-v0" + cbor({k: v for k, v in update.items() if k != "send_token"}))
-
-
-def state_hash(state):
-    return sha256(b"qxp-group-state-v0" + cbor(state))
 
 
 def is_small_order_x25519(pub):
@@ -373,11 +377,18 @@ is reopened end-to-end before printing. The generator is
     kv("create_mailbox_body", cbor({"mailbox_id": alice_mb, "owner_cap_hash": cap_hash(alice_cap)}))
     out("```\n\n")
 
-    alice_to_bob_token = bytes(range(0x30, 0x50))
-    out("Alice registers a send token for Bob's use on her mailbox:\n\n```text\n")
-    print(f"alice_send_token:      {hx(alice_to_bob_token)}")
-    print(f"alice_send_token_hash: {hx(cap_hash(alice_to_bob_token))}")
-    kv("create_send_token_body", cbor({"send_token": alice_to_bob_token}))
+    group_id = bytes(range(0x20, 0x40))
+    alice_to_bob_token = peer_token(alice_root, bob["profile_id"])
+    bob_to_alice_token = peer_token(bob_root, alice["profile_id"])
+    out("Derived send tokens (§2.3). `group_id` is the §8.5 group:\n\n```text\n")
+    print(f"group_id:                      {hx(group_id)}")
+    print(f"alice_peer_token_for_bob:      {hx(alice_to_bob_token)}")
+    print(f"alice_peer_token_for_bob_hash: {hx(cap_hash(alice_to_bob_token))}")
+    print(f"bob_peer_token_for_alice:      {hx(bob_to_alice_token)}")
+    print(f"alice_group_token:             {hx(group_token(alice_root, group_id))}")
+    print(f"bob_group_token:               {hx(group_token(bob_root, group_id))}")
+    print(f"alice_self_token:              {hx(self_token(alice_root))}")
+    kv("register_send_token_body", cbor({"send_token": alice_to_bob_token}))
     out("```\n\n")
 
     # 8.4
@@ -443,43 +454,37 @@ is reopened end-to-end before printing. The generator is
         out("```\n\n")
 
     # 8.5
-    group_id = bytes(range(0x20, 0x40))
-    members = sorted([alice, bob], key=lambda p: p["profile_id"])
+    members = sorted([(alice, alice_root, alice_dest), (bob, bob_root, bob_dest)], key=lambda m: m[0]["profile_id"])
     state0 = {
         "v": 0,
         "group_id": group_id,
         "seq": 0,
         "owner": alice["profile_id"],
-        "members": [profile_document(p) for p in members],
+        "members": [{"profile": profile_document(p)} for p, _, _ in members],
         "name": "Example Group",
     }
-    rename = dict(state0, seq=1, name="Renamed Group")
-    removal = dict(state0, seq=1, members=[profile_document(alice)])
-    h_rename, h_removal = state_hash(rename), state_hash(removal)
-    winner = "rename" if h_rename < h_removal else "removal"
+    join = {"relay": bob_dest, "send_token": group_token(bob_root, group_id)}
+    state1 = dict(state0, seq=1, members=[
+        {"profile": profile_document(p), "relay": d, "send_token": group_token(r, group_id)}
+        for p, r, d in members
+    ])
 
-    out("### 8.5 Group states and the same-sequence tie-break\n\n")
+    out("### 8.5 Group state and join\n\n")
     out("Alice (owner) creates a two-member group. Members are sorted by profile ID,\n"
-        "so Bob (`4c28…`) precedes Alice (`cc5e…`):\n\n```text\n")
-    print(f"group_id:                  {hx(group_id)}")
+        "so Bob (`4c28…`) precedes Alice (`cc5e…`). The first state has no tokens yet:\n\n```text\n")
     kv("initial_state", cbor(state0))
-    print(f"initial_state_hash:        {hx(state_hash(state0))}")
     out("```\n\n")
-    out("Two of Alice's devices concurrently publish `seq` 1: one renames the group,\n"
-        "the other removes Bob. Every member keeps the state with the lower hash.\n\n```text\n")
-    kv("rename_state", cbor(rename))
-    print(f"rename_state_hash:         {hx(h_rename)}")
-    kv("removal_state", cbor(removal))
-    print(f"removal_state_hash:        {hx(h_removal)}")
-    print(f"accepted:                  {winner}")
+    out("Bob sends Alice `group-join`; Alice adds her own entry too and publishes\n`seq` 1:\n\n```text\n")
+    kv("bob_group_join_body", cbor(join))
+    kv("successor_state", cbor(state1))
     out("```\n\n")
 
     # 8.6
     invite_id = bytes(range(0x00, 0x20))
     invite_secret = bytes(range(0x60, 0x80))
     hello_nonce = bytes(range(0x90, 0xB0))
-    token_b_to_a = bytes(range(0x50, 0x70))
-    token_a_to_b = bytes(range(0x70, 0x90))
+    token_b_to_a = bob_to_alice_token
+    token_a_to_b = alice_to_bob_token
     transcript = cbor([
         "qxp-peer-hello-v0", invite_id, profile_document(bob), bob_dest, token_b_to_a, 0, hello_nonce,
     ])
@@ -494,7 +499,7 @@ is reopened end-to-end before printing. The generator is
         "nonce": hello_nonce,
         "proof": proof,
     }
-    accept = {"invite_id": invite_id, "responder_send_token": token_a_to_b, "nonce": hello_nonce}
+    accept = {"invite_id": invite_id, "send_token": token_a_to_b, "nonce": hello_nonce}
 
     out("### 8.6 Peer handshake\n\n")
     out("Bob scans Alice's invitation and sends `peer-hello`; Alice answers with\n`peer-accept`:\n\n```text\n")
@@ -502,7 +507,7 @@ is reopened end-to-end before printing. The generator is
     print(f"invite_secret:             {hx(invite_secret)}")
     print(f"hello_nonce:               {hx(hello_nonce)}")
     print(f"initiator_send_token:      {hx(token_b_to_a)}")
-    print(f"responder_send_token:      {hx(token_a_to_b)}")
+    print(f"accept_send_token:         {hx(token_a_to_b)}")
     out("```\n\n```text\n")
     kv("proof_transcript", transcript)
     print(f"proof:                     {hx(proof)}")
@@ -511,12 +516,10 @@ is reopened end-to-end before printing. The generator is
     out("```\n\n")
 
     # 8.7
-    update = {"profile_seq": 1, "relay": alice_dest, "send_token": bytes(range(0xD0, 0xF0)), "name": "Alice"}
+    update = {"profile_seq": 1, "relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice"}
     out("### 8.7 Profile update\n\n")
-    out("Alice tells Bob her name, re-sending her relay with a new token:\n\n```text\n")
+    out("Alice tells Bob her name:\n\n```text\n")
     kv("profile_update_body", cbor(update))
-    kv("profile_hash_input", cbor({k: v for k, v in update.items() if k != "send_token"}))
-    print(f"profile_hash:              {hx(profile_hash(update))}")
     out("```\n\n")
 
     # 8.8
@@ -581,8 +584,7 @@ is reopened end-to-end before printing. The generator is
         "- The §8.6 `peer-hello` with `nonce` replaced and `proof` unchanged.\n"
         "- The §8.4 Bob delivery packet opened with the HPKE info naming\n"
         "  `alice_profile_id`.\n"
-        f"- Whichever §8.5 `seq` 1 state was not accepted, received after the\n"
-        f"  {winner} state.\n")
+        "- The §8.5 `initial_state` received after `successor_state`.\n")
 
 
 if __name__ == "__main__":

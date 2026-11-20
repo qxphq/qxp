@@ -14,13 +14,13 @@ platform adapters  iOS / Android / desktop / web
 
 `qxp-protocol` owns strict deterministic-CBOR encoding and rejection, bounds
 checks, key derivation, profile documents and their bindings, key validation,
-relay identifiers and capability hashes, origin canonicalization, invitation
-transcripts, signatures, HPKE packets, content encryption, and the
-profile-update and group-state hash and tie-break rules. It performs no
+relay identifiers, derived send tokens, and capability hashes, origin
+canonicalization, invitation transcripts, signatures, HPKE packets, and
+content encryption. It performs no
 network, filesystem, database, or UI I/O.
 
-`qxp-client-core` owns peer records, handshakes, device sync, group state,
-introductions and forwarding, duplicate suppression, send-token lifecycle
+`qxp-client-core` owns peer records, handshakes, device sync, group state
+and joins, duplicate suppression, token registration and revocation
 (including invitation-token retirement), blocking decisions, and the durable
 "process then acknowledge" invariant.
 
@@ -42,8 +42,8 @@ the durable-store-before-acknowledgement invariant testable.
 Shared source is not sufficient for interoperability. Every implementation
 must pass the normative vectors in `SPEC.md` §8, including the rejection cases
 in §8.9. Beyond those, the project should maintain conformance tests for relay
-status codes and idempotency, handshake retries, device-sync merge rules, and
-group-state decisions.
+status codes and idempotency, handshake retries, device sync, and group-state
+decisions.
 
 Swift/Kotlin bindings may use UniFFI; web clients may compile the pure crates
 to WASM. Bindings should expose a narrow byte-oriented API rather than Rust
