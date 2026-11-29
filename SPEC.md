@@ -4,27 +4,6 @@ qxp is a small end-to-end encrypted messaging protocol for trusted circles.
 Clients own identity and chat state. Relays are replaceable, identity-blind
 mailboxes for opaque encrypted delivery packets.
 
-qxp deliberately does not provide:
-
-- forward secrecy (pointless when message history lives on the devices
-  holding the key);
-- post-compromise security (a leaked key keeps exposing future ones);
-- deniability (signatures let any recipient prove to others who wrote an
-  event, §7);
-- global ordering or exactly-once delivery;
-- gap detection (a packet that expires before a device reads it is lost
-  silently);
-- per-device identity or individual-device revocation.
-
-When two devices change the same thing at nearly the same time, people may
-briefly see different orders or values; the next change settles it. qxp only
-guards against lasting loss or corruption.
-
-Relay loss may lose queued packets and makes the profile unreachable by peers
-until it provisions a new relay and re-invites them (§3.3). Losing every
-device and the recovery phrase loses the profile. Losing every device but
-keeping the phrase keeps the identity and mailbox but loses contacts (§1.2).
-
 ## Read this first
 
 This specification has two jobs: describe what qxp means to a human and state
@@ -65,7 +44,7 @@ storing them or creating a push notification.
 | Relay origin | The relay's base web address, such as `https://relay.example`, without a mailbox path. |
 | Mailbox | One profile's log of encrypted packets at one relay. |
 | Destination | The public address of a mailbox: relay URL plus mailbox ID. |
-| Send token | A secret, derived from the profile seed, that lets one peer (or one group's members) add packets to one mailbox. |
+| Send token | A secret, usually derived from the profile's seed (§2.2), that lets one peer (or one group's members) add packets to one mailbox. |
 | Event | A signed message, identical for every recipient. |
 | Delivery packet | An event encrypted to one profile. The relay stores only packets. |
 | Capability | A secret that grants exactly one relay permission. A send token is one kind of capability. |
@@ -87,6 +66,30 @@ libraries for the algorithms named below and follow the inputs exactly.
 - **CBOR** is a compact binary format. “Deterministic CBOR” means every
   implementation serializes the same value into identical bytes before signing
   or hashing.
+
+### What qxp does not do
+
+qxp deliberately does not provide:
+
+- forward secrecy (pointless when message history lives on the devices
+  holding the key);
+- post-compromise security (a leaked key exposes all later messages until
+  the user abandons that identity and starts a new one);
+- deniability (signatures let any recipient prove to others who wrote an
+  event, §7);
+- global ordering or exactly-once delivery;
+- gap detection (a packet that expires before a device reads it is lost
+  silently);
+- per-device identity or individual-device revocation.
+
+When two devices change the same thing at nearly the same time, people may
+briefly see different orders or values; the next change settles it. qxp only
+guards against lasting loss or corruption.
+
+Relay loss may lose queued packets and makes the user unreachable by peers
+until they set up a new relay and re-invite them (§3.3). Losing every device
+and the recovery phrase (§1.1) loses the identity. Losing every device but
+keeping the phrase keeps the identity and mailbox but loses contacts (§1.2).
 
 ### Normal implementation order
 
@@ -157,9 +160,9 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | `name`, `bio` | 256 bytes each |
 | Relay origin | 512 bytes |
 
-A group-state MUST NOT list more than 128 members, a read response MUST NOT
-hold more than 256 items, and a `device-sync` event MUST NOT hold more than
-256 records. Each of these objects also obeys its size bound; a count limit is
+A group-state (§5.3) MUST NOT list more than 128 members, a read response
+(§2.3) MUST NOT hold more than 256 items, and a `device-sync` event (§5.2)
+MUST NOT hold more than 256 records. Each of these objects also obeys its size bound; a count limit is
 a ceiling, not a target.
 
 ### 0.3 Keys and signatures
@@ -236,7 +239,7 @@ the mailbox already exists. The device registers `self_token` (§2.2), reads
 the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
 
 Reading from the start returns every packet the relay still holds, so a new
-device sees recent history up to the relay's `max_ttl`. Contacts,
+device sees recent history up to the relay's `max_ttl` (§2.1). Contacts,
 invitations, and groups older than that reach it only through device sync from
 another device of the profile. If no other device remains, that state is lost
 and the profile re-invites the peers it wants back. Peers it no longer knows
@@ -248,11 +251,11 @@ This section defines the intentionally simple server side: creating a
 mailbox, granting a peer permission to add to it, and serving its log to the
 profile's devices.
 
-A relay knows mailboxes, opaque packets, push registrations, and provisioning
-invites. It does not know profiles, contacts, conversations, groups, or
+A relay knows mailboxes, opaque packets, push registrations (§6), and
+provisioning invites (§2.1). It does not know profiles, contacts, conversations, groups, or
 plaintext. Its API uses HTTPS with `Content-Type: application/cbor` for the
 deterministic-CBOR request and response bodies defined here. `mailbox_id`
-appears in request paths as the unpadded base64url of its 32 bytes. Requests
+(§2.1) appears in request paths as the unpadded base64url of its 32 bytes. Requests
 without a body section below send no body.
 
 A successful request returns 2xx with the CBOR map shown, or `{}` when none is
@@ -474,7 +477,7 @@ both need for future delivery.
 
 A **peer record** holds the peer's profile key, its latest profile data
 (relay destination, the token the peer issued to us, name, and bio) with the
-`created_at` of the event that set it, and whether we block it.
+`created_at` of the event (§4) that set it, and whether we block it.
 
 ### 3.1 Invitation and handshake
 
@@ -491,7 +494,7 @@ one-time secret.
 `peer-hello` and `peer-accept` are event kinds in the direct conversation of
 the two profiles (§5.1). Together they are **bootstrap content**: the only
 content accepted from a profile that is not yet a peer. Bootstrap content is
-sent only to the other profile, never as a self-copy.
+sent only to the other profile, never as a self-copy (§4).
 
 **Hello.** The scanner (the **initiator**) MUST already have a provisioned
 relay. It registers its `peer_token` for the inviter and sends `peer-hello`
