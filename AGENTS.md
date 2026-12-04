@@ -41,7 +41,7 @@ vectors, status codes.
 
 The spec is written for implementers who are not cryptographers: plain
 words, short sentences, every term defined before use (see the glossary in
-"Read this first"). Keep section cross-references (`§n.n`) correct when you
+"Overview"). Keep section cross-references (`§n.n`) correct when you
 move or renumber anything.
 
 Be terse. A justification or rationale is one short clause, not a paragraph.

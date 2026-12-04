@@ -1,103 +1,174 @@
 # qxp Protocol — Version 0
 
-qxp is a small end-to-end encrypted messaging protocol for trusted circles.
-Clients own identity and chat state. Relays are replaceable, identity-blind
-mailboxes for opaque encrypted delivery packets.
+qxp is a small end-to-end encrypted messaging protocol for small groups of
+people who trust each other. Clients own identity and chat state. Relays can
+be replaced; they store encrypted packets without knowing who sent them or
+who they are for.
 
-## Read this first
+## Overview
 
-This specification has two jobs: describe what qxp means to a human and state
-the exact bytes independent clients must produce. Read this section first; the
-remaining sections are the precise rules an implementation follows.
+This specification has two jobs. It explains what qxp is to a human, and it
+states the exact bytes that independent clients must produce. This section
+does the first job; §0–§8 give the precise rules.
 
-### The mental model
+### The pieces
 
-There are only three actors:
+qxp has three kinds of participant:
 
-- **A profile** is one person's qxp identity: a single public key. It can be
-  used on several devices, which share that profile's keys and keep their
-  contacts and groups in step by sending each other encrypted sync events
-  (§5.2).
-- **A relay** is a simple internet mailbox service. It keeps a log of
-  encrypted blobs for each mailbox; it cannot read messages or identify qxp
-  users from them.
-- **A peer** is a profile the user has explicitly added by invitation and
-  trusts.
+- A **profile** is one person's identity. It is a single public key, derived
+  from a 12-word recovery phrase. A person may use the profile on several
+  **devices**. All of these devices hold the same keys.
+- A **relay** is a simple HTTPS service. It keeps a **mailbox** for each
+  profile: a list of encrypted packets, where new packets are only added at
+  the end. The relay cannot read the packets, and it does not know who sent
+  them or who they are for. Anyone can run a relay. A profile uses one relay
+  at a time and can move to another one.
+- A **peer** is another profile that the user added through an invitation.
+  The user trusts their peers.
 
-When Alice sends Bob a text, qxp creates a signed event, encrypts it so only
-Bob's profile can open it, and submits the resulting packet to Bob's relay.
-Bob's devices read new packets from the relay, open them, verify Alice's
-signature and permissions, and save the result. The relay never needs to
-understand the text, group, or sender.
+There is no central server, account, or directory. Clients hold all identity
+and chat state. Relays only store encrypted packets and deliver them.
 
-Alice needs Bob's public **destination** (relay web address and mailbox ID)
-and a secret **send token** Bob issued to Alice. If Bob blocks Alice, Bob
-revokes that token. The relay then rejects Alice's future packets before
-storing them or creating a push notification.
+### Life of a profile
+
+1. **Create.** The client picks 16 random bytes and shows them to the user as
+   the recovery phrase. Every key and credential is derived from these bytes,
+   so the phrase alone is enough to restore all of them (§1).
+2. **Get a mailbox.** A relay operator gives the user a one-time provisioning
+   record. From the phrase and the relay's address, the client derives two
+   values: the mailbox ID, and the **owner capability**, a secret that lets
+   the client read the mailbox. It then creates the mailbox (§2.1). The
+   relay address plus the mailbox ID form the mailbox's **destination**. The
+   destination is public.
+3. **Add a contact.** Alice shows Bob an invitation, for example as a QR
+   code. The invitation holds her key, her destination, a one-time secret,
+   and a one-time **send token**. A send token is a secret that lets its
+   holder add packets to one mailbox. Bob answers with `peer-hello`. This
+   message proves that Bob saw the invitation, and it carries Bob's
+   destination and a send token for Alice. Alice replies with `peer-accept`,
+   which carries her long-term send token for Bob. Now each of them can add
+   packets to the other's mailbox (§3.1).
+4. **Send.** Alice writes an **event**: who sends it, in which conversation,
+   when, what kind it is, and its content. She signs the event. For each
+   recipient, she encrypts the signed event to that recipient's key. The
+   result is a **packet**. She sends the packet to the recipient's mailbox,
+   together with the send token that the recipient gave her. She also sends a
+   copy to her own mailbox, so that her other devices see it too (§4).
+5. **Receive.** Each of Bob's devices reads Bob's mailbox, starting after the
+   last packet that this device processed. For each packet, the device
+   decrypts it, checks Alice's signature, checks that Alice is allowed to send
+   this event in this conversation, and saves it (§2.3, §4). The relay
+   deletes each packet after a fixed time, normally one week. The relay never
+   learns whether a packet was read.
+6. **Keep devices up to date.** All devices of a profile read the same
+   mailbox, so they all see the same incoming events. Some changes happen on
+   one device only, such as a new contact, a block, or a new group. That
+   device tells the other devices about the change with encrypted **device
+   sync** events, which it sends to its own mailbox (§5.2).
+7. **Groups.** Each group has one owner. The owner publishes the list of
+   members. Each member creates one send token for the group, and the owner
+   shares it with the other members. This lets members write to each other
+   even if they are not peers. When a peer adds the user to a group, the
+   client asks the user first. To join or leave a group, a member tells the
+   owner (§5.3).
+8. **Block, move, recover.** To block a peer, the user revokes (cancels) the
+   send token that they gave to that peer. The relay then refuses packets
+   from that peer (§2.2). To move to another relay, the user tells each peer
+   the new destination (§3.2). To recover the profile on a new device, the
+   user enters the phrase and the relay address. The device finds the same
+   mailbox again, and the profile's other devices send it the contacts and
+   groups (§1.2).
+
+### Where state lives
+
+| Kept by | What |
+|---|---|
+| Recovery phrase | The profile keys; the mailbox ID and owner capability at any relay; every send token that the profile gives out, except invitation tokens |
+| Each device | Peers, groups, open invitations, messages, and how far this device has read the mailbox |
+| Relay | Mailboxes, encrypted packets until they are deleted, hashes of active capabilities, and optional push registrations |
+
+Send tokens are derived from the phrase and are not stored, so devices never
+need to sync them.
+
+### Security in brief
+
+- Only the recipient can decrypt a packet, and only the sender can sign an
+  event (§4).
+- A relay sees mailbox IDs, packet sizes, timing, and IP addresses. It does
+  not see senders, recipients, conversations, or content (§7).
+- Every relay permission is a secret called a **capability**. The relay
+  stores only a hash of each capability (§2.1).
+- If the phrase or a device is stolen, everything is exposed: all past and
+  all future messages. The only fix is to create a new profile (§7).
 
 ### Small glossary
 
 | Term | Plain meaning |
 |---|---|
-| Profile | One user's recoverable identity, shared by their devices. |
-| Profile key | The profile's 32-byte public key. It identifies the profile, verifies its signatures, and (converted) receives its encrypted packets. |
-| Relay origin | The relay's base web address, such as `https://relay.example`, without a mailbox path. |
-| Mailbox | One profile's log of encrypted packets at one relay. |
-| Destination | The public address of a mailbox: relay URL plus mailbox ID. |
-| Send token | A secret, usually derived from the profile's seed (§2.2), that lets one peer (or one group's members) add packets to one mailbox. |
-| Event | A signed message, identical for every recipient. |
-| Delivery packet | An event encrypted to one profile. The relay stores only packets. |
-| Capability | A secret that grants exactly one relay permission. A send token is one kind of capability. |
-| Device sync | Encrypted events a profile sends only to itself so its devices share state. |
+| Profile | One user's identity. It can be restored from the recovery phrase, and all of the user's devices share it. |
+| Profile key | The profile's 32-byte public key. It identifies the profile and verifies its signatures. After conversion, it is also the key that packets are encrypted to. |
+| Relay origin | The relay's base address, such as `https://relay.example`, without a mailbox path. |
+| Mailbox | One profile's list of encrypted packets at one relay. |
+| Destination | The public address of a mailbox: the relay URL plus the mailbox ID. |
+| Send token | A secret that lets one peer (or the members of one group) add packets to one mailbox. Most send tokens are derived from the profile's seed (§2.2). |
+| Event | A signed message. It is the same for every recipient. |
+| Delivery packet | An event, encrypted to one profile. The relay stores only packets. |
+| Capability | A secret that gives exactly one permission at a relay. A send token is one kind of capability. |
+| Device sync | Encrypted events that a profile sends only to itself, so that its devices share the same state. |
 
 ### Crypto words used here
 
-qxp does not ask an application author to invent cryptography. Use maintained
-libraries for the algorithms named below and follow the inputs exactly.
+qxp does not ask an application author to invent cryptography. Use
+maintained libraries for the algorithms named below, and follow the inputs
+exactly.
 
-- A **hash** is a fixed-size fingerprint of bytes, used for IDs and integrity
-  checks rather than encryption.
+- A **hash** is a fixed-size fingerprint of some bytes. qxp uses hashes for
+  IDs and integrity checks, not for encryption.
 - A **signature** proves that the holder of a private signing key approved
-  bytes; anyone with the public key can verify it.
-- A **KDF** (key-derivation function) turns one secret into named sub-keys.
-- A **transcript** is the exact sequence of bytes that gets signed or hashed.
-- **HPKE** is public-key encryption: anyone can encrypt to a public key, and
-  only its private key can decrypt. To “open” a packet is to decrypt it.
-- **CBOR** is a compact binary format. “Deterministic CBOR” means every
-  implementation serializes the same value into identical bytes before signing
-  or hashing.
+  some bytes. Anyone with the matching public key can check it.
+- A **KDF** (key-derivation function) turns one secret into several named
+  keys.
+- A **transcript** is the exact sequence of bytes that is signed or hashed.
+- **HPKE** is public-key encryption. Anyone can encrypt to a public key, and
+  only the matching private key can decrypt. To “open” a packet means to
+  decrypt it.
+- **CBOR** is a compact binary format. “Deterministic CBOR” means that every
+  implementation turns the same value into exactly the same bytes.
 
 ### What qxp does not do
 
 qxp deliberately does not provide:
 
-- forward secrecy (pointless when message history lives on the devices
-  holding the key);
-- post-compromise security (a leaked key exposes all later messages until
-  the user abandons that identity and starts a new one);
+- forward secrecy (it would not help, because the message history is stored
+  on the same devices as the key);
+- post-compromise security (a stolen key exposes all later messages, until
+  the user stops using that identity and creates a new one);
 - deniability (signatures let any recipient prove to others who wrote an
   event, §7);
-- global ordering or exactly-once delivery;
-- gap detection (a packet that expires before a device reads it is lost
-  silently);
-- per-device identity or individual-device revocation.
+- a single message order for everyone, or a guarantee that each message
+  arrives exactly once;
+- detection of missing packets (a packet that is deleted before a device
+  reads it is lost without notice);
+- separate identities for each device, or a way to lock out a single device.
 
-When two devices change the same thing at nearly the same time, people may
-briefly see different orders or values; the next change settles it. qxp only
-guards against lasting loss or corruption.
+When two devices change the same thing at almost the same time, people may
+briefly see a different order or a different value. The next change makes
+them the same again. qxp only protects against loss or corruption that
+lasts.
 
-Relay loss may lose queued packets and makes the user unreachable by peers
-until they set up a new relay and re-invite them (§3.3). Losing every device
-and the recovery phrase (§1.1) loses the identity. Losing every device but
-keeping the phrase keeps the identity and mailbox but loses contacts (§1.2).
+If a relay is lost, packets waiting there may be lost too. Peers then cannot
+reach the user until the user sets up a new relay and invites them again
+(§3.3). Losing every device and the recovery phrase (§1.1) loses the
+identity. Losing every device but keeping the phrase keeps the identity and
+the mailbox, but loses the contacts (§1.2).
 
 ### Normal implementation order
 
-Implement profile creation and recovery first, then relay provisioning and
-delivery, then the peer handshake, then direct messages, then device sync.
-Groups and optional push build on those pieces. `ARCHITECTURE.md`
-(non-normative) describes how to put the shared protocol logic in a Rust core
-without putting platform code in it.
+Implement profile creation and recovery first. Then implement relay
+provisioning and delivery, then the peer handshake, then direct messages, and
+then device sync. Groups and optional push build on those parts.
+`ARCHITECTURE.md` (non-normative) describes how to put the shared protocol
+logic in a Rust core without putting platform code in it.
 
 ## 0. Conventions
 
@@ -682,7 +753,8 @@ Each record is a snapshot of one item:
 
 { "type": "invite", "invite": peer_invite, "consumed": bool }
 
-{ "type": "group", "left": bool,
+{ "type": "group", "status": "pending" | "joined" | "left",
+  "status_at": uint,
   "event": h'the owner's signed group-state event, as received' }
 ```
 
@@ -697,9 +769,8 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
 - `invite`, keyed by `secret`: the invitation never changes, and once
   `consumed` is true it stays true.
 - `group`: the device verifies the owner's original event and applies it
-  exactly as if it had arrived from the owner (§5.3). `left` (§5.3) replaces
-  the stored flag if the event is newer than the stored state; for the same
-  state, `true` wins.
+  exactly as if it had arrived from the owner (§5.3). `status` (§5.3) is
+  dated by `status_at`.
 
 Records of an unknown `type` are ignored. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.
@@ -743,9 +814,20 @@ if its `sender` is the profile named `owner`, every member key is valid
 Each state is a full snapshot. If two of the owner's devices publish at nearly
 the same time, the next state settles it. v0 has no owner transfer.
 
-A member that has not left the group and accepts a state listing it without
-the right `relay` and `send_token` registers its `group_token` and sends the
-owner `group-join` content in the group conversation, sent only to the owner:
+Nobody joins a group without agreeing. A member keeps a **status** for each
+group: `pending` (the user has not decided), `joined`, or `left`. A group
+learned from a first state starts as `pending` with date 0, and the client
+asks the user. While the status is `pending` or `left`, the member registers
+no `group_token`, sends no `group-join`, and discards the group's content, so
+the other members cannot reach it. Accepting sets `joined`, and the member
+joins as below. Declining or leaving sets `left`: the member revokes its
+`group_token` and sends the owner `group-join` with body `{}`, and the owner
+drops that member from its next state. The status is dated by when it was
+set (§5.2).
+
+A `joined` member that accepts a state listing it without the right `relay`
+and `send_token` registers its `group_token` and sends the owner `group-join`
+content in the group conversation, sent only to the owner:
 
 ```js
 { "relay": relay_destination, "send_token": h'32 bytes' }
@@ -755,13 +837,12 @@ The owner accepts `group-join` only from a member of its current state, and
 includes the values in its next state. A member also sends `group-join` after
 moving relays.
 
-To leave, a member marks the group **left**, revokes its `group_token`, and
-sends the owner `group-join` with body `{}`; the owner drops that member from
-its next state. A left member discards the group's content and does not join
-again. A member that accepts a state no longer listing it revokes its
-`group_token`, clears `left`, and keeps that state, so older states of the
-group are not accepted again. The owner cannot leave its own group; it can
-remove every other member.
+A member that accepts a state no longer listing it revokes its
+`group_token`, sets the status to `pending` dated by that state's
+`created_at`, and keeps that state, so older states of the group are not
+accepted again. If a later state lists the member again, the user is asked
+again; blocking the owner stops this. The owner's own group is `joined`. The
+owner cannot leave it, but can remove every other member.
 
 The owner sends a new state to the union of the members of its previous state
 and the new one, including itself. Ordinary group content is sent to every
