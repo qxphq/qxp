@@ -270,3 +270,59 @@ fn must_reject() {
         assert!(!hello.matches(&inv), "{}", p["reason"]);
     }
 }
+
+#[test]
+fn device_sync() {
+    let v = vectors();
+    let c = ctx(&v);
+    let d = &v["device_sync"];
+    let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
+
+    // Alice's signed group-state for the successor state.
+    let successor: GroupState = cbor::from_slice(&h(&v["group"]["successor_state"]), usize::MAX).unwrap();
+    let ev = Event::new(
+        c.alice.profile_key,
+        c.group_id,
+        std::array::from_fn(|i| 0xc0 + i as u8),
+        created_at,
+        kind::GROUP_STATE,
+        &successor,
+    );
+    let signed = event::sign(&c.alice, &ev).unwrap();
+    assert_eq!(hex(&signed), hex(&h(&d["group_state_signed_event"])));
+    assert_eq!(event::verify(&signed).unwrap().event.body_as::<GroupState>().unwrap(), successor);
+
+    let group = |status| GroupRecord { r#type: GroupRecord::TYPE.into(), event: signed.clone(), status, status_at: created_at };
+    let records = [
+        SyncRecord::Profile(SelfRecord {
+            bio: None,
+            name: Some("Alice".into()),
+            r#type: SelfRecord::TYPE.into(),
+            relay: Some(c.a_relay.destination()),
+            updated_at: created_at,
+        }),
+        SyncRecord::Peer(PeerRecord {
+            bio: None,
+            name: Some("Bob".into()),
+            r#type: PeerRecord::TYPE.into(),
+            relay: Some(c.b_relay.destination()),
+            blocked: false,
+            profile: c.bob.profile_key,
+            blocked_at: 0,
+            send_token: Some(c.b_relay.peer_token(&c.alice.profile_key)),
+            updated_at: created_at,
+        }),
+        SyncRecord::Invite(InviteRecord { r#type: InviteRecord::TYPE.into(), invite: invite(&c), consumed: true }),
+        SyncRecord::Group(group(GroupStatus::Joined)),
+    ];
+    let body = DeviceSync::new(&records);
+    let want = h(&d["device_sync_body"]);
+    assert_eq!(hex(&cbor::to_vec(&body)), hex(&want));
+    assert!(is_deterministic(&want));
+    let parsed: DeviceSync = cbor::from_slice(&want, usize::MAX).unwrap();
+    assert_eq!(parsed.records().unwrap(), records);
+
+    for (name, status) in [("pending", GroupStatus::Pending), ("joined", GroupStatus::Joined), ("left", GroupStatus::Left)] {
+        same(&group(status), &d["group_records"][name]);
+    }
+}

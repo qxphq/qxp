@@ -121,4 +121,3 @@ Push (§6), UniFFI bindings for Swift and Kotlin, WASM build.
 - When code exposes an ambiguity in the spec, fix `SPEC.md` first, then the
   code.
 - When a rule has no vector yet, add one to `scripts/gen-test-vectors.py`.
-  Missing today: device-sync records and group status.

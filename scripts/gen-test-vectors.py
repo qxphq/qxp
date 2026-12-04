@@ -507,6 +507,38 @@ def main():
         "peer_accept_body": hx(cbor(accept)),
     }
 
+    # Device sync (§5.2): Alice's records, including the group she owns.
+    state_event = cbor({
+        "message_id": bytes(range(0xC0, 0xE0)),
+        "conversation_id": group_id,
+        "sender": A,
+        "created_at": created_at,
+        "kind": "group-state",
+        "body": state1,
+    })
+    state_transcript = cbor(["qxp-event-v0", state_event])
+    state_sig = ed25519_sign(alice["sign_seed"], state_transcript)
+    assert ed25519_verify(A, state_sig, state_transcript)
+    signed_state = cbor({"v": 0, "event": state_event, "signature": state_sig})
+    records = [
+        {"type": "self", "relay": alice_dest, "name": "Alice", "updated_at": created_at},
+        {"type": "peer", "profile": B, "relay": bob_dest, "send_token": bob_to_alice_token,
+         "name": "Bob", "updated_at": created_at, "blocked": False, "blocked_at": 0},
+        {"type": "invite", "invite": invite, "consumed": True},
+        {"type": "group", "status": "joined", "status_at": created_at, "event": signed_state},
+    ]
+    v["device_sync"] = {
+        "note": "Alice's device-sync body with one record of each type; the group "
+                "record carries her signed group-state event for the successor state "
+                "(message_id c0c1..df, created_at as in direct_message).",
+        "group_state_signed_event": hx(signed_state),
+        "device_sync_body": hx(cbor({"records": records})),
+        "group_records": {
+            status: hx(cbor(dict(records[3], status=status)))
+            for status in ("pending", "joined", "left")
+        },
+    }
+
     # Profile update (§3.2) and self conversation (§5.2)
     v["profile_update"] = {
         "note": "Alice tells Bob her name.",
