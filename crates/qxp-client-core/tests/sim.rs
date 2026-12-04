@@ -1,0 +1,521 @@
+//! Gate for step 3: a deterministic simulator with several profiles and
+//! devices, in-memory relays served through the real HTTP router, and
+//! controlled clock and packet order.
+
+use axum::body::Body;
+use axum::http::Request as HttpReq;
+use http_body_util::BodyExt;
+use qxp_client_core::net::{HttpRequest, Outcome};
+use qxp_client_core::state::Peer;
+use qxp_client_core::{Core, Effect, Env, Message};
+use qxp_protocol::event::dm_conversation_id;
+use qxp_protocol::keys::ProfileKey;
+use qxp_protocol::types::{GroupStatus, ProvisioningRecord, TextBody};
+use qxp_protocol::{b64, cbor};
+use qxp_relay::{DEFAULT_LIMITS, Relay, router};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tower::ServiceExt;
+
+const T0: u64 = 1_800_000_000_000;
+const R1: &str = "https://relay.one";
+const R2: &str = "https://relay.two";
+
+struct SimRelay {
+    relay: Arc<Relay>,
+    /// Second connection to the same in-memory database, for faults.
+    admin: rusqlite::Connection,
+}
+
+struct Device {
+    core: Core,
+    online: bool,
+    messages: Vec<Message>,
+    effects: Vec<Effect>,
+}
+
+struct World {
+    now: Arc<AtomicU64>,
+    counter: u64,
+    relays: BTreeMap<String, SimRelay>,
+    devices: BTreeMap<&'static str, Device>,
+}
+
+impl World {
+    fn new() -> Self {
+        let mut w = World { now: Arc::new(AtomicU64::new(T0)), counter: 0, relays: BTreeMap::new(), devices: BTreeMap::new() };
+        w.add_relay(R1);
+        w.add_relay(R2);
+        w
+    }
+
+    fn add_relay(&mut self, origin: &str) {
+        static WORLDS: AtomicU64 = AtomicU64::new(0);
+        let n = WORLDS.fetch_add(1, Ordering::SeqCst);
+        let uri = format!("file:sim{n}?mode=memory&cache=shared");
+        let open = || rusqlite::Connection::open(&uri).unwrap();
+        let admin = open();
+        let now = self.now.clone();
+        let relay = Relay::open(open(), DEFAULT_LIMITS, Arc::new(move || now.load(Ordering::SeqCst))).unwrap();
+        self.relays.insert(origin.into(), SimRelay { relay: Arc::new(relay), admin });
+    }
+
+    fn advance(&self, ms: u64) {
+        self.now.fetch_add(ms, Ordering::SeqCst);
+    }
+
+    fn random(&mut self) -> [u8; 32] {
+        self.counter += 1;
+        let mut out = [0x5a; 32];
+        out[..8].copy_from_slice(&self.counter.to_be_bytes());
+        out
+    }
+
+    /// Runs `f` with an `Env` and keeps the device's state as it would be
+    /// after a save and reload.
+    fn with<T>(&mut self, dev: &'static str, f: impl FnOnce(&mut Core, &mut Env) -> T) -> T {
+        // Every call takes a millisecond, so dated values always move forward.
+        self.advance(1);
+        let now = self.now.load(Ordering::SeqCst);
+        let mut d = self.devices.remove(dev).unwrap();
+        let mut seeds: Vec<[u8; 32]> = (0..256).map(|_| self.random()).collect();
+        let mut random = move || seeds.pop().expect("enough randomness per call");
+        let mut env = Env { now, random: &mut random };
+        let out = f(&mut d.core, &mut env);
+        let effects = d.core.take_effects();
+        d.core = Core::load(&d.core.save()).unwrap();
+        for e in effects {
+            if let Effect::Message(m) = &e {
+                d.messages.push(m.clone());
+            }
+            d.effects.push(e);
+        }
+        self.devices.insert(dev, d);
+        out
+    }
+
+    fn add_device(&mut self, name: &'static str, core: Core) {
+        self.devices.insert(name, Device { core, online: true, messages: vec![], effects: vec![] });
+    }
+
+    fn provision_record(&self, origin: &str) -> Vec<u8> {
+        let cap = {
+            let mut c = [0u8; 32];
+            c[..8].copy_from_slice(&(self.counter + 1_000_000).to_be_bytes());
+            c[8] = origin.len() as u8;
+            c
+        };
+        self.relays[origin].relay.add_invite(&cap).unwrap();
+        cbor::to_vec(&ProvisioningRecord::new(origin.into(), cap))
+    }
+
+    /// A new profile on `dev`, provisioned at `origin`, named `name`.
+    async fn profile(&mut self, dev: &'static str, seed: u8, origin: &str, name: &str) {
+        self.add_device(dev, Core::create([seed; 16]));
+        let rec = self.provision_record(origin);
+        self.counter += 1;
+        self.with(dev, |c, env| c.provision(env, &rec)).unwrap();
+        self.settle().await;
+        let name = name.to_string();
+        self.with(dev, |c, env| c.set_profile(env, Some(name), None)).unwrap();
+        self.settle().await;
+    }
+
+    async fn recover(&mut self, dev: &'static str, seed: u8, origin: &str) {
+        self.add_device(dev, Core::recover([seed; 16], origin).unwrap());
+        self.settle().await;
+    }
+
+    async fn http(&self, req: &HttpRequest) -> (u16, Vec<u8>) {
+        let (origin, r) = self.relays.iter().find(|(o, _)| req.url.starts_with(o.as_str())).expect("known relay");
+        let mut b = HttpReq::builder()
+            .method(req.method)
+            .uri(&req.url[origin.len()..])
+            .header("authorization", &req.authorization);
+        if req.body.is_some() {
+            b = b.header("content-type", "application/cbor");
+        }
+        let resp = router(r.relay.clone()).oneshot(b.body(Body::from(req.body.clone().unwrap_or_default())).unwrap()).await.unwrap();
+        let status = resp.status().as_u16();
+        (status, resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+    }
+
+    /// One round for one device: send each lane's head, then read once.
+    async fn step(&mut self, dev: &'static str) -> bool {
+        if !self.devices[dev].online {
+            return false;
+        }
+        let before = self.devices[dev].core.save();
+        for (id, req) in self.devices[dev].core.pending() {
+            let (status, body) = self.http(&req).await;
+            self.with(dev, |c, env| c.on_response(env, id, Outcome::from_status(status, body)));
+        }
+        let read = self.devices[dev].core.read_request(0);
+        if let Some(req) = read {
+            let origin = self.devices[dev].core.state().relay.as_ref().unwrap().origin.clone();
+            let (status, body) = self.http(&req).await;
+            self.with(dev, |c, env| c.on_read(env, &origin, Outcome::from_status(status, body)));
+        }
+        // `seen` timestamps change on every read; compare what matters.
+        let after = self.devices[dev].core.save();
+        before != after
+    }
+
+    /// Runs every online device until nothing changes.
+    async fn settle(&mut self) {
+        for _ in 0..200 {
+            let mut progress = false;
+            let names: Vec<_> = self.devices.keys().copied().collect();
+            for d in names {
+                progress |= self.step(d).await;
+            }
+            if !progress {
+                return;
+            }
+        }
+        panic!("simulation did not settle");
+    }
+
+    fn key(&self, dev: &str) -> ProfileKey {
+        self.devices[dev].core.profile_key()
+    }
+
+    fn peer(&self, dev: &str, of: &str) -> Option<Peer> {
+        self.devices[dev].core.state().peers.get(&self.key(of)).cloned()
+    }
+
+    fn texts(&self, dev: &str) -> Vec<String> {
+        self.devices[dev].messages.iter().map(|m| m.text.text.clone()).collect()
+    }
+
+    fn send(&mut self, dev: &'static str, conv: [u8; 32], text: &str) {
+        let body = TextBody { text: text.into(), reply_to: None };
+        self.with(dev, |c, env| c.send_text(env, conv, body)).unwrap();
+    }
+
+    fn dm(&self, a: &str, b: &str) -> [u8; 32] {
+        dm_conversation_id(&self.key(a), &self.key(b))
+    }
+
+    /// `inviter` shows an invitation and `scanner` scans it.
+    async fn handshake(&mut self, inviter: &'static str, scanner: &'static str) {
+        self.with(inviter, |c, env| c.create_invite(env)).unwrap();
+        self.settle().await;
+        let invite = self.devices.get_mut(inviter).unwrap().effects.iter().rev().find_map(|e| match e {
+            Effect::InviteReady(b) => Some(b.clone()),
+            _ => None,
+        });
+        let invite = invite.unwrap_or_else(|| panic!("invite not ready: effects {:?} outbox {:?} relay {:?}", self.devices[inviter].effects.iter().map(|e| format!("{e:?}").chars().take(120).collect::<String>()).collect::<Vec<_>>(), self.devices[inviter].core.state().outbox.iter().map(|r| (&r.op, r.then.len())).map(|x| format!("{x:?}").chars().take(80).collect::<String>()).collect::<Vec<_>>(), self.devices[inviter].core.state().relay));
+        self.with(scanner, |c, env| c.accept_invite(env, &invite)).unwrap();
+        self.settle().await;
+    }
+
+    fn failed(&self, dev: &str) -> Vec<u16> {
+        self.devices[dev]
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::RequestFailed { status, .. } => Some(*status),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Alice (a1, a2) and Bob (b1, b2) on relay one, peers of each other.
+async fn alice_and_bob() -> World {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.recover("a2", 1, R1).await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.recover("b2", 2, R1).await;
+    w.handshake("a1", "b1").await;
+    w
+}
+
+#[tokio::test]
+async fn profile_recovery_handshake_and_direct_messages() {
+    let mut w = alice_and_bob().await;
+    // Recovered devices learn the profile from device sync.
+    assert_eq!(w.devices["a2"].core.state().me.name.as_deref(), Some("Alice"));
+    assert_eq!(w.devices["b2"].core.recovery_phrase(), w.devices["b1"].core.recovery_phrase());
+
+    // Every device of each profile ends with the same complete peer record.
+    for (d, other, name) in [("a1", "b1", "Bob"), ("a2", "b1", "Bob"), ("b1", "a1", "Alice"), ("b2", "a1", "Alice")] {
+        let p = w.peer(d, other).unwrap_or_else(|| panic!("{d} knows {other}"));
+        assert!(p.send_token.is_some() && p.relay.is_some(), "{d}: {p:?}");
+        assert_eq!(p.name.as_deref(), Some(name));
+    }
+    assert_eq!(w.peer("a1", "b1"), w.peer("a2", "b1"));
+    assert_eq!(w.peer("b1", "a1"), w.peer("b2", "a1"));
+
+    let conv = w.dm("a1", "b1");
+    w.send("a1", conv, "hi bob");
+    w.settle().await;
+    w.send("b2", conv, "hi alice");
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2"] {
+        assert_eq!(w.texts(d), ["hi bob", "hi alice"], "{d}");
+    }
+
+    // Profile update reaches the peer and the other device.
+    w.with("a2", |c, env| c.set_profile(env, Some("Alicia".into()), Some("hi".into()))).unwrap();
+    w.settle().await;
+    assert_eq!(w.devices["a1"].core.state().me.name.as_deref(), Some("Alicia"));
+    for d in ["b1", "b2"] {
+        let p = w.peer(d, "a1").unwrap();
+        assert_eq!((p.name.as_deref(), p.bio.as_deref()), (Some("Alicia"), Some("hi")));
+    }
+    assert!(w.failed("a1").is_empty() && w.failed("b1").is_empty());
+}
+
+#[tokio::test]
+async fn handshake_race_other_devices_keep_first_messages() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.recover("a2", 1, R1).await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.recover("b2", 2, R1).await;
+
+    // a2 and b2 stay offline through the whole handshake and first messages.
+    w.devices.get_mut("a2").unwrap().online = false;
+    w.devices.get_mut("b2").unwrap().online = false;
+    w.handshake("a1", "b1").await;
+    let conv = w.dm("a1", "b1");
+    w.send("a1", conv, "first from alice");
+    w.send("b1", conv, "first from bob");
+    w.settle().await;
+
+    w.devices.get_mut("a2").unwrap().online = true;
+    w.devices.get_mut("b2").unwrap().online = true;
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2"] {
+        let mut t = w.texts(d);
+        t.sort();
+        assert_eq!(t, ["first from alice", "first from bob"], "{d}");
+    }
+    assert_eq!(w.peer("b2", "a1"), w.peer("b1", "a1"));
+    assert_eq!(w.peer("a2", "b1"), w.peer("a1", "b1"));
+
+    // The invitation token was revoked after Bob's first ordinary event.
+    let inv = w.devices["a1"].core.state().invites.values().next().unwrap().clone();
+    assert!(inv.consumed && inv.retired);
+    let mb = w.devices["a1"].core.state().invites.values().next().unwrap().invite.relay.mailbox_id;
+    let r = &w.relays[R1].relay;
+    let res = r.submit(&mb, &inv.invite.send_token, &qxp_protocol::types::SubmitPacket { ttl: 1, packet: vec![1] });
+    assert!(res.is_err(), "invitation token still active");
+}
+
+#[tokio::test]
+async fn simultaneous_mutual_scan() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.with("a1", |c, env| c.create_invite(env)).unwrap();
+    w.with("b1", |c, env| c.create_invite(env)).unwrap();
+    w.settle().await;
+    let inv = |w: &World, d: &str| {
+        w.devices[d].effects.iter().find_map(|e| if let Effect::InviteReady(b) = e { Some(b.clone()) } else { None }).unwrap()
+    };
+    let (ia, ib) = (inv(&w, "a1"), inv(&w, "b1"));
+    w.with("a1", |c, env| c.accept_invite(env, &ib)).unwrap();
+    w.with("b1", |c, env| c.accept_invite(env, &ia)).unwrap();
+    w.settle().await;
+    assert!(w.peer("a1", "b1").unwrap().send_token.is_some());
+    assert!(w.peer("b1", "a1").unwrap().send_token.is_some());
+    let conv = w.dm("a1", "b1");
+    w.send("a1", conv, "x");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["x"]);
+}
+
+#[tokio::test]
+async fn blocking() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    let alice = w.key("a1");
+    w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
+    w.settle().await;
+    assert!(w.peer("b2", "a1").unwrap().blocked);
+    w.send("a1", conv, "blocked?");
+    w.settle().await;
+    assert_eq!(w.failed("a1"), [401]);
+    assert!(w.texts("b1").is_empty() && w.texts("b2").is_empty());
+
+    w.with("b2", |c, env| c.set_blocked(env, &alice, false)).unwrap();
+    w.settle().await;
+    assert!(!w.peer("b1", "a1").unwrap().blocked);
+    w.send("a1", conv, "back");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["back"]);
+}
+
+#[tokio::test]
+async fn stale_device_sync_reply_does_not_overwrite_newer_data() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    // a2 goes offline. a1 blocks Bob and Bob renames himself; a2 misses both
+    // because the packets expire before it reads again.
+    w.devices.get_mut("a2").unwrap().online = false;
+    w.with("b1", |c, env| c.set_profile(env, Some("Robert".into()), None)).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.settle().await;
+    let newest = w.peer("a1", "b1").unwrap();
+    assert!(newest.blocked && newest.name.as_deref() == Some("Robert"));
+    w.advance(8 * 86_400_000);
+
+    // a3 recovers and asks for sync. a1 answers first; then the stale a2
+    // comes back, sees the request, and answers with its old records.
+    w.recover("a3", 1, R1).await;
+    assert_eq!(w.peer("a3", "b1"), Some(newest.clone()));
+    let stale = w.peer("a2", "b1").unwrap();
+    assert!(!stale.blocked && stale.name.as_deref() == Some("Bob"), "a2 is stale");
+    w.devices.get_mut("a2").unwrap().online = true;
+    w.settle().await;
+    let stale_name = w.devices["a3"].core.state().peers[&bob].name.clone();
+    assert_eq!(stale_name.as_deref(), Some("Robert"));
+    for d in ["a1", "a2", "a3"] {
+        assert_eq!(w.peer(d, "b1").unwrap(), newest, "{d}");
+    }
+}
+
+#[tokio::test]
+async fn groups_join_leave_and_readd() {
+    let mut w = alice_and_bob().await;
+    w.profile("c1", 3, R2, "Carol").await;
+    w.handshake("a1", "c1").await;
+    let (bob, carol) = (w.key("b1"), w.key("c1"));
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("trio".into()), &[bob, carol])).unwrap();
+    w.settle().await;
+
+    // Nobody joins without agreeing.
+    for d in ["b1", "b2", "c1"] {
+        assert_eq!(w.devices[d].core.state().groups[&gid].status, GroupStatus::Pending, "{d}");
+        assert!(w.devices[d].effects.contains(&Effect::GroupInvite(gid)));
+    }
+    assert_eq!(w.devices["a2"].core.state().groups[&gid].status, GroupStatus::Joined);
+    w.send("a1", gid, "before joining");
+    w.settle().await;
+    assert!(w.texts("b1").is_empty());
+
+    w.with("b2", |c, env| c.join_group(env, &gid)).unwrap();
+    w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    assert_eq!(w.devices["b1"].core.state().groups[&gid].status, GroupStatus::Joined);
+    let st = &w.devices["a2"].core.state().groups[&gid].state;
+    assert!(st.members.iter().all(|m| m.send_token.is_some()), "{st:?}");
+    assert_eq!(w.devices["a1"].core.state().groups[&gid].state, *st);
+
+    // Carol and Bob are not peers, but the group lets them talk.
+    w.send("c1", gid, "hi all");
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2", "c1"] {
+        assert!(w.texts(d).contains(&"hi all".to_string()), "{d}");
+    }
+
+    // Bob leaves; the owner drops him and he stops receiving.
+    w.with("b1", |c, env| c.leave_group(env, &gid)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().groups[&gid].state.member(&bob).is_none());
+    for d in ["b1", "b2"] {
+        assert_eq!(w.devices[d].core.state().groups[&gid].status, GroupStatus::Pending, "{d}");
+    }
+    w.send("c1", gid, "bob gone");
+    w.settle().await;
+    assert!(!w.texts("b1").contains(&"bob gone".to_string()));
+    assert!(w.texts("a2").contains(&"bob gone".to_string()));
+
+    // Added again: asked again, then back in.
+    let n = w.devices["b1"].effects.iter().filter(|e| **e == Effect::GroupInvite(gid)).count();
+    w.with("a2", |c, env| c.set_group_members(env, &gid, &[bob, carol])).unwrap();
+    w.settle().await;
+    let m = w.devices["b1"].effects.iter().filter(|e| **e == Effect::GroupInvite(gid)).count();
+    assert!(m > n);
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    w.send("c1", gid, "welcome back");
+    w.settle().await;
+    for d in ["b1", "b2"] {
+        assert!(w.texts(d).contains(&"welcome back".to_string()), "{d}");
+    }
+}
+
+#[tokio::test]
+async fn relay_loses_its_log() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    for i in 0..3 {
+        w.send("a1", conv, &format!("m{i}"));
+    }
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["m0", "m1", "m2"]);
+
+    // Bob's mailbox loses its log except one old packet, which comes back
+    // at position 1; the position counter restarts.
+    let mb = qxp_protocol::relay::RelayCredentials::derive(&[2; 16], R1).unwrap().mailbox_id;
+    let db = &w.relays[R1].admin;
+    let mut q = db.prepare("SELECT MAX(position) FROM packets WHERE mailbox = ?1 AND packet IN (SELECT packet FROM packets WHERE mailbox = ?1)").unwrap();
+    let keep: i64 = q.query_row([&mb], |r| r.get(0)).unwrap();
+    drop(q);
+    db.execute("DELETE FROM packets WHERE mailbox = ?1 AND position <> ?2", rusqlite::params![mb, keep]).unwrap();
+    db.execute("UPDATE packets SET position = 1 WHERE mailbox = ?1", [&mb]).unwrap();
+    db.execute("UPDATE mailboxes SET last = 1 WHERE id = ?1", [&mb]).unwrap();
+    assert!(w.devices["b1"].core.state().relay.as_ref().unwrap().cursor > 2);
+    w.send("a1", conv, "after loss");
+    w.settle().await;
+    for d in ["b1", "b2"] {
+        assert_eq!(w.texts(d), ["m0", "m1", "m2", "after loss"], "{d}");
+    }
+}
+
+#[tokio::test]
+async fn relay_move() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let gid = w.with("b1", |c, env| c.create_group(env, Some("pair".into()), &[w_key_dummy()])).err();
+    assert!(gid.is_some(), "unknown members are rejected");
+    let gid = w.with("b1", |c, env| c.create_group(env, Some("pair".into()), &[])).unwrap();
+    let alice = w.key("a1");
+    w.with("b1", |c, env| c.set_group_members(env, &gid, &[alice])).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+    for d in ["a1", "a2"] {
+        assert_eq!(w.devices[d].core.state().relay.as_ref().unwrap().origin, R2, "{d}");
+    }
+    for d in ["b1", "b2"] {
+        assert_eq!(w.peer(d, "a1").unwrap().relay.unwrap().url, R2, "{d}");
+    }
+    let member = w.devices["b1"].core.state().groups[&gid].state.member(&alice).unwrap().clone();
+    assert_eq!(member.relay.unwrap().url, R2);
+
+    let conv = w.dm("a1", "b1");
+    w.send("b1", conv, "to new relay");
+    w.send("b2", gid, "group to new relay");
+    w.settle().await;
+    for d in ["a1", "a2"] {
+        assert!(w.texts(d).contains(&"to new relay".to_string()), "{d}");
+        assert!(w.texts(d).contains(&"group to new relay".to_string()), "{d}");
+    }
+    let _ = bob;
+}
+
+fn w_key_dummy() -> ProfileKey {
+    qxp_protocol::keys::ProfileKeys::from_seed([99; 16]).profile_key
+}
+
+#[test]
+fn state_round_trip_keeps_mailbox_ids_b64() {
+    // The HTTP form names mailboxes in unpadded base64url.
+    let c = Core::recover([1; 16], R1).unwrap();
+    let (_, req) = &c.pending()[0];
+    let mb = qxp_protocol::relay::RelayCredentials::derive(&[1; 16], R1).unwrap().mailbox_id;
+    assert_eq!(req.url, format!("{R1}/v0/mailboxes/{}/send-tokens", b64::encode(&mb)));
+}

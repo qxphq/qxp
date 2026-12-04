@@ -30,11 +30,16 @@ core must not directly call platform services.
 
 ## Client-core boundary
 
-`qxp-client-core` should be an event/effect state machine. Given a user action
-or received bytes, it returns explicit effects such as `PersistEvent`,
-`SendPacket`, and `AdvanceCursor`. Platform code executes those effects and
-supplies later inputs. This keeps protocol decisions deterministic and makes
-the durable-store-before-cursor-advance invariant testable.
+`qxp-client-core` is an event/effect state machine. Every call takes the
+time and fresh random bytes from the adapter. A user action, a relay response,
+or a read result changes the core's state, may queue relay requests in its
+outbox, and may emit effects such as a message to store or an invitation to
+show. After each call the adapter saves the core state and the drained effects
+in one transaction. The cursor and the outbox are part of that state, so
+"durably record, then advance the cursor" and "never lose a queued send" hold
+by construction. The adapter sends the head request of each outbox lane (one
+lane per mailbox) and reports the HTTP status back. This keeps protocol
+decisions deterministic and testable with a simulator.
 
 ## Interoperability and bindings
 

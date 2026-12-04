@@ -1,0 +1,692 @@
+//! qxp client state machine (`ARCHITECTURE.md`). No I/O: the adapter passes
+//! in time, randomness, and relay responses, sends the `HttpRequest`s the core
+//! queues, and persists `save()` together with the drained effects, in one
+//! transaction, after every call.
+
+pub mod net;
+mod recv;
+pub mod state;
+
+use net::{Followup, HttpRequest, Op, Outcome, Request};
+use qxp_protocol::event::{self, Event, kind};
+use qxp_protocol::keys::{ProfileKey, ProfileKeys};
+use qxp_protocol::relay::RelayCredentials;
+use qxp_protocol::types::*;
+use qxp_protocol::{bounds, cbor, packet};
+use serde::Serialize;
+use state::*;
+
+/// Inputs every call needs.
+pub struct Env<'a> {
+    /// Unix milliseconds.
+    pub now: u64,
+    /// 32 fresh random bytes per call.
+    pub random: &'a mut dyn FnMut() -> [u8; 32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub conversation: Id,
+    pub sender: ProfileKey,
+    pub message_id: Id,
+    pub created_at: u64,
+    pub text: TextBody,
+}
+
+/// Things the adapter must persist or show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// A text message, received or sent, to store.
+    Message(Message),
+    /// The invitation (encoded `peer-invite`) is ready to show.
+    InviteReady(Vec<u8>),
+    /// The user is asked to join this group (§5.3).
+    GroupInvite(Id),
+    /// A request the relay refused; it and its follow-ups were dropped.
+    RequestFailed { request: Request, status: u16 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActionError {
+    NoRelay,
+    AlreadyProvisioned,
+    UnknownPeer,
+    AlreadyPeer,
+    /// The peer has no relay or token yet, or is blocked.
+    Unreachable,
+    UnknownGroup,
+    NotOwner,
+    IsOwner,
+    Invalid(&'static str),
+    Protocol(qxp_protocol::Error),
+}
+
+impl From<qxp_protocol::Error> for ActionError {
+    fn from(e: qxp_protocol::Error) -> Self {
+        ActionError::Protocol(e)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, ActionError>;
+
+/// One packet destination: recipient profile, mailbox, and token.
+pub(crate) type Recipient = (ProfileKey, Destination, [u8; 32]);
+
+/// Device-sync event bodies stay below this many bytes of records.
+const SYNC_CHUNK: usize = 60_000;
+/// Seen-event entries outlive the longest relay retention by this much.
+const SEEN_MARGIN: u64 = 86_400_000;
+
+pub struct Core {
+    keys: ProfileKeys,
+    state: State,
+    effects: Vec<Effect>,
+}
+
+impl Core {
+    // --- lifecycle (§1) ------------------------------------------------------
+
+    /// A new profile. The seed is 16 random bytes from the adapter.
+    pub fn create(seed: [u8; 16]) -> Self {
+        Core { keys: ProfileKeys::from_seed(seed), state: State { seed, ..State::default() }, effects: vec![] }
+    }
+
+    /// Restores a profile on a new device from its seed and relay origin (§1.2).
+    pub fn recover(seed: [u8; 16], origin: &str) -> Result<Self> {
+        let mut core = Core::create(seed);
+        RelayCredentials::derive(&seed, origin)?;
+        core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: true });
+        core.state.needs_sync_request = true;
+        let creds = core.creds()?;
+        core.enqueue(Request::new(creds.destination(), Op::Register { token: creds.self_token() }));
+        Ok(core)
+    }
+
+    pub fn load(bytes: &[u8]) -> Result<Self> {
+        let state: State = ciborium::from_reader(bytes).map_err(|_| ActionError::Invalid("state"))?;
+        Ok(Core { keys: ProfileKeys::from_seed(state.seed), state, effects: vec![] })
+    }
+
+    pub fn save(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        ciborium::into_writer(&self.state, &mut out).expect("state encodes");
+        out
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    pub fn profile_key(&self) -> ProfileKey {
+        self.keys.profile_key
+    }
+
+    pub fn recovery_phrase(&self) -> String {
+        self.keys.recovery_phrase()
+    }
+
+    pub fn take_effects(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.effects)
+    }
+
+    // --- network -------------------------------------------------------------
+
+    /// The head request of each lane, ready to send.
+    pub fn pending(&self) -> Vec<(u64, HttpRequest)> {
+        let mut lanes = std::collections::BTreeSet::new();
+        self.state
+            .outbox
+            .iter()
+            .filter(|r| lanes.insert((r.dest.url.clone(), r.dest.mailbox_id)))
+            .map(|r| (r.id, net::http(&self.state.seed, r)))
+            .collect()
+    }
+
+    pub fn on_response(&mut self, env: &mut Env, id: u64, outcome: Outcome) {
+        let Some(i) = self.state.outbox.iter().position(|r| r.id == id) else { return };
+        let body = match outcome {
+            Outcome::Retry => return,
+            Outcome::Rejected(status) => {
+                let request = self.state.outbox.remove(i);
+                self.effects.push(Effect::RequestFailed { request, status });
+                return;
+            }
+            Outcome::Ok(body) => body,
+        };
+        let req = self.state.outbox.remove(i);
+        if let Op::CreateMailbox { .. } = req.op {
+            if let Ok(r) = cbor::from_slice::<CreateMailboxResponse>(&body, bounds::OBJECT) {
+                self.state.limits.insert(req.dest.url.clone(), r.limits);
+            }
+            if let Some(relay) = self.state.relay.as_mut().filter(|r| r.origin == req.dest.url) {
+                relay.ready = true;
+            }
+        }
+        for f in req.then {
+            match f {
+                Followup::Enqueue(reqs) => reqs.into_iter().for_each(|r| self.enqueue(r)),
+                Followup::InviteReady(secret) => {
+                    if let Some(inv) = self.state.invites.get(&secret) {
+                        self.effects.push(Effect::InviteReady(cbor::to_vec(&inv.invite)));
+                    }
+                }
+                Followup::SwitchRelay(origin) => self.switch_relay(env, origin),
+            }
+        }
+    }
+
+    /// The long-poll read of the current mailbox, once it exists.
+    pub fn read_request(&self, wait: u64) -> Option<HttpRequest> {
+        let relay = self.state.relay.as_ref().filter(|r| r.ready)?;
+        Some(net::read(&self.state.seed, &self.creds().ok()?.destination(), relay.cursor, wait))
+    }
+
+    /// The response to `read_request`. `origin` names the relay it went to,
+    /// so a response that crosses a relay switch is ignored.
+    pub fn on_read(&mut self, env: &mut Env, origin: &str, outcome: Outcome) {
+        let Outcome::Ok(body) = outcome else { return };
+        if self.state.relay.as_ref().is_none_or(|r| r.origin != origin) {
+            return;
+        }
+        let Ok(resp) = cbor::from_slice::<ReadResponse>(&body, bounds::READ_BODY) else { return };
+        let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
+        if resp.last < cursor {
+            // The relay lost part of its log (§2.3); repeats are ignored.
+            self.set_cursor(origin, 0);
+            return;
+        }
+        for item in resp.items.iter().filter(|i| i.position > cursor) {
+            self.receive(env, &item.packet);
+            // A packet may have switched the relay.
+            self.set_cursor(origin, item.position);
+        }
+        self.prune_seen(env.now);
+        if resp.items.is_empty() && self.state.needs_sync_request {
+            self.state.needs_sync_request = false;
+            if let Ok(reqs) = self.self_event(env, kind::DEVICE_SYNC_REQUEST, &Empty {}) {
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            }
+        }
+    }
+
+    fn set_cursor(&mut self, origin: &str, cursor: u64) {
+        if let Some(r) = self.state.relay.as_mut().filter(|r| r.origin == origin) {
+            r.cursor = cursor;
+        }
+    }
+
+    fn prune_seen(&mut self, now: u64) {
+        let keep = self.state.limits.values().map(|l| l.max_ttl).max().unwrap_or(net::PACKET_TTL).max(net::PACKET_TTL);
+        let cutoff = now.saturating_sub(keep + SEEN_MARGIN);
+        self.state.seen.retain(|_, at| *at >= cutoff);
+    }
+
+    // --- helpers -------------------------------------------------------------
+
+    fn enqueue(&mut self, mut req: Request) {
+        self.state.next_request += 1;
+        req.id = self.state.next_request;
+        self.state.outbox.push(req);
+    }
+
+    fn creds(&self) -> Result<RelayCredentials> {
+        let relay = self.state.relay.as_ref().ok_or(ActionError::NoRelay)?;
+        Ok(RelayCredentials::derive(&self.state.seed, &relay.origin)?)
+    }
+
+    fn ready_creds(&self) -> Result<RelayCredentials> {
+        match &self.state.relay {
+            Some(r) if r.ready => self.creds(),
+            _ => Err(ActionError::NoRelay),
+        }
+    }
+
+    fn me(&self) -> ProfileKey {
+        self.keys.profile_key
+    }
+
+    fn self_recipient(&self) -> Result<Recipient> {
+        let c = self.creds()?;
+        Ok((self.me(), c.destination(), c.self_token()))
+    }
+
+    /// A peer we may send to: known, not blocked, with relay and token.
+    fn peer_recipient(&self, key: &ProfileKey) -> Option<Recipient> {
+        let p = self.state.peers.get(key).filter(|p| !p.blocked)?;
+        Some((*key, p.relay.clone()?, p.send_token?))
+    }
+
+    /// Signs a new event; it counts as seen so its self-copy is skipped.
+    fn sign(&mut self, env: &mut Env, conv: Id, kind: &str, body: &impl Serialize) -> Result<(Event, Vec<u8>)> {
+        let ev = Event::new(self.me(), conv, (env.random)(), env.now, kind, body);
+        let signed = event::sign(&self.keys, &ev)?;
+        self.state.seen.insert((ev.sender, ev.message_id), env.now);
+        Ok((ev, signed))
+    }
+
+    fn submits(&self, env: &mut Env, signed: &[u8], to: &[Recipient]) -> Result<Vec<Request>> {
+        to.iter()
+            .map(|(key, dest, token)| {
+                let packet = packet::seal(signed, key, (env.random)())?;
+                Ok(Request::new(dest.clone(), Op::Submit { token: *token, packet }))
+            })
+            .collect()
+    }
+
+    fn event_to(&mut self, env: &mut Env, conv: Id, kind: &str, body: &impl Serialize, to: &[Recipient]) -> Result<(Event, Vec<Request>)> {
+        let (ev, signed) = self.sign(env, conv, kind, body)?;
+        Ok((ev, self.submits(env, &signed, to)?))
+    }
+
+    fn self_event(&mut self, env: &mut Env, kind: &str, body: &impl Serialize) -> Result<Vec<Request>> {
+        let to = [self.self_recipient()?];
+        Ok(self.event_to(env, event::self_conversation_id(&self.me()), kind, body, &to)?.1)
+    }
+
+    // --- device sync (§5.2) --------------------------------------------------
+
+    fn self_record(&self) -> SyncRecord {
+        SyncRecord::Profile(SelfRecord {
+            bio: self.state.me.bio.clone(),
+            name: self.state.me.name.clone(),
+            r#type: SelfRecord::TYPE.into(),
+            relay: self.creds().ok().map(|c| c.destination()),
+            updated_at: self.state.me.updated_at,
+        })
+    }
+
+    fn peer_record(&self, key: &ProfileKey) -> Option<SyncRecord> {
+        let p = self.state.peers.get(key)?;
+        Some(SyncRecord::Peer(PeerRecord {
+            bio: p.bio.clone(),
+            name: p.name.clone(),
+            r#type: PeerRecord::TYPE.into(),
+            relay: p.relay.clone(),
+            blocked: p.blocked,
+            profile: *key,
+            blocked_at: p.blocked_at,
+            send_token: p.send_token,
+            updated_at: p.updated_at,
+        }))
+    }
+
+    fn invite_record(inv: &Invite) -> SyncRecord {
+        SyncRecord::Invite(InviteRecord { r#type: InviteRecord::TYPE.into(), invite: inv.invite.clone(), consumed: inv.consumed })
+    }
+
+    fn group_record(g: &Group) -> SyncRecord {
+        SyncRecord::Group(GroupRecord {
+            r#type: GroupRecord::TYPE.into(),
+            event: g.signed.clone(),
+            status: g.status,
+            status_at: g.status_at,
+        })
+    }
+
+    /// Every record, peers before groups so group owners are known first.
+    fn all_records(&self) -> Vec<SyncRecord> {
+        let mut out = vec![self.self_record()];
+        out.extend(self.state.peers.keys().filter_map(|k| self.peer_record(k)));
+        out.extend(self.state.invites.values().map(Self::invite_record));
+        out.extend(self.state.groups.values().map(Self::group_record));
+        out
+    }
+
+    /// `device-sync` events for `records`, split to stay within §0.2.
+    fn sync(&mut self, env: &mut Env, records: Vec<SyncRecord>) -> Result<Vec<Request>> {
+        let mut out = vec![];
+        let mut chunk: Vec<SyncRecord> = vec![];
+        let mut size = 0;
+        for r in records {
+            let n = cbor::to_vec(&DeviceSync::new(std::slice::from_ref(&r))).len();
+            if !chunk.is_empty() && (size + n > SYNC_CHUNK || chunk.len() == bounds::SYNC_RECORDS) {
+                out.extend(self.self_event(env, kind::DEVICE_SYNC, &DeviceSync::new(&chunk))?);
+                chunk.clear();
+                size = 0;
+            }
+            size += n;
+            chunk.push(r);
+        }
+        if !chunk.is_empty() {
+            out.extend(self.self_event(env, kind::DEVICE_SYNC, &DeviceSync::new(&chunk))?);
+        }
+        Ok(out)
+    }
+
+    fn sync_now(&mut self, env: &mut Env, records: Vec<SyncRecord>) -> Result<()> {
+        for r in self.sync(env, records)? {
+            self.enqueue(r);
+        }
+        Ok(())
+    }
+
+    // --- relay (§2) ----------------------------------------------------------
+
+    /// Creates the mailbox from a provisioning record and registers
+    /// `self_token`. A profile that already has a relay moves instead.
+    pub fn provision(&mut self, env: &mut Env, record: &[u8]) -> Result<()> {
+        if self.state.relay.is_some() {
+            return self.move_relay(env, record);
+        }
+        let rec = ProvisioningRecord::decode(record)?;
+        let creds = RelayCredentials::derive(&self.state.seed, &rec.origin)?;
+        self.state.relay = Some(RelayState { origin: rec.origin.clone(), cursor: 0, ready: false });
+        self.state.me.updated_at = env.now;
+        self.enqueue(Request::new(creds.destination(), Op::CreateMailbox { invite_cap: rec.invite_cap }));
+        self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.self_token() }));
+        let rec = self.self_record();
+        self.sync_now(env, vec![rec])
+    }
+
+    /// §3.2: create the new mailbox, register every token in use there, then
+    /// switch and tell the other devices, peers, and group owners.
+    pub fn move_relay(&mut self, _env: &mut Env, record: &[u8]) -> Result<()> {
+        self.ready_creds()?;
+        let rec = ProvisioningRecord::decode(record)?;
+        if self.state.relay.as_ref().is_some_and(|r| r.origin == rec.origin) {
+            return Err(ActionError::AlreadyProvisioned);
+        }
+        let new = RelayCredentials::derive(&self.state.seed, &rec.origin)?;
+        let dest = new.destination();
+        let mut tokens = vec![new.self_token()];
+        tokens.extend(self.state.peers.iter().filter(|(_, p)| !p.blocked).map(|(k, _)| new.peer_token(k)));
+        tokens.extend(
+            self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| new.group_token(id)),
+        );
+        let mut regs: Vec<Request> = tokens.into_iter().map(|t| Request::new(dest.clone(), Op::Register { token: t })).collect();
+        let last = regs.pop().expect("self_token").then(Followup::SwitchRelay(rec.origin.clone()));
+        regs.push(last);
+        self.enqueue(Request::new(dest, Op::CreateMailbox { invite_cap: rec.invite_cap }).then_enqueue(regs));
+        Ok(())
+    }
+
+    fn switch_relay(&mut self, env: &mut Env, origin: String) {
+        let Ok(old) = self.self_recipient() else { return };
+        self.state.relay = Some(RelayState { origin, cursor: 0, ready: true });
+        self.state.me.updated_at = env.now;
+        let _ = self.announce(env, Some(old), true);
+    }
+
+    /// Sends the self record (also to `old_self`, the mailbox the other devices
+    /// still read) and a profile-update to every peer; after a relay move also
+    /// the new group entries.
+    fn announce(&mut self, env: &mut Env, old_self: Option<Recipient>, moved: bool) -> Result<()> {
+        let mut to = vec![self.self_recipient()?];
+        to.extend(old_self);
+        let body = DeviceSync::new(&[self.self_record()]);
+        let (_, reqs) = self.event_to(env, event::self_conversation_id(&self.me()), kind::DEVICE_SYNC, &body, &to)?;
+        reqs.into_iter().for_each(|r| self.enqueue(r));
+
+        let peers: Vec<ProfileKey> = self.state.peers.keys().copied().collect();
+        for k in peers {
+            if let Some(to) = self.peer_recipient(&k) {
+                let body = self.profile_update_for(&k)?;
+                let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PROFILE_UPDATE, &body, &[to])?;
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            }
+        }
+        if !moved {
+            return Ok(());
+        }
+        let joined: Vec<Id> =
+            self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| *id).collect();
+        for gid in joined {
+            if self.state.groups[&gid].state.owner == self.me() {
+                let mut st = self.state.groups[&gid].state.clone();
+                let me = self.my_member(&gid)?;
+                if let Ok(i) = st.members.binary_search_by(|m| m.profile.cmp(&me.profile)) {
+                    st.members[i] = me;
+                }
+                let reqs = self.publish(env, st)?;
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            } else {
+                let reqs = self.join_requests(env, &gid)?;
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            }
+        }
+        Ok(())
+    }
+
+    // --- profile (§3.2) ------------------------------------------------------
+
+    fn profile_update_for(&self, peer: &ProfileKey) -> Result<ProfileUpdate> {
+        let c = self.creds()?;
+        Ok(ProfileUpdate {
+            bio: self.state.me.bio.clone(),
+            name: self.state.me.name.clone(),
+            relay: Some(c.destination()),
+            send_token: Some(c.peer_token(peer)),
+        })
+    }
+
+    pub fn set_profile(&mut self, env: &mut Env, name: Option<String>, bio: Option<String>) -> Result<()> {
+        ProfileUpdate { bio: bio.clone(), name: name.clone(), relay: None, send_token: None }.validate()?;
+        self.ready_creds()?;
+        self.state.me = SelfProfile { name, bio, updated_at: env.now };
+        self.announce(env, None, false)
+    }
+
+    // --- peers (§3.1) --------------------------------------------------------
+
+    /// Creates an invitation. `Effect::InviteReady` carries it once it is
+    /// registered and synced. Returns its secret.
+    pub fn create_invite(&mut self, env: &mut Env) -> Result<Id> {
+        let creds = self.ready_creds()?;
+        let invite = PeerInvite {
+            v: 0,
+            bio: self.state.me.bio.clone(),
+            name: self.state.me.name.clone(),
+            r#type: PeerInvite::TYPE.into(),
+            relay: creds.destination(),
+            secret: (env.random)(),
+            profile: self.me(),
+            send_token: (env.random)(),
+        };
+        let secret = invite.secret;
+        let inv = Invite { invite, consumed: false, consumed_by: None, retired: false };
+        let record = Self::invite_record(&inv);
+        let token = inv.invite.send_token;
+        self.state.invites.insert(secret, inv);
+        let mut sync = self.sync(env, vec![record])?;
+        let last = sync.pop().expect("one record").then(Followup::InviteReady(secret));
+        sync.push(last);
+        self.enqueue(Request::new(creds.destination(), Op::Register { token }).then_enqueue(sync));
+        Ok(secret)
+    }
+
+    /// Scans an invitation (§3.1 Hello). Returns the inviter's key.
+    pub fn accept_invite(&mut self, env: &mut Env, invite: &[u8]) -> Result<ProfileKey> {
+        let creds = self.ready_creds()?;
+        let inv = PeerInvite::decode(invite)?;
+        let k = inv.profile;
+        if k == self.me() {
+            return Err(ActionError::Invalid("own invitation"));
+        }
+        match self.state.peers.get(&k) {
+            Some(p) if p.blocked => return Err(ActionError::Unreachable),
+            Some(p) if p.send_token.is_some() => return Err(ActionError::AlreadyPeer),
+            Some(_) => {}
+            None => {
+                let p = Peer { relay: Some(inv.relay.clone()), name: inv.name.clone(), bio: inv.bio.clone(), ..Peer::default() };
+                self.state.peers.insert(k, p);
+            }
+        }
+        let record = self.peer_record(&k).expect("just stored");
+        let sync = self.sync(env, vec![record])?;
+        sync.into_iter().for_each(|r| self.enqueue(r));
+        let hello = PeerHello {
+            bio: self.state.me.bio.clone(),
+            name: self.state.me.name.clone(),
+            relay: creds.destination(),
+            secret: inv.secret,
+            send_token: creds.peer_token(&k),
+        };
+        let to = [(k, inv.relay, inv.send_token)];
+        let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello, &to)?;
+        self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.peer_token(&k) }).then_enqueue(reqs));
+        Ok(k)
+    }
+
+    pub fn set_blocked(&mut self, env: &mut Env, peer: &ProfileKey, blocked: bool) -> Result<()> {
+        let creds = self.ready_creds()?;
+        let p = self.state.peers.get_mut(peer).ok_or(ActionError::UnknownPeer)?;
+        p.blocked = blocked;
+        p.blocked_at = env.now;
+        let token = creds.peer_token(peer);
+        let op = if blocked { Op::Revoke { token } } else { Op::Register { token } };
+        self.enqueue(Request::new(creds.destination(), op));
+        let record = self.peer_record(peer).expect("known");
+        self.sync_now(env, vec![record])
+    }
+
+    // --- messages (§5.4) -----------------------------------------------------
+
+    /// Sends text in a direct conversation (`dm_conversation_id`) or a joined
+    /// group (its ID).
+    pub fn send_text(&mut self, env: &mut Env, conversation: Id, text: TextBody) -> Result<Id> {
+        text.validate()?;
+        let mut to = vec![self.self_recipient()?];
+        if let Some(g) = self.state.groups.get(&conversation) {
+            if g.status != GroupStatus::Joined {
+                return Err(ActionError::Unreachable);
+            }
+            to.extend(g.state.members.iter().filter(|m| m.profile != self.me()).filter_map(|m| {
+                Some((m.profile, m.relay.clone()?, m.send_token?))
+            }));
+        } else {
+            let peer = self.dm_peer(&conversation).ok_or(ActionError::UnknownPeer)?;
+            to.push(self.peer_recipient(&peer).ok_or(ActionError::Unreachable)?);
+        }
+        let (ev, reqs) = self.event_to(env, conversation, kind::TEXT, &text, &to)?;
+        reqs.into_iter().for_each(|r| self.enqueue(r));
+        self.effects.push(Effect::Message(Message {
+            conversation,
+            sender: ev.sender,
+            message_id: ev.message_id,
+            created_at: ev.created_at,
+            text,
+        }));
+        Ok(ev.message_id)
+    }
+
+    /// The peer whose direct conversation this is.
+    fn dm_peer(&self, conv: &Id) -> Option<ProfileKey> {
+        self.state.peers.keys().find(|k| event::dm_conversation_id(&self.me(), k) == *conv).copied()
+    }
+
+    // --- groups (§5.3) -------------------------------------------------------
+
+    /// This profile's own member entry for a group.
+    fn my_member(&self, gid: &Id) -> Result<Member> {
+        let c = self.creds()?;
+        Ok(Member { relay: Some(c.destination()), profile: self.me(), send_token: Some(c.group_token(gid)) })
+    }
+
+    pub fn create_group(&mut self, env: &mut Env, name: Option<String>, members: &[ProfileKey]) -> Result<Id> {
+        let creds = self.ready_creds()?;
+        let gid = (env.random)();
+        let st = GroupState { v: 0, name, owner: self.me(), members: self.member_list(&gid, &[], members)?, group_id: gid };
+        st.validate()?;
+        let reqs = self.publish(env, st)?;
+        self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.group_token(&gid) }).then_enqueue(reqs));
+        Ok(gid)
+    }
+
+    /// Owner: replace the member list (§5.3), keeping known entries.
+    pub fn set_group_members(&mut self, env: &mut Env, gid: &Id, members: &[ProfileKey]) -> Result<()> {
+        self.ready_creds()?;
+        let g = self.state.groups.get(gid).ok_or(ActionError::UnknownGroup)?;
+        if g.state.owner != self.me() {
+            return Err(ActionError::NotOwner);
+        }
+        let mut st = g.state.clone();
+        st.members = self.member_list(gid, &st.members, members)?;
+        st.validate()?;
+        let reqs = self.publish(env, st)?;
+        reqs.into_iter().for_each(|r| self.enqueue(r));
+        Ok(())
+    }
+
+    /// Sorted members: self, plus each listed peer with any entry it had.
+    fn member_list(&self, gid: &Id, old: &[Member], keys: &[ProfileKey]) -> Result<Vec<Member>> {
+        let mut out = vec![self.my_member(gid)?];
+        for k in keys.iter().filter(|k| **k != self.me()) {
+            if self.state.peers.get(k).is_none_or(|p| p.blocked) {
+                return Err(ActionError::UnknownPeer);
+            }
+            let m = old.iter().find(|m| m.profile == *k).cloned();
+            out.push(m.unwrap_or(Member { relay: None, profile: *k, send_token: None }));
+        }
+        out.sort_by_key(|a| a.profile);
+        out.dedup_by(|a, b| a.profile == b.profile);
+        Ok(out)
+    }
+
+    /// Owner: sign and store a new state; returns its submissions to the old
+    /// and new members and self.
+    fn publish(&mut self, env: &mut Env, st: GroupState) -> Result<Vec<Request>> {
+        let gid = st.group_id;
+        let mut keys: Vec<ProfileKey> = st.members.iter().map(|m| m.profile).collect();
+        if let Some(g) = self.state.groups.get(&gid) {
+            keys.extend(g.state.members.iter().map(|m| m.profile));
+        }
+        keys.sort();
+        keys.dedup();
+        let mut to = vec![self.self_recipient()?];
+        to.extend(keys.iter().filter(|k| **k != self.me()).filter_map(|k| self.peer_recipient(k)));
+        let (ev, signed) = self.sign(env, gid, kind::GROUP_STATE, &st)?;
+        let status_at = self.state.groups.get(&gid).map_or(env.now, |g| g.status_at);
+        self.state.groups.insert(
+            gid,
+            Group { signed: signed.clone(), state: st, created_at: ev.created_at, status: GroupStatus::Joined, status_at },
+        );
+        self.submits(env, &signed, &to)
+    }
+
+    /// Member: register the group token, then send `group-join` to the owner.
+    fn join_requests(&mut self, env: &mut Env, gid: &Id) -> Result<Vec<Request>> {
+        let creds = self.creds()?;
+        let owner = self.state.groups.get(gid).ok_or(ActionError::UnknownGroup)?.state.owner;
+        let to = self.peer_recipient(&owner).ok_or(ActionError::Unreachable)?;
+        let me = self.my_member(gid)?;
+        let join = GroupJoin { relay: me.relay, send_token: me.send_token };
+        let (_, reqs) = self.event_to(env, *gid, kind::GROUP_JOIN, &join, &[to])?;
+        Ok(vec![Request::new(creds.destination(), Op::Register { token: creds.group_token(gid) }).then_enqueue(reqs)])
+    }
+
+    /// Member: accept a pending group.
+    pub fn join_group(&mut self, env: &mut Env, gid: &Id) -> Result<()> {
+        self.ready_creds()?;
+        let g = self.state.groups.get_mut(gid).ok_or(ActionError::UnknownGroup)?;
+        if g.state.owner == self.keys.profile_key {
+            return Err(ActionError::IsOwner);
+        }
+        g.status = GroupStatus::Joined;
+        g.status_at = env.now;
+        let listed = g.state.member(&self.keys.profile_key).cloned();
+        let record = Self::group_record(g);
+        if listed.is_some_and(|m| m != self.my_member(gid).expect("relay")) {
+            let reqs = self.join_requests(env, gid)?;
+            reqs.into_iter().for_each(|r| self.enqueue(r));
+        }
+        self.sync_now(env, vec![record])
+    }
+
+    /// Member: decline or leave a group.
+    pub fn leave_group(&mut self, env: &mut Env, gid: &Id) -> Result<()> {
+        let creds = self.ready_creds()?;
+        let g = self.state.groups.get_mut(gid).ok_or(ActionError::UnknownGroup)?;
+        if g.state.owner == self.keys.profile_key {
+            return Err(ActionError::IsOwner);
+        }
+        g.status = GroupStatus::Left;
+        g.status_at = env.now;
+        let (owner, record) = (g.state.owner, Self::group_record(g));
+        self.enqueue(Request::new(creds.destination(), Op::Revoke { token: creds.group_token(gid) }));
+        if let Some(to) = self.peer_recipient(&owner) {
+            let (_, reqs) = self.event_to(env, *gid, kind::GROUP_JOIN, &GroupJoin::default(), &[to])?;
+            reqs.into_iter().for_each(|r| self.enqueue(r));
+        }
+        self.sync_now(env, vec![record])
+    }
+}

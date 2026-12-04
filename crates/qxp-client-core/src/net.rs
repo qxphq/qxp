@@ -1,0 +1,158 @@
+//! Outgoing relay requests. The core queues `Request`s; the adapter sends the
+//! HTTP form of each lane's head and reports the status back.
+
+use qxp_protocol::relay::RelayCredentials;
+use qxp_protocol::types::{CreateMailbox, Destination, SendTokenBody, SubmitPacket};
+use qxp_protocol::{b64, cbor, relay::cap_hash};
+use serde::{Deserialize, Serialize};
+
+/// Senders cannot see the recipient's limits, so they use 7 days (§2.3).
+pub const PACKET_TTL: u64 = 604_800_000;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum Op {
+    CreateMailbox {
+        #[serde(with = "serde_bytes")]
+        invite_cap: [u8; 32],
+    },
+    Register {
+        #[serde(with = "serde_bytes")]
+        token: [u8; 32],
+    },
+    Revoke {
+        #[serde(with = "serde_bytes")]
+        token: [u8; 32],
+    },
+    RevokeAll,
+    Submit {
+        #[serde(with = "serde_bytes")]
+        token: [u8; 32],
+        #[serde(with = "serde_bytes")]
+        packet: Vec<u8>,
+    },
+}
+
+/// What happens after a request succeeds.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum Followup {
+    /// Queue more requests (used when order across mailboxes matters).
+    Enqueue(Vec<Request>),
+    /// The invitation is registered and synced; it may be shown.
+    InviteReady([u8; 32]),
+    /// The new relay is set up; switch to it (§3.2).
+    SwitchRelay(String),
+}
+
+/// Requests to the same mailbox (a lane) run in order; lanes are independent.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub id: u64,
+    pub dest: Destination,
+    pub op: Op,
+    pub then: Vec<Followup>,
+}
+
+impl Request {
+    pub fn new(dest: Destination, op: Op) -> Self {
+        Request { id: 0, dest, op, then: vec![] }
+    }
+
+    pub fn then(mut self, f: Followup) -> Self {
+        self.then.push(f);
+        self
+    }
+
+    pub fn then_enqueue(self, reqs: Vec<Request>) -> Self {
+        if reqs.is_empty() { self } else { self.then(Followup::Enqueue(reqs)) }
+    }
+}
+
+/// An HTTP request for the adapter to send.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpRequest {
+    pub method: &'static str,
+    pub url: String,
+    /// Full `Authorization` header value.
+    pub authorization: String,
+    /// `application/cbor` body, if any.
+    pub body: Option<Vec<u8>>,
+}
+
+fn auth(cap: &[u8; 32]) -> String {
+    format!("qxp {}", b64::encode(cap))
+}
+
+fn mailbox_url(dest: &Destination, tail: &str) -> String {
+    format!("{}/v0/mailboxes/{}{tail}", dest.url, b64::encode(&dest.mailbox_id))
+}
+
+pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
+    let owner = || RelayCredentials::derive(seed, &req.dest.url).expect("queued origins are valid").owner_cap;
+    let token_body = |t: &[u8; 32]| Some(cbor::to_vec(&SendTokenBody { send_token: *t }));
+    match &req.op {
+        Op::CreateMailbox { invite_cap } => HttpRequest {
+            method: "POST",
+            url: format!("{}/v0/mailboxes", req.dest.url),
+            authorization: auth(invite_cap),
+            body: Some(cbor::to_vec(&CreateMailbox {
+                mailbox_id: req.dest.mailbox_id,
+                owner_cap_hash: cap_hash(&owner()),
+            })),
+        },
+        Op::Register { token } => HttpRequest {
+            method: "POST",
+            url: mailbox_url(&req.dest, "/send-tokens"),
+            authorization: auth(&owner()),
+            body: token_body(token),
+        },
+        Op::Revoke { token } => HttpRequest {
+            method: "POST",
+            url: mailbox_url(&req.dest, "/send-tokens/revoke"),
+            authorization: auth(&owner()),
+            body: token_body(token),
+        },
+        Op::RevokeAll => HttpRequest {
+            method: "POST",
+            url: mailbox_url(&req.dest, "/send-tokens/revoke-all"),
+            authorization: auth(&owner()),
+            body: None,
+        },
+        Op::Submit { token, packet } => HttpRequest {
+            method: "POST",
+            url: mailbox_url(&req.dest, "/packets"),
+            authorization: auth(token),
+            body: Some(cbor::to_vec(&SubmitPacket { ttl: PACKET_TTL, packet: packet.clone() })),
+        },
+    }
+}
+
+pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64) -> HttpRequest {
+    let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
+    HttpRequest {
+        method: "GET",
+        url: mailbox_url(dest, &format!("/packets?after={after}&wait={wait}")),
+        authorization: auth(&owner),
+        body: None,
+    }
+}
+
+/// How the adapter's attempt ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// 2xx with its body.
+    Ok(Vec<u8>),
+    /// 429, 5xx, or a network failure: send again later.
+    Retry,
+    /// Any other status: dropped, with its follow-ups.
+    Rejected(u16),
+}
+
+impl Outcome {
+    pub fn from_status(status: u16, body: Vec<u8>) -> Self {
+        match status {
+            200..=299 => Outcome::Ok(body),
+            429 | 500..=599 => Outcome::Retry,
+            s => Outcome::Rejected(s),
+        }
+    }
+}

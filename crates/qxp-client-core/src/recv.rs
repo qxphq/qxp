@@ -1,0 +1,297 @@
+//! Receiving: open, verify, authorize, apply (§4 steps 1–3).
+
+use crate::net::{Op, Request};
+use crate::state::*;
+use crate::{Core, Effect, Env, Message};
+use qxp_protocol::event::{self, Event, kind};
+use qxp_protocol::keys::ProfileKey;
+use qxp_protocol::packet;
+use qxp_protocol::types::*;
+
+fn is_bootstrap(kind: &str) -> bool {
+    kind == kind::PEER_HELLO || kind == kind::PEER_ACCEPT
+}
+
+impl Core {
+    pub(crate) fn receive(&mut self, env: &mut Env, packet: &[u8]) {
+        let Ok(signed) = packet::open(packet, &self.keys) else { return };
+        let Ok(v) = event::verify(&signed) else { return };
+        let ev = v.event;
+        if self.state.seen.insert((ev.sender, ev.message_id), env.now).is_some() {
+            return;
+        }
+        // §0.4: a sender clock ahead of ours counts as ours.
+        let at = ev.created_at.min(env.now);
+        let me = self.me();
+        if ev.sender != me && !is_bootstrap(&ev.kind) {
+            self.retire_invites(&ev.sender);
+        }
+        if ev.conversation_id == event::self_conversation_id(&me) {
+            if ev.sender == me {
+                match ev.kind.as_str() {
+                    kind::DEVICE_SYNC => self.on_sync(env, &ev),
+                    kind::DEVICE_SYNC_REQUEST => self.on_sync_request(env),
+                    _ => {}
+                }
+            }
+        } else if ev.kind == kind::GROUP_STATE {
+            self.accept_group_state(env, &signed, &ev, at, false);
+        } else if self.state.groups.contains_key(&ev.conversation_id) {
+            self.on_group_content(env, &ev);
+        } else if ev.sender == me {
+            // Self-copy of a direct message.
+            if ev.kind == kind::TEXT && self.dm_peer(&ev.conversation_id).is_some() {
+                self.emit_text(&ev);
+            }
+        } else if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) {
+            match ev.kind.as_str() {
+                kind::PEER_HELLO => self.on_hello(env, &ev, at),
+                kind::PEER_ACCEPT => self.on_accept(&ev, at),
+                _ if self.state.peers.get(&ev.sender).is_none_or(|p| p.blocked) => {}
+                kind::TEXT => self.emit_text(&ev),
+                kind::PROFILE_UPDATE => self.on_profile_update(&ev, at),
+                _ => {}
+            }
+        }
+    }
+
+    fn emit_text(&mut self, ev: &Event) {
+        let Ok(text) = ev.body_as::<TextBody>() else { return };
+        if text.validate().is_err() {
+            return;
+        }
+        self.effects.push(Effect::Message(Message {
+            conversation: ev.conversation_id,
+            sender: ev.sender,
+            message_id: ev.message_id,
+            created_at: ev.created_at,
+            text,
+        }));
+    }
+
+    /// §3.1: the initiator moved past bootstrap, so its invitation token goes.
+    fn retire_invites(&mut self, sender: &ProfileKey) {
+        let Ok(creds) = self.creds() else { return };
+        let mut tokens = vec![];
+        for inv in self.state.invites.values_mut() {
+            if inv.consumed_by.as_ref() == Some(sender) && !inv.retired {
+                inv.retired = true;
+                tokens.push(inv.invite.send_token);
+            }
+        }
+        for token in tokens {
+            self.enqueue(Request::new(creds.destination(), Op::Revoke { token }));
+        }
+    }
+
+    // --- handshake (§3.1) ----------------------------------------------------
+
+    fn on_hello(&mut self, env: &mut Env, ev: &Event, at: u64) {
+        let Ok(hello) = ev.body_as::<PeerHello>() else { return };
+        let k = ev.sender;
+        if hello.validate().is_err() || self.state.peers.get(&k).is_some_and(|p| p.blocked) {
+            return;
+        }
+        let Some(inv) = self
+            .state
+            .invites
+            .values_mut()
+            .find(|i| hello.matches(&i.invite) && (!i.consumed || i.consumed_by == Some(k)))
+        else {
+            return;
+        };
+        inv.consumed = true;
+        inv.consumed_by = Some(k);
+        let p = self.state.peers.entry(k).or_default();
+        if at >= p.updated_at {
+            p.relay = Some(hello.relay.clone());
+            p.send_token = Some(hello.send_token);
+            p.name = hello.name;
+            p.bio = hello.bio;
+            p.updated_at = at;
+        }
+        let Ok(creds) = self.creds() else { return };
+        let accept = PeerAccept { send_token: creds.peer_token(&k) };
+        let to = [(k, hello.relay, hello.send_token)];
+        let Ok((_, reqs)) = self.event_to(env, ev.conversation_id, kind::PEER_ACCEPT, &accept, &to) else { return };
+        self.enqueue(Request::new(creds.destination(), Op::Register { token: accept.send_token }).then_enqueue(reqs));
+    }
+
+    fn on_accept(&mut self, ev: &Event, at: u64) {
+        let Ok(accept) = ev.body_as::<PeerAccept>() else { return };
+        if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| !p.blocked && p.send_token.is_none()) {
+            p.send_token = Some(accept.send_token);
+            p.updated_at = at;
+        }
+    }
+
+    fn on_profile_update(&mut self, ev: &Event, at: u64) {
+        let Ok(up) = ev.body_as::<ProfileUpdate>() else { return };
+        if up.validate().is_err() {
+            return;
+        }
+        if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| at >= p.updated_at) {
+            p.relay = up.relay;
+            p.send_token = up.send_token;
+            p.name = up.name;
+            p.bio = up.bio;
+            p.updated_at = at;
+        }
+    }
+
+    // --- device sync (§5.2) --------------------------------------------------
+
+    fn on_sync_request(&mut self, env: &mut Env) {
+        let records = self.all_records();
+        if let Ok(reqs) = self.sync(env, records) {
+            reqs.into_iter().for_each(|r| self.enqueue(r));
+        }
+    }
+
+    fn on_sync(&mut self, env: &mut Env, ev: &Event) {
+        let Ok(records) = ev.body_as::<DeviceSync>().and_then(|s| s.records()) else { return };
+        let now = env.now;
+        for r in records {
+            match r {
+                SyncRecord::Profile(r) => {
+                    let at = r.updated_at.min(now);
+                    if at > self.state.me.updated_at {
+                        self.state.me = SelfProfile { name: r.name, bio: r.bio, updated_at: at };
+                        let moved = r.relay.filter(|d| self.state.relay.as_ref().is_none_or(|c| c.origin != d.url));
+                        if let Some(d) = moved {
+                            self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true });
+                        }
+                    }
+                }
+                SyncRecord::Peer(r) => {
+                    let p = self.state.peers.entry(r.profile).or_default();
+                    let at = r.updated_at.min(now);
+                    if at > p.updated_at || (p.updated_at == 0 && p.relay.is_none()) {
+                        p.relay = r.relay;
+                        p.send_token = r.send_token;
+                        p.name = r.name;
+                        p.bio = r.bio;
+                        p.updated_at = at;
+                    }
+                    let at = r.blocked_at.min(now);
+                    if at > p.blocked_at {
+                        p.blocked = r.blocked;
+                        p.blocked_at = at;
+                    }
+                }
+                SyncRecord::Invite(r) => {
+                    if r.invite.profile != self.me() {
+                        continue;
+                    }
+                    let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite {
+                        invite: r.invite,
+                        consumed: false,
+                        consumed_by: None,
+                        retired: false,
+                    });
+                    inv.consumed |= r.consumed;
+                }
+                SyncRecord::Group(r) => {
+                    let Ok(v) = event::verify(&r.event) else { continue };
+                    let at = v.event.created_at.min(now);
+                    let gid = v.event.conversation_id;
+                    if v.event.kind == kind::GROUP_STATE {
+                        self.accept_group_state(env, &r.event, &v.event, at, true);
+                    }
+                    let Some(g) = self.state.groups.get_mut(&gid) else { continue };
+                    let status_at = r.status_at.min(now);
+                    if status_at > g.status_at && g.state.owner != self.keys.profile_key {
+                        g.status = r.status;
+                        g.status_at = status_at;
+                    }
+                }
+            }
+        }
+    }
+
+    // --- groups (§5.3) -------------------------------------------------------
+
+    /// Applies a group-state event if §5.3 accepts it. From device sync, the
+    /// other device already did the relay work, so only the state is stored.
+    pub(crate) fn accept_group_state(&mut self, env: &mut Env, signed: &[u8], ev: &Event, at: u64, from_sync: bool) {
+        let me = self.me();
+        let Ok(st) = ev.body_as::<GroupState>() else { return };
+        if st.validate().is_err() || ev.sender != st.owner || ev.conversation_id != st.group_id {
+            return;
+        }
+        let gid = st.group_id;
+        let (status, status_at) = match self.state.groups.get(&gid) {
+            None => {
+                let owner_ok = st.owner == me || self.state.peers.get(&st.owner).is_some_and(|p| !p.blocked);
+                if !owner_ok || st.member(&me).is_none() {
+                    return;
+                }
+                if st.owner == me { (GroupStatus::Joined, at) } else { (GroupStatus::Pending, 0) }
+            }
+            Some(g) => {
+                if g.state.owner != st.owner || at <= g.created_at {
+                    return;
+                }
+                (g.status, g.status_at)
+            }
+        };
+        let listed = st.member(&me).cloned();
+        let mut g = Group { signed: signed.to_vec(), state: st, created_at: at, status, status_at };
+        if g.state.owner == me {
+            self.state.groups.insert(gid, g);
+            return;
+        }
+        let mut join = false;
+        match (listed, g.status) {
+            (None, s) => {
+                if s == GroupStatus::Joined && !from_sync
+                    && let Ok(c) = self.creds() {
+                        self.enqueue(Request::new(c.destination(), Op::Revoke { token: c.group_token(&gid) }));
+                    }
+                if at > g.status_at {
+                    g.status = GroupStatus::Pending;
+                    g.status_at = at;
+                }
+            }
+            (Some(_), GroupStatus::Pending) => self.effects.push(Effect::GroupInvite(gid)),
+            (Some(m), GroupStatus::Joined) => join = !from_sync && self.my_member(&gid).is_ok_and(|me| me != m),
+            (Some(_), GroupStatus::Left) => {}
+        }
+        self.state.groups.insert(gid, g);
+        if join
+            && let Ok(reqs) = self.join_requests(env, &gid) {
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            }
+    }
+
+    fn on_group_content(&mut self, env: &mut Env, ev: &Event) {
+        let me = self.me();
+        let g = &self.state.groups[&ev.conversation_id];
+        if g.state.member(&ev.sender).is_none() {
+            return;
+        }
+        match ev.kind.as_str() {
+            kind::TEXT if g.status == GroupStatus::Joined => self.emit_text(ev),
+            kind::GROUP_JOIN if g.state.owner == me && ev.sender != me => {
+                let Ok(join) = ev.body_as::<GroupJoin>() else { return };
+                if join.validate().is_err() {
+                    return;
+                }
+                let mut st = g.state.clone();
+                let i = st.members.iter().position(|m| m.profile == ev.sender).expect("member");
+                if join.is_leave() {
+                    st.members.remove(i);
+                } else if st.members[i].relay != join.relay || st.members[i].send_token != join.send_token {
+                    st.members[i].relay = join.relay;
+                    st.members[i].send_token = join.send_token;
+                } else {
+                    return;
+                }
+                if let Ok(reqs) = self.publish(env, st) {
+                    reqs.into_iter().for_each(|r| self.enqueue(r));
+                }
+            }
+            _ => {}
+        }
+    }
+}

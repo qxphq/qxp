@@ -743,6 +743,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "qxp-client-core"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "ciborium",
+ "http-body-util",
+ "qxp-protocol",
+ "qxp-relay",
+ "rusqlite",
+ "serde",
+ "serde_bytes",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "qxp-protocol"
 version = "0.0.0"
 dependencies = [

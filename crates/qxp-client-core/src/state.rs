@@ -1,0 +1,78 @@
+//! Durable client state. The adapter stores `Core::save()` after every call,
+//! in the same transaction as the effects it persists.
+
+use crate::net::Request;
+use qxp_protocol::keys::ProfileKey;
+use qxp_protocol::types::{Destination, GroupState, GroupStatus, Limits, PeerInvite};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub type Id = [u8; 32];
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelfProfile {
+    pub name: Option<String>,
+    pub bio: Option<String>,
+    /// When the user last changed name, bio, or relay.
+    pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RelayState {
+    pub origin: String,
+    /// Highest log position processed (§2.3).
+    pub cursor: u64,
+    /// Set once the mailbox exists (provisioned here, or recovered).
+    pub ready: bool,
+}
+
+/// Peer record (§3).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Peer {
+    pub relay: Option<Destination>,
+    /// The token the peer issued to us.
+    pub send_token: Option<[u8; 32]>,
+    pub name: Option<String>,
+    pub bio: Option<String>,
+    pub updated_at: u64,
+    pub blocked: bool,
+    pub blocked_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Invite {
+    pub invite: PeerInvite,
+    pub consumed: bool,
+    /// The initiator, if this device saw the hello that consumed it.
+    pub consumed_by: Option<ProfileKey>,
+    /// Invitation token revoked after the initiator's first ordinary event.
+    pub retired: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    /// The owner's signed group-state event, as received.
+    pub signed: Vec<u8>,
+    pub state: GroupState,
+    /// `created_at` of that event (§0.4 capped).
+    pub created_at: u64,
+    pub status: GroupStatus,
+    pub status_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct State {
+    pub seed: [u8; 16],
+    pub me: SelfProfile,
+    pub relay: Option<RelayState>,
+    pub limits: BTreeMap<String, Limits>,
+    pub peers: BTreeMap<ProfileKey, Peer>,
+    pub invites: BTreeMap<Id, Invite>,
+    pub groups: BTreeMap<Id, Group>,
+    /// `(sender, message_id)` of processed events, with when they were seen.
+    pub seen: BTreeMap<(ProfileKey, Id), u64>,
+    /// Send `device-sync-request` once the mailbox has been read up to date.
+    pub needs_sync_request: bool,
+    pub outbox: Vec<Request>,
+    pub next_request: u64,
+}
