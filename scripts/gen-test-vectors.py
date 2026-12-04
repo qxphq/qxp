@@ -225,15 +225,22 @@ def ed_add(a, b):
             (y1 * y2 + x1 * x2) * pow(1 - t, P - 2, P) % P)
 
 
+def ed_mul(k, pt):
+    acc = (0, 1)
+    while k:
+        if k & 1:
+            acc = ed_add(acc, pt)
+        pt = ed_add(pt, pt)
+        k >>= 1
+    return acc
+
+
 def valid_profile_key(b):
-    """§0.3: canonical point encoding, not of small order."""
+    """§0.3: canonical encoding of a point of prime order L."""
     pt = ed_decode(b)
-    if pt is None:
+    if pt is None or pt == (0, 1):
         return False
-    q = pt
-    for _ in range(3):
-        q = ed_add(q, q)
-    return q != (0, 1)
+    return ed_mul(L_ORDER, pt) == (0, 1)
 
 
 def ed_to_x25519_public(b):
@@ -434,7 +441,6 @@ packet is reopened end-to-end before printing. The generator is
     created_at = int(datetime.datetime(2026, 10, 12, tzinfo=datetime.timezone.utc).timestamp() * 1000)
     conv = conversation_id(A, B)
     event = {
-        "v": 0,
         "message_id": message_id,
         "conversation_id": conv,
         "sender": A,
@@ -442,19 +448,21 @@ packet is reopened end-to-end before printing. The generator is
         "kind": "text",
         "body": {"text": "hello qxp"},
     }
-    sig_transcript = cbor(["qxp-event-v0", event])
+    event_bytes = cbor(event)
+    sig_transcript = cbor(["qxp-event-v0", event_bytes])
     signature = ed25519_sign(alice["sign_seed"], sig_transcript)
     assert ed25519_verify(A, signature, sig_transcript)
-    event_b = cbor(dict(event, signature=signature))
+    event_b = cbor({"v": 0, "event": event_bytes, "signature": signature})
 
     out("### 8.4 Direct message event and delivery packets\n\n")
     out("Alice sends Bob the text `hello qxp` (no `reply_to`):\n\n```text\n")
     print(f"conversation_id:           {hx(conv)}")
     print(f"message_id:                {hx(message_id)}")
     print(f"created_at:                {created_at}   # 2026-10-12T00:00:00Z")
+    kv("event_bytes", event_bytes)
     kv("signature_transcript", sig_transcript)
     print(f"signature:                 {hx(signature)}")
-    kv("event", event_b)
+    kv("signed_event", event_b)
     out("```\n\n")
 
     ikm_e = bytes(range(0xA0, 0xC0))  # fixed only for reproducibility
@@ -529,24 +537,14 @@ packet is reopened end-to-end before printing. The generator is
 
     # 8.9
     out("### 8.9 Inputs that MUST be rejected\n\n")
-    out("Each CBOR item below is a small map that violates §0.1:\n\n"
-        "| Bytes | Reason |\n|---|---|\n")
-    for b, why in [
-        ("a161761800", "integer not in shortest form"),
-        ("a178017600", "text length not in shortest form"),
-        ("a2617600616100", "map keys not in bytewise order"),
-        ("a2617600617600", "duplicate key"),
-        ("bf617600ff", "indefinite-length map"),
-        ("a1617620", "negative integer"),
-        ("a161760000", "trailing bytes after the item"),
-        ("a16176", "truncated item"),
-        ("a10000", "non-text map key"),
-        ("a1617661ff", "text string is not valid UTF-8"),
-        ("a16176f90000", "floating-point value"),
-        ("a16176c100", "tag"),
-        ("a16176f7", "`undefined`"),
-    ]:
-        out(f"| `{b}` | {why} |\n")
+    # Signed event map with its "signature" entry repeated (§0.1 duplicate key).
+    sig_entry = cbor("signature") + cbor(signature)
+    dup_b = bytes([0xA4]) + cbor("v") + cbor(0) + cbor("event") + cbor(event_bytes) + sig_entry + sig_entry
+    assert event_b == bytes([0xA3]) + dup_b[1:-len(sig_entry)]
+    out("- The §8.4 signed event with its `signature` entry repeated (duplicate\n"
+        "  key, §0.1):\n\n```text\n")
+    kv("duplicate_key_signed_event", dup_b)
+    out("```\n")
 
     bad_s = bytearray(signature)
     s = int.from_bytes(bad_s[32:], "little") + L_ORDER
@@ -557,20 +555,21 @@ packet is reopened end-to-end before printing. The generator is
         ("0100000000000000000000000000000000000000000000000000000000000000", "identity point (small order)"),
         ("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "point of order 2 (small order)"),
         ("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "non-canonical: y = 2^255 − 19"),
+        ("9599999999999999999999999999999999999999999999999999999999999999", "base point plus a point of order 2 (not of order L)"),
     ]
     for k, _ in bad_keys:
         assert not valid_profile_key(bytes.fromhex(k))
     assert valid_profile_key(A) and valid_profile_key(B)
 
-    out("\nThese are derived from the vectors above:\n\n")
-    out("- The §8.4 event with `signature` replaced by the same `R` and `S + L`\n"
+    out("\n- The §8.4 signed event with `signature` replaced by the same `R` and `S + L`\n"
         "  (non-canonical `S`; a lenient verifier accepts it):\n\n```text\n")
     print(f"non_canonical_signature:   {hx(bad_s)}")
     out("```\n\n")
     out("- These profile keys:\n\n| Key | Reason |\n|---|---|\n")
     for k, why in bad_keys:
         out(f"| `{k}` | {why} |\n")
-    out("\n- The §8.4 event with any byte of `body` changed and `signature` unchanged.\n"
+    out("\n- The §8.4 signed event with any byte of `event` changed and `signature`\n"
+        "  unchanged.\n"
         "- The §8.4 Bob delivery packet opened with the HPKE info naming\n"
         "  `alice_profile_key`.\n"
         "- The §8.6 `peer-hello` with a different `secret`.\n")

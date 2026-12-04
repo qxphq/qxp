@@ -12,11 +12,11 @@ qxp-client-core    Client state machine and durable-state rules
 platform adapters  iOS / Android / desktop / web
 ```
 
-`qxp-protocol` owns strict deterministic-CBOR encoding and rejection, bounds
-checks, key derivation and the Ed25519-to-X25519 conversion, key validation,
-origin validation, relay identifiers, derived send tokens, capability hashes,
-event signing and verification, and HPKE packets. It performs no network,
-filesystem, database, or UI I/O.
+`qxp-protocol` owns deterministic-CBOR encoding, duplicate-key rejection,
+bounds checks, key derivation and the Ed25519-to-X25519 conversion, key
+validation, origin validation, relay identifiers, derived send tokens,
+capability hashes, event signing and verification, and HPKE packets. It
+performs no network, filesystem, database, or UI I/O.
 
 `qxp-client-core` owns peer records, handshakes, device sync, group state
 and joins, duplicate suppression, token registration and revocation
