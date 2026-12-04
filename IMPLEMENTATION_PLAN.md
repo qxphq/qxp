@@ -1,0 +1,122 @@
+# qxp implementation plan
+
+Non-normative. Order of work for the Rust core library and the relay server.
+`SPEC.md` is the source of truth and `ARCHITECTURE.md` defines the crate
+boundaries; this plan only sets the order and the gate for each step.
+
+## Layout
+
+A Cargo workspace in `crates/`, in this repository:
+
+```text
+crates/
+  qxp-protocol/     pure primitives, no I/O
+  qxp-relay/        relay server
+  qxp-client-core/  client state machine, no I/O
+  qxp-cli/          reference client (thin platform adapter)
+```
+
+`target/` goes in `.gitignore`. `scripts/github-push.sh` publishes the whole
+repository, so the code ships with the spec.
+
+## Prerequisites
+
+- Rust stable via rustup, installed per user. Not installed yet.
+- Crates from crates.io, fetched on first build.
+
+## Dependencies
+
+Pure Rust, so the same crates build for WASM.
+
+| Need | Crate |
+|---|---|
+| Ed25519 signing, strict verification | `ed25519-dalek` |
+| Profile-key check, Ed25519-to-X25519 | `curve25519-dalek` |
+| HPKE | `hpke` (`x25519`, `chacha`) |
+| SHA-256, HKDF | `sha2`, `hkdf` |
+| CBOR | `ciborium`, `serde`, `serde_bytes` |
+| Recovery words | `bip39` (no default features) |
+| Relay HTTP and storage | `axum`, `tokio`, `rusqlite` |
+| Test only: libsodium cross-check | `libsodium-sys` |
+
+Hand-written: origin validation, the X25519 private-key conversion. The core
+takes randomness as input and needs no RNG crate.
+
+## Steps
+
+Each step ends at its gate. Do not start the next step before the gate
+passes.
+
+### 1. `qxp-protocol`
+
+CBOR types and encoding, key derivation, profile-key validation, origin
+validation, send tokens, capability hashes, event signing and verification,
+HPKE packets.
+
+Check first, before building on them:
+
+- `ciborium` with `serde` rejects duplicate keys for fields it reads, and
+  encodes structs byte-for-byte as in `test-vectors.json`.
+- libsodium rejects the mixed-order key `9599…99` (`must_reject`), as
+  `SPEC.md` §0.3 claims.
+
+If either fails, change the spec first.
+
+**Gate:** one test loads `test-vectors.json`, reproduces every value, and
+rejects every `must_reject` input.
+
+### 2. `qxp-relay`
+
+The relay of `SPEC.md` §2: create mailbox, register, revoke, and revoke-all
+send tokens, add packet, long-poll read with `last`. SQLite storage; one
+table per log with position, packet, and expiry. An admin command creates
+provisioning records. Push (§6) comes later.
+
+Built before the client core because it is small, fully specified, and every
+later test needs it.
+
+**Gate:** tests for every status code, idempotent retries, positions and
+`last`, `ttl` clamping, size bounds, and expiry.
+
+### 3. `qxp-client-core`
+
+Event/effect state machine (`ARCHITECTURE.md`), in the spec's order:
+
+1. profile creation and recovery;
+2. provisioning, sending, and the read loop with its cursor;
+3. peer handshake;
+4. direct messages;
+5. device sync;
+6. groups, with join status and leaving;
+7. profile update and relay moves;
+8. blocking.
+
+Test with a deterministic simulator: several profiles and devices, an
+in-memory relay, and controlled clock and packet order.
+
+**Gate:** simulator scenarios pass for:
+
+- a stale device's sync reply not overwriting newer data;
+- the handshake race (other devices keep a new contact's first messages);
+- leaving a group, then being added again;
+- a relay that loses its log;
+- every rule above in the normal, in-order case.
+
+### 4. `qxp-cli`
+
+Thin adapter: SQLite, HTTP client, terminal. Exercises the core against the
+real relay and serves as the model for the mobile adapters.
+
+**Gate:** two profiles with two devices each, on a local relay, complete a
+handshake, direct messages, a group, a block, and a recovery.
+
+### 5. Later
+
+Push (§6), UniFFI bindings for Swift and Kotlin, WASM build.
+
+## Rules while implementing
+
+- When code exposes an ambiguity in the spec, fix `SPEC.md` first, then the
+  code.
+- When a rule has no vector yet, add one to `scripts/gen-test-vectors.py`.
+  Missing today: device-sync records and group status.
