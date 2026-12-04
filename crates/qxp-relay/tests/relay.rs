@@ -1,0 +1,335 @@
+//! Gate for step 2: every status code, idempotent retries, positions and
+//! `last`, `ttl` clamping, size bounds, and expiry (SPEC.md §2).
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use qxp_protocol::relay::cap_hash;
+use qxp_protocol::types::*;
+use qxp_protocol::{b64, bounds, cbor};
+use qxp_relay::{DEFAULT_LIMITS, Relay, router};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use tower::ServiceExt;
+
+const T0: u64 = 1_800_000_000_000;
+
+struct Harness {
+    relay: Arc<Relay>,
+    now: Arc<AtomicU64>,
+}
+
+/// A mailbox created through the API.
+struct Mb {
+    id: [u8; 32],
+    owner: [u8; 32],
+}
+
+impl Harness {
+    fn new() -> Self {
+        let now = Arc::new(AtomicU64::new(T0));
+        let n = now.clone();
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let relay = Arc::new(Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap());
+        Harness { relay, now }
+    }
+
+    fn advance(&self, ms: u64) {
+        self.now.fetch_add(ms, Ordering::SeqCst);
+    }
+
+    async fn raw(&self, method: &str, path: &str, auth: Option<&str>, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
+        let mut req = Request::builder().method(method).uri(path);
+        if let Some(a) = auth {
+            req = req.header(header::AUTHORIZATION, a);
+        }
+        let resp = router(self.relay.clone()).oneshot(req.body(Body::from(body)).unwrap()).await.unwrap();
+        let status = resp.status();
+        if status.is_success() {
+            assert_eq!(resp.headers()[header::CONTENT_TYPE], "application/cbor");
+        }
+        (status, resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+    }
+
+    async fn call(&self, method: &str, path: &str, cap: Option<&[u8; 32]>, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
+        let auth = cap.map(|c| format!("qxp {}", b64::encode(c)));
+        self.raw(method, path, auth.as_deref(), body).await
+    }
+
+    fn invite(&self, seed: u8) -> [u8; 32] {
+        let cap = [seed; 32];
+        self.relay.add_invite(&cap).unwrap();
+        cap
+    }
+
+    async fn create(&self, invite: &[u8; 32], id: [u8; 32], owner: [u8; 32]) -> StatusCode {
+        let body = cbor::to_vec(&CreateMailbox { mailbox_id: id, owner_cap_hash: cap_hash(&owner) });
+        self.call("POST", "/v0/mailboxes", Some(invite), body).await.0
+    }
+
+    async fn mailbox(&self, seed: u8) -> Mb {
+        let inv = self.invite(seed);
+        let mb = Mb { id: [seed + 1; 32], owner: [seed + 2; 32] };
+        assert_eq!(self.create(&inv, mb.id, mb.owner).await, StatusCode::OK);
+        mb
+    }
+
+    async fn token_op(&self, mb: &Mb, op: &str, cap: &[u8; 32], token: &[u8; 32]) -> StatusCode {
+        let path = format!("/v0/mailboxes/{}/send-tokens{op}", b64::encode(&mb.id));
+        self.call("POST", &path, Some(cap), cbor::to_vec(&SendTokenBody { send_token: *token })).await.0
+    }
+
+    async fn submit_raw(&self, mb: &Mb, token: &[u8; 32], body: Vec<u8>) -> (StatusCode, Vec<u8>) {
+        self.call("POST", &format!("/v0/mailboxes/{}/packets", b64::encode(&mb.id)), Some(token), body).await
+    }
+
+    async fn submit(&self, mb: &Mb, token: &[u8; 32], packet: Vec<u8>, ttl: u64) -> Result<SubmitResponse, StatusCode> {
+        match self.submit_raw(mb, token, cbor::to_vec(&SubmitPacket { ttl, packet })).await {
+            (StatusCode::OK, b) => Ok(cbor::from_slice(&b, bounds::OBJECT).unwrap()),
+            (s, _) => Err(s),
+        }
+    }
+
+    async fn read(&self, mb: &Mb, query: &str) -> Result<(ReadResponse, usize), StatusCode> {
+        let path = format!("/v0/mailboxes/{}/packets{query}", b64::encode(&mb.id));
+        match self.call("GET", &path, Some(&mb.owner), vec![]).await {
+            (StatusCode::OK, b) => Ok((cbor::from_slice(&b, bounds::READ_BODY).unwrap(), b.len())),
+            (s, _) => Err(s),
+        }
+    }
+}
+
+const DAY: u64 = 86_400_000;
+
+#[tokio::test]
+async fn create_mailbox() {
+    let h = Harness::new();
+    let inv = h.invite(1);
+    let (id, owner) = ([2; 32], [3; 32]);
+    let body = |id, owner: [u8; 32]| cbor::to_vec(&CreateMailbox { mailbox_id: id, owner_cap_hash: cap_hash(&owner) });
+
+    // Auth and body failures leave the invite unused.
+    assert_eq!(h.call("POST", "/v0/mailboxes", None, body(id, owner)).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.create(&[9; 32], id, owner).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.raw("POST", "/v0/mailboxes", Some("Bearer x"), body(id, owner)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.raw("POST", "/v0/mailboxes", Some("qxp AAAA"), body(id, owner)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&inv), vec![0xff]).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&inv), vec![]).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        h.call("POST", "/v0/mailboxes", Some(&inv), vec![0; bounds::OBJECT + 1]).await.0,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    assert_eq!(
+        h.call("POST", "/v0/mailboxes", Some(&inv), vec![0; bounds::SUBMIT_BODY + 1]).await.0,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+
+    let (s, b) = h.call("POST", "/v0/mailboxes", Some(&inv), body(id, owner)).await;
+    assert_eq!(s, StatusCode::OK);
+    let resp: CreateMailboxResponse = cbor::from_slice(&b, bounds::OBJECT).unwrap();
+    assert_eq!(resp.limits, DEFAULT_LIMITS);
+    assert!(cbor::is_deterministic(&b));
+
+    // Retry with the same invite and body is idempotent; anything else conflicts.
+    assert_eq!(h.create(&inv, id, owner).await, StatusCode::OK);
+    assert_eq!(h.create(&inv, id, [4; 32]).await, StatusCode::CONFLICT);
+    assert_eq!(h.create(&inv, [5; 32], [6; 32]).await, StatusCode::CONFLICT);
+
+    // A fresh invite cannot take an existing mailbox ID or a used capability hash.
+    let inv2 = h.invite(10);
+    assert_eq!(h.create(&inv2, id, owner).await, StatusCode::CONFLICT);
+    assert_eq!(h.create(&inv2, id, [4; 32]).await, StatusCode::CONFLICT);
+    assert_eq!(h.create(&inv2, [5; 32], owner).await, StatusCode::CONFLICT);
+    assert_eq!(h.create(&inv2, [5; 32], inv2).await, StatusCode::CONFLICT);
+    assert_eq!(h.create(&inv2, [5; 32], [6; 32]).await, StatusCode::OK);
+
+    // Invites themselves are unique.
+    assert!(h.relay.add_invite(&inv).is_err());
+}
+
+#[tokio::test]
+async fn send_tokens() {
+    let h = Harness::new();
+    let a = h.mailbox(1).await;
+    let b = h.mailbox(20).await;
+    let (t1, t2) = ([100; 32], [101; 32]);
+
+    assert_eq!(h.token_op(&a, "", &a.owner, &t1).await, StatusCode::OK);
+    assert_eq!(h.token_op(&a, "", &a.owner, &t1).await, StatusCode::OK, "register is idempotent");
+    assert_eq!(h.token_op(&a, "", &a.owner, &t2).await, StatusCode::OK);
+    assert!(h.submit(&a, &t1, vec![1], DAY).await.is_ok());
+
+    // Wrong owner, other mailbox's owner, unknown mailbox, bad path, no auth.
+    assert_eq!(h.token_op(&a, "", &[7; 32], &t1).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.token_op(&a, "", &b.owner, &t1).await, StatusCode::UNAUTHORIZED);
+    let ghost = Mb { id: [77; 32], owner: a.owner };
+    assert_eq!(h.token_op(&ghost, "", &a.owner, &t1).await, StatusCode::UNAUTHORIZED);
+    let path = "/v0/mailboxes/not-base64!/send-tokens";
+    let body = cbor::to_vec(&SendTokenBody { send_token: t1 });
+    assert_eq!(h.call("POST", path, Some(&a.owner), body.clone()).await.0, StatusCode::BAD_REQUEST);
+    let path = format!("/v0/mailboxes/{}/send-tokens", b64::encode(&a.id));
+    assert_eq!(h.call("POST", &path, None, body).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("POST", &path, Some(&a.owner), vec![0xa0]).await.0, StatusCode::BAD_REQUEST);
+
+    // A capability hash belongs to one use only.
+    assert_eq!(h.token_op(&b, "", &b.owner, &t1).await, StatusCode::CONFLICT);
+    assert_eq!(h.token_op(&b, "", &b.owner, &a.owner).await, StatusCode::CONFLICT);
+    assert_eq!(h.token_op(&b, "", &b.owner, &[1; 32]).await, StatusCode::CONFLICT, "consumed invite");
+
+    // A token only works for its own mailbox.
+    assert_eq!(h.submit(&b, &t1, vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
+    assert_eq!(h.submit(&a, &a.owner, vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
+
+    // Revoke, idempotently; unknown or foreign tokens are unaffected.
+    assert_eq!(h.token_op(&a, "/revoke", &a.owner, &t1).await, StatusCode::OK);
+    assert_eq!(h.token_op(&a, "/revoke", &a.owner, &t1).await, StatusCode::OK);
+    assert_eq!(h.token_op(&a, "/revoke", &a.owner, &[55; 32]).await, StatusCode::OK);
+    assert_eq!(h.token_op(&a, "/revoke", &b.owner, &t2).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.submit(&a, &t1, vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
+    assert!(h.submit(&a, &t2, vec![1], DAY).await.is_ok());
+
+    // Registering a revoked token makes it active again.
+    assert_eq!(h.token_op(&a, "", &a.owner, &t1).await, StatusCode::OK);
+    assert!(h.submit(&a, &t1, vec![1], DAY).await.is_ok());
+
+    // Revoke-all, idempotently, and only for this mailbox.
+    let tb = [102; 32];
+    assert_eq!(h.token_op(&b, "", &b.owner, &tb).await, StatusCode::OK);
+    let path = format!("/v0/mailboxes/{}/send-tokens/revoke-all", b64::encode(&a.id));
+    assert_eq!(h.call("POST", &path, Some(&b.owner), vec![]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("POST", &path, Some(&a.owner), vec![]).await.0, StatusCode::OK);
+    assert_eq!(h.call("POST", &path, Some(&a.owner), vec![]).await.0, StatusCode::OK);
+    assert_eq!(h.submit(&a, &t1, vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
+    assert_eq!(h.submit(&a, &t2, vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
+    assert!(h.submit(&b, &tb, vec![1], DAY).await.is_ok());
+    assert_eq!(h.token_op(&a, "", &a.owner, &t2).await, StatusCode::OK);
+    assert!(h.submit(&a, &t2, vec![1], DAY).await.is_ok());
+
+    // The owner capability still reads after revoke-all.
+    assert!(h.read(&a, "").await.is_ok());
+}
+
+#[tokio::test]
+async fn positions_last_and_expiry() {
+    let h = Harness::new();
+    let a = h.mailbox(1).await;
+    let b = h.mailbox(20).await;
+    let t = [100; 32];
+    h.token_op(&a, "", &a.owner, &t).await;
+    h.token_op(&b, "", &b.owner, &[101; 32]).await;
+
+    let (r, _) = h.read(&a, "").await.unwrap();
+    assert_eq!((r.last, r.items.len()), (0, 0));
+
+    let p1 = h.submit(&a, &t, vec![1], 1000).await.unwrap();
+    h.advance(10);
+    let p2 = h.submit(&a, &t, vec![2], DAY).await.unwrap();
+    let p3 = h.submit(&a, &t, vec![2], DAY).await.unwrap(); // duplicates are kept
+    assert_eq!((p1.position, p2.position, p3.position), (1, 2, 3));
+    assert_eq!((p1.accepted_at, p1.expires_at), (T0, T0 + 1000));
+    assert_eq!(p2.expires_at, p2.accepted_at + DAY);
+    // Positions are per mailbox.
+    assert_eq!(h.submit(&b, &[101; 32], vec![1], DAY).await.unwrap().position, 1);
+
+    let (r, _) = h.read(&a, "?after=0&wait=0").await.unwrap();
+    assert_eq!(r.last, 3);
+    assert_eq!(r.items.iter().map(|i| i.position).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(r.items[0], ReadItem { packet: vec![1], position: 1, accepted_at: T0, expires_at: T0 + 1000 });
+    let (r, _) = h.read(&a, "?after=2").await.unwrap();
+    assert_eq!((r.last, r.items.len(), r.items[0].position), (3, 1, 3));
+    let (r, _) = h.read(&a, "?after=3").await.unwrap();
+    assert_eq!((r.last, r.items.len()), (3, 0));
+    let (r, _) = h.read(&a, "?after=18446744073709551615&x=1").await.unwrap();
+    assert_eq!((r.last, r.items.len()), (3, 0));
+
+    // Expired packets are absent; `last` and later positions are unaffected.
+    h.advance(990);
+    let (r, _) = h.read(&a, "").await.unwrap();
+    assert_eq!((r.last, r.items[0].position), (3, 2));
+    assert_eq!(h.relay.purge_expired().unwrap(), 1);
+    assert_eq!(h.submit(&a, &t, vec![4], DAY).await.unwrap().position, 4);
+    h.advance(DAY);
+    let (r, _) = h.read(&a, "").await.unwrap();
+    assert_eq!((r.last, r.items.len()), (4, 0));
+    assert_eq!(h.relay.purge_expired().unwrap(), 4);
+    assert_eq!(h.submit(&a, &t, vec![5], DAY).await.unwrap().position, 5, "positions are never reused");
+
+    // Read failures.
+    for q in ["?after=x", "?after=-1", "?after=", "?after=1&after=2", "?wait=26", "?wait=1.5", "?after=99999999999999999999"] {
+        assert_eq!(h.read(&a, q).await.err(), Some(StatusCode::BAD_REQUEST), "{q}");
+    }
+    let path = format!("/v0/mailboxes/{}/packets", b64::encode(&a.id));
+    assert_eq!(h.call("GET", &path, None, vec![]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("GET", &path, Some(&t), vec![]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("GET", &path, Some(&b.owner), vec![]).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn ttl_and_size_bounds() {
+    let h = Harness::new();
+    let a = h.mailbox(1).await;
+    let t = [100; 32];
+    h.token_op(&a, "", &a.owner, &t).await;
+
+    let p = h.submit(&a, &t, vec![1], u64::MAX).await.unwrap();
+    assert_eq!(p.expires_at, p.accepted_at + DEFAULT_LIMITS.max_ttl, "ttl clamped");
+    assert_eq!(h.submit(&a, &t, vec![1], 0).await, Err(StatusCode::BAD_REQUEST));
+
+    // max_packet is exactly the delivery packet bound.
+    assert!(h.submit(&a, &t, vec![0; bounds::PACKET], DAY).await.is_ok());
+    assert_eq!(h.submit(&a, &t, vec![0; bounds::PACKET + 1], DAY).await, Err(StatusCode::PAYLOAD_TOO_LARGE));
+    assert_eq!(h.submit_raw(&a, &t, vec![0; bounds::SUBMIT_BODY + 1]).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(h.submit_raw(&a, &t, vec![0xa0]).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.submit_raw(&a, &t, vec![]).await.0, StatusCode::BAD_REQUEST);
+
+    // Read responses stay within 256 items and 1 MiB.
+    let h = Harness::new();
+    let a = h.mailbox(1).await;
+    h.token_op(&a, "", &a.owner, &t).await;
+    for _ in 0..300 {
+        h.submit(&a, &t, vec![7; 10], DAY).await.unwrap();
+    }
+    let (r, _) = h.read(&a, "").await.unwrap();
+    assert_eq!((r.items.len(), r.items[255].position, r.last), (256, 256, 300));
+    let (r, _) = h.read(&a, "?after=256").await.unwrap();
+    assert_eq!(r.items.len(), 44);
+
+    for _ in 0..20 {
+        h.submit(&a, &t, vec![8; bounds::PACKET], DAY).await.unwrap();
+    }
+    let (r, size) = h.read(&a, "?after=300").await.unwrap();
+    assert!(size <= bounds::READ_BODY, "{size}");
+    assert_eq!(r.items.len(), bounds::READ_BODY / (bounds::PACKET + 80));
+    assert_eq!(r.items[0].position, 301);
+}
+
+#[tokio::test]
+async fn long_poll() {
+    let h = Harness::new();
+    let a = h.mailbox(1).await;
+    let t = [100; 32];
+    h.token_op(&a, "", &a.owner, &t).await;
+
+    // An empty read waits for `wait` seconds.
+    let start = Instant::now();
+    let (r, _) = h.read(&a, "?wait=1").await.unwrap();
+    assert!(r.items.is_empty());
+    assert!(start.elapsed() >= Duration::from_secs(1));
+
+    // A packet wakes a waiting reader at once.
+    let h = Arc::new(h);
+    let (h2, id, owner) = (h.clone(), a.id, a.owner);
+    let start = Instant::now();
+    let reader = tokio::spawn(async move { h2.read(&Mb { id, owner }, "?wait=25").await.unwrap().0 });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    h.submit(&a, &t, vec![1], DAY).await.unwrap();
+    let r = reader.await.unwrap();
+    assert_eq!(r.items.len(), 1);
+    assert!(start.elapsed() < Duration::from_secs(5));
+
+    // Existing packets are returned without waiting.
+    let start = Instant::now();
+    assert_eq!(h.read(&a, "?wait=25").await.unwrap().0.items.len(), 1);
+    assert!(start.elapsed() < Duration::from_secs(1));
+}

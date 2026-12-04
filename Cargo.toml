@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/qxp-protocol"]
+members = ["crates/qxp-protocol", "crates/qxp-relay"]
 
 [workspace.package]
 edition = "2024"
