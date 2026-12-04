@@ -23,14 +23,15 @@ vectors, status codes.
 
 - `SPEC.md` is normative. `ARCHITECTURE.md` is non-normative implementation
   guidance; keep it consistent with the spec.
-- `SPEC.md` §8 is generated. Never edit it by hand. Change
-  `scripts/gen-test-vectors.py`, then replace everything from
-  `## 8. Test vectors` to the end of `SPEC.md` with the script's output.
-  Check with:
+- `test-vectors.json` is normative (`SPEC.md` §8) and generated. Never edit
+  it by hand. Change `scripts/gen-test-vectors.py`, then run
+  `python3 -I scripts/gen-test-vectors.py > test-vectors.json`. Check with:
 
   ```sh
-  python3 -I scripts/gen-test-vectors.py | diff - <(sed -n '/^## 8. Test vectors/,$p' SPEC.md)
+  python3 -I scripts/gen-test-vectors.py | diff - test-vectors.json
   ```
+
+  If a change adds or renames a top-level key, update the table in §8.
 
   The generator needs the `cryptography` Python package.
 - `scripts/github-push.sh` force-pushes a single squashed commit to the public

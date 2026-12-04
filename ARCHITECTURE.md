@@ -39,8 +39,8 @@ the durable-store-before-cursor-advance invariant testable.
 ## Interoperability and bindings
 
 Shared source is not sufficient for interoperability. Every implementation
-must pass the normative vectors in `SPEC.md` §8, including the rejection cases
-in §8.9. Beyond those, the project should maintain conformance tests for relay
+must pass the normative vectors in `test-vectors.json` (`SPEC.md` §8),
+including the `must_reject` cases. Beyond those, the project should maintain conformance tests for relay
 status codes and idempotency, handshake retries, device sync, and group-state
 decisions.
 

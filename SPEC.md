@@ -198,8 +198,7 @@ at receipt as equal to its clock at receipt, and stores that value.
 Peer invitations and relay-provisioning records are deterministic-CBOR objects.
 How they are shared is out of scope. QR, links, NFC, or copied files are
 optional encodings and MUST keep secrets out of HTTP paths and query strings.
-The test vectors in §8 pin these byte-exact rules down; a compliant
-implementation MUST reproduce them and MUST reject every input in §8.9.
+The test vectors (§8) pin these byte-exact rules down.
 
 ## 1. Profile
 
@@ -880,202 +879,26 @@ the receiver's clock (§0.4). Either way the next change settles it.
 
 ## 8. Test vectors
 
-These vectors are normative: a compliant v0 implementation MUST reproduce
-every value in §8.1–§8.8 and MUST reject every input in §8.9. Unless a rule
-says otherwise, each hex value is the exact deterministic-CBOR encoding of the
-structure named at its left. Fixed inputs (seeds, secrets, IDs, the HPKE
-ephemeral key) are byte patterns such as `0001020304…` for reproducibility;
-production MUST generate them randomly. Optional keys marked `?` are either
-present or absent, never `null`. The HPKE implementation used to produce this
-section validates against RFC 9180 §A.2.1 (X25519/HKDF-SHA256/ChaCha20-Poly1305
-base mode) before any qxp value is computed, the Ed25519-to-X25519 conversion
-is checked against the converted private key, and every emitted delivery
-packet is reopened end-to-end before printing. The generator is
-`scripts/gen-test-vectors.py`.
+`test-vectors.json`, next to this document, is normative: a compliant v0
+implementation MUST reproduce every value in it and MUST reject every input
+under `must_reject`. Byte values are lowercase hex, and CBOR values are their
+exact deterministic encoding (§0.1). Fixed inputs (seeds, secrets, IDs, the
+HPKE ephemeral key) are byte patterns such as `0001020304…` for
+reproducibility; production MUST generate them randomly.
 
-### 8.1 Relay origins
-
-| Origin | Valid |
+| Key | Covers |
 |---|---|
-| `https://relay.example` | yes |
-| `https://relay.example:8443` | yes |
-| `https://xn--exmple-cua.com` | yes |
-| `https://192.0.2.1` | yes |
-| `https://a-b.c0.example` | yes |
-| `https://Relay.example` | REJECTED |
-| `https://relay.example/` | REJECTED |
-| `http://relay.example` | REJECTED |
-| `https://relay.example:443` | REJECTED |
-| `https://relay.example:0443` | REJECTED |
-| `https://relay.example:` | REJECTED |
-| `https://relay.example:65536` | REJECTED |
-| `https://relay.example.` | REJECTED |
-| `https://-relay.example` | REJECTED |
-| `https://exämple.com` | REJECTED |
-| `https://[2001:db8::1]` | REJECTED |
-| `https://user@relay.example` | REJECTED |
-| `https://relay.example?x=1` | REJECTED |
-| `https://relay.example#frag` | REJECTED |
+| `origins` | which relay origins are valid (§2.1) |
+| `profiles` | profile keys from a seed (§1.1) |
+| `relay` | mailbox credentials, send tokens, and request bodies (§2.1, §2.2) |
+| `direct_message` | event, signature, and delivery packets for two recipients (§4) |
+| `group` | group-state, join, and leave (§5.3) |
+| `handshake` | invitation, `peer-hello`, `peer-accept` (§3.1) |
+| `profile_update` | `profile-update` body (§3.2) |
+| `self_conversation` | self conversation ID (§5.2) |
+| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), and a `peer-hello` with the wrong secret (§3.1) |
 
-### 8.2 Profile keys
-
-`alice` — all values below derive from `alice_profile_seed`:
-
-```text
-alice_profile_seed:  000102030405060708090a0b0c0d0e0f
-alice_sign_seed:     1899529029b3b49f2014c2c7a684a7f8f9f7a947da29744ef183e7488d7097c5
-alice_profile_key:   7ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89
-alice_encrypt_key:   4e7abaf9e4c66a612e21d72c33b783cc1a41f4d85d36f36ad60ae0cb4c306115
-alice_decrypt_key:   30a0092931e70a303888acee2f501d33d697f4d7d9002e3d1f89c51ca256f548
-```
-
-`bob` — all values below derive from `bob_profile_seed`:
-
-```text
-bob_profile_seed:  101112131415161718191a1b1c1d1e1f
-bob_sign_seed:     66df695849b05c882b7913c45f61f818c0c576d654e5cc2a55b084fde9d8d1b2
-bob_profile_key:   650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee8
-bob_encrypt_key:   cdfff023d114fee1d5ce4c80340123f3c38ae3488e1a4eaec4e6247fa666fe7b
-bob_decrypt_key:   2866e981033a20e683993d8047607cb51b1de2d62c76c90a8e9522c07d575c49
-```
-
-### 8.3 Relay credentials and send tokens
-
-Both profiles are provisioned on `https://relay.example`:
-
-```text
-alice_relay_root:     e3d3f5750b9a279c14d8740daead50e96f934597be41e1bd7a8acce8810fafd7
-alice_mailbox_id:     cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e
-alice_owner_cap:      cc93df1c9ec290582d351a086953c90b823ec0137ba74a791d9395aeac4dca43
-alice_owner_cap_hash: e2ea96b41a78fe4460bffc005ef7cb7c8d7bac3aad55272ec4d268e9a901e7d7
-bob_relay_root:     5bd9ccd752c3d27d1cc8f6f46ee4369e30fc8a519363f3d688ec06bc002b9120
-bob_mailbox_id:     556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b
-bob_owner_cap:      f858c9a58db4e59f2115aa4ef310194ddda30573ac9f9407b01aa46291c193f9
-bob_owner_cap_hash: 72059d623c37b78160a6db399a7fb5fe7df5c2704b1c9ae094d2682e1ccead55
-```
-
-Alice's mailbox-creation request body:
-
-```text
-create_mailbox_body (95 B): a26a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6e6f776e65725f6361705f686173685820e2ea96b41a78fe4460bffc005ef7cb7c8d7bac3aad55272ec4d268e9a901e7d7
-```
-
-Derived send tokens (§2.2). `group_id` is the §8.5 group:
-
-```text
-group_id:                      202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
-alice_peer_token_for_bob:      b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
-alice_peer_token_for_bob_hash: 9215347484b0fe6e85c8edeb5de04a6b82dbed25f3ee8036e6ec37d929c80275
-bob_peer_token_for_alice:      4777e9c04c74fee8d5fcea041e91629b9a9a96f88b7db6a21fdaee7b6f2009cb
-alice_group_token:             7623869e097595216d020bfba5d3f4dfdfd97766642ec4740a490e7734f5f621
-bob_group_token:               bfb9623bda5ff907e70f88b22f0764e5869b92587d8c984b036ef35ad874464f
-alice_self_token:              e3a5bedbb9505f9d385b44bab3da08429d8c6e098156129b1cfa09ae9d915291
-register_send_token_body (46 B): a16a73656e645f746f6b656e5820b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
-```
-
-### 8.4 Direct message event and delivery packets
-
-Alice sends Bob the text `hello qxp` (no `reply_to`):
-
-```text
-conversation_id:           9676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12
-message_id:                404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f
-created_at:                1791763200000   # 2026-10-12T00:00:00Z
-event_bytes (188 B): a664626f6479a164746578746968656c6c6f20717870646b696e6464746578746673656e64657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a637265617465645f61741b000001a12d68b8006a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6f636f6e766572736174696f6e5f696458209676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12
-signature_transcript (204 B): 826c7178702d6576656e742d763058bca664626f6479a164746578746968656c6c6f20717870646b696e6464746578746673656e64657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a637265617465645f61741b000001a12d68b8006a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6f636f6e766572736174696f6e5f696458209676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12
-signature:                 4bf175b71f780af23928a4ae0e9fc111cfe6c034537b55d27a94e1f4b23d2f5d980be70e08df16b25b6ddf263313fe7ac4694c26ea46671dee110ec9bc72790d
-signed_event (276 B): a3617600656576656e7458bca664626f6479a164746578746968656c6c6f20717870646b696e6464746578746673656e64657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a637265617465645f61741b000001a12d68b8006a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6f636f6e766572736174696f6e5f696458209676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12697369676e617475726558404bf175b71f780af23928a4ae0e9fc111cfe6c034537b55d27a94e1f4b23d2f5d980be70e08df16b25b6ddf263313fe7ac4694c26ea46671dee110ec9bc72790d
-```
-
-Recipient `bob` — sealed to `bob_encrypt_key`:
-
-```text
-hpke_info (49 B): 826d7178702d7061636b65742d76305820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee8
-hpke_enc:                  1045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d
-hpke_sealed (292 B): dfa296bdb6a1c05b25ce1c572a1fe772b4b2702d0603cf798cca2a26d2da58892850317cb8f370092b424c503b74de3270ac2278ce07f821bcc035c80657c15a7249cd7491bc002f2820f38da9020fe300c20be713ee5fea64472b7c591dcf8ee0a2344bcb6cf3d0236f11789c11b243bdf9dd36e990652163eb766eaa4832447d4aeb0e5a0b5fbd1d8bc982f0892095f0aff60a8b71727e7c1a41ca2489e78fa8a4f9587f8eb8700e30a86d5fd3b8477fe26dc5b2b824394cd06d94c18e6370741169e5a64ca65c8be04fc36b8d31d340f91f5a70b2fc81cc88a7d6c3ffea4c04a0e29820b6cc8fbbb04e767442b24704f9b9e8b48799744a452a4ab69c753cef850224ac8d8e561958a3da452b52390ebcda8dd86b42bdb4da33badff71fc92e80a9d6
-delivery_packet (344 B): a361760063656e6358201045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d667365616c6564590124dfa296bdb6a1c05b25ce1c572a1fe772b4b2702d0603cf798cca2a26d2da58892850317cb8f370092b424c503b74de3270ac2278ce07f821bcc035c80657c15a7249cd7491bc002f2820f38da9020fe300c20be713ee5fea64472b7c591dcf8ee0a2344bcb6cf3d0236f11789c11b243bdf9dd36e990652163eb766eaa4832447d4aeb0e5a0b5fbd1d8bc982f0892095f0aff60a8b71727e7c1a41ca2489e78fa8a4f9587f8eb8700e30a86d5fd3b8477fe26dc5b2b824394cd06d94c18e6370741169e5a64ca65c8be04fc36b8d31d340f91f5a70b2fc81cc88a7d6c3ffea4c04a0e29820b6cc8fbbb04e767442b24704f9b9e8b48799744a452a4ab69c753cef850224ac8d8e561958a3da452b52390ebcda8dd86b42bdb4da33badff71fc92e80a9d6
-delivery_packet_sha256  (32 B): f0276cf6af96be3c26cfdccefda45aaaba7008cb56e4dd1ed8ff7a56c31e8dcf
-```
-
-Recipient `alice_self` — sealed to `alice_encrypt_key`:
-
-```text
-hpke_info (49 B): 826d7178702d7061636b65742d763058207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89
-hpke_enc:                  1045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d
-hpke_sealed (292 B): 7a6af07763f9a024acf7b63cb89a4c33f920a2ebf12dbb9b1ee21e1215d07b5439a5bf38dd89426d4ff496c6aaf8473893c4d6316b3f2c03f1f2becc5f586a66ab1ea662ff9bf8ff3c07c2dd510e4b97d5e07667137928f6c7d9c8267151ac250e6893f970a872b3af8463cc233871108b4f4e1fc29a295754cdf9f729db9f98adab8fa588be176b16bf040193ba7b0bc13b4e83d1c6db3eeae9e0cf729695421dcacda01d6e020124f013264f7919de39136bb34c1a89bfe194419657076d5bff85a6b9c5f02e9e1f4b985b6e12db2df210069296edea5dbe5c127f6bc96a5ce32b51304f5ff59f5b2985f2f992cd73a38655fdc73adce7a9d07014dbcd53c6de02ed4bd92a1c7439cba4e27d4845f75677b092743b8f827d4b3e54af2dc7676c2f4cf8
-delivery_packet (344 B): a361760063656e6358201045e1e902b78d7f74c668716b022bd513378d552a526d6533ef16e286749c3d667365616c65645901247a6af07763f9a024acf7b63cb89a4c33f920a2ebf12dbb9b1ee21e1215d07b5439a5bf38dd89426d4ff496c6aaf8473893c4d6316b3f2c03f1f2becc5f586a66ab1ea662ff9bf8ff3c07c2dd510e4b97d5e07667137928f6c7d9c8267151ac250e6893f970a872b3af8463cc233871108b4f4e1fc29a295754cdf9f729db9f98adab8fa588be176b16bf040193ba7b0bc13b4e83d1c6db3eeae9e0cf729695421dcacda01d6e020124f013264f7919de39136bb34c1a89bfe194419657076d5bff85a6b9c5f02e9e1f4b985b6e12db2df210069296edea5dbe5c127f6bc96a5ce32b51304f5ff59f5b2985f2f992cd73a38655fdc73adce7a9d07014dbcd53c6de02ed4bd92a1c7439cba4e27d4845f75677b092743b8f827d4b3e54af2dc7676c2f4cf8
-delivery_packet_sha256  (32 B): a820d7b11665722ed22aef7f8317f7e4b909a4c468064bd1373e50b2632da0ae
-```
-
-### 8.5 Group state and join
-
-Alice (owner) creates a two-member group. Members are sorted by profile key,
-so `bob` (`650b…`) precedes `alice` (`7ae3…`). The first state has no tokens yet:
-
-```text
-initial_state (201 B): a5617600646e616d656d4578616d706c652047726f7570656f776e657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89676d656d6265727382a16770726f66696c655820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee8a16770726f66696c6558207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896867726f75705f69645820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
-```
-
-Bob sends Alice `group-join`; Alice fills in both entries and publishes a
-new state:
-
-```text
-bob_group_join_body (127 B): a26572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b6a73656e645f746f6b656e5820bfb9623bda5ff907e70f88b22f0764e5869b92587d8c984b036ef35ad874464f
-successor_state (453 B): a5617600646e616d656d4578616d706c652047726f7570656f776e657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f89676d656d6265727382a36572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b6770726f66696c655820650bf40957671ca1a00e5b8807ddd64fa1472f483b840f7b0ed886906af0dee86a73656e645f746f6b656e5820bfb9623bda5ff907e70f88b22f0764e5869b92587d8c984b036ef35ad874464fa36572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6770726f66696c6558207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a73656e645f746f6b656e58207623869e097595216d020bfba5d3f4dfdfd97766642ec4740a490e7734f5f6216867726f75705f69645820202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
-```
-
-### 8.6 Peer handshake
-
-Alice shows an invitation; Bob scans it and sends `peer-hello`; Alice
-answers with `peer-accept`:
-
-```text
-peer_invite (241 B): a7617600646e616d6565416c69636564747970656b706565722d696e766974656572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e667365637265745820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f6770726f66696c6558207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a73656e645f746f6b656e5820000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
-peer_hello_body (177 B): a4646e616d6563426f626572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820556ff2a370c9c92882301c99548e66a8142959e4d7ad5f784319da6519a63b4b667365637265745820606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f6a73656e645f746f6b656e58204777e9c04c74fee8d5fcea041e91629b9a9a96f88b7db6a21fdaee7b6f2009cb
-peer_accept_body (46 B): a16a73656e645f746f6b656e5820b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
-```
-
-### 8.7 Profile update
-
-Alice tells Bob her name:
-
-```text
-profile_update_body (138 B): a3646e616d6565416c6963656572656c6179a36176006375726c7568747470733a2f2f72656c61792e6578616d706c656a6d61696c626f785f69645820cbc476ca3908f07b40ed15ec6f205ff4036b1977d5a62c46e41092f52ef03d9e6a73656e645f746f6b656e5820b60fd6a12ae1faedbca3de20d288db4797041491646b728498ea9738c001c897
-```
-
-### 8.8 Self conversation
-
-```text
-alice_self_conversation_id: f4708b42a5073efbd496eac5e7ff3d9bff9523e00afcaf16c9d0dc04a448503e
-```
-
-### 8.9 Inputs that MUST be rejected
-
-- The §8.4 signed event with its `signature` entry repeated (duplicate
-  key, §0.1):
-
-```text
-duplicate_key_signed_event (352 B): a4617600656576656e7458bca664626f6479a164746578746968656c6c6f20717870646b696e6464746578746673656e64657258207ae37896ce05ea20563d56c9d70fca7a302dd0cdfb7fe9bd35467b1cd13c6f896a637265617465645f61741b000001a12d68b8006a6d6573736167655f69645820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f6f636f6e766572736174696f6e5f696458209676e8f058541f659cdd0bca17bb3375afb027cd3582a5d19491f321a4e27c12697369676e617475726558404bf175b71f780af23928a4ae0e9fc111cfe6c034537b55d27a94e1f4b23d2f5d980be70e08df16b25b6ddf263313fe7ac4694c26ea46671dee110ec9bc72790d697369676e617475726558404bf175b71f780af23928a4ae0e9fc111cfe6c034537b55d27a94e1f4b23d2f5d980be70e08df16b25b6ddf263313fe7ac4694c26ea46671dee110ec9bc72790d
-```
-
-- The §8.4 signed event with `signature` replaced by the same `R` and `S + L`
-  (non-canonical `S`; a lenient verifier accepts it):
-
-```text
-non_canonical_signature:   4bf175b71f780af23928a4ae0e9fc111cfe6c034537b55d27a94e1f4b23d2f5d85dfdc6b2242290a320ad7c9110ddd8fc4694c26ea46671dee110ec9bc72791d
-```
-
-- These profile keys:
-
-| Key | Reason |
-|---|---|
-| `0100000000000000000000000000000000000000000000000000000000000000` | identity point (small order) |
-| `ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f` | point of order 2 (small order) |
-| `edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f` | non-canonical: y = 2^255 − 19 |
-| `9599999999999999999999999999999999999999999999999999999999999999` | base point plus a point of order 2 (not of order L) |
-
-- The §8.4 signed event with any byte of `event` changed and `signature`
-  unchanged.
-- The §8.4 Bob delivery packet opened with the HPKE info naming
-  `alice_profile_key`.
-- The §8.6 `peer-hello` with a different `secret`.
+The file is generated by `scripts/gen-test-vectors.py`, which first checks its
+HPKE code against RFC 9180 §A.2.1, its Ed25519-to-X25519 conversion against
+the converted private key, and every value it emits by reopening packets,
+verifying signatures, and confirming that each `must_reject` input fails.
