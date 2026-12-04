@@ -1,0 +1,65 @@
+//! Deterministic CBOR (§0.1).
+//!
+//! Encoding relies on `ciborium` writing shortest-form heads and definite
+//! lengths, and on every struct in this crate declaring its fields in
+//! deterministic key order (shorter keys first, then bytewise), with absent
+//! optional fields skipped. `is_deterministic` checks that in tests.
+//!
+//! Decoding rejects input over the caller's bound before parsing, duplicate
+//! keys of fields that are read (serde's `duplicate_field`), and trailing bytes.
+
+use crate::{Error, Result};
+use serde::{Serialize, de::DeserializeOwned};
+
+pub use ciborium::Value;
+
+pub fn to_vec<T: Serialize + ?Sized>(v: &T) -> Vec<u8> {
+    let mut out = Vec::new();
+    ciborium::into_writer(v, &mut out).expect("writing to a Vec cannot fail");
+    out
+}
+
+/// Decodes `bytes` as `T`, rejecting input longer than `max`.
+pub fn from_slice<T: DeserializeOwned>(bytes: &[u8], max: usize) -> Result<T> {
+    if bytes.len() > max {
+        return Err(Error::TooLarge);
+    }
+    let mut rest = bytes;
+    let v = ciborium::de::from_reader(&mut rest)
+        .map_err(|e: ciborium::de::Error<std::io::Error>| Error::Decode(e.to_string()))?;
+    if !rest.is_empty() {
+        return Err(Error::Decode("trailing bytes".into()));
+    }
+    Ok(v)
+}
+
+/// Converts a decoded `any` value into `T` (duplicate keys still rejected).
+pub fn from_value<T: DeserializeOwned>(v: &Value) -> Result<T> {
+    v.deserialized().map_err(|e| Error::Decode(e.to_string()))
+}
+
+/// Converts `T` into a `Value` that re-encodes to the same bytes.
+pub fn to_value<T: Serialize>(v: &T) -> Value {
+    Value::serialized(v).expect("qxp types always convert to a CBOR value")
+}
+
+/// True if `bytes` is one item in qxp's deterministic form (§0.1). Used to
+/// check producers; receivers need not call it.
+pub fn is_deterministic(bytes: &[u8]) -> bool {
+    let Ok(v) = from_slice::<Value>(bytes, usize::MAX) else { return false };
+    fn ok(v: &Value, depth: usize) -> bool {
+        match v {
+            Value::Integer(i) => i128::from(*i) >= 0,
+            Value::Bytes(_) | Value::Text(_) | Value::Bool(_) | Value::Null => true,
+            Value::Array(a) => depth < crate::bounds::DEPTH && a.iter().all(|x| ok(x, depth + 1)),
+            Value::Map(m) => {
+                depth < crate::bounds::DEPTH
+                    && m.iter().all(|(k, x)| matches!(k, Value::Text(_)) && ok(x, depth + 1))
+                    && m.windows(2).all(|w| to_vec(&w[0].0) < to_vec(&w[1].0))
+            }
+            _ => false,
+        }
+    }
+    // Re-encoding catches non-shortest heads and indefinite lengths.
+    ok(&v, 0) && to_vec(&v) == bytes
+}

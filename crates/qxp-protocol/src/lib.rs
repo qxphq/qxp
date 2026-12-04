@@ -1,0 +1,95 @@
+//! Pure qxp v0 protocol primitives (`SPEC.md`). No I/O, no randomness source:
+//! callers pass random bytes in.
+
+pub mod b64;
+pub mod cbor;
+pub mod event;
+pub mod keys;
+pub mod origin;
+pub mod packet;
+pub mod relay;
+pub mod types;
+
+use std::fmt;
+
+/// §0.2 bounds.
+pub mod bounds {
+    pub const PACKET: usize = 66_560;
+    pub const SUBMIT_BODY: usize = 67_584;
+    pub const READ_BODY: usize = 1_048_576;
+    pub const OBJECT: usize = 65_536;
+    pub const TEXT: usize = 8_192;
+    pub const NAME: usize = 256;
+    pub const BIO: usize = 256;
+    pub const ORIGIN: usize = 512;
+    pub const GROUP_MEMBERS: usize = 128;
+    pub const READ_ITEMS: usize = 256;
+    pub const SYNC_RECORDS: usize = 256;
+    pub const DEPTH: usize = 16;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// Input exceeds a §0.2 bound.
+    TooLarge,
+    /// Not decodable CBOR, wrong shape, duplicate key, or trailing bytes.
+    Decode(String),
+    /// A field violates a rule (`v`, `type`, both-or-neither, ordering, ...).
+    Invalid(&'static str),
+    /// Not a valid profile key (§0.3).
+    InvalidKey,
+    /// Ed25519 verification failed.
+    BadSignature,
+    /// HPKE seal or open failed.
+    Crypto,
+    /// Not a valid relay origin (§2.1).
+    InvalidOrigin,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::TooLarge => f.write_str("input exceeds bound"),
+            Error::Decode(e) => write!(f, "decode: {e}"),
+            Error::Invalid(e) => write!(f, "invalid: {e}"),
+            Error::InvalidKey => f.write_str("invalid profile key"),
+            Error::BadSignature => f.write_str("bad signature"),
+            Error::Crypto => f.write_str("hpke failure"),
+            Error::InvalidOrigin => f.write_str("invalid relay origin"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Constant-time equality for secrets (§3.1).
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut d = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        d |= x ^ y;
+    }
+    std::hint::black_box(d) == 0
+}
+
+pub(crate) fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for p in parts {
+        h.update(p);
+    }
+    h.finalize().into()
+}
+
+/// `HKDF-SHA256(salt, ikm, info, 32)` (§0.1).
+pub(crate) fn hkdf32(salt: &[u8], ikm: &[u8], info: &[u8]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), ikm)
+        .expand(info, &mut out)
+        .expect("32 bytes is a valid HKDF-SHA256 length");
+    out
+}

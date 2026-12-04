@@ -21,7 +21,7 @@ repository, so the code ships with the spec.
 
 ## Prerequisites
 
-- Rust stable via rustup, installed per user. Not installed yet.
+- Rust stable via rustup, installed per user.
 - Crates from crates.io, fetched on first build.
 
 ## Dependencies
@@ -32,15 +32,17 @@ Pure Rust, so the same crates build for WASM.
 |---|---|
 | Ed25519 signing, strict verification | `ed25519-dalek` |
 | Profile-key check, Ed25519-to-X25519 | `curve25519-dalek` |
-| HPKE | `hpke` (`x25519`, `chacha`) |
+| HPKE | `hpke` (`x25519`), `rand_core` (traits only) |
 | SHA-256, HKDF | `sha2`, `hkdf` |
 | CBOR | `ciborium`, `serde`, `serde_bytes` |
 | Recovery words | `bip39` (no default features) |
 | Relay HTTP and storage | `axum`, `tokio`, `rusqlite` |
-| Test only: libsodium cross-check | `libsodium-sys` |
+| Test only: libsodium cross-check | `libsodium-sys` (needs libsodium headers) |
 
-Hand-written: origin validation, the X25519 private-key conversion. The core
-takes randomness as input and needs no RNG crate.
+Hand-written: origin validation, the X25519 private-key conversion, unpadded
+base64url. The core takes randomness as input and needs no RNG crate; `hpke`
+receives the caller's ephemeral bytes through a one-shot `rand_core::RngCore`.
+Decoders reject trailing bytes after a CBOR object.
 
 ## Steps
 

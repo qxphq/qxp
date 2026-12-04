@@ -1,0 +1,272 @@
+//! Gate for step 1: reproduce every value in `test-vectors.json` and reject
+//! every `must_reject` input (SPEC.md §8).
+
+use qxp_protocol::cbor::{self, is_deterministic};
+use qxp_protocol::event::{self, Event, kind};
+use qxp_protocol::keys::{self, ProfileKeys};
+use qxp_protocol::origin::is_valid_origin;
+use qxp_protocol::packet;
+use qxp_protocol::relay::{RelayCredentials, cap_hash};
+use qxp_protocol::types::*;
+use qxp_protocol::Error;
+use serde_json::Value as J;
+
+fn vectors() -> J {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-vectors.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn h(v: &J) -> Vec<u8> {
+    let s = v.as_str().unwrap_or_else(|| panic!("not a hex string: {v}"));
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+fn h32(v: &J) -> [u8; 32] {
+    h(v).try_into().unwrap()
+}
+
+/// Encodes `x`, checks it equals the vector and is deterministic, and that
+/// decoding the vector gives `x` back.
+fn same<T>(x: &T, v: &J)
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    let want = h(v);
+    assert_eq!(hex(&cbor::to_vec(x)), hex(&want));
+    assert!(is_deterministic(&want));
+    assert_eq!(&cbor::from_slice::<T>(&want, usize::MAX).unwrap(), x);
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+struct Ctx {
+    alice: ProfileKeys,
+    bob: ProfileKeys,
+    a_relay: RelayCredentials,
+    b_relay: RelayCredentials,
+    group_id: [u8; 32],
+}
+
+fn ctx(v: &J) -> Ctx {
+    let seed = |n: &str| h(&v["profiles"][n]["profile_seed"]).try_into().unwrap();
+    let alice = ProfileKeys::from_seed(seed("alice"));
+    let bob = ProfileKeys::from_seed(seed("bob"));
+    let origin = v["relay"]["origin"].as_str().unwrap();
+    Ctx {
+        a_relay: RelayCredentials::derive(&alice.seed, origin).unwrap(),
+        b_relay: RelayCredentials::derive(&bob.seed, origin).unwrap(),
+        alice,
+        bob,
+        group_id: h32(&v["relay"]["group_id"]),
+    }
+}
+
+#[test]
+fn origins() {
+    let v = vectors();
+    for o in v["origins"].as_array().unwrap() {
+        let s = o["origin"].as_str().unwrap();
+        assert_eq!(is_valid_origin(s), o["valid"].as_bool().unwrap(), "{s}");
+    }
+}
+
+#[test]
+fn profiles() {
+    let v = vectors();
+    let c = ctx(&v);
+    for (name, k) in [("alice", &c.alice), ("bob", &c.bob)] {
+        let p = &v["profiles"][name];
+        assert_eq!(k.sign_seed, h32(&p["sign_seed"]));
+        assert_eq!(k.profile_key, h32(&p["profile_key"]));
+        assert_eq!(k.encrypt_key, h32(&p["encrypt_key"]));
+        assert_eq!(k.decrypt_key, h32(&p["decrypt_key"]));
+        assert_eq!(keys::parse_recovery_phrase(&k.recovery_phrase()).unwrap(), k.seed);
+    }
+}
+
+#[test]
+fn relay() {
+    let v = vectors();
+    let c = ctx(&v);
+    let r = &v["relay"];
+    for (name, rc) in [("alice", &c.a_relay), ("bob", &c.b_relay)] {
+        let x = &r[name];
+        assert_eq!(rc.relay_root, h32(&x["relay_root"]));
+        assert_eq!(rc.mailbox_id, h32(&x["mailbox_id"]));
+        assert_eq!(rc.owner_cap, h32(&x["owner_cap"]));
+        assert_eq!(cap_hash(&rc.owner_cap), h32(&x["owner_cap_hash"]));
+        assert_eq!(rc.self_token(), h32(&x["self_token"]));
+        assert_eq!(rc.group_token(&c.group_id), h32(&x["group_token"]));
+    }
+    let a2b = c.a_relay.peer_token(&c.bob.profile_key);
+    assert_eq!(a2b, h32(&r["alice_peer_token_for_bob"]));
+    assert_eq!(cap_hash(&a2b), h32(&r["alice_peer_token_for_bob_hash"]));
+    assert_eq!(c.b_relay.peer_token(&c.alice.profile_key), h32(&r["bob_peer_token_for_alice"]));
+    same(
+        &CreateMailbox { mailbox_id: c.a_relay.mailbox_id, owner_cap_hash: cap_hash(&c.a_relay.owner_cap) },
+        &r["alice_create_mailbox_body"],
+    );
+    same(&SendTokenBody { send_token: a2b }, &r["alice_register_send_token_body"]);
+}
+
+#[test]
+fn direct_message() {
+    let v = vectors();
+    let c = ctx(&v);
+    let d = &v["direct_message"];
+    let conv = event::dm_conversation_id(&c.alice.profile_key, &c.bob.profile_key);
+    assert_eq!(conv, h32(&d["conversation_id"]));
+    assert_eq!(conv, event::dm_conversation_id(&c.bob.profile_key, &c.alice.profile_key));
+    let ev = Event::new(
+        c.alice.profile_key,
+        conv,
+        h32(&d["message_id"]),
+        d["created_at"].as_u64().unwrap(),
+        kind::TEXT,
+        &TextBody { text: "hello qxp".into(), reply_to: None },
+    );
+    assert_eq!(hex(&cbor::to_vec(&ev)), hex(&h(&d["event_bytes"])));
+    assert_eq!(event::signature_transcript(&h(&d["event_bytes"])), h(&d["signature_transcript"]));
+    let signed = event::sign(&c.alice, &ev).unwrap();
+    assert_eq!(hex(&signed), hex(&h(&d["signed_event"])));
+    assert!(is_deterministic(&signed));
+    let se: event::SignedEvent = cbor::from_slice(&signed, usize::MAX).unwrap();
+    assert_eq!(se.signature.to_vec(), h(&d["signature"]));
+
+    let verified = event::verify(&signed).unwrap();
+    assert_eq!(verified.event, ev);
+    assert_eq!(verified.event.body_as::<TextBody>().unwrap().text, "hello qxp");
+
+    let ikm_e = h32(&d["hpke_ikm_e"]);
+    for (name, to) in [("bob", &c.bob), ("alice_self", &c.alice)] {
+        let p = &d["packets"][name];
+        assert_eq!(packet::info(&to.profile_key), h(&p["hpke_info"]));
+        let pkt = packet::seal(&signed, &to.profile_key, ikm_e).unwrap();
+        assert_eq!(hex(&pkt), hex(&h(&p["delivery_packet"])));
+        assert!(is_deterministic(&pkt));
+        let parsed: packet::Packet = cbor::from_slice(&pkt, usize::MAX).unwrap();
+        assert_eq!(parsed.enc.to_vec(), h(&p["hpke_enc"]));
+        assert_eq!(parsed.sealed, h(&p["hpke_sealed"]));
+        use sha2::Digest;
+        assert_eq!(sha2::Sha256::digest(&pkt).to_vec(), h(&p["delivery_packet_sha256"]));
+        assert_eq!(packet::open(&pkt, to).unwrap(), signed);
+    }
+}
+
+#[test]
+fn group() {
+    let v = vectors();
+    let c = ctx(&v);
+    let g = &v["group"];
+    let mut members = [(&c.alice, &c.a_relay), (&c.bob, &c.b_relay)];
+    members.sort_by_key(|(k, _)| k.profile_key);
+    let state0 = GroupState {
+        v: 0,
+        name: Some("Example Group".into()),
+        owner: c.alice.profile_key,
+        members: members.iter().map(|(k, _)| Member { relay: None, profile: k.profile_key, send_token: None }).collect(),
+        group_id: c.group_id,
+    };
+    state0.validate().unwrap();
+    same(&state0, &g["initial_state"]);
+    let join = GroupJoin { relay: Some(c.b_relay.destination()), send_token: Some(c.b_relay.group_token(&c.group_id)) };
+    join.validate().unwrap();
+    assert!(!join.is_leave());
+    same(&join, &g["bob_group_join_body"]);
+    same(&GroupJoin::default(), &g["bob_group_leave_body"]);
+    assert!(cbor::from_slice::<GroupJoin>(&h(&g["bob_group_leave_body"]), usize::MAX).unwrap().is_leave());
+    let state1 = GroupState {
+        members: members
+            .iter()
+            .map(|(k, r)| Member {
+                relay: Some(r.destination()),
+                profile: k.profile_key,
+                send_token: Some(r.group_token(&c.group_id)),
+            })
+            .collect(),
+        ..state0
+    };
+    state1.validate().unwrap();
+    same(&state1, &g["successor_state"]);
+}
+
+fn invite(c: &Ctx) -> PeerInvite {
+    PeerInvite {
+        v: 0,
+        bio: None,
+        name: Some("Alice".into()),
+        r#type: PeerInvite::TYPE.into(),
+        relay: c.a_relay.destination(),
+        secret: std::array::from_fn(|i| 0x60 + i as u8),
+        profile: c.alice.profile_key,
+        send_token: std::array::from_fn(|i| i as u8),
+    }
+}
+
+#[test]
+fn handshake() {
+    let v = vectors();
+    let c = ctx(&v);
+    let hs = &v["handshake"];
+    let inv = invite(&c);
+    same(&inv, &hs["peer_invite"]);
+    assert_eq!(PeerInvite::decode(&h(&hs["peer_invite"])).unwrap(), inv);
+    let hello = PeerHello {
+        bio: None,
+        name: Some("Bob".into()),
+        relay: c.b_relay.destination(),
+        secret: inv.secret,
+        send_token: c.b_relay.peer_token(&c.alice.profile_key),
+    };
+    hello.validate().unwrap();
+    assert!(hello.matches(&inv));
+    same(&hello, &hs["peer_hello_body"]);
+    same(&PeerAccept { send_token: c.a_relay.peer_token(&c.bob.profile_key) }, &hs["peer_accept_body"]);
+}
+
+#[test]
+fn profile_update_and_self() {
+    let v = vectors();
+    let c = ctx(&v);
+    let up = ProfileUpdate {
+        bio: None,
+        name: Some("Alice".into()),
+        relay: Some(c.a_relay.destination()),
+        send_token: Some(c.a_relay.peer_token(&c.bob.profile_key)),
+    };
+    up.validate().unwrap();
+    same(&up, &v["profile_update"]["profile_update_body"]);
+    assert_eq!(
+        event::self_conversation_id(&c.alice.profile_key),
+        h32(&v["self_conversation"]["alice_self_conversation_id"])
+    );
+}
+
+#[test]
+fn must_reject() {
+    let v = vectors();
+    let c = ctx(&v);
+    let r = &v["must_reject"];
+    for k in r["profile_keys"].as_array().unwrap() {
+        let key = h32(&k["key"]);
+        assert!(keys::validate_profile_key(&key).is_err(), "{}", k["reason"]);
+        assert!(keys::encrypt_key(&key).is_err(), "{}", k["reason"]);
+    }
+    let signed: Vec<_> = r["signed_events"].as_array().unwrap().iter().map(|s| event::verify(&h(&s["signed_event"]))).collect();
+    // Duplicate `signature` key, non-canonical S, tampered body.
+    assert!(matches!(&signed[0], Err(Error::Decode(e)) if e.contains("duplicate field")), "{:?}", signed[0]);
+    assert_eq!(signed[1], Err(Error::BadSignature));
+    assert_eq!(signed[2], Err(Error::BadSignature));
+    assert_eq!(signed.len(), 3);
+    for p in r["packet_opens"].as_array().unwrap() {
+        let res = packet::open_with_info(&h(&p["delivery_packet"]), &h32(&p["decrypt_key"]), &h(&p["hpke_info"]));
+        assert_eq!(res, Err(Error::Crypto), "{}", p["reason"]);
+    }
+    let inv = invite(&c);
+    for p in r["peer_hellos"].as_array().unwrap() {
+        let hello: PeerHello = cbor::from_slice(&h(&p["peer_hello_body"]), usize::MAX).unwrap();
+        assert!(!hello.matches(&inv), "{}", p["reason"]);
+    }
+}

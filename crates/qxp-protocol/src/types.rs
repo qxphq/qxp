@@ -1,0 +1,468 @@
+//! qxp CBOR objects. Field order in every struct is deterministic key order
+//! (§0.1): shorter keys first, then bytewise. Do not reorder fields.
+
+use crate::bounds;
+use crate::cbor::{self, Value};
+use crate::keys::{ProfileKey, validate_profile_key};
+use crate::origin::is_valid_origin;
+use crate::{Error, Result};
+use serde::{Deserialize, Serialize};
+
+type B32 = [u8; 32];
+
+fn check_text(s: &Option<String>, max: usize) -> Result<()> {
+    match s {
+        Some(s) if s.len() > max => Err(Error::TooLarge),
+        _ => Ok(()),
+    }
+}
+
+fn both_or_neither<A, B>(a: &Option<A>, b: &Option<B>) -> Result<()> {
+    if a.is_some() != b.is_some() {
+        return Err(Error::Invalid("relay and send_token must be both present or both absent"));
+    }
+    Ok(())
+}
+
+fn check_dest(d: &Option<Destination>) -> Result<()> {
+    d.as_ref().map_or(Ok(()), Destination::validate)
+}
+
+/// Relay destination (§2.1).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    pub v: u64,
+    pub url: String,
+    #[serde(with = "serde_bytes")]
+    pub mailbox_id: B32,
+}
+
+impl Destination {
+    pub fn validate(&self) -> Result<()> {
+        if self.v != 0 {
+            return Err(Error::Invalid("v"));
+        }
+        if !is_valid_origin(&self.url) {
+            return Err(Error::InvalidOrigin);
+        }
+        Ok(())
+    }
+}
+
+/// Out-of-band provisioning record (§2.1).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProvisioningRecord {
+    pub v: u64,
+    pub r#type: String,
+    pub origin: String,
+    #[serde(with = "serde_bytes")]
+    pub invite_cap: B32,
+}
+
+impl ProvisioningRecord {
+    pub const TYPE: &str = "relay-provisioning";
+
+    pub fn new(origin: String, invite_cap: B32) -> Self {
+        ProvisioningRecord { v: 0, r#type: Self::TYPE.into(), origin, invite_cap }
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        let r: Self = cbor::from_slice(b, bounds::OBJECT)?;
+        if r.v != 0 || r.r#type != Self::TYPE {
+            return Err(Error::Invalid("not a relay-provisioning record"));
+        }
+        if !is_valid_origin(&r.origin) {
+            return Err(Error::InvalidOrigin);
+        }
+        Ok(r)
+    }
+}
+
+// --- relay request and response bodies (§2) ---------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CreateMailbox {
+    #[serde(with = "serde_bytes")]
+    pub mailbox_id: B32,
+    #[serde(with = "serde_bytes")]
+    pub owner_cap_hash: B32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub max_ttl: u64,
+    pub max_packet: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CreateMailboxResponse {
+    pub limits: Limits,
+}
+
+/// Body of register and revoke requests (§2.2).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SendTokenBody {
+    #[serde(with = "serde_bytes")]
+    pub send_token: B32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SubmitPacket {
+    pub ttl: u64,
+    #[serde(with = "serde_bytes")]
+    pub packet: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubmitResponse {
+    pub position: u64,
+    pub expires_at: u64,
+    pub accepted_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadItem {
+    #[serde(with = "serde_bytes")]
+    pub packet: Vec<u8>,
+    pub position: u64,
+    pub expires_at: u64,
+    pub accepted_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadResponse {
+    pub last: u64,
+    pub items: Vec<ReadItem>,
+}
+
+/// The empty map `{}`, a success body or request body with no fields.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Empty {}
+
+// --- peer trust (§3) ---------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PeerInvite {
+    pub v: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub r#type: String,
+    pub relay: Destination,
+    #[serde(with = "serde_bytes")]
+    pub secret: B32,
+    #[serde(with = "serde_bytes")]
+    pub profile: ProfileKey,
+    #[serde(with = "serde_bytes")]
+    pub send_token: B32,
+}
+
+impl PeerInvite {
+    pub const TYPE: &str = "peer-invite";
+
+    pub fn validate(&self) -> Result<()> {
+        if self.v != 0 || self.r#type != Self::TYPE {
+            return Err(Error::Invalid("not a peer-invite"));
+        }
+        validate_profile_key(&self.profile)?;
+        self.relay.validate()?;
+        check_text(&self.name, bounds::NAME)?;
+        check_text(&self.bio, bounds::BIO)
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        let r: Self = cbor::from_slice(b, bounds::OBJECT)?;
+        r.validate()?;
+        Ok(r)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PeerHello {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub relay: Destination,
+    #[serde(with = "serde_bytes")]
+    pub secret: B32,
+    #[serde(with = "serde_bytes")]
+    pub send_token: B32,
+}
+
+impl PeerHello {
+    pub fn validate(&self) -> Result<()> {
+        self.relay.validate()?;
+        check_text(&self.name, bounds::NAME)?;
+        check_text(&self.bio, bounds::BIO)
+    }
+
+    /// §3.1: the secret matches the invitation, compared in constant time.
+    pub fn matches(&self, invite: &PeerInvite) -> bool {
+        crate::ct_eq(&self.secret, &invite.secret)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PeerAccept {
+    #[serde(with = "serde_bytes")]
+    pub send_token: B32,
+}
+
+impl PeerAccept {
+    pub fn validate(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileUpdate {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Destination>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub send_token: Option<B32>,
+}
+
+impl ProfileUpdate {
+    pub fn validate(&self) -> Result<()> {
+        both_or_neither(&self.relay, &self.send_token)?;
+        check_dest(&self.relay)?;
+        check_text(&self.name, bounds::NAME)?;
+        check_text(&self.bio, bounds::BIO)
+    }
+}
+
+// --- groups (§5.3) -----------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Destination>,
+    #[serde(with = "serde_bytes")]
+    pub profile: ProfileKey,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub send_token: Option<B32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupState {
+    pub v: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(with = "serde_bytes")]
+    pub owner: ProfileKey,
+    pub members: Vec<Member>,
+    #[serde(with = "serde_bytes")]
+    pub group_id: B32,
+}
+
+impl GroupState {
+    /// Shape rules of §5.3 that need no client state: members unique and
+    /// sorted, owner included, keys valid, relay/token pairs.
+    pub fn validate(&self) -> Result<()> {
+        if self.v != 0 {
+            return Err(Error::Invalid("v"));
+        }
+        if self.members.len() > bounds::GROUP_MEMBERS {
+            return Err(Error::TooLarge);
+        }
+        check_text(&self.name, bounds::NAME)?;
+        if !self.members.windows(2).all(|w| w[0].profile < w[1].profile) {
+            return Err(Error::Invalid("members not unique and sorted"));
+        }
+        if self.member(&self.owner).is_none() {
+            return Err(Error::Invalid("owner not a member"));
+        }
+        for m in &self.members {
+            validate_profile_key(&m.profile)?;
+            both_or_neither(&m.relay, &m.send_token)?;
+            check_dest(&m.relay)?;
+        }
+        Ok(())
+    }
+
+    pub fn member(&self, key: &ProfileKey) -> Option<&Member> {
+        self.members.binary_search_by(|m| m.profile.cmp(key)).ok().map(|i| &self.members[i])
+    }
+}
+
+/// `group-join` body; both absent means leave (§5.3).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroupJoin {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Destination>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub send_token: Option<B32>,
+}
+
+impl GroupJoin {
+    pub fn validate(&self) -> Result<()> {
+        both_or_neither(&self.relay, &self.send_token)?;
+        check_dest(&self.relay)
+    }
+
+    pub fn is_leave(&self) -> bool {
+        self.relay.is_none()
+    }
+}
+
+// --- text (§5.4) -------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct TextBody {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub reply_to: Option<B32>,
+}
+
+impl TextBody {
+    pub fn validate(&self) -> Result<()> {
+        if self.text.len() > bounds::TEXT {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+}
+
+// --- device sync (§5.2) ------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DeviceSync {
+    pub records: Vec<Value>,
+}
+
+impl DeviceSync {
+    pub fn new(records: &[SyncRecord]) -> Self {
+        DeviceSync { records: records.iter().map(SyncRecord::to_value).collect() }
+    }
+
+    /// Records in order, skipping unknown types. Any malformed record fails
+    /// the whole event.
+    pub fn records(&self) -> Result<Vec<SyncRecord>> {
+        if self.records.len() > bounds::SYNC_RECORDS {
+            return Err(Error::TooLarge);
+        }
+        self.records.iter().filter_map(SyncRecord::from_value).collect()
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SelfRecord {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Destination>,
+    pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PeerRecord {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Destination>,
+    pub blocked: bool,
+    #[serde(with = "serde_bytes")]
+    pub profile: ProfileKey,
+    pub blocked_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub send_token: Option<B32>,
+    pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct InviteRecord {
+    pub r#type: String,
+    pub invite: PeerInvite,
+    pub consumed: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupStatus {
+    Pending,
+    Joined,
+    Left,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupRecord {
+    pub r#type: String,
+    /// The owner's signed group-state event, as received.
+    #[serde(with = "serde_bytes")]
+    pub event: Vec<u8>,
+    pub status: GroupStatus,
+    pub status_at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncRecord {
+    Profile(SelfRecord),
+    Peer(PeerRecord),
+    Invite(InviteRecord),
+    Group(GroupRecord),
+}
+
+impl SyncRecord {
+    fn to_value(&self) -> Value {
+        match self {
+            SyncRecord::Profile(r) => cbor::to_value(r),
+            SyncRecord::Peer(r) => cbor::to_value(r),
+            SyncRecord::Invite(r) => cbor::to_value(r),
+            SyncRecord::Group(r) => cbor::to_value(r),
+        }
+    }
+
+    fn from_value(v: &Value) -> Option<Result<SyncRecord>> {
+        let Some(map) = v.as_map() else { return Some(Err(Error::Invalid("record is not a map"))) };
+        let ty = map.iter().find(|(k, _)| k.as_text() == Some("type"))?.1.as_text()?;
+        Some(match ty {
+            "self" => cbor::from_value::<SelfRecord>(v).and_then(|r| {
+                check_dest(&r.relay)?;
+                check_text(&r.name, bounds::NAME)?;
+                check_text(&r.bio, bounds::BIO)?;
+                Ok(SyncRecord::Profile(r))
+            }),
+            "peer" => cbor::from_value::<PeerRecord>(v).and_then(|r| {
+                validate_profile_key(&r.profile)?;
+                check_dest(&r.relay)?;
+                check_text(&r.name, bounds::NAME)?;
+                check_text(&r.bio, bounds::BIO)?;
+                Ok(SyncRecord::Peer(r))
+            }),
+            "invite" => cbor::from_value::<InviteRecord>(v).and_then(|r| {
+                r.invite.validate()?;
+                Ok(SyncRecord::Invite(r))
+            }),
+            "group" => cbor::from_value::<GroupRecord>(v).map(SyncRecord::Group),
+            _ => return None,
+        })
+    }
+}
+
+impl SelfRecord {
+    pub const TYPE: &str = "self";
+}
+
+impl PeerRecord {
+    pub const TYPE: &str = "peer";
+}
+
+impl InviteRecord {
+    pub const TYPE: &str = "invite";
+}
+
+impl GroupRecord {
+    pub const TYPE: &str = "group";
+}
