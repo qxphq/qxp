@@ -28,6 +28,9 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 body { font: 1.0625rem/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: default; }
 input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+/* No scroll bars, as in a native app; scrolling itself is unchanged. */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
 
 @media (prefers-color-scheme: dark) {
   :root {
