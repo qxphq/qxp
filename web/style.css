@@ -271,7 +271,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .mine .meta { color: color-mix(in srgb, var(--on-accent) 70%, transparent); }
 /* After .mine .meta: no bubble behind it, so the page's muted color. */
 .bubble.bare .meta { color: var(--muted); }
-.ticks { letter-spacing: -0.2em; }
+.ticks { margin-left: 0.4em; letter-spacing: -0.2em; }
 .ticks.read { color: var(--on-accent); font-weight: 700; }
 .bubble.bare .ticks.read { color: var(--accent-text); }
 .quote {

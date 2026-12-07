@@ -721,7 +721,7 @@ export function chat(app, id, focus) {
     const r = m.receipts(msg);
     const read = r.readers.length > 0 && r.read.length === r.readers.length;
     if (!read && !r.delivered.length) return null;
-    return h('span', { class: read ? 'ticks read' : 'ticks', title: read ? 'Read' : 'Delivered' }, read ? ' ✓✓' : ' ✓');
+    return h('span', { class: read ? 'ticks read' : 'ticks', title: read ? 'Read' : 'Delivered' }, read ? '✓✓' : '✓');
   }
 
   /** Who has read, and who only has, an own message. @param {Message} msg */
