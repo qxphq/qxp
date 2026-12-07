@@ -287,6 +287,13 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 }
 /* The quote must not widen a bubble that sizes to its picture. */
 .bubble.has-media > .quote { contain: inline-size; }
+.forwarded { display: flex; align-items: center; gap: 4px; font-size: 0.8125rem; font-style: italic; opacity: 0.75; }
+.forwarded svg { width: 14px; height: 14px; }
+.bubble.media-only > .forwarded { padding: 6px 12px 0; }
+.forward-preview {
+  margin: 0; padding: var(--s2) var(--s3); border-radius: 10px; background: var(--quote);
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; white-space: pre-line;
+}
 .mine .quote { border-left-color: color-mix(in srgb, var(--on-accent) 60%, transparent); background: rgba(0, 0, 0, 0.12); }
 .quote b { display: block; font-weight: 650; }
 .text.deleted { font-style: italic; opacity: 0.7; }

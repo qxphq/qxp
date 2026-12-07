@@ -372,6 +372,13 @@ pub struct TextBody {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub reply_to: Option<B32>,
+    /// Passed on from another chat; absent means false (§5.4).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub forwarded: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl TextBody {

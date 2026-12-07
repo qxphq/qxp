@@ -214,7 +214,7 @@ impl World {
     }
 
     fn send(&mut self, dev: &'static str, conv: [u8; 32], text: &str) {
-        let body = TextBody { file: None, text: text.into(), reply_to: None };
+        let body = TextBody { file: None, text: text.into(), reply_to: None, forwarded: false };
         self.with(dev, |c, env| c.send_text(env, conv, body)).unwrap();
     }
 
@@ -338,7 +338,7 @@ async fn profile_recovery_handshake_and_direct_messages() {
 async fn reactions_edits_and_deletes() {
     let mut w = alice_and_bob().await;
     let conv = w.dm("a1", "b1");
-    let body = TextBody { file: None, text: "hi bob".into(), reply_to: None };
+    let body = TextBody { file: None, text: "hi bob".into(), reply_to: None, forwarded: false };
     let id = w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.react(env, conv, id, "👍".into())).unwrap();
@@ -368,7 +368,7 @@ async fn reactions_edits_and_deletes() {
     w.settle().await;
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    let body = TextBody { file: None, text: "group".into(), reply_to: None };
+    let body = TextBody { file: None, text: "group".into(), reply_to: None, forwarded: false };
     let gm = w.with("a1", |c, env| c.send_text(env, gid, body)).unwrap();
     w.settle().await;
     w.with("b2", |c, env| c.react(env, gid, gm, "❤️".into())).unwrap();
@@ -381,7 +381,7 @@ async fn receipts_go_to_the_author_and_self_only() {
     let mut w = alice_and_bob().await;
     let (alice, bob) = (w.key("a1"), w.key("b1"));
     let conv = w.dm("a1", "b1");
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None })).unwrap();
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false })).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, false)).unwrap();
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, true)).unwrap();
@@ -402,7 +402,7 @@ async fn receipts_go_to_the_author_and_self_only() {
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { file: None, text: "all".into(), reply_to: None })).unwrap();
+    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { file: None, text: "all".into(), reply_to: None, forwarded: false })).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, gid, alice, gm, true)).unwrap();
     w.settle().await;
@@ -421,7 +421,7 @@ async fn only_text_to_others_is_worth_a_push() {
         out.iter().filter_map(|r| match &r.op { Op::Submit { quiet, .. } => Some(*quiet), _ => None }).collect()
     };
     let before = quiet(&w).len();
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None })).unwrap();
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false })).unwrap();
     // The self-copy is quiet, the copy to Bob is not.
     let mut got = quiet(&w)[before..].to_vec();
     got.sort();
@@ -440,7 +440,7 @@ async fn only_text_to_others_is_worth_a_push() {
 async fn peek_previews_new_texts_without_changing_state() {
     let mut w = alice_and_bob().await;
     let (alice, conv) = (w.key("a1"), w.dm("a1", "b1"));
-    w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "for the lock screen".into(), reply_to: None })).unwrap();
+    w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "for the lock screen".into(), reply_to: None, forwarded: false })).unwrap();
     w.with("a1", |c, env| c.react(env, conv, [1; 32], "👍".into())).unwrap();
     for _ in 0..5 {
         w.step("a1").await;
@@ -791,7 +791,7 @@ async fn files_travel_as_blobs() {
         height: Some(3),
         duration: None,
     };
-    let body = TextBody { file: Some(file.clone()), text: "look".into(), reply_to: None };
+    let body = TextBody { file: Some(file.clone()), text: "look".into(), reply_to: None, forwarded: false };
     let mid = w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
     w.settle().await;
     for d in ["a2", "b1", "b2"] {

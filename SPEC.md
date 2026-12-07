@@ -981,7 +981,7 @@ content, leave the group.
 All of these kinds are required. The `text` body is:
 
 ```js
-{ "text": text, "reply_to": h'message_id'?, "file": file? }
+{ "text": text, "reply_to": h'message_id'?, "file": file?, "forwarded": bool? }
 
 file = { "url": text, "id": h'blob_id', "key": h'blob_key', "size": uint,
          "type": text, "name": text?, "width": uint?, "height": uint?,
@@ -1002,8 +1002,11 @@ empty. Several files are sent as several messages.
 - `thumb` is a small preview, JPEG or WebP like `avatar` (§3.2).
 
 A body whose `file` breaks these rules or the bounds of §0.2 is invalid.
-An `edit` replaces only the caption. Forwarding a file MAY reuse its `file`
-value, which works until the blob expires.
+An `edit` replaces only the caption.
+
+`forwarded: true` marks a message passed on from another chat; absent means
+false. It says nothing of where it came from or who wrote it. Forwarding a
+file MAY reuse its `file` value, which works until the blob expires.
 
 `reaction`, `edit`, and `delete` change an earlier message of the same
 conversation, named by its `message_id`:
@@ -1167,7 +1170,7 @@ reproducibility; production MUST generate them randomly.
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
-| `blob` | blob encryption and ID, its upload path and response, and a `text` body with a `file` (§2.4, §5.4) |
+| `blob` | blob encryption and ID, its upload path and response, and `text` bodies with a `file`, one of them forwarded (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, and `receipt` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, and group status (§5.2, §5.3) |

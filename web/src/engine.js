@@ -237,9 +237,12 @@ export class Engine {
     return this.#act((c) => c.set_blocked(peer, blocked));
   }
 
-  /** @param {string} conversation @param {string} text @param {string | null} [replyTo] */
-  sendText(conversation, text, replyTo = null) {
-    return this.#act((c) => c.send_text(conversation, text, replyTo ?? undefined));
+  /**
+   * @param {string} conversation @param {string} text @param {string | null} [replyTo]
+   * @param {boolean} [forwarded] passed on from another chat (§5.4)
+   */
+  sendText(conversation, text, replyTo = null, forwarded = false) {
+    return this.#act((c) => c.send_text(conversation, text, replyTo ?? undefined, forwarded));
   }
 
   /**
@@ -275,9 +278,10 @@ export class Engine {
   /**
    * Sends a file that is already uploaded, such as a forwarded one.
    * @param {string} conversation @param {FileRef} file @param {string} [caption] @param {string | null} [replyTo]
+   * @param {boolean} [forwarded] passed on from another chat (§5.4)
    */
-  forwardFile(conversation, file, caption = '', replyTo = null) {
-    return this.#act((c) => c.send_file(conversation, caption, replyTo ?? undefined, JSON.stringify(file)));
+  forwardFile(conversation, file, caption = '', replyTo = null, forwarded = false) {
+    return this.#act((c) => c.send_file(conversation, caption, replyTo ?? undefined, JSON.stringify(file), forwarded));
   }
 
   /** An object URL for a file this device has, or null. @param {FileRef} file */

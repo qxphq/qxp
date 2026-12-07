@@ -336,7 +336,17 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.msg.theirs .bubble', 'Hey Alice!');
     await alice.click('.sheet button', 'Forward');
     await alice.click('.sheet button', 'Carol');
+    // It asks first, and the message says it was forwarded.
+    await alice.until(`document.querySelector('.sheet')?.innerText.includes('Forward to Carol?')`);
+    await sleep(200);
+    await alice.shot('07f-forward-confirm');
+    await alice.click('.sheet button', 'Forward');
     await alice.until(`document.body.innerText.includes('Forwarded to Carol')`);
+    const back = await alice.eval(`location.hash`);
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Carol');
+    await alice.until(`[...document.querySelectorAll('.msg.mine')].some((m) => m.querySelector('.forwarded') && m.textContent.includes('Hey Alice!'))`);
+    await alice.go(back);
     // Bob deletes it for everyone.
     await bob.eval(`window.confirm = () => true`);
     await bob.click('.msg.mine .bubble', 'Hey Alice!');

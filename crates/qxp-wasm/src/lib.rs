@@ -128,6 +128,8 @@ enum EffectView {
         reply_to: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         file: Option<FileView>,
+        /// Passed on from another chat (§5.4).
+        forwarded: bool,
     },
     /// A change to `sender`'s message `target` (edit, delete) or to anyone's
     /// (reaction); the latest `created_at` per sender wins.
@@ -321,6 +323,7 @@ impl Client {
                     text: m.text.text,
                     reply_to: m.text.reply_to.map(|r| b64::encode(&r)),
                     file: m.text.file.map(FileView::from),
+                    forwarded: m.text.forwarded,
                 },
                 Effect::Change(c) => {
                     let (conversation, sender, target, created_at) =
@@ -461,10 +464,10 @@ impl Client {
 
     /// Sends text to a direct conversation or a joined group. Returns the
     /// message ID; the message itself arrives as a `message` effect.
-    pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>) -> Result<String, JsError> {
+    pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>, forwarded: bool) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to })).map(|id| b64::encode(&id)).map_err(err)
+        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded })).map(|id| b64::encode(&id)).map_err(err)
     }
 
     /// The upload of a sealed blob (`seal_blob`) to this profile's relay, as
@@ -485,11 +488,11 @@ impl Client {
 
     /// Sends an uploaded file, `file` as JSON like a message effect's
     /// `file`, with `text` as its caption. Returns the message ID.
-    pub fn send_file(&mut self, conversation: &str, text: String, reply_to: Option<String>, file: &str) -> Result<String, JsError> {
+    pub fn send_file(&mut self, conversation: &str, text: String, reply_to: Option<String>, file: &str, forwarded: bool) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let file: FileView = serde_json::from_str(file).map_err(err)?;
-        let body = TextBody { file: Some(file.into_ref()?), text, reply_to };
+        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 

@@ -11,6 +11,7 @@
  * @property {number} received_at This device's clock, for unread and the list.
  * @property {string} text Empty once deleted.
  * @property {string | null} reply_to
+ * @property {boolean} [forwarded] Passed on from another chat (§5.4).
  * @property {FileRef} [file] An attached file (§2.4); `text` is its caption.
  * @property {number} [edited_at] `created_at` of the latest edit applied.
  * @property {boolean} [deleted] Deleted by its sender for everyone.

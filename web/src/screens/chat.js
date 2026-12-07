@@ -677,21 +677,35 @@ export function chat(app, id, focus) {
             'div',
             { class: 'group' },
             targets.map((x) =>
-              actionButton(
-                app,
-                x.title,
-                async () => {
-                  close();
-                  if (msg.file) await app.engine.forwardFile(x.id, msg.file, msg.text);
-                  else await app.engine.sendText(x.id, msg.text);
-                  app.toast(`Forwarded to ${x.title}.`);
-                },
-                { class: 'row action' },
-              ),
+              h('button', { class: 'row action', onclick: () => (close(), confirmForward(msg, x)) }, avatar(x.title, x.peer?.profile ?? x.id, x.peer?.avatar), x.title),
             ),
           )
         : h('p', { class: 'muted' }, 'No chat to forward to.'),
     ], { anchor });
+  }
+
+  /** Asks before passing a message on to `to`. @param {Message} msg @param {Conversation} to */
+  function confirmForward(msg, to) {
+    sheet((close) => [
+      h('h3', { class: 'section-title' }, `Forward to ${to.title}?`),
+      h('p', { class: 'forward-preview' }, summary(msg)),
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+        actionButton(
+          app,
+          'Forward',
+          async () => {
+            close();
+            if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text, null, true);
+            else await app.engine.sendText(to.id, msg.text, null, true);
+            app.toast(`Forwarded to ${to.title}.`);
+          },
+          { class: 'button primary grow' },
+        ),
+      ),
+    ], { center: true });
   }
 
   /** Who sent it and when, and who reacted. @param {Message} msg @param {Element} anchor the message's bubble */
@@ -934,6 +948,7 @@ export function chat(app, id, focus) {
             },
           },
           c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
+          msg.forwarded && !msg.deleted && h('div', { class: 'forwarded' }, icon('forward'), 'Forwarded'),
           msg.reply_to &&
             !msg.deleted &&
             h(

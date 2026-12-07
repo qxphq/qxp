@@ -605,6 +605,7 @@ def main():
         "upload_response_body": hx(cbor({"expires_at": created_at + 604800000})),
         "text_photo_body": hx(cbor({"text": "the view", "file": photo})),
         "text_voice_body": hx(cbor({"text": "", "file": voice})),
+        "text_forwarded_photo_body": hx(cbor({"text": "the view", "file": photo, "forwarded": True})),
     }
     tampered_blob = bytearray(blob_ct)
     tampered_blob[0] ^= 1
