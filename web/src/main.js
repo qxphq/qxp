@@ -179,13 +179,17 @@ async function run(engine, persisted) {
     list.update?.();
   }
   window.addEventListener('hashchange', show);
-  model.onChange(() => {
-    list.update?.();
-    screen?.update?.();
+  // Title, favicon dot and app icon badge: once at start, then on every change.
+  function syncUnread() {
     const unread = model.totalUnread();
     document.title = unread ? `(${unread}) qxp` : 'qxp';
     favicon(unread > 0);
     if ('setAppBadge' in navigator) navigator.setAppBadge(unread).catch(() => {});
+  }
+  model.onChange(() => {
+    list.update?.();
+    screen?.update?.();
+    syncUnread();
   });
   engine.on((e) => {
     if (e.type === 'message') notify(app, e.message);
@@ -222,6 +226,7 @@ async function run(engine, persisted) {
   // Relative message times ("5 min") move on.
   setInterval(refreshStamps, 30000);
   show();
+  syncUnread();
   engine.start();
   // Pushes on: register the endpoint again once connected, as the browser
   // may have renewed it.
