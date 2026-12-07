@@ -120,6 +120,17 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       await alice.click('button.send');
       await alice.until(`document.querySelectorAll('.msg.mine').length === ${i + 2}`);
     }
+    // Opening a chat taller than the screen shows its latest messages.
+    await alice.resize(390, 420);
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Carol');
+    await alice.until(`document.querySelector('.main .chat')?.scrollHeight > document.querySelector('.main .chat').clientHeight`);
+    await sleep(300);
+    assert.ok(
+      await alice.eval(`(() => { const s = document.querySelector('.main .chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`),
+      'chat opens scrolled to the bottom',
+    );
+    await alice.resize(390, 844);
     // Recent messages show relative times.
     assert.equal(await alice.eval(`document.querySelector('.msg.mine .meta').textContent`), 'now');
     assert.deepEqual(

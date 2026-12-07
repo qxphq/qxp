@@ -423,15 +423,19 @@ export function chat(app, id, focus) {
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     const before = scroller.scrollTop;
     sync(c);
-    if (first && focus) {
-      const all = m.messages(id);
-      const i = all.findIndex((x) => msgKey(x) === focus);
-      if (i >= 0 && i < start) {
-        start = i;
-        renderAll(c);
+    if (first) {
+      if (focus) {
+        const all = m.messages(id);
+        const i = all.findIndex((x) => msgKey(x) === focus);
+        if (i >= 0 && i < start) {
+          start = i;
+          renderAll(c);
+        }
       }
-      scrollTo(focus);
-    } else if (first || atBottom) scroller.scrollTop = scroller.scrollHeight;
+      // The first render happens before the screen is on the page, where
+      // nothing can scroll yet: place it once it is shown (main.js).
+      queueMicrotask(() => (focus ? scrollTo(focus) : (scroller.scrollTop = scroller.scrollHeight)));
+    } else if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     else scroller.scrollTop = before;
     first = false;
     if (document.visibilityState === 'visible') m.markRead(id);
