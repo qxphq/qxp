@@ -99,7 +99,9 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function launch(chrome) {
   const dir = mkdtempSync(join(tmpdir(), 'qxp-chrome-'));
-  const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+    // A mouse, as on a desktop: headless Chromium reports no hover or pointer.
+    '--blink-settings=primaryHoverType=2,primaryPointerType=4,availableHoverTypes=2,availablePointerTypes=4', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const wsUrl = await new Promise((resolve, reject) => {
     let buf = '';
     proc.stderr.on('data', (d) => {
@@ -181,6 +183,12 @@ export async function launch(chrome) {
       async click(sel, text = '') {
         await p.until(`[...document.querySelectorAll(${JSON.stringify(sel)})].some(e => e.textContent.includes(${JSON.stringify(text)}) && !e.disabled)`);
         await p.eval(`[...document.querySelectorAll(${JSON.stringify(sel)})].find(e => e.textContent.includes(${JSON.stringify(text)}) && !e.disabled).click()`);
+      },
+      /** Moves the mouse over the middle of the first element matching `sel`. */
+      async hover(sel) {
+        await p.until(`document.querySelector(${JSON.stringify(sel)})`);
+        const [x, y] = await p.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       },
       /** Sets a field's value as typing would. */
       async type(sel, value) {

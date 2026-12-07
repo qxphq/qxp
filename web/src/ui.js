@@ -166,15 +166,16 @@ export const closeSheet = () => openSheet?.();
 
 /**
  * A panel over the screen: at the bottom on phones and centered on wide
- * screens, or, with an `anchor`, a popover next to that element. Tapping
- * outside it or Escape closes it; so does opening another.
+ * screens, or with `center` centered on all, or with an `anchor`, a popover
+ * next to that element. Tapping outside it or Escape closes it; so does
+ * opening another.
  * @param {(close: () => void) => import('./dom.js').Child} build its content
- * @param {{ anchor?: Element }} [opts]
+ * @param {{ anchor?: Element, center?: boolean }} [opts]
  * @returns {() => void} close
  */
 export function sheet(build, opts = {}) {
   closeSheet();
-  const backdrop = h('div', { class: opts.anchor ? 'sheet-backdrop clear' : 'sheet-backdrop' });
+  const backdrop = h('div', { class: opts.anchor ? 'sheet-backdrop clear' : opts.center ? 'sheet-backdrop center' : 'sheet-backdrop' });
   const onKey = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && close();
   function close() {
     backdrop.remove();

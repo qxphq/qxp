@@ -258,6 +258,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const fills = await alice.eval(`(() => { const b = document.querySelector('.bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
     assert.deepEqual(fills, [0, 0]);
     await alice.shot('07d-files');
+    assert.equal(await alice.eval(`getComputedStyle(document.querySelector('.msg-actions')).display`), 'none');
     // A voice message from the (fake) microphone plays inline.
     await bob.click('button[aria-label="Record a voice message"]');
     await bob.until(`document.querySelector('.recording:not([hidden])')`);
@@ -450,6 +451,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('a.row .name', 'Club');
     await bob.until(`getComputedStyle(document.querySelector('.side')).display !== 'none' && document.querySelector('.main .composer') && document.querySelector('a.row[aria-current]')`);
     await bob.shot('17-wide');
+    // Quick actions beside a message, only while the mouse is over its row;
+    // a new sender's messages start with more room above.
+    const actions = `getComputedStyle(document.querySelector('.msg:has(.msg-actions) .msg-actions')).visibility`;
+    assert.equal(await bob.eval(actions), 'hidden');
+    assert.equal(await bob.eval(`getComputedStyle(document.querySelector('.msg.first')).marginTop`), '12px');
+    await bob.hover('.msg:has(.msg-actions)');
+    await bob.until(`${actions} === 'visible'`);
+    await bob.shot('17b-hover-actions');
+    await bob.click('.msg-actions button[aria-label=Reply]');
+    await bob.until(`!document.querySelector('.reply-bar').hidden`);
+    await bob.click('button[aria-label="Cancel reply"]');
+    await bob.click('.msg-actions button[aria-label=React]');
+    await bob.until(`document.querySelector('.sheet.popover .react-pick')`);
+    await bob.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await bob.click('button.fab');
     await bob.until(`!document.querySelector('.menu').hidden`);
     await bob.shot('18-menu');
@@ -469,7 +484,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.go('#/settings');
     web.state.version = 'bbbbbb';
     await bob.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
-    await bob.until(`document.querySelector('.sheet[role=dialog]')?.innerText.includes('A new version')`);
+    await bob.until(`document.querySelector('.sheet-backdrop.center .sheet[role=dialog]')?.innerText.includes('A new version')`);
     await bob.shot('19b-update');
     await bob.click('.sheet button', 'Reload');
     await bob.until(`document.querySelector('.bar .title') && !document.querySelector('.sheet')`, 15000);

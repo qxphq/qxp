@@ -598,6 +598,28 @@ export function chat(app, id, focus) {
     ];
   }
 
+  /** Just the reactions, next to the hovered message's quick actions. @param {Message} msg @param {Element} anchor */
+  function reactPicker(msg, anchor) {
+    const own = msg.reactions?.[m.me]?.emoji;
+    sheet((close) =>
+      h(
+        'div',
+        { class: 'react-pick' },
+        REACTIONS.map((e) =>
+          actionButton(
+            app,
+            e,
+            async () => {
+              close();
+              await app.engine.react(id, msg.message_id, e === own ? '' : e);
+            },
+            { class: e === own ? 'on' : '' },
+          ),
+        ),
+      ),
+    { anchor });
+  }
+
   /** The message menu, next to the message. @param {Message} msg @param {Conversation} c @param {Element} anchor its bubble */
   function menu(msg, c, anchor) {
     const mine = msg.sender === m.me;
@@ -724,55 +746,75 @@ export function chat(app, id, focus) {
     const kindClass = kind === 'image' || kind === 'video' ? (msg.text || msg.reply_to || kind === 'video' ? ' has-media' : ' has-media media-only') : '';
     const reactions = m.reactions(msg);
     revs.set(key, msg.rev ?? 0);
+    const canSend = !msg.deleted && !blockedReason(c);
+    // A new sender's run of messages starts with more room above.
+    const all = m.messages(id);
+    const prev = all[all.indexOf(msg) - 1];
+    const first = !prev || prev.sender !== msg.sender;
+    /** @param {string} label @param {'smile' | 'reply' | 'forward'} name @param {(anchor: Element) => void} run */
+    const quick = (label, name, run) =>
+      h('button', { class: 'icon small', 'aria-label': label, title: label, onclick: (/** @type {Event} */ e) => run(/** @type {Element} */ (e.currentTarget)) }, icon(name));
     const node = h(
       'div',
-      { class: `msg ${mine ? 'mine' : 'theirs'}${focus === key ? ' focus' : ''}`, 'data-key': key },
+      { class: `msg ${mine ? 'mine' : 'theirs'}${first ? ' first' : ''}${focus === key ? ' focus' : ''}`, 'data-key': key },
       h(
         'div',
-        {
-          // Only emojis: big, and without a bubble unless it quotes.
-          class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
-          onclick: (/** @type {Event} */ e) => {
-            // Selecting message text is not a tap.
-            if (getSelection()?.toString()) return;
-            menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
+        { class: 'msg-body' },
+        h(
+          'div',
+          {
+            // Only emojis: big, and without a bubble unless it quotes.
+            class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
+            onclick: (/** @type {Event} */ e) => {
+              // Selecting message text is not a tap.
+              if (getSelection()?.toString()) return;
+              menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
+            },
           },
-        },
-        c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
-        msg.reply_to &&
-          !msg.deleted &&
+          c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
+          msg.reply_to &&
+            !msg.deleted &&
+            h(
+              'button',
+              {
+                class: 'quote',
+                onclick: (/** @type {Event} */ e) => {
+                  e.stopPropagation();
+                  if (quoted) scrollTo(msgKey(quoted));
+                },
+              },
+              quoted ? [h('b', null, m.name(quoted.sender)), summary(quoted)] : 'Earlier message',
+            ),
+          !msg.deleted && msg.file && fileView(msg.file),
+          msg.deleted
+            ? h('div', { class: 'text deleted' }, 'Message deleted')
+            : (msg.text || !msg.file) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
+          h(
+            'div',
+            { class: 'meta' },
+            msg.edited_at && !msg.deleted && 'edited · ',
+            h('span', { 'data-at': msg.created_at, title: time(msg.created_at) }, stamp(msg.created_at)),
+            mine && !msg.deleted && ticks(msg),
+          ),
+        ),
+        reactions.length > 0 &&
           h(
             'button',
             {
-              class: 'quote',
-              onclick: (/** @type {Event} */ e) => {
-                e.stopPropagation();
-                if (quoted) scrollTo(msgKey(quoted));
-              },
+              class: 'reactions',
+              'aria-label': 'Reactions',
+              onclick: (/** @type {Event} */ e) => details(msg, /** @type {Element} */ (e.currentTarget)),
             },
-            quoted ? [h('b', null, m.name(quoted.sender)), summary(quoted)] : 'Earlier message',
+            reactions.map((r) => h('span', { class: r.from.includes(m.me) ? 'own' : '' }, r.emoji, r.from.length > 1 && ` ${r.from.length}`)),
           ),
-        !msg.deleted && msg.file && fileView(msg.file),
-        msg.deleted
-          ? h('div', { class: 'text deleted' }, 'Message deleted')
-          : (msg.text || !msg.file) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
+      ),
+      !msg.deleted &&
         h(
           'div',
-          { class: 'meta' },
-          msg.edited_at && !msg.deleted && 'edited · ',
-          h('span', { 'data-at': msg.created_at, title: time(msg.created_at) }, stamp(msg.created_at)),
-          mine && !msg.deleted && ticks(msg),
-        ),
-      ),
-      reactions.length > 0 &&
-        h(
-          'button',
-          {
-            class: 'reactions',
-            'aria-label': 'Reactions',
-            onclick: (/** @type {Event} */ e) => details(msg, /** @type {Element} */ (e.currentTarget)),
-          },
-          reactions.map((r) => h('span', { class: r.from.includes(m.me) ? 'own' : '' }, r.emoji, r.from.length > 1 && ` ${r.from.length}`)),
+          { class: 'msg-actions' },
+          canSend && quick('React', 'smile', (a) => reactPicker(msg, a)),
+          canSend && quick('Reply', 'reply', () => startReply(msg)),
+          quick('Forward', 'forward', (a) => forward(msg, a)),
         ),
     );
     return node;

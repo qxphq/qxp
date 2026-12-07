@@ -222,9 +222,19 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .chat { padding: 8px 12px; }
 .messages { display: flex; flex-direction: column; gap: var(--s1); max-width: 820px; margin-inline: auto; container-type: inline-size; }
 .day { align-self: center; padding: var(--s3) 0 var(--s1); color: var(--muted); font-size: 0.75rem; font-weight: 600; }
-.msg { display: flex; flex-direction: column; gap: var(--s1); max-width: min(80%, 560px); }
-.msg.mine { align-self: flex-end; align-items: flex-end; }
-.msg.theirs { align-self: flex-start; }
+/* A message is a full-width row: its body (bubble and reactions) on its
+   side, and on wide screens with a mouse, quick actions beside it while the
+   row is hovered. */
+.msg { display: flex; align-items: center; gap: var(--s2); }
+.msg.mine { flex-direction: row-reverse; }
+.msg.first { margin-top: var(--s3); }
+.msg-body { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; max-width: min(80%, 560px); }
+.mine .msg-body { align-items: flex-end; }
+.msg-actions { display: none; color: var(--muted); }
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .msg-actions { display: flex; visibility: hidden; }
+  .msg:hover .msg-actions, .msg-actions:focus-within { visibility: visible; }
+}
 .bubble { display: flex; flex-direction: column; gap: 2px; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); cursor: pointer; }
 .mine .bubble { background: var(--accent); color: var(--on-accent); }
 .msg.focus .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
@@ -282,6 +292,9 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
   .sheet .react-pick button { background: color-mix(in srgb, var(--fill) 70%, transparent); }
 }
 .react-pick { display: flex; justify-content: space-between; }
+/* A dialog in the middle of the screen, also on phones. */
+.sheet-backdrop.center { align-items: center; padding: var(--s4); }
+.sheet-backdrop.center .sheet { border-radius: 18px; }
 /* A popover next to what was tapped (ui.js place sets top and left). */
 .sheet-backdrop.clear { display: block; background: transparent; }
 .sheet.popover {

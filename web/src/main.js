@@ -227,7 +227,7 @@ async function run(engine, persisted) {
           h('button', { class: 'button grow', onclick: close }, 'Later'),
           h('button', { class: 'button primary grow', onclick: () => location.reload() }, 'Reload'),
         ),
-      ]);
+      ], { center: true });
     }
   }
   setInterval(checkVersion, 30 * 60000);
