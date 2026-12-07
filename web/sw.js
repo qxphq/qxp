@@ -8,7 +8,7 @@
 // device while it has qxp open.
 
 import init, { Client } from './pkg/qxp_wasm.js';
-import { IdbStore, summary } from './src/store.js';
+import { IdbStore, isMuted, summary } from './src/store.js';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -42,7 +42,7 @@ async function previews() {
   /** @type {Preview[]} */
   const found = JSON.parse(client.peek(new Uint8Array(await res.arrayBuffer())));
   const metas = await store.metas();
-  return found.filter((p) => !metas.get(p.conversation)?.muted);
+  return found.filter((p) => !isMuted(metas.get(p.conversation)));
 }
 
 /** @param {Preview} p */

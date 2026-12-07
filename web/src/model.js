@@ -1,6 +1,8 @@
 // What the UI shows: the engine's state plus the stored messages and local
 // conversation settings, cached in memory and kept current from engine events.
 
+import { isMuted } from './store.js';
+
 /** @typedef {import('./engine.js').Engine} Engine */
 /** @typedef {import('./engine.js').Peer} Peer */
 /** @typedef {import('./engine.js').Group} Group */
@@ -273,7 +275,7 @@ export class Model {
   /** Unread messages outside muted chats. */
   totalUnread() {
     return this.conversations()
-      .filter((c) => !c.meta.muted)
+      .filter((c) => !isMuted(c.meta))
       .reduce((n, c) => n + c.unread, 0);
   }
 

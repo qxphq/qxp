@@ -393,3 +393,63 @@ export async function copy(app, text) {
     app.toast("Couldn't copy; select the text instead.");
   }
 }
+
+/**
+ * Calls `run` when `el` is held, as a finger does for a menu, or
+ * right-clicked. The click that ends a hold, which lands on whatever `run`
+ * opened, is swallowed.
+ * @param {HTMLElement} el @param {() => void} run
+ */
+export function onHold(el, run) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  let x = 0;
+  let y = 0;
+  let held = false;
+  const cancel = () => clearTimeout(timer);
+  /** @param {Event} e */
+  const swallow = (e) => (e.stopPropagation(), e.preventDefault());
+  el.addEventListener('pointerdown', (e) => {
+    held = false;
+    if (e.pointerType !== 'touch') return;
+    x = e.clientX;
+    y = e.clientY;
+    timer = setTimeout(() => {
+      held = true;
+      navigator.vibrate?.(10);
+      run();
+    }, 450);
+  });
+  el.addEventListener('pointermove', (e) => Math.hypot(e.clientX - x, e.clientY - y) > 10 && cancel());
+  el.addEventListener('pointercancel', cancel);
+  el.addEventListener('pointerup', () => {
+    cancel();
+    if (!held) return;
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500);
+  });
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!held) run();
+  });
+}
+
+/**
+ * A menu row with an icon that closes its menu and then acts.
+ * @param {App} app @param {() => void} close the menu
+ * @param {string} label @param {Parameters<typeof icon>[0]} name its icon
+ * @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts]
+ */
+export function menuItem(app, close, label, name, action, opts = {}) {
+  const b = actionButton(
+    app,
+    label,
+    async () => {
+      close();
+      await action();
+    },
+    { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm },
+  );
+  b.prepend(icon(name));
+  return b;
+}

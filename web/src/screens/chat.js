@@ -2,8 +2,8 @@
 
 import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
-import { fileKind, summary } from '../store.js';
-import { actionButton, avatar, copy, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stamp, switchRow, time } from '../ui.js';
+import { fileKind, isMuted, summary } from '../store.js';
+import { actionButton, avatar, copy, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stamp, switchRow, time } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -327,46 +327,6 @@ function viewer(url) {
   );
   document.addEventListener('keydown', esc);
   document.body.append(el);
-}
-
-/**
- * Calls `run` when `el` is held, as a finger does for a menu, or
- * right-clicked. The click that ends a hold, which lands on whatever `run`
- * opened, is swallowed.
- * @param {HTMLElement} el @param {() => void} run
- */
-function onHold(el, run) {
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let timer;
-  let x = 0;
-  let y = 0;
-  let held = false;
-  const cancel = () => clearTimeout(timer);
-  /** @param {Event} e */
-  const swallow = (e) => (e.stopPropagation(), e.preventDefault());
-  el.addEventListener('pointerdown', (e) => {
-    held = false;
-    if (e.pointerType !== 'touch') return;
-    x = e.clientX;
-    y = e.clientY;
-    timer = setTimeout(() => {
-      held = true;
-      navigator.vibrate?.(10);
-      run();
-    }, 450);
-  });
-  el.addEventListener('pointermove', (e) => Math.hypot(e.clientX - x, e.clientY - y) > 10 && cancel());
-  el.addEventListener('pointercancel', cancel);
-  el.addEventListener('pointerup', () => {
-    cancel();
-    if (!held) return;
-    window.addEventListener('click', swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500);
-  });
-  el.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    if (!held) run();
-  });
 }
 
 /** `text` bodies are at most 8192 bytes (§5.4). */
@@ -853,22 +813,10 @@ export function chat(app, id, focus) {
     const peer = c.group && !mine ? m.peer(msg.sender) : null;
     sheet((close) => {
       /**
-       * @param {string} label @param {Parameters<typeof icon>[0]} name its icon
+       * @param {string} label @param {Parameters<typeof icon>[0]} name
        * @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts]
        */
-      const item = (label, name, action, opts = {}) => {
-        const b = actionButton(
-          app,
-          label,
-          async () => {
-            close();
-            await action();
-          },
-          { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm },
-        );
-        b.prepend(icon(name));
-        return b;
-      };
+      const item = (label, name, action, opts) => menuItem(app, close, label, name, action, opts);
       return [
         canSend && reactRow(msg, close),
         h(
@@ -1197,7 +1145,7 @@ export function info(app, id) {
     const switches = section(
       null,
       switchRow('Pin', !!meta.pinned, (on) => m.setMeta(id, { pinned: on })),
-      switchRow('Mute', !!meta.muted, (on) => m.setMeta(id, { muted: on })),
+      switchRow('Mute', isMuted(meta), (on) => m.setMeta(id, { muted: on })),
       switchRow('Archive', !!meta.archived, (on) => m.setMeta(id, { archived: on })),
     );
     const exports = section(

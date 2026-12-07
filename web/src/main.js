@@ -5,7 +5,7 @@
 
 import init from '../pkg/qxp_wasm.js';
 import { Engine, holdLock, persistStorage } from './engine.js';
-import { IdbStore, summary } from './store.js';
+import { IdbStore, isMuted, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
 import { NOTIFY, PUSH, closeSheet, fetchVersion, refreshStamps, setTextSize, sheet } from './ui.js';
@@ -103,7 +103,7 @@ function notify(app, m) {
   if (localStorage.getItem(NOTIFY) !== '1' || !('Notification' in window) || Notification.permission !== 'granted') return;
   if (document.visibilityState === 'visible' || m.sender === app.model.me || Date.now() - m.created_at > 10 * 60000) return;
   const c = app.model.conversation(m.conversation);
-  if (!c || c.meta.muted) return;
+  if (!c || isMuted(c.meta)) return;
   try {
     // One per chat: a newer message replaces the shown one. Closed by hand,
     // not by `tag`: Brave shows a notification replacing a tagged one

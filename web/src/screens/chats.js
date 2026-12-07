@@ -1,8 +1,8 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { actionButton, avatar, header, linkButton, when } from '../ui.js';
-import { summary } from '../store.js';
+import { actionButton, avatar, exportHistory, header, linkButton, menuItem, onHold, sheet, when } from '../ui.js';
+import { isMuted, summary } from '../store.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -17,12 +17,91 @@ function current() {
   return page === 'chat' || page === 'info' ? id : null;
 }
 
+/** How long a chat can be muted for. */
+const MUTE = /** @type {const} */ ([
+  ['1 hour', 3600e3],
+  ['4 hours', 4 * 3600e3],
+  ['8 hours', 8 * 3600e3],
+  ['1 day', 24 * 3600e3],
+  ['1 week', 7 * 24 * 3600e3],
+  ['Always', 0],
+]);
+
+/**
+ * A chat's menu, held in the list: what can be done without opening it.
+ * Its info screen has the rest: keys, members, joining.
+ * @param {App} app @param {Conversation} c @param {Element} anchor its row
+ */
+function chatMenu(app, c, anchor) {
+  const m = app.model;
+  const meta = c.meta;
+  const p = c.peer;
+  const g = c.group;
+  sheet((close) => {
+    /**
+     * @param {string} label @param {Parameters<typeof icon>[0]} name
+     * @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts]
+     */
+    const item = (label, name, action, opts) => menuItem(app, close, label, name, action, opts);
+    return [
+      h(
+        'div',
+        { class: 'group' },
+        c.unread > 0 && item('Mark as read', 'check', () => m.markRead(c.id)),
+        item(meta.pinned ? 'Unpin' : 'Pin', 'pin', () => m.setMeta(c.id, { pinned: !meta.pinned })),
+        isMuted(meta)
+          ? item('Unmute', 'bell', () => m.setMeta(c.id, { muted: false }))
+          : item('Mute…', 'muted', () => muteMenu(app, c, anchor)),
+        item(meta.archived ? 'Unarchive' : 'Archive', 'archive', () => m.setMeta(c.id, { archived: !meta.archived })),
+      ),
+      h(
+        'div',
+        { class: 'group' },
+        item(p ? 'Contact info' : 'Group info', 'info', () => app.go(`#/info/${c.id}`)),
+        item('Export chat', 'download', () => exportHistory(app, [c.id], false)),
+      ),
+      h(
+        'div',
+        { class: 'group' },
+        p &&
+          (p.blocked
+            ? item('Unblock', 'block', () => app.engine.setBlocked(p.profile, false))
+            : item('Block', 'block', () => app.engine.setBlocked(p.profile, true), {
+                danger: true,
+                confirm: `Block ${c.title}? They will no longer be able to send you anything.`,
+              })),
+        g &&
+          g.owner !== m.me &&
+          g.status === 'joined' &&
+          item('Leave group', 'leave', () => app.engine.leaveGroup(c.id), { danger: true, confirm: `Leave ${c.title}?` }),
+        m.messages(c.id).length > 0 &&
+          item('Clear chat', 'trash', () => m.deleteMessages(c.id, [...m.messages(c.id)]), {
+            danger: true,
+            confirm: 'Delete all messages in this chat on this device?',
+          }),
+      ),
+    ];
+  }, { anchor });
+}
+
+/** For how long to mute a chat. @param {App} app @param {Conversation} c @param {Element} anchor */
+function muteMenu(app, c, anchor) {
+  sheet((close) => [
+    h('h3', { class: 'section-title' }, `Mute ${c.title}`),
+    h(
+      'div',
+      { class: 'group' },
+      MUTE.map(([label, ms]) => menuItem(app, close, label, 'muted', () => app.model.setMeta(c.id, { muted: ms ? Date.now() + ms : true }))),
+    ),
+  ], { anchor });
+}
+
 /** @param {App} app @param {Conversation} c @param {string | null} open */
 function row(app, c, open) {
   const m = app.model;
   const text = c.last?.deleted ? 'Message deleted' : c.last && summary(c.last);
   const preview = c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
-  return h(
+  const el = h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page' },
     avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar),
@@ -38,12 +117,14 @@ function row(app, c, open) {
           'span',
           { class: 'flags' },
           c.meta.pinned && h('span', { title: 'Pinned' }, icon('pin')),
-          c.meta.muted && h('span', { title: 'Muted' }, icon('muted')),
-          c.unread > 0 && h('span', { class: c.meta.muted ? 'badge muted' : 'badge' }, c.unread),
+          isMuted(c.meta) && h('span', { title: 'Muted' }, icon('muted')),
+          c.unread > 0 && h('span', { class: isMuted(c.meta) ? 'badge muted' : 'badge' }, c.unread),
         ),
       ),
     ),
   );
+  onHold(el, () => chatMenu(app, c, el));
+  return el;
 }
 
 /** @param {App} app @param {boolean} archived @returns {Screen} */

@@ -498,6 +498,33 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelector('.main .bar .title')?.textContent === 'Info' && document.body.innerText.includes('Unblock')`);
     await bob.go('#/');
     await bob.until(`document.body.innerText.includes('Club')`);
+    // Holding a chat in the list opens its menu: mute it for an hour, then
+    // unmute it and pin it.
+    const aliceRow = `[...document.querySelectorAll('a.row')].find((r) => r.textContent.includes('Alice'))`;
+    await bob.eval(`window.rowAt = (() => { const r = ${aliceRow}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const at = await bob.eval(`rowAt`);
+    await bob.touch('touchStart', [at]);
+    await sleep(600);
+    await bob.touch('touchEnd', []);
+    await bob.until(`document.querySelector('.sheet.popover')?.innerText.includes('Mute')`);
+    await sleep(200);
+    assert.equal(await bob.eval(`location.hash`), '#/', 'holding does not open the chat');
+    await bob.shot('04c-chat-menu');
+    for (const label of ['Pin', 'Archive', 'Contact info', 'Export chat', 'Unblock', 'Clear chat'])
+      assert.ok(await bob.eval(`document.querySelector('.sheet').innerText.includes(${JSON.stringify(label)})`), label);
+    await bob.click('.sheet button', 'Mute');
+    await bob.until(`document.querySelector('.sheet')?.innerText.includes('1 week')`);
+    await bob.click('.sheet button', '1 hour');
+    await bob.until(`${aliceRow}.querySelector('[title=Muted]')`);
+    await bob.eval(`${aliceRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Unmute');
+    await bob.until(`!${aliceRow}.querySelector('[title=Muted]')`);
+    await bob.eval(`${aliceRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Pin');
+    await bob.until(`${aliceRow}.querySelector('[title=Pinned]')`);
+    await bob.eval(`${aliceRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Unpin');
+    await bob.until(`!${aliceRow}.querySelector('[title=Pinned]')`);
 
     // Wide windows: list and chat side by side, the open chat highlighted.
     await bob.resize(1280, 800);

@@ -49,6 +49,9 @@ export function fileKind(f) {
   return /** @type {'image' | 'video' | 'audio'} */ (type.split('/')[0]);
 }
 
+/** Whether a chat is muted now. @param {Meta | undefined} meta */
+export const isMuted = (meta) => meta?.muted === true || (typeof meta?.muted === 'number' && meta.muted > Date.now());
+
 /**
  * A message in one line, for lists and notifications.
  * @param {{ text: string, file?: FileRef }} m
@@ -72,7 +75,7 @@ export function summary(m) {
  * Local-only conversation settings.
  * @typedef {object} Meta
  * @property {boolean} [pinned]
- * @property {boolean} [muted]
+ * @property {boolean | number} [muted] true, or muted until this time (ms)
  * @property {boolean} [archived]
  * @property {string} [draft]
  * @property {number} [last_read] `received_at` of the last message seen.
