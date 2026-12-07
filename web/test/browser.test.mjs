@@ -506,8 +506,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // The fifth button offers every emoji; the one chosen leads next time.
     assert.equal(await bob.eval(`document.querySelectorAll('.sheet .react-pick button').length`), 5);
     await bob.click('.react-pick button[aria-label="More reactions"]');
-    await bob.until(`document.querySelector('.sheet .emoji-all')`);
+    await bob.until(`document.querySelector('.sheet .emoji-picker')`);
+    await sleep(200);
     await bob.shot('17c-emoji-picker');
+    // It fits on the screen, and finds emoji by name.
+    assert.ok(await bob.eval(`document.querySelector('.sheet').getBoundingClientRect().bottom <= innerHeight`));
+    await bob.type('.emoji-picker input[type=search]', 'fox');
+    await bob.until(`[...document.querySelectorAll('.emoji-scroll > div:not([hidden]) .emoji-grid button')].map((b) => b.textContent).join('') === '🦊'`);
     await bob.click('.emoji-grid button', '🦊');
     await bob.until(`document.querySelector('.msg:has(.msg-actions) .reactions')?.textContent === '🦊'`);
     await bob.click('.msg-actions button[aria-label=React]');

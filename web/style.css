@@ -286,8 +286,14 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 /* Sheets (ui.js sheet): at the bottom on phones, centered when wide. */
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center;
-  background: rgba(0, 0, 0, 0.2); animation: fade 0.12s ease-out;
+  background: rgba(0, 0, 0, 0.2); animation: dim 0.12s ease-out;
 }
+/* No opacity animation: WebKit does not blur behind a fading element, so
+   the frost would only appear once the fade ends. */
+@keyframes dim { from { background-color: transparent; } }
+@keyframes rise { from { transform: translateY(6px) scale(0.98); } }
+.sheet { animation: rise 0.12s ease-out; }
+.sheet .group + .group { border-top: 1px solid var(--line); }
 .sheet {
   width: 100%; max-width: 440px; max-height: 85vh; overflow-y: auto;
   padding: var(--s4) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
@@ -318,7 +324,13 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .react-pick button { width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--fill); font-size: 1.625rem; cursor: pointer; }
 .react-pick button.on { background: var(--accent); }
 .react-pick .more { display: grid; place-items: center; color: var(--muted); }
-.emoji-all { max-height: min(60vh, 480px); overflow-y: auto; }
+.sheet:has(.emoji-picker) { overflow: hidden; }
+.emoji-picker { display: flex; flex-direction: column; gap: var(--s2); height: min(70vh, 70dvh, 560px); }
+.emoji-picker input[type='search'] { flex: none; }
+.emoji-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.emoji-tabs { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: var(--s2); }
+.emoji-tabs button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; font-size: 1.25rem; cursor: pointer; filter: grayscale(1); opacity: 0.7; }
+.emoji-tabs button:hover { filter: none; opacity: 1; }
 .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
 .emoji-grid button { height: 44px; border: 0; border-radius: 10px; background: none; font-size: 1.625rem; cursor: pointer; }
 .emoji-grid button:hover { background: var(--fill); }
