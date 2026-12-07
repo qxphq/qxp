@@ -230,7 +230,8 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .msg.first { margin-top: var(--s3); }
 .msg-body { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; max-width: min(80%, 560px); }
 .mine .msg-body { align-items: flex-end; }
-.msg-actions { display: none; color: var(--muted); }
+.msg-actions { display: none; color: var(--muted); opacity: 0.6; }
+.msg-actions:hover { opacity: 1; }
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
   .msg-actions { display: flex; visibility: hidden; }
   .msg:hover .msg-actions, .msg-actions:focus-within { visibility: visible; }
