@@ -40,8 +40,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await signup(bob, 'Bob');
     await alice.shot('02-empty-chats');
 
-    // Invitation.
-    await alice.go('#/invite');
+    // Invitation, from the empty chat list's button.
+    await alice.click('.empty a', 'Invite someone');
+    await alice.until(`location.hash === '#/invite'`);
     await alice.until(`document.querySelector('textarea.key')?.value.length > 40`);
     const invite = await alice.eval(`document.querySelector('textarea.key').value`);
     await alice.shot('03-invite');
@@ -87,7 +88,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // Group.
     await alice.go('#/new-group');
     await alice.type('input[type=text]', 'Club');
-    await alice.eval(`document.querySelector('.card input[type=checkbox]').click()`);
+    await alice.eval(`document.querySelector('.picker input[type=checkbox]').click()`);
     await alice.click('button', 'Create');
     await alice.until(`location.hash.startsWith('#/chat/')`);
     await bob.go('#/');
@@ -101,14 +102,14 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button.send');
     await alice.until(`document.body.innerText.includes('hello club')`, 15000);
     await alice.shot('10-group-alice');
-    await alice.eval(`document.querySelector('.bar .title').click()`);
+    await alice.eval(`document.querySelector('.main .bar .title').click()`);
     await alice.until(`document.body.textContent.includes('2 members')`);
     await alice.shot('11-group-info');
 
     // Search.
     await alice.go('#/search');
     await alice.type('input[type=search]', 'club');
-    await alice.until(`document.querySelectorAll('.list .row').length === 1`);
+    await alice.until(`document.querySelectorAll('.main .list .row').length === 1`);
     await alice.shot('12-search');
 
     // Recovery on a second device.
@@ -128,8 +129,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // Block: Bob blocks Alice; Alice's next message is refused.
     await bob.go('#/contacts');
     await bob.click('a.row .name', 'Alice');
-    await bob.until(`document.querySelector('.bar .title')`);
-    await bob.eval(`document.querySelector('.bar .title').click()`);
+    await bob.until(`document.querySelector('.main .bar .title')`);
+    await bob.eval(`document.querySelector('.main .bar .title').click()`);
     await bob.eval(`window.confirm = () => true`);
     await bob.click('button', 'Block');
     await bob.until(`document.body.innerText.includes('Unblock')`);
@@ -148,10 +149,25 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.body.innerText.includes('Connected')`);
     await alice.shot('16-settings');
     await bob.reload();
-    await bob.until(`document.querySelector('.bar .title')?.textContent === 'Info' && document.body.innerText.includes('Unblock')`);
+    await bob.until(`document.querySelector('.main .bar .title')?.textContent === 'Info' && document.body.innerText.includes('Unblock')`);
     await bob.go('#/');
-    await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`);
     await bob.until(`document.body.innerText.includes('Club')`);
+
+    // Wide windows: list and chat side by side, the open chat highlighted.
+    await bob.resize(1280, 800);
+    await bob.click('a.row .name', 'Club');
+    await bob.until(`getComputedStyle(document.querySelector('.side')).display !== 'none' && document.querySelector('.main .composer') && document.querySelector('a.row[aria-current]')`);
+    await bob.shot('17-wide');
+    await bob.click('button.fab');
+    await bob.until(`!document.querySelector('.menu').hidden`);
+    await bob.shot('18-menu');
+    await bob.click('.menu a', 'New group');
+    await bob.until(`location.hash === '#/new-group' && document.querySelector('.menu').hidden`);
+    await bob.setDark(true);
+    await bob.go('#/settings');
+    await bob.until(`document.body.innerText.includes('Connected')`);
+    await bob.shot('19-wide-settings-dark');
+    await bob.setDark(false);
 
     // Offline start: with the web server gone, the app loads from the
     // service worker's cache and still reaches the relay.
@@ -159,7 +175,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`caches.open('qxp').then((c) => c.keys()).then((k) => k.length >= 22)`);
     web.close();
     await alice.reload();
-    await alice.until(`document.querySelector('.bar .title')?.textContent === 'Settings'`);
+    await alice.until(`document.querySelector('.main .bar .title')?.textContent === 'Settings'`);
     await alice.go('#/');
     await alice.until(`document.body.innerText.includes('Club')`);
   } catch (e) {

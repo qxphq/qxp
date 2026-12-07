@@ -1,7 +1,7 @@
 // A conversation, and its info screen.
 
 import { h, fill, icon } from '../dom.js';
-import { actionButton, avatar, copy, day, explain, header, linkButton, time } from '../ui.js';
+import { actionButton, avatar, copy, day, explain, header, hue, linkButton, section, switchRow, time } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -26,6 +26,9 @@ function blockedReason(c) {
 /** @param {Message} m */
 const msgKey = (m) => `${m.sender}.${m.message_id}`;
 
+/** Messages rendered at first, and added per scroll to the top. */
+const PAGE = 100;
+
 /**
  * @param {App} app
  * @param {string} id
@@ -39,6 +42,13 @@ export function chat(app, id, focus) {
   /** @type {string | null} */
   let selected = null;
   let first = true;
+  /** Index in `m.messages(id)` of the first rendered message, or -1. */
+  let start = -1;
+  /** Keys of the rendered messages, in order. */
+  /** @type {string[]} */
+  let rendered = [];
+  /** @type {string | null} */
+  let lastDay = null;
 
   const title = h('span');
   const banner = h('div', { class: 'banner' });
@@ -50,10 +60,13 @@ export function chat(app, id, focus) {
   const composer = h('footer', { class: 'composer' }, replyBar, h('div', { class: 'compose-row' }, input, sendButton));
 
   input.value = m.meta(id).draft ?? '';
+  const showSend = () => (sendButton.hidden = !input.value.trim());
+  showSend();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let draftTimer;
   input.addEventListener('input', () => {
     autosize();
+    showSend();
     clearTimeout(draftTimer);
     draftTimer = setTimeout(() => m.setMeta(id, { draft: input.value }), 400);
   });
@@ -64,6 +77,13 @@ export function chat(app, id, focus) {
     }
   });
   sendButton.addEventListener('click', send);
+  scroller.addEventListener('scroll', () => {
+    if (scroller.scrollTop > 40 || start <= 0) return;
+    const fromBottom = scroller.scrollHeight - scroller.scrollTop;
+    start = Math.max(0, start - PAGE);
+    renderAll(/** @type {Conversation} */ (m.conversation(id)));
+    scroller.scrollTop = scroller.scrollHeight - fromBottom;
+  });
 
   function autosize() {
     input.style.height = 'auto';
@@ -82,6 +102,7 @@ export function chat(app, id, focus) {
       await app.engine.sendText(id, text, replyTo?.message_id ?? null);
       input.value = '';
       autosize();
+      showSend();
       replyTo = null;
       clearTimeout(draftTimer);
       await m.setMeta(id, { draft: '' });
@@ -96,7 +117,7 @@ export function chat(app, id, focus) {
     const mine = msg.sender === m.me;
     const key = msgKey(msg);
     const quoted = msg.reply_to ? m.replied(id, msg.reply_to) : null;
-    return h(
+    const node = h(
       'div',
       { class: `msg ${mine ? 'mine' : 'theirs'}${focus === key ? ' focus' : ''}`, 'data-key': key },
       h(
@@ -104,11 +125,13 @@ export function chat(app, id, focus) {
         {
           class: 'bubble',
           onclick: () => {
+            const was = selected;
             selected = selected === key ? null : key;
-            update();
+            if (was && was !== key) redraw(was);
+            redraw(key);
           },
         },
-        c.group && !mine && h('div', { class: 'sender' }, m.name(msg.sender)),
+        c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
         msg.reply_to &&
           h(
             'button',
@@ -136,6 +159,7 @@ export function chat(app, id, focus) {
                 onclick: () => {
                   replyTo = msg;
                   selected = null;
+                  redraw(key);
                   update();
                   input.focus();
                 },
@@ -146,6 +170,44 @@ export function chat(app, id, focus) {
           actionButton(app, 'Delete for me', () => m.deleteMessages(id, [msg]), { class: 'button small danger' }),
         ),
     );
+    return node;
+  }
+
+  /** Re-renders one message in place. @param {string} key */
+  function redraw(key) {
+    const c = m.conversation(id);
+    const old = list.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    const msg = m.messages(id).find((x) => msgKey(x) === key);
+    if (c && old && msg) old.replaceWith(bubble(msg, c));
+  }
+
+  /** Appends one message, with a day divider when the day changes. @param {Message} msg @param {Conversation} c */
+  function append(msg, c) {
+    const d = day(msg.created_at);
+    if (d !== lastDay) list.append(h('div', { class: 'day' }, d));
+    lastDay = d;
+    list.append(bubble(msg, c));
+    rendered.push(msgKey(msg));
+  }
+
+  /** Renders messages from `start` on, from scratch. @param {Conversation} c */
+  function renderAll(c) {
+    const all = m.messages(id);
+    const latest = Math.max(0, all.length - PAGE);
+    start = start < 0 ? latest : Math.min(start, latest);
+    rendered = [];
+    lastDay = null;
+    list.replaceChildren();
+    for (const msg of all.slice(start)) append(msg, c);
+    if (!all.length) list.append(h('p', { class: 'empty' }, 'No messages yet.'));
+  }
+
+  /** Appends new messages, or renders again if earlier ones changed. @param {Conversation} c */
+  function sync(c) {
+    const tail = start < 0 ? [] : m.messages(id).slice(start);
+    const same = start >= 0 && rendered.length > 0 && rendered.length <= tail.length && rendered.every((k, i) => k === msgKey(tail[i]));
+    if (!same) return renderAll(c);
+    for (const msg of tail.slice(rendered.length)) append(msg, c);
   }
 
   /** @param {string} key */
@@ -189,7 +251,7 @@ export function chat(app, id, focus) {
               update();
             },
           },
-          '✕',
+          icon('close'),
         ),
       ],
     );
@@ -197,20 +259,16 @@ export function chat(app, id, focus) {
 
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     const before = scroller.scrollTop;
-    /** @type {string | null} */
-    let lastDay = null;
-    fill(
-      list,
-      m.messages(id).map((msg) => {
-        const d = day(msg.created_at);
-        const divider = d !== lastDay && h('div', { class: 'day' }, d);
-        lastDay = d;
-        return [divider, bubble(msg, c)];
-      }),
-      !m.messages(id).length && h('p', { class: 'empty' }, 'No messages yet.'),
-    );
-    if (first && focus) scrollTo(focus);
-    else if (first || atBottom) scroller.scrollTop = scroller.scrollHeight;
+    sync(c);
+    if (first && focus) {
+      const all = m.messages(id);
+      const i = all.findIndex((x) => msgKey(x) === focus);
+      if (i >= 0 && i < start) {
+        start = i;
+        renderAll(c);
+      }
+      scrollTo(focus);
+    } else if (first || atBottom) scroller.scrollTop = scroller.scrollHeight;
     else scroller.scrollTop = before;
     first = false;
     if (document.visibilityState === 'visible') m.markRead(id);
@@ -237,12 +295,8 @@ export function chat(app, id, focus) {
   };
 }
 
-/** @param {App} app @param {string} id @param {string} label @param {'pinned' | 'muted' | 'archived'} field */
-function toggle(app, id, label, field) {
-  const box = h('input', { type: 'checkbox', checked: !!app.model.meta(id)[field] });
-  box.addEventListener('change', () => app.model.setMeta(id, { [field]: box.checked }));
-  return h('label', { class: 'row check' }, h('span', { class: 'grow' }, label), box);
-}
+/** A full-width row that runs an action. @param {App} app @param {string} label @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts] */
+const actionRow = (app, label, action, opts = {}) => actionButton(app, label, action, { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm });
 
 /** @param {App} app @param {string} id @returns {Screen} */
 export function info(app, id) {
@@ -256,40 +310,37 @@ export function info(app, id) {
       app.go('#/');
       return;
     }
-    const common = [
-      h('section', { class: 'card' }, toggle(app, id, 'Pin', 'pinned'), toggle(app, id, 'Mute', 'muted'), toggle(app, id, 'Archive', 'archived')),
-      h(
-        'section',
-        { class: 'card' },
-        actionButton(app, 'Clear chat on this device', () => m.deleteMessages(id, [...m.messages(id)]), {
-          class: 'button danger',
-          confirm: 'Delete all messages in this chat on this device?',
-        }),
-      ),
-    ];
+    const meta = m.meta(id);
+    const switches = section(
+      null,
+      switchRow('Pin', !!meta.pinned, (on) => m.setMeta(id, { pinned: on })),
+      switchRow('Mute', !!meta.muted, (on) => m.setMeta(id, { muted: on })),
+      switchRow('Archive', !!meta.archived, (on) => m.setMeta(id, { archived: on })),
+    );
+    const clear = actionRow(app, 'Clear chat on this device', () => m.deleteMessages(id, [...m.messages(id)]), {
+      danger: true,
+      confirm: 'Delete all messages in this chat on this device?',
+    });
     if (c.peer) {
       const p = c.peer;
       fill(
         body,
-        h('div', { class: 'profile' }, avatar(c.title), h('h2', null, c.title), p.bio && h('p', { class: 'muted' }, p.bio)),
+        h('div', { class: 'profile' }, avatar(c.title, p.profile), h('h2', null, c.title), p.bio && h('p', { class: 'muted' }, p.bio)),
         p.pending && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
-        h(
-          'section',
-          { class: 'card' },
-          h('div', { class: 'label' }, 'Profile key'),
-          h('code', { class: 'key' }, p.profile),
-          h('button', { class: 'button small', onclick: () => copy(app, p.profile) }, 'Copy'),
+        switches,
+        section(
+          'Profile key',
+          h('div', { class: 'row' }, h('code', { class: 'grow key' }, p.profile), h('button', { class: 'text-button', onclick: () => copy(app, p.profile) }, 'Copy')),
         ),
-        common,
-        h(
-          'section',
-          { class: 'card' },
+        section(
+          null,
           p.blocked
-            ? actionButton(app, 'Unblock', () => app.engine.setBlocked(p.profile, false))
-            : actionButton(app, 'Block', () => app.engine.setBlocked(p.profile, true), {
-                class: 'button danger',
+            ? actionRow(app, 'Unblock', () => app.engine.setBlocked(p.profile, false))
+            : actionRow(app, 'Block', () => app.engine.setBlocked(p.profile, true), {
+                danger: true,
                 confirm: `Block ${c.title}? They will no longer be able to send you anything.`,
               }),
+          clear,
         ),
       );
     } else if (c.group) {
@@ -297,26 +348,26 @@ export function info(app, id) {
       const owner = g.owner === m.me;
       fill(
         body,
-        h('div', { class: 'profile' }, avatar(c.title), h('h2', null, c.title), h('p', { class: 'muted' }, `Owner: ${m.name(g.owner)}`)),
+        h('div', { class: 'profile' }, avatar(c.title, g.id), h('h2', null, c.title), h('p', { class: 'muted' }, `Owner: ${m.name(g.owner)}`)),
         h(
           'section',
-          { class: 'card' },
-          h('div', { class: 'label' }, `${g.members.length} members`),
-          g.members.map((k) => h('div', { class: 'row' }, avatar(m.name(k)), h('span', { class: 'grow' }, m.name(k)))),
-          owner && linkButton(`#/members/${id}`, 'Edit members'),
-        ),
-        common,
-        !owner &&
+          { class: 'section' },
+          h('div', { class: 'section-head' }, h('h3', { class: 'section-title' }, `${g.members.length} members`), owner && linkButton(`#/members/${id}`, 'Edit', 'text-button')),
           h(
-            'section',
-            { class: 'card' },
-            g.status === 'joined'
-              ? actionButton(app, 'Leave group', () => app.engine.leaveGroup(id), {
-                  class: 'button danger',
-                  confirm: `Leave ${c.title}?`,
-                })
-              : actionButton(app, 'Join group', () => app.engine.joinGroup(id), { class: 'button primary' }),
+            'div',
+            { class: 'group' },
+            g.members.map((k) => h('div', { class: 'row' }, avatar(m.name(k), k), h('span', { class: 'grow' }, m.name(k)))),
           ),
+        ),
+        switches,
+        section(
+          null,
+          !owner &&
+            (g.status === 'joined'
+              ? actionRow(app, 'Leave group', () => app.engine.leaveGroup(id), { danger: true, confirm: `Leave ${c.title}?` })
+              : actionRow(app, 'Join group', () => app.engine.joinGroup(id))),
+          clear,
+        ),
       );
     }
   }

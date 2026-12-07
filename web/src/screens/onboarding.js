@@ -26,12 +26,14 @@ export function onboarding(root, store, opts) {
         root,
         h(
           'main',
-          { class: 'onboarding' },
+          { class: 'onboarding welcome' },
           h('div', { class: 'logo', 'aria-hidden': 'true' }),
           h('h1', null, 'qxp'),
           h('p', { class: 'muted' }, 'Private chat for small circles.'),
-          h('button', { class: 'button primary', onclick: create }, 'Create a profile'),
-          h('button', { class: 'button', onclick: restore }, 'Restore with a recovery phrase'),
+          h('div', { class: 'stack' },
+            h('button', { class: 'button primary wide', onclick: create }, 'Create a profile'),
+            h('button', { class: 'button wide', onclick: restore }, 'Restore with a recovery phrase'),
+          ),
         ),
       );
 
@@ -39,7 +41,7 @@ export function onboarding(root, store, opts) {
       const engine = await Engine.create(store, opts);
       const words = engine.recoveryPhrase().split(' ');
       const ok = h('input', { type: 'checkbox', id: 'wrote' });
-      const next = h('button', { class: 'button primary', disabled: true, onclick: () => resolve(engine) }, 'Continue');
+      const next = h('button', { class: 'button primary wide', disabled: true, onclick: () => resolve(engine) }, 'Continue');
       ok.addEventListener('change', () => (next.disabled = !ok.checked));
       fill(
         root,
@@ -53,7 +55,7 @@ export function onboarding(root, store, opts) {
             'Write these 12 words down and keep them safe. They restore your profile on a new device. Anyone who has them can read your messages.',
           ),
           h('ol', { class: 'phrase' }, words.map((w) => h('li', null, w))),
-          h('label', { class: 'check' }, ok, ' I wrote them down'),
+          h('label', { class: 'check' }, ok, 'I wrote them down'),
           next,
         ),
       );
@@ -75,7 +77,7 @@ export function onboarding(root, store, opts) {
           h(
             'button',
             {
-              class: 'button primary',
+              class: 'button primary wide',
               onclick: async () => {
                 try {
                   const words = phrase.value.trim().toLowerCase().split(/\s+/).join(' ');
@@ -87,7 +89,7 @@ export function onboarding(root, store, opts) {
             },
             'Restore',
           ),
-          h('button', { class: 'button', onclick: welcome }, 'Back'),
+          h('button', { class: 'button wide', onclick: welcome }, 'Back'),
         ),
       );
     }
@@ -107,7 +109,7 @@ export function provision(root, engine) {
     const record = h('textarea', { rows: 4, placeholder: 'Provisioning record', autocapitalize: 'none', spellcheck: 'false' });
     const name = h('input', { type: 'text', placeholder: 'Your name', maxlength: 64 });
     const status = h('p', { class: 'error', role: 'alert' });
-    const go = h('button', { class: 'button primary' }, 'Set up');
+    const go = h('button', { class: 'button primary wide' }, 'Set up');
     let waiting = false;
 
     const off = engine.on((e) => {

@@ -149,6 +149,8 @@ export async function launch(chrome) {
         await writeFile(join(SHOTS, `${file}.png`), Buffer.from(data, 'base64'));
       },
       go: (hash) => p.eval(`location.hash = ${JSON.stringify(hash)}`),
+      /** Resizes the viewport; wide ones are desktop-like. */
+      resize: (width, height) => s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: width > 600 ? 1 : 2, mobile: width <= 600 }),
       setDark: (dark) => s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }),
       reload: () => s('Page.reload'),
     };

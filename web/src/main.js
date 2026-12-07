@@ -1,5 +1,7 @@
 // Boot: load the WASM core, take the profile lock, open or create the
-// profile, then route between screens by the URL hash.
+// profile, then route between screens by the URL hash. The chat list stays
+// in the side pane; every other screen goes in the main pane. Narrow windows
+// show one pane at a time (style.css).
 
 import init from '../pkg/qxp_wasm.js';
 import { Engine, holdLock, persistStorage } from './engine.js';
@@ -25,7 +27,7 @@ function toast(message) {
   setTimeout(() => t.remove(), 4000);
 }
 
-/** @param {App} app @param {string[]} parts @returns {Screen} */
+/** The main pane's screen, or null for none. @param {App} app @param {string[]} parts @returns {Screen | null} */
 function route(app, parts) {
   const [page, id, extra] = parts;
   switch (page) {
@@ -53,7 +55,7 @@ function route(app, parts) {
     case 'settings':
       return settings(app);
   }
-  return chats(app);
+  return null;
 }
 
 /** @param {Engine} engine @param {boolean} persisted */
@@ -63,14 +65,21 @@ async function run(engine, persisted) {
   const app = { model, engine, toast, persisted, go: (path) => (location.hash = path) };
   /** @type {Screen | null} */
   let screen = null;
+  const list = chats(app);
+  const main = h('div', { class: 'pane main' });
+  const layout = h('div', { class: 'layout' }, h('div', { class: 'pane side' }, list.el), main);
+  fill(root, layout);
 
   function show() {
     screen?.dispose?.();
     screen = route(app, location.hash.replace(/^#\/?/, '').split('/'));
-    fill(root, screen.el);
+    layout.classList.toggle('detail', !!screen);
+    fill(main, screen ? screen.el : h('div', { class: 'placeholder' }, 'Select a chat'));
+    list.update?.();
   }
   window.addEventListener('hashchange', show);
   model.onChange(() => {
+    list.update?.();
     screen?.update?.();
     if ('setAppBadge' in navigator) navigator.setAppBadge(model.totalUnread()).catch(() => {});
   });
@@ -80,6 +89,7 @@ async function run(engine, persisted) {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       engine.kick();
+      list.update?.();
       screen?.update?.();
     }
   });

@@ -3,19 +3,14 @@
 import { h, fill } from '../dom.js';
 import { actionButton, avatar, copy, explain, header, linkButton, token } from '../ui.js';
 
+
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
 
 /** @param {App} app @returns {Screen} */
 export function contacts(app) {
   const list = h('div', { class: 'list' });
-  const el = h(
-    'div',
-    { class: 'screen' },
-    header('Contacts', { back: '#/' }),
-    h('div', { class: 'pad buttons' }, linkButton('#/invite', 'Invite someone'), linkButton('#/add', 'Add from invitation'), linkButton('#/new-group', 'New group')),
-    h('main', { class: 'scroll' }, list),
-  );
+  const el = h('div', { class: 'screen' }, header('Contacts', { back: '#/' }), h('main', { class: 'scroll' }, list));
   function update() {
     const m = app.model;
     const peers = [...m.state.peers].sort((a, b) => m.name(a.profile).localeCompare(m.name(b.profile)));
@@ -25,7 +20,7 @@ export function contacts(app) {
         h(
           'a',
           { class: 'row', href: `#/chat/${p.conversation}` },
-          avatar(m.name(p.profile)),
+          avatar(m.name(p.profile), p.profile),
           h(
             'div',
             { class: 'grow' },
@@ -34,7 +29,7 @@ export function contacts(app) {
           ),
         ),
       ),
-      !peers.length && h('p', { class: 'empty' }, 'No contacts yet.'),
+      !peers.length && h('div', { class: 'empty' }, h('p', null, 'No contacts yet.'), linkButton('#/invite', 'Invite someone', 'button primary')),
     );
   }
   update();
@@ -44,7 +39,7 @@ export function contacts(app) {
 /** Creates an invitation and shows it once the relay has it. @param {App} app @returns {Screen} */
 export function invite(app) {
   const body = h('main', { class: 'scroll pad' }, h('p', null, 'Creating an invitation…'));
-  const el = h('div', { class: 'screen' }, header('Invite', { back: '#/contacts' }), body);
+  const el = h('div', { class: 'screen' }, header('Invite', { back: '#/' }), body);
   const off = app.engine.on((e) => {
     if (e.type !== 'invite_ready') return;
     off();
@@ -52,15 +47,17 @@ export function invite(app) {
     fill(
       body,
       h('p', null, 'Send this invitation to one person over a channel you trust. It works once.'),
-      h('textarea', { class: 'key', rows: 9, readonly: true, onfocus: (/** @type {Event} */ ev) => /** @type {HTMLTextAreaElement} */ (ev.target).select() }, text),
-      h(
-        'div',
-        { class: 'buttons' },
-        h('button', { class: 'button primary', onclick: () => copy(app, text) }, 'Copy'),
-        'share' in navigator &&
-          h('button', { class: 'button', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Share'),
+      h('div', { class: 'stack' },
+        h('button', { class: 'button primary wide', onclick: () => copy(app, text) }, 'Copy invitation'),
+        'share' in navigator && h('button', { class: 'button wide', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Share'),
       ),
-      h('p', { class: 'muted' }, 'They open qxp, choose "Add from invitation", and paste it. You become contacts when your device is online.'),
+      h('p', { class: 'muted small' }, 'They open qxp, tap +, choose "Add from invitation", and paste it. You become contacts when your device is online.'),
+      h(
+        'details',
+        { class: 'section' },
+        h('summary', null, 'Show invitation'),
+        h('textarea', { class: 'key', rows: 7, readonly: true, onfocus: (/** @type {Event} */ ev) => /** @type {HTMLTextAreaElement} */ (ev.target).select() }, text),
+      ),
     );
   });
   app.engine.createInvite().catch((e) => {
@@ -72,24 +69,41 @@ export function invite(app) {
 
 /** @param {App} app @returns {Screen} */
 export function add(app) {
-  const input = h('textarea', { rows: 6, placeholder: 'Paste the invitation', autocapitalize: 'none', spellcheck: 'false' });
+  const input = h('textarea', { rows: 6, placeholder: 'Paste the invitation', 'aria-label': 'Invitation', autocapitalize: 'none', spellcheck: 'false' });
   const el = h(
     'div',
     { class: 'screen' },
-    header('Add contact', { back: '#/contacts' }),
+    header('Add contact', { back: '#/' }),
     h(
       'main',
       { class: 'scroll pad' },
-      h('label', null, 'Invitation', input),
+      h('p', null, 'Paste the invitation someone sent you.'),
+      'clipboard' in navigator &&
+        'readText' in navigator.clipboard &&
+        h(
+          'button',
+          {
+            class: 'button wide',
+            onclick: async () => {
+              try {
+                input.value = await navigator.clipboard.readText();
+              } catch {
+                app.toast("Couldn't read the clipboard; paste into the box instead.");
+              }
+            },
+          },
+          'Paste',
+        ),
+      input,
       actionButton(
         app,
-        'Add',
+        'Add contact',
         async () => {
           const key = await app.engine.acceptInvite(token(input.value));
           app.toast(`Invitation accepted. Waiting for ${app.model.name(key)}.`);
           app.go('#/contacts');
         },
-        { class: 'button primary' },
+        { class: 'button primary wide' },
       ),
     ),
   );
@@ -112,13 +126,13 @@ function picker(app, current) {
   const boxes = new Map();
   const el = h(
     'section',
-    { class: 'card' },
+    { class: 'group picker' },
     [...keys]
       .sort((a, b) => m.name(a).localeCompare(m.name(b)))
       .map((k) => {
         const box = h('input', { type: 'checkbox', checked: current.includes(k) });
         boxes.set(k, box);
-        return h('label', { class: 'row check' }, avatar(m.name(k)), h('span', { class: 'grow' }, m.name(k)), box);
+        return h('label', { class: 'row' }, avatar(m.name(k), k), h('span', { class: 'grow' }, m.name(k)), box);
       }),
     !keys.size && h('p', { class: 'empty' }, 'Add contacts first.'),
   );
@@ -132,12 +146,12 @@ export function newGroup(app) {
   const el = h(
     'div',
     { class: 'screen' },
-    header('New group', { back: '#/contacts' }),
+    header('New group', { back: '#/' }),
     h(
       'main',
       { class: 'scroll pad' },
       h('label', null, 'Name', name),
-      h('div', { class: 'label' }, 'Members'),
+      h('h3', { class: 'section-title' }, 'Members'),
       pick.el,
       actionButton(
         app,
@@ -146,7 +160,7 @@ export function newGroup(app) {
           const gid = await app.engine.createGroup(name.value.trim() || null, pick.chosen());
           app.go(`#/chat/${gid}`);
         },
-        { class: 'button primary' },
+        { class: 'button primary wide' },
       ),
     ),
   );
@@ -164,7 +178,7 @@ export function members(app, id) {
     h(
       'main',
       { class: 'scroll pad' },
-      h('p', { class: 'muted' }, 'New members are asked to join. Removed members stop receiving messages.'),
+      h('p', { class: 'muted small' }, 'New members are asked to join. Removed members stop receiving messages.'),
       pick.el,
       actionButton(
         app,
@@ -173,7 +187,7 @@ export function members(app, id) {
           await app.engine.setGroupMembers(id, pick.chosen());
           app.go(`#/info/${id}`);
         },
-        { class: 'button primary' },
+        { class: 'button primary wide' },
       ),
     ),
   );

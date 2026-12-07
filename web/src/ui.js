@@ -29,7 +29,8 @@ export function header(title, opts = {}) {
   return h(
     'header',
     { class: 'bar' },
-    opts.back != null && h('a', { class: 'icon', href: opts.back, 'aria-label': 'Back' }, icon('back')),
+    // A back link to the chat list is hidden where the list is always shown.
+    opts.back != null && h('a', { class: opts.back === '#/' ? 'icon home' : 'icon', href: opts.back, 'aria-label': 'Back' }, icon('back')),
     opts.onTitle
       ? h('button', { class: 'title link', onclick: opts.onTitle }, title)
       : h('h1', { class: 'title' }, title),
@@ -37,8 +38,23 @@ export function header(title, opts = {}) {
   );
 }
 
-/** A link styled as a button. @param {string} href @param {string} label */
-export const linkButton = (href, label) => h('a', { class: 'button', href }, label);
+/** A link styled as a button. @param {string} href @param {string} label @param {string} [cls] */
+export const linkButton = (href, label, cls = 'button') => h('a', { class: cls, href }, label);
+
+/**
+ * A titled group of rows.
+ * @param {string | null} title
+ * @param {...import('./dom.js').Child} rows
+ */
+export const section = (title, ...rows) =>
+  h('section', { class: 'section' }, title && h('h3', { class: 'section-title' }, title), h('div', { class: 'group' }, rows));
+
+/** An on/off switch row. @param {string} label @param {boolean} on @param {(on: boolean) => void} onchange */
+export function switchRow(label, on, onchange) {
+  const box = h('input', { type: 'checkbox', class: 'switch', checked: on });
+  box.addEventListener('change', () => onchange(box.checked));
+  return h('label', { class: 'row' }, h('span', { class: 'grow' }, label), box);
+}
 
 /**
  * A button that runs an async action, shows errors, and is disabled while
@@ -87,7 +103,7 @@ export function token(text) {
   return text.match(/[A-Za-z0-9_-]{40,}/)?.[0] ?? text.trim();
 }
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -108,8 +124,20 @@ export function when(ms) {
   return new Date(ms).toDateString() === new Date().toDateString() ? time(ms) : dateFmt.format(ms);
 }
 
-/** A round badge with a name's first letter. @param {string} name */
-export const avatar = (name) => h('span', { class: 'avatar', 'aria-hidden': 'true' }, [...name][0]?.toUpperCase() ?? '?');
+/** One of eight color classes, fixed per key. @param {string} seed */
+export function hue(seed) {
+  let n = 0;
+  for (let i = 0; i < seed.length; i++) n = (n * 31 + seed.charCodeAt(i)) >>> 0;
+  return `c${n % 8}`;
+}
+
+/**
+ * A round badge with a name's first letter, colored by `seed`.
+ * @param {string} name
+ * @param {string} seed a profile key or group id
+ */
+export const avatar = (name, seed) =>
+  h('span', { class: `avatar ${hue(seed)}`, 'aria-hidden': 'true' }, [...name][0]?.toUpperCase() ?? '?');
 
 /** Copies text and confirms with a toast. @param {App} app @param {string} text */
 export async function copy(app, text) {
