@@ -1,7 +1,10 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
+import { NOTIFY, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
+
+/** Every chat in the list, archived ones too. @param {App} app */
+const allIds = (app) => app.model.conversations().map((c) => c.id);
 
 /** Avatars are at most 16 KiB (§0.2), sent as 128×128 pixels (§3.2). */
 const AVATAR_MAX = 16384;
@@ -103,6 +106,14 @@ export function settings(app) {
           app.persisted
             ? 'This browser keeps qxp data until you remove qxp.'
             : 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it, and keep another device signed in.',
+        ),
+        h(
+          'div',
+          { class: 'group' },
+          actionButton(app, 'Export all chats', () => exportHistory(app, allIds(app), false), { class: 'row action' }),
+          actionButton(app, 'Export all and remove from this device', () => exportHistory(app, allIds(app), true), {
+            class: 'row action danger',
+          }),
         ),
       ),
       h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Text size'), sizes),

@@ -285,6 +285,94 @@ function photoUrl(b64url) {
   return `data:${type};base64,${b}${'='.repeat((4 - (b.length % 4)) % 4)}`;
 }
 
+/** @param {string} s */
+const esc = (s) => s.replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' }[c]};`);
+
+/**
+ * A chat history as one readable HTML file: names, times, replies, edits,
+ * and reactions, styled inline so it opens anywhere.
+ * @param {Model} m
+ * @param {{ title: string, messages: import('./store.js').Message[] }[]} chats
+ */
+function historyHtml(m, chats) {
+  const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const body = chats.map(({ title, messages }) => {
+    /** @type {string[]} */
+    const out = [`<h2>${esc(title)}</h2>`];
+    let lastDay = '';
+    for (const msg of messages) {
+      const d = new Date(msg.created_at).toDateString();
+      if (d !== lastDay) out.push(`<h3>${esc(dayFmt.format(msg.created_at))}</h3>`);
+      lastDay = d;
+      const reply = msg.reply_to && m.replied(msg.conversation, msg.reply_to);
+      const reactions = m.reactions(msg).map((r) => `${r.emoji} ${r.from.map((k) => esc(m.name(k))).join(', ')}`);
+      out.push(
+        `<div class="msg${msg.sender === m.me ? ' mine' : ''}">`,
+        `<div class="meta"><b>${esc(m.name(msg.sender))}</b> · ${esc(full.format(msg.created_at))}${msg.edited_at ? ' · edited' : ''}</div>`,
+        reply ? `<blockquote><b>${esc(m.name(reply.sender))}</b> ${esc(reply.deleted ? 'Message deleted' : reply.text)}</blockquote>` : '',
+        msg.deleted ? '<p class="gone">Message deleted</p>' : `<p>${esc(msg.text)}</p>`,
+        reactions.length ? `<div class="meta">${reactions.join(' · ')}</div>` : '',
+        '</div>',
+      );
+    }
+    if (!messages.length) out.push('<p class="gone">No messages on this device.</p>');
+    return out.join('\n');
+  });
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qxp chats</title>
+<style>
+body { max-width: 720px; margin: 0 auto; padding: 16px; font: 16px/1.4 system-ui, sans-serif; color: #111; }
+h2 { margin-top: 32px; } h3 { margin: 24px 0 8px; color: #666; font-size: 13px; text-align: center; }
+.msg { margin: 8px 0; padding: 8px 12px; border-radius: 12px; background: #f1f1f1; }
+.msg.mine { background: #d6f5ea; }
+.meta { color: #666; font-size: 13px; } p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+blockquote { margin: 4px 0 0; padding: 4px 8px; border-left: 3px solid #14c79a; color: #444; font-size: 14px; }
+.gone { color: #888; font-style: italic; }
+</style></head><body>
+<h1>qxp chats</h1>
+<p class="meta">Exported by ${esc(m.name(m.me))} on ${esc(full.format(Date.now()))}, from one device: messages it never received or no longer has are missing.</p>
+${body.join('\n')}
+</body></html>
+`;
+}
+
+/**
+ * Saves conversations' history as an HTML file: the share sheet where the
+ * browser can share files (phones), else a download. With `remove`, then
+ * offers to delete the exported messages from this device; messages that
+ * arrived meanwhile stay.
+ * @param {App} app
+ * @param {string[]} ids conversation IDs
+ * @param {boolean} remove
+ */
+export async function exportHistory(app, ids, remove) {
+  const m = app.model;
+  const chats = ids.flatMap((id) => {
+    const c = m.conversation(id);
+    return c ? [{ id, title: c.title, messages: [...m.messages(id)] }] : [];
+  });
+  const name = `qxp-${chats.length === 1 ? chats[0].title.replace(/[^\p{L}\p{N}]+/gu, '-') : 'chats'}-${new Date().toISOString().slice(0, 10)}.html`;
+  const file = new File([historyHtml(m, chats)], name, { type: 'text/html' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return;
+      throw e;
+    }
+  } else {
+    const url = URL.createObjectURL(file);
+    h('a', { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  const count = chats.reduce((n, c) => n + c.messages.length, 0);
+  if (!remove || !count) return;
+  if (!confirm(`Was the file saved? Then remove the ${count} exported messages from this device. Your contacts and other devices keep them.`)) return;
+  for (const c of chats) await m.deleteMessages(c.id, c.messages);
+  app.toast('Exported messages removed from this device.');
+}
+
 /** Copies text and confirms with a toast. @param {App} app @param {string} text */
 export async function copy(app, text) {
   try {

@@ -375,6 +375,28 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelector('a.row') && !document.querySelector('.notice')?.innerText.includes('A new version')`, 15000);
     web.state.version = null;
 
+    // Export: a readable HTML file through the share sheet (stubbed here).
+    await alice.eval(`navigator.canShare = () => true;
+      navigator.share = async ({ files }) => { window.exported = { name: files[0].name, html: await files[0].text() }; };
+      window.confirm = () => true`);
+    await alice.go('#/settings');
+    await alice.click('button', 'Export all chats');
+    await alice.until(`window.exported`);
+    const all = await alice.eval(`window.exported`);
+    assert.match(all.name, /^qxp-chats-\d{4}-\d\d-\d\d\.html$/);
+    assert.ok(all.html.includes('Hi Carol') && all.html.includes('&lt;b&gt;not bold&lt;/b&gt;') && !all.html.includes('<b>not bold'));
+    // Export and remove: the chat is empty afterwards.
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Carol');
+    await alice.until(`document.querySelector('.main .msg')`);
+    await alice.eval(`window.exported = null; document.querySelector('.main .bar .title').click()`);
+    await alice.click('button', 'Export and remove from this device');
+    await alice.until(`window.exported?.name.startsWith('qxp-Carol-')`);
+    await alice.until(`document.body.innerText.includes('Exported messages removed')`);
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Carol');
+    await alice.until(`document.querySelector('.main .composer') && !document.querySelector('.main .msg')`);
+
     // No offline caching: no service worker, no caches.
     assert.equal(await alice.eval(`navigator.serviceWorker.getRegistrations().then((r) => r.length)`), 0);
     assert.equal(await alice.eval(`caches.keys().then((k) => k.length)`), 0);

@@ -1,7 +1,7 @@
 // A conversation, and its info screen.
 
 import { h, fill, icon } from '../dom.js';
-import { actionButton, avatar, copy, day, emojiOnly, explain, header, hue, linkButton, section, sheet, stamp, switchRow, time } from '../ui.js';
+import { actionButton, avatar, copy, day, emojiOnly, explain, exportHistory, header, hue, linkButton, section, sheet, stamp, switchRow, time } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -489,6 +489,11 @@ export function info(app, id) {
       switchRow('Mute', !!meta.muted, (on) => m.setMeta(id, { muted: on })),
       switchRow('Archive', !!meta.archived, (on) => m.setMeta(id, { archived: on })),
     );
+    const exports = section(
+      null,
+      actionRow(app, 'Export chat', () => exportHistory(app, [id], false)),
+      actionRow(app, 'Export and remove from this device', () => exportHistory(app, [id], true), { danger: true }),
+    );
     const clear = actionRow(app, 'Clear chat on this device', () => m.deleteMessages(id, [...m.messages(id)]), {
       danger: true,
       confirm: 'Delete all messages in this chat on this device?',
@@ -500,6 +505,7 @@ export function info(app, id) {
         h('div', { class: 'profile' }, avatar(c.title, p.profile, p.avatar), h('h2', null, c.title), p.bio && h('p', { class: 'muted' }, p.bio)),
         p.pending && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
         switches,
+        exports,
         section(
           'Profile key',
           h('div', { class: 'row' }, h('code', { class: 'grow key' }, p.profile), h('button', { class: 'text-button', onclick: () => copy(app, p.profile) }, 'Copy')),
@@ -542,6 +548,7 @@ export function info(app, id) {
           ),
         ),
         switches,
+        exports,
         section(
           null,
           !owner &&
