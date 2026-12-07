@@ -228,9 +228,10 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .text.e2 { font-size: 2.75rem; }
 .text.e3 { font-size: 2.25rem; }
 .bubble.bare, .mine .bubble.bare { padding: 0; background: none; color: inherit; }
-.bubble.bare .meta { color: var(--muted); }
 .meta { color: var(--muted); font-size: 0.6875rem; text-align: right; }
 .mine .meta { color: rgba(4, 20, 15, 0.6); }
+/* After .mine .meta: no bubble behind it, so the page's muted color. */
+.bubble.bare .meta { color: var(--muted); }
 .ticks { letter-spacing: -0.2em; }
 .ticks.read { color: var(--on-accent); font-weight: 700; }
 .bubble.bare .ticks.read { color: var(--accent-text); }
