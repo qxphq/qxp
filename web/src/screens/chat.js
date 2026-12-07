@@ -1,12 +1,106 @@
 // A conversation, and its info screen.
 
 import { h, fill, icon } from '../dom.js';
-import { actionButton, avatar, copy, day, emojiOnly, explain, exportHistory, header, hue, linkButton, section, sheet, stamp, switchRow, time } from '../ui.js';
+import { MAX_FILE } from '../engine.js';
+import { fileKind, summary } from '../store.js';
+import { actionButton, avatar, copy, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stamp, switchRow, time } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
 /** @typedef {import('../store.js').Message} Message */
 /** @typedef {import('../model.js').Conversation} Conversation */
+/** @typedef {import('../store.js').FileRef} FileRef */
+/** @typedef {import('../engine.js').FileInfo} FileInfo */
+
+/** Previews are at most 16 KiB (§0.2); their longer side has this many pixels. */
+const THUMB_MAX = 16384;
+const THUMB_SIDE = 160;
+
+/**
+ * A small JPEG or WebP preview of a picture or video frame, or undefined
+ * if it cannot be made small enough.
+ * @param {CanvasImageSource} src @param {number} w @param {number} hgt
+ * @returns {Promise<Uint8Array | undefined>}
+ */
+async function thumbnail(src, w, hgt) {
+  const scale = Math.min(1, THUMB_SIDE / Math.max(w, hgt));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(hgt * scale));
+  /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d')).drawImage(src, 0, 0, canvas.width, canvas.height);
+  for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.7], ['image/jpeg', 0.7], ['image/jpeg', 0.4]])) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+    if (blob instanceof Blob && blob.type === type && blob.size <= THUMB_MAX) return new Uint8Array(await blob.arrayBuffer());
+  }
+  return undefined;
+}
+
+/**
+ * What a picked file says about itself: type, name, and for pictures and
+ * videos their size, length, and a preview. Unreadable media is sent as is.
+ * @param {File} file
+ * @returns {Promise<FileInfo>}
+ */
+async function describe(file) {
+  /** @type {FileInfo} */
+  const info = { type: file.type || 'application/octet-stream', name: file.name };
+  const kind = fileKind(info);
+  try {
+    if (kind === 'image') {
+      const img = await createImageBitmap(file);
+      Object.assign(info, { width: img.width, height: img.height, thumb: await thumbnail(img, img.width, img.height) });
+      img.close();
+    } else if (kind === 'video') {
+      const url = URL.createObjectURL(file);
+      const v = h('video', { muted: true, playsinline: true, preload: 'auto', src: url });
+      try {
+        await new Promise((resolve, reject) => {
+          v.onloadeddata = resolve;
+          v.onerror = reject;
+          setTimeout(reject, 10000);
+        });
+        Object.assign(info, { width: v.videoWidth, height: v.videoHeight });
+        if (Number.isFinite(v.duration)) info.duration = v.duration * 1000;
+        info.thumb = await thumbnail(v, v.videoWidth, v.videoHeight);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } else if (kind === 'audio') {
+      const url = URL.createObjectURL(file);
+      const a = h('audio', { preload: 'metadata', src: url });
+      try {
+        await new Promise((resolve, reject) => {
+          a.onloadedmetadata = resolve;
+          a.onerror = reject;
+          setTimeout(reject, 10000);
+        });
+        if (Number.isFinite(a.duration)) info.duration = a.duration * 1000;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+  } catch {
+    // Sent without the hints.
+  }
+  return info;
+}
+
+/** `m:ss` for a duration in milliseconds. @param {number} ms */
+const clock = (ms) => {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** A byte count for people. @param {number} n */
+const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`);
+
+/** A picture over the whole window; a tap closes it. @param {string} url */
+function viewer(url) {
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture', onclick: () => el.remove() }, h('img', { src: url, alt: '' }));
+  const esc = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && el.remove();
+  document.addEventListener('keydown', esc, { once: true });
+  document.body.append(el);
+}
 
 /** `text` bodies are at most 8192 bytes (§5.4). */
 const MAX_TEXT = 8192;
@@ -71,11 +165,29 @@ export function chat(app, id, focus) {
   const replyBar = h('div', { class: 'reply-bar' });
   const input = h('textarea', { rows: 1, placeholder: 'Message', 'aria-label': 'Message' });
   const sendButton = h('button', { class: 'send', 'aria-label': 'Send' }, icon('send'));
-  const composer = h('footer', { class: 'composer' }, replyBar, h('div', { class: 'compose-row' }, input, sendButton));
+  const picker = h('input', { type: 'file', multiple: true, hidden: true });
+  const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach files', onclick: () => picker.click() }, icon('clip'));
+  const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => record() }, icon('mic'));
+  const status = h('div', { class: 'compose-status muted', hidden: true });
+  const recordBar = h('div', { class: 'compose-row recording', hidden: true });
+  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, micButton, picker);
+  const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar);
+  /** Files being uploaded. */
+  let uploading = 0;
 
   input.value = m.meta(id).draft ?? '';
-  const showSend = () => (sendButton.hidden = !input.value.trim());
+  const showSend = () => {
+    const empty = !input.value.trim();
+    sendButton.hidden = empty && !editing?.file;
+    micButton.hidden = !sendButton.hidden || !!editing || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined';
+    attachButton.hidden = !!editing;
+  };
   showSend();
+  picker.addEventListener('change', () => {
+    const files = [...(picker.files ?? [])];
+    picker.value = '';
+    sendFiles(files);
+  });
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let draftTimer;
   input.addEventListener('input', () => {
@@ -117,9 +229,110 @@ export function chat(app, id, focus) {
     input.style.overflowY = input.scrollHeight > 160 ? 'auto' : 'hidden';
   }
 
+  /** Shows how many files are on their way. */
+  function showStatus() {
+    status.hidden = !uploading;
+    status.textContent = uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
+  }
+
+  /**
+   * Uploads and sends files, the composer's text as the caption of the
+   * first. @param {File[]} files
+   */
+  async function sendFiles(files) {
+    if (!files.length) return;
+    const big = files.find((f) => f.size > MAX_FILE);
+    if (big) {
+      app.toast(`${big.name} is larger than 64 MB.`);
+      return;
+    }
+    let caption = input.value.trim();
+    if (new TextEncoder().encode(caption).length > MAX_TEXT) caption = '';
+    else if (caption) {
+      input.value = '';
+      autosize();
+      showSend();
+      clearTimeout(draftTimer);
+      m.setMeta(id, { draft: '' });
+    }
+    let reply = replyTo?.message_id ?? null;
+    replyTo = null;
+    update();
+    for (const file of files) {
+      uploading++;
+      showStatus();
+      try {
+        await app.engine.sendFile(id, file, await describe(file), caption, reply);
+        scroller.scrollTop = scroller.scrollHeight;
+      } catch (e) {
+        app.toast(explain(e));
+      } finally {
+        uploading--;
+        showStatus();
+      }
+      caption = '';
+      reply = null;
+    }
+  }
+
+  /** Records a voice message until it is sent or cancelled. */
+  async function record() {
+    /** @type {MediaStream} */
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      app.toast("Can't use the microphone. Allow it in the browser's settings.");
+      return;
+    }
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t));
+    const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    /** @type {Blob[]} */
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const started = Date.now();
+    const elapsed = h('span', { class: 'grow' }, '● 0:00');
+    const tick = setInterval(() => (elapsed.textContent = `● ${clock(Date.now() - started)}`), 500);
+    /** @param {boolean} keep */
+    const stop = (keep) => {
+      clearInterval(tick);
+      recordBar.hidden = true;
+      composeRow.hidden = false;
+      const duration = Date.now() - started;
+      rec.onstop = () => {
+        for (const t of stream.getTracks()) t.stop();
+        if (!keep || duration < 500) return;
+        const blob = new Blob(chunks, { type: rec.mimeType });
+        const reply = replyTo?.message_id ?? null;
+        replyTo = null;
+        update();
+        uploading++;
+        showStatus();
+        app.engine
+          .sendFile(id, blob, { type: rec.mimeType.split(';')[0], voice: true, duration }, '', reply)
+          .then(() => (scroller.scrollTop = scroller.scrollHeight))
+          .catch((e) => app.toast(explain(e)))
+          .finally(() => {
+            uploading--;
+            showStatus();
+          });
+      };
+      rec.stop();
+    };
+    fill(
+      recordBar,
+      h('button', { class: 'icon', 'aria-label': 'Cancel recording', onclick: () => stop(false) }, icon('close')),
+      elapsed,
+      h('button', { class: 'send', 'aria-label': 'Send voice message', onclick: () => stop(true) }, icon('send')),
+    );
+    composeRow.hidden = true;
+    recordBar.hidden = false;
+    rec.start(1000);
+  }
+
   async function send() {
     const text = input.value.trim();
-    if (!text) return;
+    if (!text && !editing?.file) return;
     if (new TextEncoder().encode(text).length > MAX_TEXT) {
       app.toast('That message is too long.');
       return;
@@ -173,7 +386,8 @@ export function chat(app, id, focus) {
 
   /** Opens the direct chat with the sender, quoting the message. @param {Message} msg @param {string} conversation */
   async function replyPrivately(msg, conversation) {
-    const quote = msg.text.length > 80 ? `${msg.text.slice(0, 80)}…` : msg.text;
+    const text = summary(msg);
+    const quote = text.length > 80 ? `${text.slice(0, 80)}…` : text;
     await m.setMeta(conversation, { draft: `“${quote}”\n` });
     app.go(`#/chat/${conversation}`);
   }
@@ -193,7 +407,8 @@ export function chat(app, id, focus) {
                 x.title,
                 async () => {
                   close();
-                  await app.engine.sendText(x.id, msg.text);
+                  if (msg.file) await app.engine.forwardFile(x.id, msg.file, msg.text);
+                  else await app.engine.sendText(x.id, msg.text);
                   app.toast(`Forwarded to ${x.title}.`);
                 },
                 { class: 'row action' },
@@ -286,7 +501,8 @@ export function chat(app, id, focus) {
           canSend && item('Reply', () => startReply(msg)),
           live && peer && !peer.pending && !peer.blocked && item('Reply privately', () => replyPrivately(msg, peer.conversation)),
           live && item('Forward', () => forward(msg, anchor)),
-          live && item('Copy', () => copy(app, msg.text)),
+          live && msg.text && item('Copy', () => copy(app, msg.text)),
+          live && msg.file && item('Save file', () => save(/** @type {FileRef} */ (msg.file))),
           canSend && mine && item('Edit', () => startEdit(msg)),
           item('Info', () => details(msg, anchor)),
         ),
@@ -305,12 +521,62 @@ export function chat(app, id, focus) {
     }, { anchor });
   }
 
+  /** Saves a file to the device. @param {FileRef} file */
+  async function save(file) {
+    try {
+      const url = await app.engine.loadFile(file);
+      h('a', { href: url, download: file.name || (file.voice ? 'voice message' : 'file') }).click();
+    } catch (e) {
+      app.toast(explain(e));
+    }
+  }
+
+  /**
+   * A file in a bubble: pictures, videos, and sound inline once fetched,
+   * other files as a row to save. @param {FileRef} file
+   */
+  function fileView(file) {
+    const url = app.engine.fileUrl(file);
+    const error = url ? null : app.engine.fileError(file);
+    if (!url && !error) app.engine.loadFile(file).catch(() => {});
+    const kind = fileKind(file);
+    const stop = (/** @type {Event} */ e) => e.stopPropagation();
+    const size = { width: file.width, height: file.height };
+    if (url && kind === 'image')
+      return h('img', { class: 'media', src: url, alt: file.name ?? 'Photo', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) });
+    if (url && kind === 'video') return h('video', { class: 'media', src: url, controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop });
+    if (url && kind === 'audio')
+      return h(
+        'div',
+        { class: 'audio' },
+        file.voice ? '🎤' : '🎵',
+        h('audio', { src: url, controls: true, preload: 'metadata', onclick: stop }),
+        file.duration && h('span', { class: 'small' }, clock(file.duration)),
+      );
+    const label = [file.voice ? '🎤 Voice message' : `📄 ${file.name || 'File'}`, file.duration ? clock(file.duration) : bytes(file.size)].join(' · ');
+    const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, 'Retry');
+    if (!url && file.thumb && (kind === 'image' || kind === 'video'))
+      return h(
+        'div',
+        { class: 'media pending' },
+        h('img', { src: photoUrl(file.thumb), alt: '', ...size }),
+        h('span', { class: 'media-note' }, error ?? 'Loading…', retry),
+      );
+    return h(
+      'div',
+      { class: 'file-row' },
+      h('span', { class: 'grow' }, label, h('div', { class: 'small' }, error ?? (url ? '' : 'Loading…'))),
+      url && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), save(file)) }, 'Save'),
+      retry,
+    );
+  }
+
   /** @param {Message} msg @param {Conversation} c */
   function bubble(msg, c) {
     const mine = msg.sender === m.me;
     const key = msgKey(msg);
     const quoted = msg.reply_to && !msg.deleted ? m.replied(id, msg.reply_to) : null;
-    const emoji = msg.deleted ? 0 : emojiOnly(msg.text);
+    const emoji = msg.deleted || msg.file ? 0 : emojiOnly(msg.text);
     const reactions = m.reactions(msg);
     revs.set(key, msg.rev ?? 0);
     const node = h(
@@ -339,11 +605,12 @@ export function chat(app, id, focus) {
                 if (quoted) scrollTo(msgKey(quoted));
               },
             },
-            quoted ? [h('b', null, m.name(quoted.sender)), quoted.text] : 'Earlier message',
+            quoted ? [h('b', null, m.name(quoted.sender)), summary(quoted)] : 'Earlier message',
           ),
+        !msg.deleted && msg.file && fileView(msg.file),
         msg.deleted
           ? h('div', { class: 'text deleted' }, 'Message deleted')
-          : h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
+          : (msg.text || !msg.file) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
         h(
           'div',
           { class: 'meta' },
@@ -435,11 +702,11 @@ export function chat(app, id, focus) {
     fill(
       replyBar,
       editing && [
-        h('div', { class: 'quote grow' }, h('b', null, 'Edit message'), editing.text),
+        h('div', { class: 'quote grow' }, h('b', null, editing.file ? 'Edit caption' : 'Edit message'), editing.text),
         h('button', { class: 'icon', 'aria-label': 'Cancel edit', onclick: stopEditing }, icon('close')),
       ],
       replyTo && [
-        h('div', { class: 'quote grow' }, h('b', null, m.name(replyTo.sender)), replyTo.text),
+        h('div', { class: 'quote grow' }, h('b', null, m.name(replyTo.sender)), summary(replyTo)),
         h(
           'button',
           {

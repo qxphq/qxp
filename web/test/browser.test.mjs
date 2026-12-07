@@ -223,6 +223,38 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelector('.composer textarea').value === 'Hey Alice!' && document.body.innerText.includes('Edit message')`);
     await bob.click('button[aria-label="Cancel edit"]');
     await bob.until(`document.querySelector('.composer textarea').value === '' && !document.body.innerText.includes('Edit message')`);
+
+    // Files (§2.4): Bob picks a picture and a web page, captioning the
+    // first; Alice sees the picture inline and the page only as a file.
+    await bob.type('.composer textarea', 'red');
+    await bob.eval(`(async () => {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 48;
+      const g = c.getContext('2d');
+      g.fillStyle = 'red';
+      g.fillRect(0, 0, 64, 48);
+      const png = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([png], 'red.png', { type: 'image/png' }));
+      dt.items.add(new File(['<script>parent.pwned = 1</script>'], 'page.html', { type: 'text/html' }));
+      const input = document.querySelector('.composer input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await bob.until(`document.querySelector('.msg.mine img.media')?.naturalWidth === 64`, 15000);
+    await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.querySelector('img.media')?.naturalWidth === 64 && m.textContent.includes('red'))`, 15000);
+    await alice.until(`document.querySelector('.msg.theirs .file-row')?.textContent.includes('page.html')`, 15000);
+    assert.equal(await alice.eval(`document.querySelectorAll('.msg iframe, .msg object, .msg embed').length`), 0);
+    const pic = await alice.eval(`document.querySelector('.msg.theirs img.media').getAttribute('width') + 'x' + document.querySelector('.msg.theirs img.media').getAttribute('height')`);
+    assert.equal(pic, '64x48');
+    await alice.shot('07d-files');
+    // A voice message from the (fake) microphone plays inline.
+    await bob.click('button[aria-label="Record a voice message"]');
+    await bob.until(`document.querySelector('.recording:not([hidden])')`);
+    await sleep(1500);
+    await bob.click('button[aria-label="Send voice message"]');
+    await alice.until(`[...document.querySelectorAll('.msg.theirs .audio')].some((a) => a.textContent.includes('🎤') && a.querySelector('audio')?.src)`, 15000);
+    await alice.shot('07e-voice');
     // Tapping the reactions shows the details.
     await alice.click('.msg.theirs .reactions');
     await alice.until(`document.querySelector('.sheet')?.innerText.includes('Reactions')`);

@@ -508,3 +508,57 @@ async fn push() {
     assert_eq!(b64::decode(k).unwrap(), cbor::from_slice::<PushKey>(&b, bounds::OBJECT).unwrap().key);
     vk.verify(unsigned.as_bytes(), &Signature::from_slice(&b64::decode(sig).unwrap()).unwrap()).unwrap();
 }
+
+/// §2.4: upload with the owner capability, fetch without one, expiry,
+/// bounds, and removal with the mailbox.
+#[tokio::test]
+async fn blobs() {
+    use qxp_protocol::blob;
+    let h = Harness::new();
+    let alice = h.mailbox(10).await;
+    let bob = h.mailbox(20).await;
+    let (id, ct) = blob::seal(b"a photo", &[5; 32]).unwrap();
+    let put = format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&alice.id), b64::encode(&id));
+    let get = format!("/v0/blobs/{}", b64::encode(&id));
+    let fetch = |path: String| {
+        let r = router(h.relay.clone());
+        async move {
+            let req = Request::builder().method("GET").uri(path).body(Body::empty()).unwrap();
+            let resp = r.oneshot(req).await.unwrap();
+            let status = resp.status();
+            if status.is_success() {
+                assert_eq!(resp.headers()[header::CONTENT_TYPE], "application/octet-stream");
+            }
+            (status, resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+        }
+    };
+    assert_eq!(fetch(get.clone()).await.0, StatusCode::NOT_FOUND);
+    // Only the mailbox's owner may upload, and only bytes matching the ID.
+    assert_eq!(h.call("PUT", &put, Some(&bob.owner), ct.clone()).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("PUT", &put, None, ct.clone()).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("PUT", &put, Some(&alice.owner), ct[1..].to_vec()).await.0, StatusCode::BAD_REQUEST);
+    let (s, b) = h.call("PUT", &put, Some(&alice.owner), ct.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    let first: BlobResponse = cbor::from_slice(&b, bounds::OBJECT).unwrap();
+    assert_eq!(first.expires_at, T0 + DEFAULT_LIMITS.max_ttl);
+    assert_eq!(fetch(get.clone()).await, (StatusCode::OK, ct.clone()));
+    // Uploading again is idempotent and moves the expiry later.
+    h.advance(DAY);
+    let (s, b) = h.call("PUT", &put, Some(&alice.owner), ct.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cbor::from_slice::<BlobResponse>(&b, bounds::OBJECT).unwrap().expires_at, first.expires_at + DAY);
+    h.advance(DEFAULT_LIMITS.max_ttl);
+    assert_eq!(fetch(get.clone()).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(h.relay.purge_expired().unwrap(), 1);
+    // Bodies larger than packets are accepted up to the blob bound.
+    let (big_id, big) = blob::seal(&vec![7; 1 << 20], &[6; 32]).unwrap();
+    let big_put = format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&alice.id), b64::encode(&big_id));
+    assert_eq!(h.call("PUT", &big_put, Some(&alice.owner), big).await.0, StatusCode::OK);
+    let over = vec![0; bounds::BLOB + 1];
+    let over_put = format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&alice.id), b64::encode(&blob::blob_id(&over)));
+    assert_eq!(h.call("PUT", &over_put, Some(&alice.owner), over).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(fetch("/v0/blobs/nope".into()).await.0, StatusCode::BAD_REQUEST);
+    // Removing the mailbox removes its blobs.
+    assert!(h.relay.ban(&alice.id).unwrap());
+    assert_eq!(fetch(format!("/v0/blobs/{}", b64::encode(&big_id))).await.0, StatusCode::NOT_FOUND);
+}

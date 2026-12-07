@@ -10,6 +10,7 @@ use axum::routing::{get, post, put};
 use axum::Router;
 use qxp_protocol::relay::{Capability, MailboxId, cap_hash};
 use qxp_protocol::types::*;
+use qxp_protocol::blob::{self, BlobId};
 use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
@@ -96,6 +97,15 @@ CREATE TABLE IF NOT EXISTS packets (
   PRIMARY KEY (mailbox, position)
 );
 CREATE INDEX IF NOT EXISTS packets_expiry ON packets (expires_at);
+-- Blobs (§2.4), by ID; `mailbox` is the uploader's, for removal.
+CREATE TABLE IF NOT EXISTS blobs (
+  id         BLOB PRIMARY KEY,
+  mailbox    BLOB NOT NULL,
+  data       BLOB NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS blobs_expiry ON blobs (expires_at);
+CREATE INDEX IF NOT EXISTS blobs_mailbox ON blobs (mailbox);
 -- For the operator (qxp-relay mailboxes, ban): who registered each member
 -- invite, and when each mailbox joined and through whose invite.
 CREATE TABLE IF NOT EXISTS invites_issued (
@@ -386,6 +396,7 @@ impl Relay {
             return Ok(false);
         }
         tx.execute("DELETE FROM packets WHERE mailbox = ?1", [mailbox])?;
+        tx.execute("DELETE FROM blobs WHERE mailbox = ?1", [mailbox])?;
         tx.execute("DELETE FROM caps WHERE mailbox = ?1 AND kind IN ('owner', 'send')", [mailbox])?;
         tx.execute(
             "UPDATE caps SET active = 0 WHERE kind = 'invite' AND active = 1 AND mailbox IS NULL
@@ -558,9 +569,41 @@ impl Relay {
         }
     }
 
-    /// Deletes expired packets. Reads already skip them.
+    /// `PUT .../blobs/{blob_id}` (§2.4). Storing it again moves its expiry
+    /// later.
+    pub fn put_blob(&self, mailbox: &MailboxId, owner_cap: &Capability, id: &BlobId, data: &[u8]) -> R<BlobResponse> {
+        if data.len() > bounds::BLOB {
+            return Err(Fail::TooLarge);
+        }
+        if blob::blob_id(data) != *id {
+            return Err(Fail::BadRequest);
+        }
+        let db = self.db();
+        Self::check_owner(&db, mailbox, owner_cap)?;
+        let expires_at = (self.clock)() + self.limits.max_ttl;
+        // The ID is the data's hash, so a stored blob already has these bytes.
+        db.execute(
+            "INSERT INTO blobs (id, mailbox, data, expires_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (id) DO UPDATE SET expires_at = max(expires_at, ?4)",
+            params![id, mailbox, data, expires_at],
+        )?;
+        Ok(BlobResponse { expires_at })
+    }
+
+    /// `GET /v0/blobs/{blob_id}` (§2.4): no capability.
+    pub fn get_blob(&self, id: &BlobId) -> R<Vec<u8>> {
+        self.db()
+            .query_row("SELECT data FROM blobs WHERE id = ?1 AND expires_at > ?2", params![id, (self.clock)()], |r| r.get(0))
+            .optional()?
+            .ok_or(Fail::NotFound)
+    }
+
+    /// Deletes expired packets and blobs. Reads already skip them.
     pub fn purge_expired(&self) -> R<usize> {
-        Ok(self.db().execute("DELETE FROM packets WHERE expires_at <= ?1", [(self.clock)()])?)
+        let db = self.db();
+        let now = (self.clock)();
+        Ok(db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])?
+            + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?)
     }
 }
 
@@ -576,6 +619,8 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
         .route("/v0/mailboxes/{id}/push", put(set_push))
         .route("/v0/push-key", get(push_key))
+        .route("/v0/mailboxes/{id}/blobs/{blob}", put(put_blob).layer(DefaultBodyLimit::max(bounds::BLOB)))
+        .route("/v0/blobs/{blob}", get(get_blob))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
         .layer(middleware::from_fn(cors))
@@ -708,4 +753,21 @@ async fn set_push(State(relay): State<Arc<Relay>>, Path(id): Path<String>, heade
 
 async fn push_key(State(relay): State<Arc<Relay>>) -> R<Response> {
     Ok(ok(&relay.push_key()?))
+}
+
+async fn put_blob(
+    State(relay): State<Arc<Relay>>,
+    Path((id, blob)): Path<(String, String)>,
+    headers: HeaderMap,
+    b: Bytes,
+) -> R<Response> {
+    let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
+    let blob = b64::decode32(&blob).ok_or(Fail::BadRequest)?;
+    Ok(ok(&relay.put_blob(&mb, &cap, &blob, &b)?))
+}
+
+async fn get_blob(State(relay): State<Arc<Relay>>, Path(blob): Path<String>) -> R<Response> {
+    let blob = b64::decode32(&blob).ok_or(Fail::BadRequest)?;
+    let data = relay.get_blob(&blob)?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data).into_response())
 }

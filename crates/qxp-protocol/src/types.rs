@@ -366,6 +366,9 @@ impl GroupJoin {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TextBody {
+    /// An attached blob; `text` is then its caption (§2.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileRef>,
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub reply_to: Option<B32>,
@@ -376,8 +379,58 @@ impl TextBody {
         if self.text.len() > bounds::TEXT {
             return Err(Error::TooLarge);
         }
-        Ok(())
+        self.file.as_ref().map_or(Ok(()), FileRef::validate)
     }
+}
+
+/// A `text` body's `file`: where a blob is, its key, and how to show it
+/// (§2.4, §5.4).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct FileRef {
+    #[serde(with = "serde_bytes")]
+    pub id: B32,
+    #[serde(with = "serde_bytes")]
+    pub key: B32,
+    /// The relay origin holding the blob.
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Plaintext bytes.
+    pub size: u64,
+    /// Media type, such as `image/jpeg`. Not trusted (§7).
+    pub r#type: String,
+    /// A small JPEG or WebP preview.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub thumb: Option<Vec<u8>>,
+    /// A recorded voice message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u64>,
+    /// Milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<u64>,
+}
+
+impl FileRef {
+    pub fn validate(&self) -> Result<()> {
+        if !is_valid_origin(&self.url) {
+            return Err(Error::InvalidOrigin);
+        }
+        if self.size > crate::blob::MAX_PLAINTEXT as u64 || self.r#type.len() > bounds::FILE_TYPE {
+            return Err(Error::TooLarge);
+        }
+        check_text(&self.name, bounds::FILE_NAME)?;
+        check_avatar(&self.thumb)
+    }
+}
+
+/// `PUT .../blobs/{blob_id}` response (§2.4).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlobResponse {
+    pub expires_at: u64,
 }
 
 // --- reaction, edit, delete (§5.4) ----------------------------------------------

@@ -17,6 +17,7 @@ Guarantees before any qxp value is printed:
 CBOR encoding is RFC 8949 core deterministic: minimal ints, definite
 lengths, maps sorted bytewise by encoded keys.
 """
+import base64
 import datetime
 import hashlib
 import hmac
@@ -33,7 +34,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PublicKey,
 )
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, InvalidTag
 
 
 def sha256(b):
@@ -337,6 +338,10 @@ def hx(b):
     return b.hex()
 
 
+def b64url(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
 ORIGINS = [
     "https://relay.example",
     "https://relay.example:8443",
@@ -572,6 +577,40 @@ def main():
         "receipt_read_body": hx(cbor({"message": message_id, "read": True})),
     }
 
+    # Blobs (§2.4) and a text body with a file (§5.4)
+    blob_key = bytes(range(0x60, 0x80))
+    blob_plain = b"qxp blob test file\n"
+    blob_ct = ChaCha20Poly1305(blob_key).encrypt(bytes(12), blob_plain, b"qxp-blob-v0")
+    assert len(blob_ct) == len(blob_plain) + 16
+    assert ChaCha20Poly1305(blob_key).decrypt(bytes(12), blob_ct, b"qxp-blob-v0") == blob_plain
+    blob_id = sha256(b"qxp-blob-id-v0" + blob_ct)
+    photo = {"url": origin, "id": blob_id, "key": blob_key, "size": len(blob_plain),
+             "type": "image/jpeg", "name": "photo.jpg", "width": 1600, "height": 1200, "thumb": avatar}
+    voice = {"url": origin, "id": blob_id, "key": blob_key, "size": len(blob_plain),
+             "type": "audio/webm", "duration": 4200, "voice": True}
+    v["blob"] = {
+        "note": "Alice uploads a blob to her mailbox and sends it in direct_message's "
+                "conversation as a captioned photo, and as a voice message. Paths use "
+                "unpadded base64url; expires_at is created_at plus 7 days.",
+        "plaintext": hx(blob_plain),
+        "blob_key": hx(blob_key),
+        "ciphertext": hx(blob_ct),
+        "blob_id": hx(blob_id),
+        "upload_path": f"/v0/mailboxes/{b64url(alice_mb)}/blobs/{b64url(blob_id)}",
+        "fetch_path": f"/v0/blobs/{b64url(blob_id)}",
+        "upload_response_body": hx(cbor({"expires_at": created_at + 604800000})),
+        "text_photo_body": hx(cbor({"text": "the view", "file": photo})),
+        "text_voice_body": hx(cbor({"text": "", "file": voice})),
+    }
+    tampered_blob = bytearray(blob_ct)
+    tampered_blob[0] ^= 1
+    tampered_blob = bytes(tampered_blob)
+    try:
+        ChaCha20Poly1305(blob_key).decrypt(bytes(12), tampered_blob, b"qxp-blob-v0")
+        raise AssertionError("tampered blob opened")
+    except InvalidTag:
+        pass
+
     # Inputs that MUST be rejected
     sig_entry = cbor("signature") + cbor(signature)
     dup_b = bytes([0xA4]) + cbor("v") + cbor(0) + cbor("event") + cbor(event_bytes) + sig_entry + sig_entry
@@ -624,6 +663,12 @@ def main():
         "packet_opens": [
             {"delivery_packet": bob_pkt["delivery_packet"], "decrypt_key": hx(bob["decrypt_key"]),
              "hpke_info": hx(wrong_info), "reason": "info names alice_profile_key, not the recipient's"},
+        ],
+        "blobs": [
+            {"ciphertext": hx(tampered_blob), "blob_key": hx(blob_key), "size": len(blob_plain),
+             "reason": "first ciphertext byte flipped: decryption fails"},
+            {"ciphertext": hx(blob_ct[:-1]), "blob_key": hx(blob_key), "size": len(blob_plain),
+             "reason": "one byte short: length is not size plus 16"},
         ],
         "peer_hellos": [
             {"peer_hello_body": hx(cbor(wrong_hello)),

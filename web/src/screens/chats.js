@@ -2,6 +2,7 @@
 
 import { h, fill, icon } from '../dom.js';
 import { actionButton, avatar, header, linkButton, when } from '../ui.js';
+import { summary } from '../store.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -19,7 +20,7 @@ function current() {
 /** @param {App} app @param {Conversation} c @param {string | null} open */
 function row(app, c, open) {
   const m = app.model;
-  const text = c.last?.deleted ? 'Message deleted' : c.last?.text;
+  const text = c.last?.deleted ? 'Message deleted' : c.last && summary(c.last);
   const preview = c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
   return h(
     'a',
@@ -174,7 +175,7 @@ export function search(app) {
             'div',
             { class: 'grow' },
             h('div', { class: 'line' }, h('span', { class: 'name' }, c?.title ?? '?'), h('span', { class: 'time' }, when(msg.created_at))),
-            h('div', { class: 'preview wrap' }, `${m.name(msg.sender)}: ${msg.text}`),
+            h('div', { class: 'preview wrap' }, `${m.name(msg.sender)}: ${summary(msg)}`),
           ),
         );
       }),

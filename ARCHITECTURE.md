@@ -15,7 +15,8 @@ platform adapters  CLI, web (PWA)
 `qxp-protocol` owns deterministic-CBOR encoding, duplicate-key rejection,
 bounds checks, key derivation and the Ed25519-to-X25519 conversion, key
 validation, origin validation, relay identifiers, derived send tokens,
-capability hashes, event signing and verification, and HPKE packets. It
+capability hashes, event signing and verification, HPKE packets, and blob
+encryption. It
 performs no network, filesystem, database, or UI I/O.
 
 `qxp-client-core` owns peer records, handshakes, device sync, group state
@@ -40,6 +41,12 @@ in one transaction. The cursor and the outbox are part of that state, so
 by construction. The adapter sends the head request of each outbox lane (one
 lane per mailbox) and reports the HTTP status back. This keeps protocol
 decisions deterministic and testable with a simulator.
+
+Blobs (`SPEC.md` §2.4) stay out of the core state: a file can be 64 MiB, and
+the state is saved after every call. The adapter seals the file, uploads it
+with the request the core builds, then passes the resulting `file` to the
+core's send call. Fetching, decrypting, and keeping received files is
+adapter work too.
 
 ## Interoperability and bindings
 

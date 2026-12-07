@@ -97,7 +97,13 @@ $HOST {
 		Referrer-Policy no-referrer
 		-Server
 	}
-	request_body {
+	# Blob uploads (SPEC.md §2.4) up to 64 MiB; everything else 1 MB.
+	@blob path_regexp ^/v0/mailboxes/[^/]+/blobs/[^/]+$
+	@other not path_regexp ^/v0/mailboxes/[^/]+/blobs/[^/]+$
+	request_body @blob {
+		max_size 65MiB
+	}
+	request_body @other {
 		max_size 1MB
 	}
 

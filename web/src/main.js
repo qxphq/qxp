@@ -5,7 +5,7 @@
 
 import init from '../pkg/qxp_wasm.js';
 import { Engine, holdLock, persistStorage } from './engine.js';
-import { IdbStore } from './store.js';
+import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
 import { NOTIFY, PUSH, closeSheet, fetchVersion, refreshStamps, setTextSize } from './ui.js';
@@ -109,7 +109,7 @@ function notify(app, m) {
     // not by `tag`: Brave shows a notification replacing a tagged one
     // silently, even with `renotify`.
     shown.get(m.conversation)?.close();
-    const n = new Notification(c.title, { body: m.text.slice(0, 200), icon: 'icons/icon-192.png' });
+    const n = new Notification(c.title, { body: summary(m).slice(0, 200), icon: 'icons/icon-192.png' });
     shown.set(m.conversation, n);
     n.onclose = () => shown.get(m.conversation) === n && shown.delete(m.conversation);
     n.onclick = () => {

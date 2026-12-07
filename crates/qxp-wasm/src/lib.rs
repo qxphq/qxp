@@ -12,9 +12,9 @@ use qxp_client_core::{ChangeKind, Core, Effect, Env};
 use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_protocol::types::{GroupStatus, TextBody};
-use qxp_protocol::b64;
-use serde::Serialize;
+use qxp_protocol::types::{FileRef, GroupStatus, TextBody};
+use qxp_protocol::{b64, blob};
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 fn random() -> [u8; 32] {
@@ -55,6 +55,67 @@ impl<'a> Request<'a> {
     }
 }
 
+/// A text body's `file` (§2.4, §5.4), with bytes as base64url.
+#[derive(Serialize, Deserialize)]
+struct FileView {
+    /// The relay origin holding the blob.
+    url: String,
+    id: String,
+    key: String,
+    size: u64,
+    r#type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    width: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    height: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    duration: Option<u64>,
+    #[serde(default)]
+    voice: bool,
+    /// JPEG or WebP preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thumb: Option<String>,
+}
+
+impl From<FileRef> for FileView {
+    fn from(f: FileRef) -> Self {
+        FileView {
+            url: f.url,
+            id: b64::encode(&f.id),
+            key: b64::encode(&f.key),
+            size: f.size,
+            r#type: f.r#type,
+            name: f.name,
+            width: f.width,
+            height: f.height,
+            duration: f.duration,
+            voice: f.voice,
+            thumb: f.thumb.as_deref().map(b64::encode),
+        }
+    }
+}
+
+impl FileView {
+    fn into_ref(self) -> Result<FileRef, JsError> {
+        Ok(FileRef {
+            id: decode32(&self.id)?,
+            key: decode32(&self.key)?,
+            url: self.url,
+            name: self.name,
+            size: self.size,
+            r#type: self.r#type,
+            thumb: self.thumb.as_deref().map(decode).transpose()?,
+            voice: self.voice,
+            width: self.width,
+            height: self.height,
+            duration: self.duration,
+        })
+    }
+}
+
+#[allow(clippy::large_enum_variant)]
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EffectView {
@@ -65,6 +126,8 @@ enum EffectView {
         created_at: u64,
         text: String,
         reply_to: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file: Option<FileView>,
     },
     /// A change to `sender`'s message `target` (edit, delete) or to anyone's
     /// (reaction); the latest `created_at` per sender wins.
@@ -248,6 +311,7 @@ impl Client {
                     created_at: m.created_at,
                     text: m.text.text,
                     reply_to: m.text.reply_to.map(|r| b64::encode(&r)),
+                    file: m.text.file.map(FileView::from),
                 },
                 Effect::Change(c) => {
                     let (conversation, sender, target, created_at) =
@@ -307,7 +371,7 @@ impl Client {
     }
 
     /// New texts in a `peek_request` response, for notifications, as JSON
-    /// `[{ conversation, sender, from, group, text }]`; `group` is absent
+    /// `[{ conversation, sender, from, group, text, file? }]`; `group` is absent
     /// for a direct message and `""` for an unnamed group. Changes nothing.
     pub fn peek(&self, body: &[u8]) -> String {
         #[derive(Serialize)]
@@ -318,6 +382,8 @@ impl Client {
             #[serde(skip_serializing_if = "Option::is_none")]
             group: Option<String>,
             text: String,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            file: Option<FileView>,
         }
         let views: Vec<View> = self
             .core
@@ -329,6 +395,7 @@ impl Client {
                 from: p.from,
                 group: p.group.map(Option::unwrap_or_default),
                 text: p.text,
+                file: p.file.map(FileView::from),
             })
             .collect();
         json(&views)
@@ -381,7 +448,33 @@ impl Client {
     pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        self.run(|c, env| c.send_text(env, conv, TextBody { text, reply_to })).map(|id| b64::encode(&id)).map_err(err)
+        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to })).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// The upload of a sealed blob (`seal_blob`) to this profile's relay, as
+    /// JSON `{ method, url, authorization, origin }`. Send the ciphertext as
+    /// the body, as `application/octet-stream`; name `origin` as the file's
+    /// `url` (§2.4).
+    pub fn blob_upload(&self, id: &str) -> Result<String, JsError> {
+        #[derive(Serialize)]
+        struct Upload<'a> {
+            method: &'a str,
+            url: &'a str,
+            authorization: &'a str,
+            origin: &'a str,
+        }
+        let (origin, r) = self.core.blob_upload(&decode32(id)?).map_err(err)?;
+        Ok(json(&Upload { method: r.method, url: &r.url, authorization: &r.authorization, origin: &origin }))
+    }
+
+    /// Sends an uploaded file, `file` as JSON like a message effect's
+    /// `file`, with `text` as its caption. Returns the message ID.
+    pub fn send_file(&mut self, conversation: &str, text: String, reply_to: Option<String>, file: &str) -> Result<String, JsError> {
+        let conv: Id = decode32(conversation)?;
+        let reply_to = reply_to.as_deref().map(decode32).transpose()?;
+        let file: FileView = serde_json::from_str(file).map_err(err)?;
+        let body = TextBody { file: Some(file.into_ref()?), text, reply_to };
+        self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 
     /// Reacts to a message; an empty `emoji` removes the reaction.
@@ -449,6 +542,55 @@ fn outcome(status: u16, body: &[u8]) -> Outcome {
 pub fn push_key(body: &[u8]) -> Result<String, JsError> {
     let k: qxp_protocol::types::PushKey = qxp_protocol::cbor::from_slice(body, 1024).map_err(err)?;
     Ok(b64::encode(&k.key))
+}
+
+/// A file sealed for upload (§2.4).
+#[wasm_bindgen]
+pub struct SealedBlob {
+    id: String,
+    key: String,
+    ciphertext: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl SealedBlob {
+    /// `blob_id`, base64url.
+    #[wasm_bindgen(getter)]
+    pub fn id(&self) -> String {
+        self.id.clone()
+    }
+
+    /// `blob_key`, base64url.
+    #[wasm_bindgen(getter)]
+    pub fn key(&self) -> String {
+        self.key.clone()
+    }
+
+    /// Moves the ciphertext out; a second call returns nothing.
+    pub fn take_ciphertext(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.ciphertext)
+    }
+}
+
+/// Encrypts a file under a new random key (§2.4).
+#[wasm_bindgen]
+pub fn seal_blob(plaintext: &[u8]) -> Result<SealedBlob, JsError> {
+    let key = random();
+    let (id, ciphertext) = blob::seal(plaintext, &key).map_err(err)?;
+    Ok(SealedBlob { id: b64::encode(&id), key: b64::encode(&key), ciphertext })
+}
+
+/// Decrypts a fetched blob of a file with `size` bytes (§2.4); fails if it
+/// was altered or is not that file's.
+#[wasm_bindgen]
+pub fn open_blob(ciphertext: &[u8], key: &str, size: f64) -> Result<Vec<u8>, JsError> {
+    blob::open(ciphertext, &decode32(key)?, size as u64).map_err(err)
+}
+
+/// Where to fetch a file's blob: `{url}/v0/blobs/{id}`, no capability.
+#[wasm_bindgen]
+pub fn blob_url(origin: &str, id: &str) -> String {
+    format!("{origin}/v0/blobs/{id}")
 }
 
 /// Decodes unpadded base64url (request bodies from `pending()`).

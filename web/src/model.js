@@ -45,6 +45,7 @@ export class Model {
         if (e.message.sender !== this.me) this.#confirmSoon(e.message.conversation);
       } else if (e.type === 'change') this.#apply(e.change);
       else if (e.type === 'receipt') this.#receipt(e);
+      else if (e.type === 'file') this.#fileReady(e.id);
       else if (e.type === 'changed') this.#changed();
     });
   }
@@ -77,6 +78,19 @@ export class Model {
     this.#messages.set(m.conversation, list);
   }
 
+  /** Redraws the messages showing a file that arrived or failed. @param {string} id */
+  #fileReady(id) {
+    for (const list of this.#messages.values()) for (const m of list) if (m.file?.id === id) m.rev = (m.rev ?? 0) + 1;
+    this.#changed();
+  }
+
+  /** Deletes the kept contents of files no message shows any more. @param {(string | undefined)[]} ids */
+  #dropUnused(ids) {
+    const used = new Set([...this.#messages.values()].flat().flatMap((m) => (m.file ? [m.file.id] : [])));
+    const gone = [...new Set(ids)].filter((id) => id && !used.has(id));
+    if (gone.length) this.engine.dropFiles(/** @type {string[]} */ (gone)).catch(() => {});
+  }
+
   /**
    * Applies a reaction, edit, or delete (§5.4) to the stored message, and
    * saves it. Changes to unknown or deleted messages, and changes older
@@ -99,8 +113,11 @@ export class Model {
       m.text = '';
       m.reactions = {};
     }
+    const file = m.deleted ? m.file?.id : undefined;
+    if (m.deleted) delete m.file;
     m.rev = (m.rev ?? 0) + 1;
     this.store.putMessages([m]).catch(() => {});
+    this.#dropUnused([file]);
   }
 
   /**
@@ -301,6 +318,7 @@ export class Model {
     const gone = new Set(messages);
     this.#messages.set(conversation, this.messages(conversation).filter((m) => !gone.has(m)));
     await this.store.deleteMessages(messages);
+    this.#dropUnused(messages.map((m) => m.file?.id));
     this.#changed();
   }
 

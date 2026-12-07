@@ -60,7 +60,9 @@ and chat state. Relays only store encrypted packets and deliver them.
    decrypts it, checks Alice's signature, checks that Alice is allowed to send
    this event in this conversation, and saves it (§2.3, §4). The relay
    deletes each packet after a fixed time, normally one week. The relay never
-   learns whether a packet was read.
+   learns whether a packet was read. A photo, video, voice message, or other
+   file travels as a **blob**: the sender encrypts it with a new key, stores
+   it once at its own relay, and puts the key in the message (§2.4).
 6. **Keep devices up to date.** All devices of a profile read the same
    mailbox, so they all see the same incoming events. Some changes happen on
    one device only, such as a new contact, a block, or a new group. That
@@ -86,7 +88,7 @@ and chat state. Relays only store encrypted packets and deliver them.
 |---|---|
 | Recovery phrase | The profile keys; the mailbox ID and owner capability at any relay; every send token that the profile gives out, except invitation tokens |
 | Each device | Peers, groups, open invitations, messages, and how far this device has read the mailbox |
-| Relay | Mailboxes, encrypted packets until they are deleted, hashes of active capabilities, and optional push registrations |
+| Relay | Mailboxes, encrypted packets and blobs until they are deleted, hashes of active capabilities, and optional push registrations |
 
 Send tokens are derived from the phrase and are not stored, so devices never
 need to sync them.
@@ -115,6 +117,7 @@ need to sync them.
 | Event | A signed message. It is the same for every recipient. |
 | Delivery packet | An event, encrypted to one profile. The relay stores only packets. |
 | Capability | A secret that gives exactly one permission at a relay. A send token is one kind of capability. |
+| Blob | An encrypted file, such as a photo or a voice message, stored at the sender's relay. A message carries its key. |
 | Device sync | Encrypted events that a profile sends only to itself, so that its devices share the same state. |
 
 ### Crypto words used here
@@ -235,7 +238,9 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | `text` body text, `edit` text | 8192 bytes |
 | `reaction` emoji | 64 bytes |
 | `name`, `bio` | 256 bytes each |
-| `avatar` | 16384 bytes |
+| `avatar`, file `thumb` | 16384 bytes |
+| File `type`, file `name` | 256 bytes each |
+| Blob (§2.4) | 67108864 bytes (64 MiB) |
 | Relay origin | 512 bytes |
 
 A group-state (§5.3) MUST NOT list more than 128 members, a read response
@@ -344,6 +349,7 @@ shown. Failures have no defined body and use these statuses:
 |---|---|---|
 | 400 | Malformed path, header, body, or parameter. | Do not retry unchanged. |
 | 401 | Missing capability, or a capability that is unknown, revoked, or not valid for the named mailbox. Also returned when the named mailbox does not exist, so callers cannot probe for mailboxes. | Do not retry; a send token that gets 401 is unusable (§7). |
+| 404 | Blob not held (§2.4), or no pushes at this relay (§6). | Do not retry unchanged. |
 | 409 | Idempotency conflict, or capability hash already in use. | Do not retry unchanged. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
 | 429 | Rate limited; MAY carry `Retry-After`. | Retry later. |
@@ -470,9 +476,10 @@ Re-creating an existing mailbox with the same `owner_cap_hash` and the invite
 that created it is idempotent and returns success, even though the invite is
 consumed; an invite is consumed only after successful creation.
 
-An operator MAY remove a mailbox. Afterwards its `owner_cap` and send tokens
-fail with 401, invites it registered and nobody used yet are withdrawn (401),
-and its mailbox ID cannot be created again (409). Clients treat this like a
+An operator MAY remove a mailbox. Afterwards its blobs (§2.4) are gone, its
+`owner_cap` and send tokens fail with 401, invites it registered and nobody
+used yet are withdrawn (401), and its mailbox ID cannot be created again
+(409). Clients treat this like a
 lost relay (§3.3).
 
 A relay destination is public routing data:
@@ -594,6 +601,58 @@ the outcome of every packet up to that position (including discarding it),
 and reads with `after` set to its cursor. If `last` is below its cursor, the
 relay has lost part of its log: the device sets its cursor to 0 and ignores
 repeated events (§4).
+
+### 2.4 Blobs
+
+A **blob** is an encrypted file too big for a packet: a photo, a video, a
+voice message, or any other file. The sender encrypts it with a new random
+key, stores it once at its own relay, and sends the key inside a `text`
+event (§5.4). Anyone who knows a blob's ID can fetch it; only those who hold
+the key can read it.
+
+```text
+blob_key   = 32 random bytes, new for every blob
+ciphertext = ChaCha20-Poly1305(blob_key, nonce = 12 zero bytes,
+                               aad = "qxp-blob-v0", plaintext)
+blob_id    = SHA-256("qxp-blob-id-v0" || ciphertext)
+```
+
+ChaCha20-Poly1305 is the AEAD of RFC 8439; the ciphertext is the encrypted
+plaintext followed by the 16-byte tag. A key encrypts exactly one plaintext,
+so the zero nonce is safe; a key MUST NOT be used twice. The ciphertext
+obeys the blob bound (§0.2), and relays MUST accept every blob within it.
+The sender uploads it to its current relay:
+
+```text
+PUT /v0/mailboxes/{mailbox_id}/blobs/{blob_id}
+Authorization: qxp <owner_cap>
+Content-Type: application/octet-stream
+
+<ciphertext>
+```
+
+`blob_id` appears in the path as unpadded base64url. The relay checks the
+capability, rejects a body over the bound (413) or one whose hash is not
+`blob_id` (400), keeps the blob until `expires_at = now + max_ttl`, and
+returns:
+
+```js
+{ "expires_at": uint }
+```
+
+Uploading the same blob again is idempotent and MAY move `expires_at` later.
+Fetching needs no capability:
+
+```text
+GET /v0/blobs/{blob_id}
+```
+
+The relay answers with the ciphertext as `application/octet-stream`, or 404
+when it does not hold the blob: never uploaded, expired, or its mailbox
+removed. A receiver rejects a body whose length is not the file's `size`
+plus 16 (§5.4), then decrypts it; a failed decryption means the blob is
+invalid. Blobs expire like packets, so receivers SHOULD fetch a blob soon
+after its event arrives and keep the file locally.
 
 ## 3. Peer trust
 
@@ -914,8 +973,29 @@ content, leave the group.
 All of these kinds are required. The `text` body is:
 
 ```js
-{ "text": text, "reply_to": h'message_id'? }
+{ "text": text, "reply_to": h'message_id'?, "file": file? }
+
+file = { "url": text, "id": h'blob_id', "key": h'blob_key', "size": uint,
+         "type": text, "name": text?, "width": uint?, "height": uint?,
+         "duration": uint?, "voice": bool?, "thumb": bytes? }
 ```
+
+`file` attaches one blob (§2.4); `text` is then its caption and may be
+empty. Several files are sent as several messages.
+
+- `url` is the relay origin that holds the blob, the sender's relay when it
+  sent the message; `id` and `key` are `blob_id` and `blob_key`.
+- `size` is the plaintext's length in bytes.
+- `type` is the file's media type, such as `image/jpeg`, `video/mp4`, or
+  `audio/webm`. It says how to show the file, but is not trusted (§7).
+- `name` is the file's name; `width` and `height` are pixels and `duration`
+  is milliseconds: hints for laying the file out before it is fetched.
+- `voice: true` marks a recorded voice message; absent means false.
+- `thumb` is a small preview, JPEG or WebP like `avatar` (§3.2).
+
+A body whose `file` breaks these rules or the bounds of §0.2 is invalid.
+An `edit` replaces only the caption. Forwarding a file MAY reuse its `file`
+value, which works until the blob expires.
 
 `reaction`, `edit`, and `delete` change an earlier message of the same
 conversation, named by its `message_id`:
@@ -998,16 +1078,16 @@ shows a notification: browsers require one per push. It MAY read its mailbox
 and show the new texts, decrypted on the device, without processing them
 (the app does that when it runs); else it shows one without content.
 
-QR/link formats, ephemeral events, attachments, calls, backup, and device transfer are outside v0. An extension MAY
+QR/link formats, ephemeral events, calls, backup, and device transfer are outside v0. An extension MAY
 add event kinds or relay endpoints, but MUST NOT change v0 identity,
 capabilities, event or packet formats, delivery, or authorization.
 
 ## 7. Security considerations
 
 **What a relay sees.** Mailbox IDs, capability use, IP addresses, packet
-sizes, timing, TTLs, read timing, and, with push, provider device tokens. It
-cannot derive profiles, senders, recipients, conversations, kinds, or
-plaintext from packets. Traffic analysis (guessing who talks to whom from
+sizes, timing, TTLs, read timing, blob sizes and fetches, and, with push,
+provider device tokens. It cannot derive profiles, senders, recipients,
+conversations, kinds, or plaintext from packets or blobs. Traffic analysis (guessing who talks to whom from
 sizes and timing) is not a v0 goal.
 
 **Capabilities are bearer secrets.** A leaked send token can add packets until
@@ -1043,6 +1123,14 @@ them, so a device offline longer than the TTL misses events without notice. It
 SHOULD send `device-sync-request` when it has been offline longer than the
 relay's `max_ttl`.
 
+**Blobs.** A blob lives at the sender's relay, so that relay sees the IP
+address of every device that fetches it, and when: it learns roughly how
+many receive a file, though not who they are. Anyone who learns a `file`
+value can read the file until the blob expires. The `type` comes from the
+sender: a client shows a file inline only as an image, video, or audio type
+it decodes safely, and MUST NOT open a received file as a web page, script,
+or other active content in its own context.
+
 **Groups trust the owner.** The owner decides membership and sees every
 member's group token. A removed member still knows the other members' group
 tokens and can still add packets to their mailboxes; their clients discard
@@ -1059,7 +1147,7 @@ the receiver's clock (§0.4). Either way the next change settles it.
 implementation MUST reproduce every value in it and MUST reject every input
 under `must_reject`. Byte values are lowercase hex, and CBOR values are their
 exact deterministic encoding (§0.1). Fixed inputs (seeds, secrets, IDs, the
-HPKE ephemeral key) are byte patterns such as `0001020304…` for
+HPKE ephemeral key, the blob key) are byte patterns such as `0001020304…` for
 reproducibility; production MUST generate them randomly.
 
 | Key | Covers |
@@ -1071,10 +1159,11 @@ reproducibility; production MUST generate them randomly.
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
+| `blob` | blob encryption and ID, its upload path and response, and a `text` body with a `file` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, and `receipt` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, and group status (§5.2, §5.3) |
-| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), and a `peer-hello` with the wrong secret (§3.1) |
+| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), and a `peer-hello` with the wrong secret (§3.1) |
 
 The file is generated by `scripts/gen-test-vectors.py`, which first checks its
 HPKE code against RFC 9180 §A.2.1, its Ed25519-to-X25519 conversion against

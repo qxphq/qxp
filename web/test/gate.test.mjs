@@ -140,6 +140,23 @@ test('two profiles with two devices each', async () => {
   const reply = (await b2.store.messages(dmB)).find((m) => m.text === 'hi bob');
   assert.equal(reply.reply_to, first);
 
+  // Files (§2.4): Bob's phone sends a voice message; Alice fetches it.
+  const voice = new Blob([new Uint8Array(70_000).map((_, i) => i % 251)], { type: 'audio/webm' });
+  await b2.engine.sendFile(dmB, voice, { type: 'audio/webm', voice: true, duration: 4200 }, 'listen');
+  await b2.sync();
+  await a1.sync();
+  const got = (await a1.store.messages(dmA)).at(-1);
+  assert.equal(got.text, 'listen');
+  assert.deepEqual([got.file.type, got.file.size, got.file.voice, got.file.duration], ['audio/webm', 70_000, true, 4200]);
+  assert.equal(a1.engine.fileUrl(got.file), null);
+  await a1.engine.loadFile(got.file);
+  assert.ok(a1.engine.fileUrl(got.file));
+  const kept = await a1.store.getFile(got.file.id);
+  assert.deepEqual(new Uint8Array(await kept.arrayBuffer()), new Uint8Array(await voice.arrayBuffer()));
+  // A blob that is not the file's fails, and says so.
+  const wrong = { ...got.file, id: got.file.id.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) };
+  await assert.rejects(a1.engine.loadFile(wrong), /no longer on the relay/);
+
   // Recovery: Alice's second device gets her peers back by device sync.
   const a2 = await (await Device.recover(phraseA)).sync();
   await a1.sync();

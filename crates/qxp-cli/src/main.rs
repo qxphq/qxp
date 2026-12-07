@@ -9,8 +9,10 @@ use qxp_client_core::state::Id;
 use qxp_client_core::{Core, Effect, Env, Message};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_protocol::types::TextBody;
-use qxp_protocol::{b64, bounds};
+use qxp_client_core::net::blob_url;
+use qxp_protocol::blob;
+use qxp_protocol::types::{FileRef, TextBody};
+use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::io::Read;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -30,11 +32,16 @@ const USAGE: &str = "usage: qxp --dir DIR COMMAND
   peers                        list peers
   block PEER | unblock PEER
   send TARGET TEXT             TARGET is a peer or a group
+  send-file TARGET FILE [--type T] [--voice] [CAPTION...]
+                               send a file of at most 64 MiB; the media type
+                               is guessed from the extension unless given
+  save-file MESSAGE_ID PATH    fetch, decrypt, and save a received file
   group-create NAME PEER...
   group-members GROUP PEER...  owner: replace the member list
   group-join GROUP | group-leave GROUP
   groups                       list groups
-  messages [TARGET]            list stored messages
+  messages [TARGET]            list stored messages, files with their
+                               MESSAGE_ID
   sync                         send and receive
 
 PEER and GROUP are a base64url key or ID, or a unique name.
@@ -49,6 +56,7 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at INTEGER NOT NULL,
     text TEXT NOT NULL,
     reply_to BLOB,
+    file BLOB,                 -- CBOR of the text body's `file`, if any
     PRIMARY KEY (sender, message_id)
 );";
 
@@ -83,6 +91,12 @@ impl App {
         // One process per profile directory at a time.
         db.pragma_update(None, "locking_mode", "EXCLUSIVE").map_err(err)?;
         db.execute_batch(SCHEMA).map_err(err)?;
+        // Databases made before files: add the column.
+        let has_file: bool =
+            db.query_row("SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'file'", [], |r| r.get(0)).map_err(err)?;
+        if !has_file {
+            db.execute_batch("ALTER TABLE messages ADD COLUMN file BLOB").map_err(err)?;
+        }
         let state = db.query_row("SELECT state FROM core", [], |r| r.get(0)).optional().map_err(err)?;
         Ok((db, state))
     }
@@ -122,14 +136,15 @@ impl App {
         for e in &effects {
             if let Effect::Message(m) = e {
                 tx.execute(
-                    "INSERT OR IGNORE INTO messages VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT OR IGNORE INTO messages VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         m.sender,
                         m.message_id,
                         m.conversation,
                         m.created_at as i64,
                         m.text.text,
-                        m.text.reply_to.map(|r| r.to_vec())
+                        m.text.reply_to.map(|r| r.to_vec()),
+                        m.text.file.as_ref().map(cbor::to_vec)
                     ],
                 )
                 .map_err(err)?;
@@ -151,11 +166,58 @@ impl App {
         Ok(())
     }
 
-    fn send(&self, req: &HttpRequest) -> Outcome {
-        let url = match req.url.strip_prefix("https://") {
+    fn url(&self, url: &str) -> String {
+        match url.strip_prefix("https://") {
             Some(rest) if self.plain_http => format!("http://{rest}"),
-            _ => req.url.clone(),
+            _ => url.to_owned(),
+        }
+    }
+
+    /// Seals a file, uploads its blob to this profile's relay, and returns
+    /// the `file` for a text body (§2.4).
+    fn upload(&mut self, data: &[u8], r#type: String, name: Option<String>, voice: bool) -> Res<FileRef> {
+        let key = self.step(|_, env| (env.random)())?;
+        let (id, ct) = blob::seal(data, &key).map_err(|_| "file larger than 64 MiB")?;
+        let (origin, req) = self.core.blob_upload(&id).map_err(err)?;
+        let res = self
+            .http
+            .put(&self.url(&req.url))
+            .header("authorization", &req.authorization)
+            .header("content-type", "application/octet-stream")
+            .send(&ct[..])
+            .map_err(err)?;
+        if !res.status().is_success() {
+            return Err(format!("relay refused the upload ({})", res.status().as_u16()));
+        }
+        let file = FileRef {
+            id,
+            key,
+            url: origin,
+            name,
+            size: data.len() as u64,
+            r#type,
+            thumb: None,
+            voice,
+            width: None,
+            height: None,
+            duration: None,
         };
+        file.validate().map_err(err)?;
+        Ok(file)
+    }
+
+    /// Fetches and decrypts a file's blob (§2.4).
+    fn download(&self, file: &FileRef) -> Res<Vec<u8>> {
+        let mut res = self.http.get(&self.url(&blob_url(file))).call().map_err(err)?;
+        if !res.status().is_success() {
+            return Err(format!("relay {} does not have the file ({})", file.url, res.status().as_u16()));
+        }
+        let ct = res.body_mut().with_config().limit(bounds::BLOB as u64).read_to_vec().map_err(err)?;
+        blob::open(&ct, &file.key, file.size).map_err(|_| "the fetched file is corrupt".to_string())
+    }
+
+    fn send(&self, req: &HttpRequest) -> Outcome {
+        let url = self.url(&req.url);
         let res = match (req.method, &req.body) {
             ("GET", _) => self.http.get(&url).header("authorization", &req.authorization).call(),
             (_, Some(body)) => self
@@ -250,7 +312,12 @@ impl App {
     }
 
     fn print_message(&self, m: &Message) {
-        println!("{} {}: {}", m.created_at, self.peer_name(&m.sender), m.text.text);
+        let file = m.text.file.as_ref().map_or(String::new(), |f| {
+            let kind = if f.voice { "voice message" } else { "file" };
+            let name = f.name.as_deref().map(|n| format!(" {n}")).unwrap_or_default();
+            format!(" [{kind} {}{name} {} {} bytes]", b64::encode(&m.message_id), f.r#type, f.size)
+        });
+        println!("{} {}: {}{file}", m.created_at, self.peer_name(&m.sender), m.text.text);
     }
 }
 
@@ -332,8 +399,39 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         }
         "send" => {
             let conv = app.conversation(arg(0)?)?;
-            let text = TextBody { text: args[1..].join(" "), reply_to: None };
+            let text = TextBody { file: None, text: args[1..].join(" "), reply_to: None };
             app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
+        }
+        "send-file" => {
+            let conv = app.conversation(arg(0)?)?;
+            let path = arg(1)?;
+            let data = std::fs::read(path).map_err(err)?;
+            let voice = args.iter().any(|a| a == "--voice");
+            let r#type = opt("--type").unwrap_or_else(|| guess_type(path).into());
+            let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned());
+            let mut caption = vec![];
+            let mut rest = args[2..].iter();
+            while let Some(a) = rest.next() {
+                match a.as_str() {
+                    "--voice" => {}
+                    "--type" => _ = rest.next(),
+                    _ => caption.push(a.as_str()),
+                }
+            }
+            let file = app.upload(&data, r#type, name, voice)?;
+            let text = TextBody { file: Some(file), text: caption.join(" "), reply_to: None };
+            app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
+        }
+        "save-file" => {
+            let id = b64::decode32(arg(0)?).ok_or("MESSAGE_ID is not base64url")?;
+            let file: Option<Vec<u8>> = app
+                .db
+                .query_row("SELECT file FROM messages WHERE message_id = ?1 AND file IS NOT NULL", [&id[..]], |r| r.get(0))
+                .optional()
+                .map_err(err)?;
+            let file: FileRef = cbor::from_slice(&file.ok_or("no file with that MESSAGE_ID")?, bounds::OBJECT).map_err(err)?;
+            std::fs::write(arg(1)?, app.download(&file)?).map_err(err)?;
+            return Ok(());
         }
         "group-create" => {
             let members = args.iter().skip(1).map(|p| app.peer(p)).collect::<Res<Vec<_>>>()?;
@@ -382,7 +480,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
             let conv = args.first().map(|t| app.conversation(t)).transpose()?;
             let mut stmt = app
                 .db
-                .prepare("SELECT sender, message_id, conversation, created_at, text FROM messages ORDER BY created_at, sender, message_id")
+                .prepare("SELECT sender, message_id, conversation, created_at, text, file FROM messages ORDER BY created_at, sender, message_id")
                 .map_err(err)?;
             let rows = stmt
                 .query_map([], |r| {
@@ -391,7 +489,11 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
                         message_id: r.get(1)?,
                         conversation: r.get(2)?,
                         created_at: r.get::<_, i64>(3)? as u64,
-                        text: TextBody { text: r.get(4)?, reply_to: None },
+                        text: TextBody {
+                            file: r.get::<_, Option<Vec<u8>>>(5)?.and_then(|f| cbor::from_slice(&f, bounds::OBJECT).ok()),
+                            text: r.get(4)?,
+                            reply_to: None,
+                        },
                     })
                 })
                 .map_err(err)?
@@ -405,4 +507,24 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// A media type from a file name's extension (§5.4 `type`).
+fn guess_type(path: &str) -> &'static str {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "m4a" => "audio/mp4",
+        "mp3" => "audio/mpeg",
+        "ogg" | "opus" => "audio/ogg",
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        _ => "application/octet-stream",
+    }
 }

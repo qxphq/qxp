@@ -1,10 +1,10 @@
 # qxp-relay
 
 The qxp relay server (`SPEC.md` §2): mailboxes, send tokens, and the mailbox
-log, over HTTP with SQLite storage.
+log, and blobs, over HTTP with SQLite storage.
 
 **In scope:** the v0 relay API and status codes, provisioning invites,
-long-poll reads, packet expiry, and CORS for web clients.
+long-poll reads, packet and blob expiry, and CORS for web clients.
 
 **Out of scope:** TLS (put a proxy in front; clients accept only `https://`
 origins), push (§6), rate limiting, and anything about profiles, contacts,

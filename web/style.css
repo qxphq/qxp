@@ -298,6 +298,29 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
   background: var(--accent); color: var(--on-accent); cursor: pointer;
 }
 .send .svg-icon { width: 20px; height: 20px; stroke-width: 2.4; }
+/* Files (§2.4): the attach button, upload status, and voice recording. */
+.attach { flex-shrink: 0; }
+.compose-status { width: 100%; max-width: 820px; margin-inline: auto; font-size: 0.8125rem; }
+.recording { align-items: center; color: #ff3b30; font-variant-numeric: tabular-nums; }
+/* Pictures and videos in a bubble; width and height attributes keep their shape. */
+.media { display: block; max-width: min(100%, 320px); height: auto; max-height: 360px; border-radius: 12px; object-fit: cover; }
+img.media { cursor: zoom-in; }
+.media.pending { position: relative; }
+.media.pending img { display: block; width: 100%; height: auto; max-height: 360px; border-radius: 12px; filter: blur(6px); }
+.media-note {
+  position: absolute; inset: auto 8px 8px; display: flex; gap: var(--s2); justify-content: center; padding: 4px 8px;
+  border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 0.8125rem;
+}
+.audio { display: flex; align-items: center; gap: var(--s2); }
+.audio audio { width: min(260px, 60vw); height: 36px; }
+.file-row { display: flex; align-items: center; gap: var(--s3); min-width: 180px; }
+.file-row .small { font-size: 0.75rem; opacity: 0.8; }
+.mine .file-row .text-button, .mine .media-note .text-button { color: inherit; text-decoration: underline; }
+.viewer {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--s3);
+  background: rgba(0, 0, 0, 0.9); cursor: zoom-out; animation: fade 0.12s ease-out;
+}
+.viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
 
 /* Onboarding: a centered column at every width */
 .onboarding {

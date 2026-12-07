@@ -2,6 +2,7 @@
 //! callers pass random bytes in.
 
 pub mod b64;
+pub mod blob;
 pub mod cbor;
 pub mod event;
 pub mod keys;
@@ -23,6 +24,10 @@ pub mod bounds {
     pub const NAME: usize = 256;
     pub const BIO: usize = 256;
     pub const AVATAR: usize = 16_384;
+    pub const THUMB: usize = 16_384;
+    pub const FILE_TYPE: usize = 256;
+    pub const FILE_NAME: usize = 256;
+    pub const BLOB: usize = 67_108_864;
     pub const ORIGIN: usize = 512;
     pub const GROUP_MEMBERS: usize = 128;
     pub const READ_ITEMS: usize = 256;
@@ -42,7 +47,7 @@ pub enum Error {
     InvalidKey,
     /// Ed25519 verification failed.
     BadSignature,
-    /// HPKE seal or open failed.
+    /// HPKE or blob seal or open failed.
     Crypto,
     /// Not a valid relay origin (§2.1).
     InvalidOrigin,
@@ -56,7 +61,7 @@ impl fmt::Display for Error {
             Error::Invalid(e) => write!(f, "invalid: {e}"),
             Error::InvalidKey => f.write_str("invalid profile key"),
             Error::BadSignature => f.write_str("bad signature"),
-            Error::Crypto => f.write_str("hpke failure"),
+            Error::Crypto => f.write_str("encryption failure"),
             Error::InvalidOrigin => f.write_str("invalid relay origin"),
         }
     }

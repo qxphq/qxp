@@ -142,6 +142,20 @@ fn two_profiles_two_devices() {
         assert!(texts[0].ends_with("hello club") && texts[1].ends_with("welcome"), "{dev}: {texts:?}");
     }
 
+    // Files (§2.4): Bob's phone sends a photo; Alice's laptop saves it.
+    let photo: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    let src = net.dir.join("photo.jpg");
+    std::fs::write(&src, &photo).unwrap();
+    net.qxp("b2", &["send-file", "alice", src.to_str().unwrap(), "the", "view"]);
+    let listed = net.texts("a2", "bob");
+    let last = listed.last().unwrap().clone();
+    assert!(last.starts_with("bob: the view [file ") && last.ends_with(" photo.jpg image/jpeg 200000 bytes]"), "{last}");
+    let mid = last.split(' ').nth(4).unwrap();
+    let dst = net.dir.join("saved.jpg");
+    net.qxp("a2", &["save-file", mid, dst.to_str().unwrap()]);
+    assert_eq!(std::fs::read(&dst).unwrap(), photo);
+    net.qxp("a1", &["sync"]);
+
     // Block: Alice's phone blocks Bob; his messages no longer arrive.
     net.qxp("a1", &["block", "bob"]);
     net.qxp("a2", &["sync"]);
@@ -149,6 +163,6 @@ fn two_profiles_two_devices() {
     net.qxp("b2", &["send", "alice", "are you there?"]);
     net.qxp("a1", &["sync"]);
     for dev in ["a1", "a2"] {
-        assert_eq!(net.texts(dev, "bob").last().unwrap(), "me: new laptop", "{dev}");
+        assert_eq!(net.texts(dev, "bob").last().unwrap(), &last, "{dev}");
     }
 }

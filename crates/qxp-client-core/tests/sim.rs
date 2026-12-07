@@ -214,7 +214,7 @@ impl World {
     }
 
     fn send(&mut self, dev: &'static str, conv: [u8; 32], text: &str) {
-        let body = TextBody { text: text.into(), reply_to: None };
+        let body = TextBody { file: None, text: text.into(), reply_to: None };
         self.with(dev, |c, env| c.send_text(env, conv, body)).unwrap();
     }
 
@@ -323,7 +323,7 @@ async fn profile_recovery_handshake_and_direct_messages() {
 async fn reactions_edits_and_deletes() {
     let mut w = alice_and_bob().await;
     let conv = w.dm("a1", "b1");
-    let body = TextBody { text: "hi bob".into(), reply_to: None };
+    let body = TextBody { file: None, text: "hi bob".into(), reply_to: None };
     let id = w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.react(env, conv, id, "👍".into())).unwrap();
@@ -353,7 +353,7 @@ async fn reactions_edits_and_deletes() {
     w.settle().await;
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    let body = TextBody { text: "group".into(), reply_to: None };
+    let body = TextBody { file: None, text: "group".into(), reply_to: None };
     let gm = w.with("a1", |c, env| c.send_text(env, gid, body)).unwrap();
     w.settle().await;
     w.with("b2", |c, env| c.react(env, gid, gm, "❤️".into())).unwrap();
@@ -366,7 +366,7 @@ async fn receipts_go_to_the_author_and_self_only() {
     let mut w = alice_and_bob().await;
     let (alice, bob) = (w.key("a1"), w.key("b1"));
     let conv = w.dm("a1", "b1");
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { text: "hi".into(), reply_to: None })).unwrap();
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None })).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, false)).unwrap();
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, true)).unwrap();
@@ -387,7 +387,7 @@ async fn receipts_go_to_the_author_and_self_only() {
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { text: "all".into(), reply_to: None })).unwrap();
+    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { file: None, text: "all".into(), reply_to: None })).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, gid, alice, gm, true)).unwrap();
     w.settle().await;
@@ -406,7 +406,7 @@ async fn only_text_to_others_is_worth_a_push() {
         out.iter().filter_map(|r| match &r.op { Op::Submit { quiet, .. } => Some(*quiet), _ => None }).collect()
     };
     let before = quiet(&w).len();
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { text: "hi".into(), reply_to: None })).unwrap();
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None })).unwrap();
     // The self-copy is quiet, the copy to Bob is not.
     let mut got = quiet(&w)[before..].to_vec();
     got.sort();
@@ -425,7 +425,7 @@ async fn only_text_to_others_is_worth_a_push() {
 async fn peek_previews_new_texts_without_changing_state() {
     let mut w = alice_and_bob().await;
     let (alice, conv) = (w.key("a1"), w.dm("a1", "b1"));
-    w.with("a1", |c, env| c.send_text(env, conv, TextBody { text: "for the lock screen".into(), reply_to: None })).unwrap();
+    w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "for the lock screen".into(), reply_to: None })).unwrap();
     w.with("a1", |c, env| c.react(env, conv, [1; 32], "👍".into())).unwrap();
     for _ in 0..5 {
         w.step("a1").await;
@@ -747,4 +747,50 @@ fn state_round_trip_keeps_mailbox_ids_b64() {
     let (_, req) = &c.pending()[0];
     let mb = qxp_protocol::relay::RelayCredentials::derive(&[1; 16], R1).unwrap().mailbox_id;
     assert_eq!(req.url, format!("{R1}/v0/mailboxes/{}/send-tokens", b64::encode(&mb)));
+}
+
+/// §2.4: Alice uploads a sealed file to her relay and sends it; every
+/// device of Bob's fetches it without a capability and decrypts it.
+#[tokio::test]
+async fn files_travel_as_blobs() {
+    use qxp_protocol::blob;
+    use qxp_protocol::types::FileRef;
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    let photo = b"not really a jpeg".to_vec();
+    let key = w.random();
+    let (id, ct) = blob::seal(&photo, &key).unwrap();
+    let (origin, mut put) = w.devices["a1"].core.blob_upload(&id).unwrap();
+    put.body = Some(ct);
+    assert_eq!(w.http(&put).await.0, 200);
+    let file = FileRef {
+        id,
+        key,
+        url: origin,
+        name: Some("a.jpg".into()),
+        size: photo.len() as u64,
+        r#type: "image/jpeg".into(),
+        thumb: None,
+        voice: false,
+        width: Some(4),
+        height: Some(3),
+        duration: None,
+    };
+    let body = TextBody { file: Some(file.clone()), text: "look".into(), reply_to: None };
+    let mid = w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
+    w.settle().await;
+    for d in ["a2", "b1", "b2"] {
+        let m = w.devices[d].messages.iter().find(|m| m.message_id == mid).unwrap_or_else(|| panic!("{d} misses it"));
+        let f = m.text.file.as_ref().unwrap();
+        assert_eq!(f, &file);
+        let get = HttpRequest { method: "GET", url: qxp_client_core::net::blob_url(f), authorization: String::new(), body: None };
+        let (status, got) = w.http(&get).await;
+        assert_eq!(status, 200);
+        assert_eq!(blob::open(&got, &f.key, f.size).unwrap(), photo);
+    }
+    // A blob for a file of another size, or under another key, is refused.
+    let get = HttpRequest { method: "GET", url: qxp_client_core::net::blob_url(&file), authorization: String::new(), body: None };
+    let got = w.http(&get).await.1;
+    assert!(blob::open(&got, &file.key, file.size + 1).is_err());
+    assert!(blob::open(&got, &[0; 32], file.size).is_err());
 }

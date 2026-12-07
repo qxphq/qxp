@@ -74,9 +74,13 @@ pub struct Preview {
     /// The group's name, for a group message.
     pub group: Option<Option<String>>,
     pub text: String,
+    /// An attached file (§2.4).
+    pub file: Option<FileRef>,
 }
 
 /// Things the adapter must persist or show.
+// Few effects live at a time; a message with a file is the big one.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     /// A text message, received or sent, to store.
@@ -263,7 +267,7 @@ impl Core {
                 None => continue,
             };
             let from = self.state.peers.get(&ev.sender).and_then(|p| p.name.clone());
-            out.push(Preview { conversation: ev.conversation_id, sender: ev.sender, from, group, text: text.text });
+            out.push(Preview { conversation: ev.conversation_id, sender: ev.sender, from, group, text: text.text, file: text.file });
         }
         out
     }
@@ -684,6 +688,15 @@ impl Core {
             text,
         }));
         Ok(ev.message_id)
+    }
+
+    /// The upload of a blob to this profile's relay (§2.4), and the origin
+    /// to name in its `FileRef`. The adapter seals the file with
+    /// `qxp_protocol::blob::seal`, sends the ciphertext as the body, and on
+    /// success sends the message with `send_text`.
+    pub fn blob_upload(&self, id: &qxp_protocol::blob::BlobId) -> Result<(String, HttpRequest)> {
+        let creds = self.ready_creds()?;
+        Ok((creds.origin.clone(), net::blob_put(&self.state.seed, &creds.destination(), id)))
     }
 
     /// Reacts to a message; an empty `emoji` removes the reaction.

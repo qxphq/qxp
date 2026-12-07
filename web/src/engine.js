@@ -2,10 +2,12 @@
 // long-polls the mailbox, and stores every change through a Store.
 // The WASM module must be initialized before an Engine is created.
 
-import { Client, b64_decode, push_key } from '../pkg/qxp_wasm.js';
+import { Client, b64_decode, blob_url, open_blob, push_key, seal_blob } from '../pkg/qxp_wasm.js';
+import { fileKind } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
 /** @typedef {import('./store.js').Message} Message */
+/** @typedef {import('./store.js').FileRef} FileRef */
 
 /**
  * @typedef {object} Peer
@@ -67,8 +69,24 @@ import { Client, b64_decode, push_key } from '../pkg/qxp_wasm.js';
  *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
- *   | { type: 'request_failed', url: string, status: number }} EngineEvent
+ *   | { type: 'request_failed', url: string, status: number }
+ *   | { type: 'file', id: string }} EngineEvent
  */
+
+/**
+ * What a file to send says about itself (§5.4).
+ * @typedef {object} FileInfo
+ * @property {string} type
+ * @property {string} [name]
+ * @property {number} [width]
+ * @property {number} [height]
+ * @property {number} [duration] Milliseconds.
+ * @property {boolean} [voice]
+ * @property {Uint8Array} [thumb] JPEG or WebP, at most 16 KiB.
+ */
+
+/** The largest file: a 64 MiB blob less its 16-byte tag (§0.2, §2.4). */
+export const MAX_FILE = 64 * 1024 * 1024 - 16;
 
 /**
  * @typedef {object} Options
@@ -102,6 +120,12 @@ export class Engine {
   #readOrigin = null;
   /** @type {() => void} */
   #wake = () => {};
+  /** Object URLs of files this device has, by blob ID. @type {Map<string, string>} */
+  #fileUrls = new Map();
+  /** Files being fetched, by blob ID. @type {Map<string, Promise<string>>} */
+  #fileLoads = new Map();
+  /** Why a file could not be fetched, by blob ID. @type {Map<string, string>} */
+  #fileErrors = new Map();
 
   /** @param {Client} client @param {Store} store @param {Options} opts */
   constructor(client, store, opts) {
@@ -211,6 +235,122 @@ export class Engine {
     return this.#act((c) => c.send_text(conversation, text, replyTo ?? undefined));
   }
 
+  /**
+   * Encrypts a file, uploads it to this profile's relay, and sends it with
+   * `caption` (§2.4). Keeps the file on this device.
+   * @param {string} conversation @param {Blob} data @param {FileInfo} info
+   * @param {string} [caption] @param {string | null} [replyTo]
+   */
+  async sendFile(conversation, data, info, caption = '', replyTo = null) {
+    if (data.size > MAX_FILE) throw new Error('Files can be at most 64 MB.');
+    const sealed = seal_blob(new Uint8Array(await data.arrayBuffer()));
+    const id = sealed.id;
+    /** @type {{ method: string, url: string, authorization: string, origin: string }} */
+    const up = JSON.parse(this.client.blob_upload(id));
+    const res = await fetch(this.#url(up.url), {
+      method: up.method,
+      headers: { authorization: up.authorization, 'content-type': 'application/octet-stream' },
+      body: /** @type {Uint8Array<ArrayBuffer>} */ (sealed.take_ciphertext()),
+    }).catch(() => null);
+    if (!res?.ok) throw new Error(res ? `The relay refused the file (${res.status}).` : "Couldn't reach the relay.");
+    /** @type {FileRef} */
+    const file = { url: up.origin, id, key: sealed.key, size: data.size, type: info.type, voice: !!info.voice };
+    if (info.name) file.name = info.name;
+    if (info.width) file.width = Math.round(info.width);
+    if (info.height) file.height = Math.round(info.height);
+    if (info.duration) file.duration = Math.round(info.duration);
+    if (info.thumb) file.thumb = toB64url(info.thumb);
+    sealed.free();
+    await this.#keepFile(file, data);
+    return this.forwardFile(conversation, file, caption, replyTo);
+  }
+
+  /**
+   * Sends a file that is already uploaded, such as a forwarded one.
+   * @param {string} conversation @param {FileRef} file @param {string} [caption] @param {string | null} [replyTo]
+   */
+  forwardFile(conversation, file, caption = '', replyTo = null) {
+    return this.#act((c) => c.send_file(conversation, caption, replyTo ?? undefined, JSON.stringify(file)));
+  }
+
+  /** An object URL for a file this device has, or null. @param {FileRef} file */
+  fileUrl(file) {
+    return this.#fileUrls.get(file.id) ?? null;
+  }
+
+  /** Why fetching a file failed, or null. @param {FileRef} file */
+  fileError(file) {
+    return this.#fileErrors.get(file.id) ?? null;
+  }
+
+  /**
+   * An object URL for a file: from this device, else fetched from the
+   * relay, decrypted, and kept (§2.4). A `file` event follows when it
+   * becomes available or fails.
+   * @param {FileRef} file
+   * @returns {Promise<string>}
+   */
+  loadFile(file) {
+    const known = this.#fileUrls.get(file.id);
+    if (known) return Promise.resolve(known);
+    let load = this.#fileLoads.get(file.id);
+    if (load) return load;
+    this.#fileErrors.delete(file.id);
+    load = (async () => {
+      const kept = await this.store.getFile(file.id);
+      if (kept) return this.#showFile(file, kept);
+      const res = await fetch(this.#url(blob_url(file.url, file.id))).catch(() => null);
+      if (!res) throw new Error("Couldn't reach the sender's relay.");
+      if (res.status === 404) throw new Error('This file is no longer on the relay.');
+      if (!res.ok) throw new Error(`The relay refused the file (${res.status}).`);
+      /** @type {Blob} */
+      let data;
+      try {
+        // open_blob checks the length, then decrypts.
+        const plain = open_blob(new Uint8Array(await res.arrayBuffer()), file.key, file.size);
+        data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (plain)], { type: safeType(file) });
+      } catch {
+        throw new Error('This file is damaged.');
+      }
+      return this.#keepFile(file, data);
+    })();
+    this.#fileLoads.set(file.id, load);
+    load
+      .catch((/** @type {unknown} */ e) => this.#fileErrors.set(file.id, e instanceof Error ? e.message : String(e)))
+      .finally(() => {
+        this.#fileLoads.delete(file.id);
+        this.#emit({ type: 'file', id: file.id });
+      });
+    return load;
+  }
+
+  /** Stores a file's contents and returns its object URL. @param {FileRef} file @param {Blob} data */
+  async #keepFile(file, data) {
+    const typed = data.type === safeType(file) ? data : new Blob([data], { type: safeType(file) });
+    await this.store.putFile(file.id, typed);
+    return this.#showFile(file, typed);
+  }
+
+  /** @param {FileRef} file @param {Blob} data */
+  #showFile(file, data) {
+    let url = this.#fileUrls.get(file.id);
+    if (!url) {
+      url = URL.createObjectURL(data);
+      this.#fileUrls.set(file.id, url);
+    }
+    return url;
+  }
+
+  /** Forgets files no message uses any more. @param {string[]} ids */
+  async dropFiles(ids) {
+    for (const id of ids) {
+      const url = this.#fileUrls.get(id);
+      if (url) URL.revokeObjectURL(url);
+      this.#fileUrls.delete(id);
+    }
+    await this.store.deleteFiles(ids);
+  }
+
   /** Reacts to a message; an empty emoji removes the reaction. @param {string} conversation @param {string} target @param {string} emoji */
   react(conversation, target, emoji) {
     return this.#act((c) => c.react(conversation, target, emoji));
@@ -303,6 +443,8 @@ export class Engine {
     this.state = JSON.parse(this.client.state());
     if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
     return saved.then(() => {
+      // Blobs expire like packets: fetch received files now (§2.4).
+      for (const m of messages) if (m.file && m.sender !== this.state.profile) this.loadFile(m.file).catch(() => {});
       for (const e of events) this.#emit(e);
       this.#emit({ type: 'changed' });
       this.#wake();
@@ -311,9 +453,14 @@ export class Engine {
 
   // --- network --------------------------------------------------------------
 
+  /** A relay URL as this client reaches it. @param {string} url */
+  #url(url) {
+    return this.opts.plainHttp ? url.replace(/^https:/, 'http:') : url;
+  }
+
   /** @param {Request} req @param {AbortSignal} [signal] @returns {Promise<Response>} */
   async #http(req, signal) {
-    const url = this.opts.plainHttp ? req.url.replace(/^https:/, 'http:') : req.url;
+    const url = this.#url(req.url);
     try {
       const res = await fetch(url, {
         method: req.method,
@@ -459,6 +606,22 @@ function pushDevice() {
     localStorage.setItem(KEY, id);
   }
   return id;
+}
+
+/** @param {Uint8Array} b @returns {string} base64url */
+function toB64url(b) {
+  let bin = '';
+  for (const x of b) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * The type a file is kept and shown under: its own for inline media,
+ * else a download, so a received file never opens as a page (§7).
+ * @param {FileRef} file
+ */
+function safeType(file) {
+  return fileKind(file) === 'file' ? 'application/octet-stream' : file.type.split(';')[0].trim().toLowerCase();
 }
 
 /** @param {string | null} s base64url @returns {Uint8Array | null} */

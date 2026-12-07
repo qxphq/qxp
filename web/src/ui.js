@@ -1,6 +1,7 @@
 // Shared UI pieces: the app context, headers, dialogs, and formatting.
 
 import { h, icon } from './dom.js';
+import { summary } from './store.js';
 
 /** @typedef {import('./model.js').Model} Model */
 /** @typedef {import('./engine.js').Engine} Engine */
@@ -287,7 +288,7 @@ export const avatar = (name, seed, photo = null) =>
     : h('span', { class: `avatar ${hue(seed)}`, 'aria-hidden': 'true' }, [...name][0]?.toUpperCase() ?? '?');
 
 /** A data: URL for a picture (JPEG or WebP, base64url). @param {string} b64url */
-function photoUrl(b64url) {
+export function photoUrl(b64url) {
   const b = b64url.replace(/-/g, '+').replace(/_/g, '/');
   // JPEG starts with ff d8 ff, "/9j/" in base64.
   const type = b.startsWith('/9j/') ? 'image/jpeg' : 'image/webp';
@@ -318,8 +319,8 @@ function historyHtml(m, chats) {
       out.push(
         `<div class="msg${msg.sender === m.me ? ' mine' : ''}">`,
         `<div class="meta"><b>${esc(m.name(msg.sender))}</b> · ${esc(full.format(msg.created_at))}${msg.edited_at ? ' · edited' : ''}</div>`,
-        reply ? `<blockquote><b>${esc(m.name(reply.sender))}</b> ${esc(reply.deleted ? 'Message deleted' : reply.text)}</blockquote>` : '',
-        msg.deleted ? '<p class="gone">Message deleted</p>' : `<p>${esc(msg.text)}</p>`,
+        reply ? `<blockquote><b>${esc(m.name(reply.sender))}</b> ${esc(reply.deleted ? 'Message deleted' : summary(reply))}</blockquote>` : '',
+        msg.deleted ? '<p class="gone">Message deleted</p>' : `<p>${esc(summary(msg))}</p>`,
         reactions.length ? `<div class="meta">${reactions.join(' · ')}</div>` : '',
         '</div>',
       );

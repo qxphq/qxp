@@ -1,10 +1,12 @@
 //! Gate for step 1: reproduce every value in `test-vectors.json` and reject
 //! every `must_reject` input (SPEC.md §8).
 
+use qxp_protocol::blob;
 use qxp_protocol::cbor::{self, is_deterministic};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::{self, ProfileKeys};
 use qxp_protocol::origin::is_valid_origin;
+use qxp_protocol::b64;
 use qxp_protocol::packet;
 use qxp_protocol::relay::{RelayCredentials, cap_hash, invitation_invite_cap};
 use qxp_protocol::types::*;
@@ -132,7 +134,7 @@ fn direct_message() {
         h32(&d["message_id"]),
         d["created_at"].as_u64().unwrap(),
         kind::TEXT,
-        &TextBody { text: "hello qxp".into(), reply_to: None },
+        &TextBody { file: None, text: "hello qxp".into(), reply_to: None },
     );
     assert_eq!(hex(&cbor::to_vec(&ev)), hex(&h(&d["event_bytes"])));
     assert_eq!(event::signature_transcript(&h(&d["event_bytes"])), h(&d["signature_transcript"]));
@@ -298,6 +300,10 @@ fn must_reject() {
         let res = packet::open_with_info(&h(&p["delivery_packet"]), &h32(&p["decrypt_key"]), &h(&p["hpke_info"]));
         assert_eq!(res, Err(Error::Crypto), "{}", p["reason"]);
     }
+    for b in r["blobs"].as_array().unwrap() {
+        let res = blob::open(&h(&b["ciphertext"]), &h32(&b["blob_key"]), b["size"].as_u64().unwrap());
+        assert!(res.is_err(), "{}", b["reason"]);
+    }
     let inv = invite(&c);
     for p in r["peer_hellos"].as_array().unwrap() {
         let hello: PeerHello = cbor::from_slice(&h(&p["peer_hello_body"]), usize::MAX).unwrap();
@@ -361,4 +367,60 @@ fn device_sync() {
     for (name, status) in [("pending", GroupStatus::Pending), ("joined", GroupStatus::Joined), ("left", GroupStatus::Left)] {
         same(&group(status), &d["group_records"][name]);
     }
+}
+
+#[test]
+fn blobs() {
+    let v = vectors();
+    let c = ctx(&v);
+    let b = &v["blob"];
+    let (plain, key, id) = (h(&b["plaintext"]), h32(&b["blob_key"]), h32(&b["blob_id"]));
+    let (got_id, ct) = blob::seal(&plain, &key).unwrap();
+    assert_eq!(hex(&ct), hex(&h(&b["ciphertext"])));
+    assert_eq!(got_id, id);
+    assert_eq!(blob::blob_id(&ct), id);
+    assert_eq!(blob::open(&ct, &key, plain.len() as u64).unwrap(), plain);
+    assert_eq!(
+        b["upload_path"].as_str().unwrap(),
+        format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&c.a_relay.mailbox_id), b64::encode(&id))
+    );
+    assert_eq!(b["fetch_path"].as_str().unwrap(), format!("/v0/blobs/{}", b64::encode(&id)));
+    let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
+    same(&BlobResponse { expires_at: created_at + 604_800_000 }, &b["upload_response_body"]);
+    let file = FileRef {
+        id,
+        key,
+        url: c.a_relay.origin.clone(),
+        name: Some("photo.jpg".into()),
+        size: plain.len() as u64,
+        r#type: "image/jpeg".into(),
+        thumb: Some(h(&v["profile_update"]["avatar"])),
+        voice: false,
+        width: Some(1600),
+        height: Some(1200),
+        duration: None,
+    };
+    let photo = TextBody { file: Some(file.clone()), text: "the view".into(), reply_to: None };
+    photo.validate().unwrap();
+    same(&photo, &b["text_photo_body"]);
+    let voice = FileRef {
+        name: None,
+        r#type: "audio/webm".into(),
+        thumb: None,
+        voice: true,
+        width: None,
+        height: None,
+        duration: Some(4200),
+        ..file.clone()
+    };
+    let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None };
+    voice.validate().unwrap();
+    same(&voice, &b["text_voice_body"]);
+    // Bounds and formats (§0.2, §5.4).
+    let bad = |f: FileRef| TextBody { file: Some(f), text: String::new(), reply_to: None }.validate().is_err();
+    assert!(bad(FileRef { url: "http://relay.example".into(), ..file.clone() }));
+    assert!(bad(FileRef { size: blob::MAX_PLAINTEXT as u64 + 1, ..file.clone() }));
+    assert!(bad(FileRef { r#type: "x".repeat(257), ..file.clone() }));
+    assert!(bad(FileRef { name: Some("x".repeat(257)), ..file.clone() }));
+    assert!(bad(FileRef { thumb: Some(b"GIF89a".to_vec()), ..file }));
 }

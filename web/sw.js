@@ -8,7 +8,7 @@
 // device while it has qxp open.
 
 import init, { Client } from './pkg/qxp_wasm.js';
-import { IdbStore } from './src/store.js';
+import { IdbStore, summary } from './src/store.js';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -22,7 +22,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/** @typedef {{ conversation: string, sender: string, from: string | null, group?: string, text: string }} Preview */
+/** @typedef {{ conversation: string, sender: string, from: string | null, group?: string, text: string, file?: import('./src/store.js').FileRef }} Preview */
 
 /** The new texts waiting for this device, from unmuted chats. @returns {Promise<Preview[]>} */
 async function previews() {
@@ -70,7 +70,7 @@ self.addEventListener('push', (event) => {
       const latest = new Map(found.map((p) => [p.conversation, p]));
       for (const p of latest.values()) {
         await self.registration.showNotification(title(p), {
-          body: p.text.slice(0, 200),
+          body: summary(p).slice(0, 200),
           icon: 'icons/icon-192.png',
           data: { conversation: p.conversation },
         });

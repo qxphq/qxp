@@ -4,7 +4,7 @@ A reference client for the terminal: a thin adapter that runs
 `qxp-client-core` with SQLite storage and a blocking HTTP client.
 
 **In scope:** one-shot commands for every core action (create, recover,
-provision, invite, accept, send, groups, block), listing stored messages,
+provision, invite, accept, send, files, groups, block), listing stored messages,
 and a sync that sends and reads until nothing changes. It is the model for
 other adapters and the quickest way to try a relay by hand.
 

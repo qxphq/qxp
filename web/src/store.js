@@ -11,12 +11,62 @@
  * @property {number} received_at This device's clock, for unread and the list.
  * @property {string} text Empty once deleted.
  * @property {string | null} reply_to
+ * @property {FileRef} [file] An attached file (§2.4); `text` is its caption.
  * @property {number} [edited_at] `created_at` of the latest edit applied.
  * @property {boolean} [deleted] Deleted by its sender for everyone.
  * @property {Record<string, { emoji: string, at: number }>} [reactions]
  *   Latest reaction per profile; an empty emoji is a removed one.
  * @property {number} [rev] Bumped on every change, so views redraw it.
  */
+
+/**
+ * A text body's `file` (§5.4), bytes as base64url.
+ * @typedef {object} FileRef
+ * @property {string} url The relay origin holding the blob.
+ * @property {string} id
+ * @property {string} key
+ * @property {number} size Plaintext bytes.
+ * @property {string} type Media type, from the sender: not trusted.
+ * @property {string} [name]
+ * @property {number} [width]
+ * @property {number} [height]
+ * @property {number} [duration] Milliseconds.
+ * @property {boolean} [voice] A recorded voice message.
+ * @property {string} [thumb] A small JPEG or WebP preview.
+ */
+
+/** Image, video, and audio types shown inline; every other file is only saved (§7). */
+const INLINE = /^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm|quicktime|ogg)|audio\/(webm|ogg|mp4|mpeg|aac|wav|x-m4a))$/;
+
+/**
+ * How a file is shown: `image`, `video`, or `audio` inline, else `file`.
+ * @param {{ type: string }} f
+ * @returns {'image' | 'video' | 'audio' | 'file'}
+ */
+export function fileKind(f) {
+  const type = f.type.split(';')[0].trim().toLowerCase();
+  if (!INLINE.test(type)) return 'file';
+  return /** @type {'image' | 'video' | 'audio'} */ (type.split('/')[0]);
+}
+
+/**
+ * A message in one line, for lists and notifications.
+ * @param {{ text: string, file?: FileRef }} m
+ */
+export function summary(m) {
+  if (!m.file) return m.text;
+  const kind = fileKind(m.file);
+  const label = m.file.voice
+    ? '🎤 Voice message'
+    : kind === 'image'
+      ? '📷 Photo'
+      : kind === 'video'
+        ? '🎥 Video'
+        : kind === 'audio'
+          ? '🎵 Audio'
+          : `📄 ${m.file.name || 'File'}`;
+  return m.text ? `${label}: ${m.text}` : label;
+}
 
 /**
  * Local-only conversation settings.
@@ -52,6 +102,10 @@
  *   Saves changed messages over the stored ones.
  * @property {() => Promise<Map<string, Meta>>} metas
  * @property {(conversation: string, meta: Meta) => Promise<void>} setMeta
+ * @property {(id: string) => Promise<Blob | undefined>} getFile
+ *   A file's contents, by blob ID, if this device has it.
+ * @property {(id: string, data: Blob) => Promise<void>} putFile
+ * @property {(ids: string[]) => Promise<void>} deleteFiles
  */
 
 /** @param {Message} m */
@@ -65,6 +119,8 @@ export class MemoryStore {
   all = new Map();
   /** @type {Map<string, Meta>} */
   meta = new Map();
+  /** @type {Map<string, Blob>} */
+  files = new Map();
 
   async load() {
     return this.state;
@@ -106,6 +162,21 @@ export class MemoryStore {
   async setMeta(conversation, meta) {
     this.meta.set(conversation, meta);
   }
+
+  /** @param {string} id */
+  async getFile(id) {
+    return this.files.get(id);
+  }
+
+  /** @param {string} id @param {Blob} data */
+  async putFile(id, data) {
+    this.files.set(id, data);
+  }
+
+  /** @param {string[]} ids */
+  async deleteFiles(ids) {
+    for (const id of ids) this.files.delete(id);
+  }
 }
 
 /**
@@ -134,6 +205,12 @@ export class IdbStore {
   constructor(db, name) {
     this.db = db;
     this.name = name;
+    // A newer version of the app (another tab, the service worker) waits on
+    // this connection to upgrade the database: let it, and reload into it.
+    db.onversionchange = () => {
+      db.close();
+      if (typeof window !== 'undefined') window.location.reload();
+    };
   }
 
   /** Closes the database and deletes it. */
@@ -144,13 +221,17 @@ export class IdbStore {
 
   /** @param {string} name */
   static async open(name = 'qxp') {
-    const req = indexedDB.open(name, 1);
-    req.onupgradeneeded = () => {
+    const req = indexedDB.open(name, 2);
+    req.onupgradeneeded = (e) => {
       const db = req.result;
-      db.createObjectStore('core');
-      db.createObjectStore('meta');
-      const messages = db.createObjectStore('messages', { keyPath: ['sender', 'message_id'] });
-      messages.createIndex('conversation', ['conversation', 'created_at']);
+      if (e.oldVersion < 1) {
+        db.createObjectStore('core');
+        db.createObjectStore('meta');
+        const messages = db.createObjectStore('messages', { keyPath: ['sender', 'message_id'] });
+        messages.createIndex('conversation', ['conversation', 'created_at']);
+      }
+      // Version 2: file contents by blob ID (§2.4).
+      if (e.oldVersion < 2) db.createObjectStore('files');
     };
     return new IdbStore(await result(req), name);
   }
@@ -228,6 +309,25 @@ export class IdbStore {
   setMeta(conversation, meta) {
     const tx = this.db.transaction('meta', 'readwrite');
     tx.objectStore('meta').put(meta, conversation);
+    return complete(tx);
+  }
+
+  /** @param {string} id @returns {Promise<Blob | undefined>} */
+  getFile(id) {
+    return result(this.db.transaction('files').objectStore('files').get(id));
+  }
+
+  /** @param {string} id @param {Blob} data */
+  putFile(id, data) {
+    const tx = this.db.transaction('files', 'readwrite');
+    tx.objectStore('files').put(data, id);
+    return complete(tx);
+  }
+
+  /** @param {string[]} ids */
+  deleteFiles(ids) {
+    const tx = this.db.transaction('files', 'readwrite');
+    for (const id of ids) tx.objectStore('files').delete(id);
     return complete(tx);
   }
 }

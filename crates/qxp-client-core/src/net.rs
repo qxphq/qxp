@@ -157,6 +157,23 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
     }
 }
 
+/// `PUT .../blobs/{blob_id}` on `dest` (§2.4). The adapter sends the
+/// ciphertext as the body, as `application/octet-stream`.
+pub(crate) fn blob_put(seed: &[u8; 16], dest: &Destination, id: &[u8; 32]) -> HttpRequest {
+    let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
+    HttpRequest {
+        method: "PUT",
+        url: mailbox_url(dest, &format!("/blobs/{}", b64::encode(id))),
+        authorization: auth(&owner),
+        body: None,
+    }
+}
+
+/// Where to fetch a file's blob (§2.4); no capability.
+pub fn blob_url(file: &qxp_protocol::types::FileRef) -> String {
+    format!("{}/v0/blobs/{}", file.url, b64::encode(&file.id))
+}
+
 /// `device`: this device's push ID, so the relay does not push it while it
 /// reads (§2.3).
 pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64, device: Option<&[u8; 32]>) -> HttpRequest {
