@@ -37,6 +37,7 @@ Pure Rust, so the same crates build for WASM.
 | CBOR | `ciborium`, `serde`, `serde_bytes` |
 | Recovery words | `bip39` (no default features) |
 | Relay HTTP and storage | `axum`, `tokio`, `rusqlite` |
+| CLI HTTP client | `ureq` (`rustls`) |
 | Test only: libsodium cross-check | `libsodium-sys` (needs libsodium headers) |
 
 Hand-written: origin validation, the X25519 private-key conversion, unpadded
