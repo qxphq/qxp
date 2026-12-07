@@ -1,0 +1,315 @@
+//! WASM bindings for the web client: `qxp-client-core` behind a narrow API.
+//!
+//! IDs, keys, invitations, and records cross the boundary as unpadded
+//! base64url strings; views and effects as JSON strings. Time and randomness
+//! come from the JS environment (`Date.now`, `crypto.getRandomValues`). The
+//! adapter stores `save()` and the effects from `take_effects()` in one
+//! transaction after every call that changes state.
+
+use qxp_client_core::net::{HttpRequest, Outcome};
+use qxp_client_core::state::Id;
+use qxp_client_core::{Core, Effect, Env};
+use qxp_protocol::event::dm_conversation_id;
+use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
+use qxp_protocol::types::{GroupStatus, TextBody};
+use qxp_protocol::b64;
+use serde::Serialize;
+use wasm_bindgen::prelude::*;
+
+fn random() -> [u8; 32] {
+    let mut b = [0u8; 32];
+    getrandom::getrandom(&mut b).expect("crypto.getRandomValues");
+    b
+}
+
+fn err(e: impl std::fmt::Debug) -> JsError {
+    JsError::new(&format!("{e:?}"))
+}
+
+fn decode(s: &str) -> Result<Vec<u8>, JsError> {
+    b64::decode(s).ok_or_else(|| JsError::new("not base64url"))
+}
+
+fn decode32(s: &str) -> Result<[u8; 32], JsError> {
+    b64::decode32(s).ok_or_else(|| JsError::new("not a base64url 32-byte value"))
+}
+
+fn json(v: &impl Serialize) -> String {
+    serde_json::to_string(v).expect("views encode")
+}
+
+#[derive(Serialize)]
+struct Request<'a> {
+    id: u64,
+    method: &'a str,
+    url: &'a str,
+    authorization: &'a str,
+    /// base64url, absent for requests without a body.
+    body: Option<String>,
+}
+
+impl<'a> Request<'a> {
+    fn new(id: u64, r: &'a HttpRequest) -> Self {
+        Request { id, method: r.method, url: &r.url, authorization: &r.authorization, body: r.body.as_deref().map(b64::encode) }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum EffectView {
+    Message {
+        conversation: String,
+        sender: String,
+        message_id: String,
+        created_at: u64,
+        text: String,
+        reply_to: Option<String>,
+    },
+    InviteReady {
+        invite: String,
+    },
+    GroupInvite {
+        group: String,
+    },
+    RequestFailed {
+        url: String,
+        status: u16,
+    },
+}
+
+#[derive(Serialize)]
+struct StateView {
+    profile: String,
+    name: Option<String>,
+    bio: Option<String>,
+    relay: Option<RelayView>,
+    peers: Vec<PeerView>,
+    groups: Vec<GroupView>,
+    queued: usize,
+}
+
+#[derive(Serialize)]
+struct RelayView {
+    origin: String,
+    ready: bool,
+}
+
+#[derive(Serialize)]
+struct PeerView {
+    profile: String,
+    /// The direct conversation's ID.
+    conversation: String,
+    name: Option<String>,
+    bio: Option<String>,
+    blocked: bool,
+    /// The handshake has not finished; messages cannot be sent yet.
+    pending: bool,
+}
+
+#[derive(Serialize)]
+struct GroupView {
+    id: String,
+    name: Option<String>,
+    owner: String,
+    members: Vec<String>,
+    /// `pending`, `joined`, or `left`.
+    status: GroupStatus,
+}
+
+#[wasm_bindgen]
+pub struct Client {
+    core: Core,
+}
+
+#[wasm_bindgen]
+impl Client {
+    /// A new profile with a fresh seed.
+    pub fn create() -> Client {
+        let mut seed = [0u8; 16];
+        seed.copy_from_slice(&random()[..16]);
+        Client { core: Core::create(seed) }
+    }
+
+    /// Restores a profile on a new device (§1.2).
+    pub fn recover(phrase: &str, origin: &str) -> Result<Client, JsError> {
+        let seed = parse_recovery_phrase(phrase.trim()).map_err(err)?;
+        Ok(Client { core: Core::recover(seed, origin).map_err(err)? })
+    }
+
+    pub fn load(state: &[u8]) -> Result<Client, JsError> {
+        Ok(Client { core: Core::load(state).map_err(err)? })
+    }
+
+    pub fn save(&self) -> Vec<u8> {
+        self.core.save()
+    }
+
+    pub fn recovery_phrase(&self) -> String {
+        self.core.recovery_phrase()
+    }
+
+    /// The current state as JSON (`StateView`).
+    pub fn state(&self) -> String {
+        let s = self.core.state();
+        let me = self.core.profile_key();
+        let key = |k: &ProfileKey| b64::encode(k);
+        json(&StateView {
+            profile: key(&me),
+            name: s.me.name.clone(),
+            bio: s.me.bio.clone(),
+            relay: s.relay.as_ref().map(|r| RelayView { origin: r.origin.clone(), ready: r.ready }),
+            peers: s
+                .peers
+                .iter()
+                .map(|(k, p)| PeerView {
+                    profile: key(k),
+                    conversation: key(&dm_conversation_id(&me, k)),
+                    name: p.name.clone(),
+                    bio: p.bio.clone(),
+                    blocked: p.blocked,
+                    pending: p.send_token.is_none(),
+                })
+                .collect(),
+            groups: s
+                .groups
+                .iter()
+                .map(|(id, g)| GroupView {
+                    id: key(id),
+                    name: g.state.name.clone(),
+                    owner: key(&g.state.owner),
+                    members: g.state.members.iter().map(|m| key(&m.profile)).collect(),
+                    status: g.status,
+                })
+                .collect(),
+            queued: s.outbox.len(),
+        })
+    }
+
+    /// Effects since the last call, as a JSON array (`EffectView`).
+    pub fn take_effects(&mut self) -> String {
+        let views: Vec<EffectView> = self
+            .core
+            .take_effects()
+            .into_iter()
+            .map(|e| match e {
+                Effect::Message(m) => EffectView::Message {
+                    conversation: b64::encode(&m.conversation),
+                    sender: b64::encode(&m.sender),
+                    message_id: b64::encode(&m.message_id),
+                    created_at: m.created_at,
+                    text: m.text.text,
+                    reply_to: m.text.reply_to.map(|r| b64::encode(&r)),
+                },
+                Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
+                Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
+                Effect::RequestFailed { request, status } => EffectView::RequestFailed { url: request.dest.url, status },
+            })
+            .collect();
+        json(&views)
+    }
+
+    fn run<T>(&mut self, f: impl FnOnce(&mut Core, &mut Env) -> T) -> T {
+        let mut rng = random;
+        let mut env = Env { now: js_sys::Date::now() as u64, random: &mut rng };
+        f(&mut self.core, &mut env)
+    }
+
+    // --- network -------------------------------------------------------------
+
+    /// The requests to send now, as a JSON array; send them in parallel.
+    pub fn pending(&self) -> String {
+        let reqs = self.core.pending();
+        json(&reqs.iter().map(|(id, r)| Request::new(*id, r)).collect::<Vec<_>>())
+    }
+
+    /// The result of a `pending()` request. `status` 0 means a network error.
+    pub fn on_response(&mut self, id: f64, status: u16, body: &[u8]) {
+        let out = outcome(status, body);
+        self.run(|c, env| c.on_response(env, id as u64, out));
+    }
+
+    /// The mailbox read as JSON (with `id` 0), or `undefined` before the
+    /// mailbox exists. `origin` must be passed back to `on_read`.
+    pub fn read_request(&self, wait_seconds: u32) -> Option<String> {
+        let r = self.core.read_request(wait_seconds as u64)?;
+        Some(json(&Request::new(0, &r)))
+    }
+
+    /// The relay origin `read_request` goes to.
+    pub fn origin(&self) -> Option<String> {
+        self.core.state().relay.as_ref().map(|r| r.origin.clone())
+    }
+
+    pub fn on_read(&mut self, origin: &str, status: u16, body: &[u8]) {
+        let out = outcome(status, body);
+        self.run(|c, env| c.on_read(env, origin, out));
+    }
+
+    // --- actions -------------------------------------------------------------
+
+    /// `record` is a base64url provisioning record. Moves the relay if one
+    /// is already set.
+    pub fn provision(&mut self, record: &str) -> Result<(), JsError> {
+        let rec = decode(record)?;
+        self.run(|c, env| c.provision(env, &rec)).map_err(err)
+    }
+
+    pub fn set_profile(&mut self, name: Option<String>, bio: Option<String>) -> Result<(), JsError> {
+        self.run(|c, env| c.set_profile(env, name, bio)).map_err(err)
+    }
+
+    /// The invitation arrives as an `invite_ready` effect once registered.
+    pub fn create_invite(&mut self) -> Result<(), JsError> {
+        self.run(|c, env| c.create_invite(env)).map(|_| ()).map_err(err)
+    }
+
+    /// Returns the inviter's profile key.
+    pub fn accept_invite(&mut self, invite: &str) -> Result<String, JsError> {
+        let inv = decode(invite)?;
+        self.run(|c, env| c.accept_invite(env, &inv)).map(|k| b64::encode(&k)).map_err(err)
+    }
+
+    pub fn set_blocked(&mut self, peer: &str, blocked: bool) -> Result<(), JsError> {
+        let k = decode32(peer)?;
+        self.run(|c, env| c.set_blocked(env, &k, blocked)).map_err(err)
+    }
+
+    /// Sends text to a direct conversation or a joined group. Returns the
+    /// message ID; the message itself arrives as a `message` effect.
+    pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>) -> Result<String, JsError> {
+        let conv: Id = decode32(conversation)?;
+        let reply_to = reply_to.as_deref().map(decode32).transpose()?;
+        self.run(|c, env| c.send_text(env, conv, TextBody { text, reply_to })).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    pub fn create_group(&mut self, name: Option<String>, members: Vec<String>) -> Result<String, JsError> {
+        let keys = members.iter().map(|m| decode32(m)).collect::<Result<Vec<_>, _>>()?;
+        self.run(|c, env| c.create_group(env, name, &keys)).map(|g| b64::encode(&g)).map_err(err)
+    }
+
+    pub fn set_group_members(&mut self, group: &str, members: Vec<String>) -> Result<(), JsError> {
+        let gid = decode32(group)?;
+        let keys = members.iter().map(|m| decode32(m)).collect::<Result<Vec<_>, _>>()?;
+        self.run(|c, env| c.set_group_members(env, &gid, &keys)).map_err(err)
+    }
+
+    pub fn join_group(&mut self, group: &str) -> Result<(), JsError> {
+        let gid = decode32(group)?;
+        self.run(|c, env| c.join_group(env, &gid)).map_err(err)
+    }
+
+    pub fn leave_group(&mut self, group: &str) -> Result<(), JsError> {
+        let gid = decode32(group)?;
+        self.run(|c, env| c.leave_group(env, &gid)).map_err(err)
+    }
+}
+
+fn outcome(status: u16, body: &[u8]) -> Outcome {
+    if status == 0 { Outcome::Retry } else { Outcome::from_status(status, body.to_vec()) }
+}
+
+/// Decodes unpadded base64url (request bodies from `pending()`).
+#[wasm_bindgen]
+pub fn b64_decode(s: &str) -> Result<Vec<u8>, JsError> {
+    decode(s)
+}

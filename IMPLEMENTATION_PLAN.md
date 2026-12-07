@@ -42,7 +42,7 @@ Pure Rust, so the same crates build for WASM.
 | Recovery words | `bip39` (no default features) |
 | Relay HTTP and storage | `axum`, `tokio`, `rusqlite` |
 | CLI HTTP client | `ureq` (`rustls`) |
-| WASM bindings | `wasm-bindgen` |
+| WASM bindings | `wasm-bindgen`, `js-sys`, `getrandom` (`js`), `serde_json` |
 | Test only: libsodium cross-check | `libsodium-sys` (needs libsodium headers) |
 
 Hand-written: origin validation, the X25519 private-key conversion, unpadded
@@ -129,8 +129,8 @@ allows only the app's own scripts.
 1. Relay CORS: `SPEC.md` first (relays answer browser preflights; no
    cookies, so any origin), then `qxp-relay`.
 2. `qxp-wasm`: `qxp-client-core` behind a narrow API (actions, `pending`,
-   `on_response`, `read_request`, `on_read`, effects, state snapshots). The
-   core takes time and randomness as input, so no RNG crate is needed.
+   `on_response`, `read_request`, `on_read`, effects, state snapshots). Time
+   and randomness come from the browser through `js-sys` and `getrandom`.
 3. `web/` adapter: IndexedDB with one transaction per core call, `fetch`
    with a long-poll read, `crypto.getRandomValues`, Web Locks so one tab owns
    the profile, `navigator.storage.persist()` with a warning if refused.
