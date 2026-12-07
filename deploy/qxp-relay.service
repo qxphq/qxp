@@ -5,14 +5,17 @@ After=network.target
 [Service]
 User=qxp-relay
 Group=qxp-relay
+# QXP_PUSH_SUBJECT (install.sh) turns on Web Push.
+EnvironmentFile=-/etc/qxp-relay.env
 ExecStart=/usr/local/bin/qxp-relay serve --db /var/lib/qxp-relay/relay.db --listen 127.0.0.1:8080
 Restart=on-failure
 StateDirectory=qxp-relay
 StateDirectoryMode=0700
 UMask=0077
-# Only Caddy on this machine talks to the relay; it connects nowhere.
-IPAddressAllow=localhost
-IPAddressDeny=any
+# Only Caddy on this machine talks to the relay (it listens on 127.0.0.1).
+# Its only outgoing connections are https pushes to a fixed list of push
+# services (Google, Apple, Mozilla, Microsoft), whose addresses vary, so
+# outgoing traffic cannot be limited by address here.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

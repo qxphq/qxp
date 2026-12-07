@@ -2,7 +2,7 @@
 // long-polls the mailbox, and stores every change through a Store.
 // The WASM module must be initialized before an Engine is created.
 
-import { Client, b64_decode } from '../pkg/qxp_wasm.js';
+import { Client, b64_decode, push_key } from '../pkg/qxp_wasm.js';
 
 /** @typedef {import('./store.js').Store} Store */
 /** @typedef {import('./store.js').Message} Message */
@@ -217,6 +217,35 @@ export class Engine {
   }
 
   /**
+   * Subscribes this device to Web Push with the relay's key and registers
+   * it on the mailbox (§6), replacing a subscription made for another key.
+   * @param {ServiceWorkerRegistration} reg
+   */
+  async pushOn(reg) {
+    const origin = this.state.relay?.origin;
+    if (!origin) throw new Error('NoRelay');
+    const base = this.opts.plainHttp ? origin.replace(/^https:/, 'http:') : origin;
+    const res = await fetch(`${base}/v0/push-key`);
+    if (!res.ok) throw new Error("Your relay can't send notifications yet.");
+    const key = /** @type {Uint8Array<ArrayBuffer>} */ (b64_decode(push_key(new Uint8Array(await res.arrayBuffer()))));
+    let sub = await reg.pushManager.getSubscription();
+    const old = sub?.options.applicationServerKey;
+    if (sub && (!old || !equal(new Uint8Array(old), key))) {
+      await sub.unsubscribe();
+      sub = null;
+    }
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const endpoint = sub.endpoint;
+    return this.#act((c) => c.set_push(pushDevice(), endpoint));
+  }
+
+  /** Stops pushes to this device. @param {ServiceWorkerRegistration | undefined} reg */
+  async pushOff(reg) {
+    await (await reg?.pushManager.getSubscription())?.unsubscribe();
+    return this.#act((c) => c.set_push(pushDevice(), undefined));
+  }
+
+  /**
    * Tells `author` this profile has their messages up to `target`, and has
    * read them when `read` (§5.4).
    * @param {string} conversation @param {string} author @param {string} target @param {boolean} read
@@ -418,6 +447,18 @@ export class Engine {
     await this.store.destroy?.();
     for (const k of Object.keys(localStorage)) if (k.startsWith('qxp.')) localStorage.removeItem(k);
   }
+}
+
+/** This device's push ID (§6): 32 random bytes, base64url, kept per device. */
+function pushDevice() {
+  const KEY = 'qxp.push-device';
+  let id = localStorage.getItem(KEY);
+  if (!id) {
+    const b = crypto.getRandomValues(new Uint8Array(32));
+    id = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    localStorage.setItem(KEY, id);
+  }
+  return id;
 }
 
 /** @param {string | null} s base64url @returns {Uint8Array | null} */

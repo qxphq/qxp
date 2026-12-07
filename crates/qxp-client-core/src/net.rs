@@ -2,7 +2,7 @@
 //! HTTP form of each lane's head and reports the status back.
 
 use qxp_protocol::relay::RelayCredentials;
-use qxp_protocol::types::{CreateMailbox, Destination, InviteBody, SendTokenBody, SubmitPacket};
+use qxp_protocol::types::{CreateMailbox, Destination, InviteBody, PushRegistration, SendTokenBody, SubmitPacket};
 use qxp_protocol::{b64, cbor, relay::cap_hash};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,16 @@ pub enum Op {
         token: [u8; 32],
         #[serde(with = "serde_bytes")]
         packet: Vec<u8>,
+        /// Not worth a push (§6).
+        #[serde(default)]
+        quiet: bool,
+    },
+    /// Registers this device for pushes at `endpoint`, or with none,
+    /// removes it (§6).
+    SetPush {
+        #[serde(with = "serde_bytes")]
+        device_id: [u8; 32],
+        endpoint: Option<String>,
     },
 }
 
@@ -128,20 +138,33 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
             authorization: auth(&owner()),
             body: Some(cbor::to_vec(&InviteBody { invite_cap_hash: *cap_hash })),
         },
-        Op::Submit { token, packet } => HttpRequest {
+        Op::Submit { token, packet, quiet } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/packets"),
             authorization: auth(token),
-            body: Some(cbor::to_vec(&SubmitPacket { ttl: PACKET_TTL, packet: packet.clone() })),
+            body: Some(cbor::to_vec(&SubmitPacket { ttl: PACKET_TTL, quiet: *quiet, packet: packet.clone() })),
+        },
+        Op::SetPush { device_id, endpoint } => HttpRequest {
+            method: "PUT",
+            url: mailbox_url(&req.dest, "/push"),
+            authorization: auth(&owner()),
+            body: Some(cbor::to_vec(&PushRegistration {
+                token: endpoint.clone(),
+                provider: endpoint.as_ref().map(|_| "webpush".into()),
+                device_id: *device_id,
+            })),
         },
     }
 }
 
-pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64) -> HttpRequest {
+/// `device`: this device's push ID, so the relay does not push it while it
+/// reads (§2.3).
+pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64, device: Option<&[u8; 32]>) -> HttpRequest {
     let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
+    let device = device.map(|d| format!("&device={}", b64::encode(d))).unwrap_or_default();
     HttpRequest {
         method: "GET",
-        url: mailbox_url(dest, &format!("/packets?after={after}&wait={wait}")),
+        url: mailbox_url(dest, &format!("/packets?after={after}&wait={wait}{device}")),
         authorization: auth(&owner),
         body: None,
     }

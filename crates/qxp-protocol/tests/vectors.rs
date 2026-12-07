@@ -109,6 +109,13 @@ fn relay() {
         &r["alice_create_mailbox_body"],
     );
     same(&SendTokenBody { send_token: a2b }, &r["alice_register_send_token_body"]);
+    same(&SubmitPacket { ttl: 604_800_000, quiet: true, packet: vec![1, 2, 3] }, &r["submit_quiet_body"]);
+    let endpoint = "https://fcm.googleapis.com/fcm/send/abc";
+    same(
+        &PushRegistration { token: Some(endpoint.into()), provider: Some("webpush".into()), device_id: [9; 32] },
+        &r["push_register_body"],
+    );
+    same(&PushRegistration { token: None, provider: None, device_id: [9; 32] }, &r["push_remove_body"]);
 }
 
 #[test]

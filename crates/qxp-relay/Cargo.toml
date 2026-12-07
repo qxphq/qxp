@@ -10,6 +10,9 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 rusqlite = { version = "0.40", features = ["bundled", "fallible_uint"] }
 serde = "1"
+# Web Push (§6): VAPID signatures, and sending to the push services.
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

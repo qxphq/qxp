@@ -79,7 +79,10 @@ export async function startRelay() {
   const port = 30000 + Math.floor(Math.random() * 20000);
   const origin = `https://127.0.0.1:${port}`;
   const bin = join(REPO, 'target/debug/qxp-relay');
-  const proc = spawn(bin, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], { stdio: 'ignore' });
+  const proc = spawn(bin, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], {
+    stdio: 'ignore',
+    env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example' },
+  });
   for (let i = 0; i < 100; i++) {
     try { await fetch(`http://127.0.0.1:${port}/`, { method: 'OPTIONS' }); break; } catch { await sleep(50); }
   }
@@ -143,7 +146,7 @@ export async function launch(chrome) {
     await s('Log.enable');
     await s('Page.enable');
     await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
-    await s('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], browserContextId }).catch(() => {});
+    await s('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite', 'notifications'], browserContextId }).catch(() => {});
     await s('Page.navigate', { url });
     const p = {
       name,

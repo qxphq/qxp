@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, closeSheet, fetchVersion, refreshStamps, setTextSize } from './ui.js';
+import { NOTIFY, PUSH, closeSheet, fetchVersion, refreshStamps, setTextSize } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -193,6 +193,12 @@ async function run(engine, persisted) {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      // Open now: the push notifications have done their job.
+      navigator.serviceWorker
+        ?.getRegistration()
+        .then((r) => r?.getNotifications())
+        .then((ns) => ns?.forEach((n) => n.close()))
+        .catch(() => {});
       engine.kick();
       refreshStamps();
       list.update?.();
@@ -217,12 +223,25 @@ async function run(engine, persisted) {
   setInterval(refreshStamps, 30000);
   show();
   engine.start();
+  // Pushes on: register the endpoint again once connected, as the browser
+  // may have renewed it.
+  if (localStorage.getItem(PUSH) === '1' && 'serviceWorker' in navigator) {
+    const off = engine.on(() => {
+      if (!engine.state.relay?.ready) return;
+      off();
+      navigator.serviceWorker
+        .register('sw.js')
+        .then((reg) => engine.pushOn(reg))
+        .catch((e) => console.warn('push', e));
+    });
+  }
 }
 
 async function main() {
-  // Offline caching is off: remove any service worker an earlier version
-  // installed (sw.js removes itself too).
-  navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
+  // The service worker only receives pushes (sw.js); without pushes there
+  // is none, and one an earlier version installed goes.
+  if (localStorage.getItem(PUSH) !== '1')
+    navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
   await init();
   if (!(await holdLock())) {
     fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp is open in another tab'), h('p', null, 'Close it, then reload this one.')));

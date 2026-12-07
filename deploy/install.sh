@@ -143,6 +143,8 @@ if [ -f /usr/local/bin/qxp-relay ] && ! cmp -s qxp-relay /usr/local/bin/qxp-rela
 fi
 put qxp-relay /usr/local/bin/qxp-relay 0755 && RESTART_RELAY=1
 put qxp-relay.service /etc/systemd/system/qxp-relay.service 0644 && RESTART_RELAY=1
+printf 'QXP_PUSH_SUBJECT=https://%s\n' "$HOST" > qxp-relay.env
+put qxp-relay.env /etc/qxp-relay.env 0644 && RESTART_RELAY=1
 put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644 && RESTART_CADDY=1
 systemctl daemon-reload
 systemctl enable -q qxp-relay

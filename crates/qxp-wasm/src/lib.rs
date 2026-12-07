@@ -362,6 +362,14 @@ impl Client {
         self.run(|c, env| c.receipt(env, conv, author, target, read)).map_err(err)
     }
 
+    /// Registers this device for pushes at `endpoint` (a Web Push
+    /// subscription's), or with none, stops them. `device_id`: base64url of
+    /// 32 random bytes, kept per device.
+    pub fn set_push(&mut self, device_id: &str, endpoint: Option<String>) -> Result<(), JsError> {
+        let id = decode32(device_id)?;
+        self.core.set_push(id, endpoint).map_err(err)
+    }
+
     /// Replaces the text of one of this profile's messages.
     pub fn edit(&mut self, conversation: &str, target: &str, text: String) -> Result<(), JsError> {
         let (conv, target): (Id, Id) = (decode32(conversation)?, decode32(target)?);
@@ -398,6 +406,14 @@ impl Client {
 
 fn outcome(status: u16, body: &[u8]) -> Outcome {
     if status == 0 { Outcome::Retry } else { Outcome::from_status(status, body.to_vec()) }
+}
+
+/// The relay's VAPID key from a `GET /v0/push-key` response (§6), as
+/// base64url for `PushManager.subscribe`.
+#[wasm_bindgen]
+pub fn push_key(body: &[u8]) -> Result<String, JsError> {
+    let k: qxp_protocol::types::PushKey = qxp_protocol::cbor::from_slice(body, 1024).map_err(err)?;
+    Ok(b64::encode(&k.key))
 }
 
 /// Decodes unpadded base64url (request bodies from `pending()`).

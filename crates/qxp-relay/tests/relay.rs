@@ -7,7 +7,7 @@ use http_body_util::BodyExt;
 use qxp_protocol::relay::cap_hash;
 use qxp_protocol::types::*;
 use qxp_protocol::{b64, bounds, cbor};
-use qxp_relay::{DEFAULT_LIMITS, Relay, router};
+use qxp_relay::{DEFAULT_LIMITS, PUSH_ACTIVE_MS, PUSH_EVERY_MS, PushJob, Relay, is_push_endpoint, router, vapid_header};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -28,11 +28,17 @@ struct Mb {
 
 impl Harness {
     fn new() -> Self {
+        Self::build(false).0
+    }
+
+    /// With pushes on: also the queue of pushes the relay asks for.
+    fn build(push: bool) -> (Self, Option<tokio::sync::mpsc::UnboundedReceiver<PushJob>>) {
         let now = Arc::new(AtomicU64::new(T0));
         let n = now.clone();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        let relay = Arc::new(Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap());
-        Harness { relay, now }
+        let mut relay = Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap();
+        let jobs = push.then(|| relay.enable_push([7; 32]).unwrap());
+        (Harness { relay: Arc::new(relay), now }, jobs)
     }
 
     fn advance(&self, ms: u64) {
@@ -85,7 +91,7 @@ impl Harness {
     }
 
     async fn submit(&self, mb: &Mb, token: &[u8; 32], packet: Vec<u8>, ttl: u64) -> Result<SubmitResponse, StatusCode> {
-        match self.submit_raw(mb, token, cbor::to_vec(&SubmitPacket { ttl, packet })).await {
+        match self.submit_raw(mb, token, cbor::to_vec(&SubmitPacket { ttl, quiet: false, packet })).await {
             (StatusCode::OK, b) => Ok(cbor::from_slice(&b, bounds::OBJECT).unwrap()),
             (s, _) => Err(s),
         }
@@ -425,4 +431,80 @@ async fn cors() {
         assert_eq!(resp.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
         assert_eq!(resp.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS], "Retry-After");
     }
+}
+
+#[tokio::test]
+async fn push() {
+    const FCM: &str = "https://fcm.googleapis.com/fcm/send/abc";
+    // Off: no key, no registration.
+    let h = Harness::new();
+    let mb = h.mailbox(1).await;
+    assert_eq!(h.call("GET", "/v0/push-key", None, vec![]).await.0, StatusCode::NOT_FOUND);
+    let reg = |token: Option<&str>| {
+        cbor::to_vec(&PushRegistration { token: token.map(Into::into), provider: token.map(|_| "webpush".into()), device_id: [9; 32] })
+    };
+    let path = format!("/v0/mailboxes/{}/push", b64::encode(&mb.id));
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg(Some(FCM))).await.0, StatusCode::NOT_FOUND);
+
+    let (h, jobs) = Harness::build(true);
+    let mut jobs = jobs.unwrap();
+    let mb = h.mailbox(1).await;
+    let (s, b) = h.call("GET", "/v0/push-key", None, vec![]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cbor::from_slice::<PushKey>(&b, bounds::OBJECT).unwrap().key.len(), 65);
+    let path = format!("/v0/mailboxes/{}/push", b64::encode(&mb.id));
+    assert_eq!(h.call("PUT", &path, Some(&[0; 32]), reg(Some(FCM))).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg(Some("https://example.com/x"))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg(Some(FCM))).await.0, StatusCode::OK);
+
+    let token = [50; 32];
+    assert_eq!(h.token_op(&mb, "", &mb.owner, &token).await, StatusCode::OK);
+    let quiet = |q| cbor::to_vec(&SubmitPacket { ttl: DAY, quiet: q, packet: vec![1] });
+    // Quiet packets never push; others do, at most once per PUSH_EVERY_MS.
+    assert_eq!(h.submit_raw(&mb, &token, quiet(true)).await.0, StatusCode::OK);
+    assert!(jobs.try_recv().is_err());
+    assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
+    assert_eq!(jobs.try_recv().unwrap(), PushJob { mailbox: mb.id, device_id: [9; 32], endpoint: FCM.into() });
+    assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
+    assert!(jobs.try_recv().is_err());
+    h.advance(PUSH_EVERY_MS);
+    // A device that is reading gets no push.
+    let device = format!("?device={}", b64::encode(&[9; 32]));
+    assert!(h.read(&mb, &device).await.is_ok());
+    assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
+    assert!(jobs.try_recv().is_err());
+    h.advance(PUSH_ACTIVE_MS + 1);
+    assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
+    assert!(jobs.try_recv().is_ok());
+    assert_eq!(h.read(&mb, "?device=x").await.err(), Some(StatusCode::BAD_REQUEST));
+    // Removed: no more pushes.
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg(None)).await.0, StatusCode::OK);
+    h.advance(PUSH_EVERY_MS + PUSH_ACTIVE_MS);
+    assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
+    assert!(jobs.try_recv().is_err());
+
+    // Only known push services; the VAPID header is a JWT for its origin.
+    for (url, ok) in [
+        (FCM, true),
+        ("https://web.push.apple.com/abc", true),
+        ("https://updates.push.services.mozilla.com/wpush/v2/x", true),
+        ("http://fcm.googleapis.com/x", false),
+        ("https://evil.com/fcm.googleapis.com", false),
+        ("https://fcm.googleapis.com:444/x", false),
+        ("https://user@fcm.googleapis.com/x", false),
+        ("https://push.apple.com.evil.com/x", false),
+    ] {
+        assert_eq!(is_push_endpoint(url), ok, "{url}");
+    }
+    let key = h.relay.push_signing_key().unwrap();
+    let auth = vapid_header(key, "https://qxp.example", FCM, T0);
+    let jwt = auth.strip_prefix("vapid t=").unwrap().split(", k=").next().unwrap();
+    let claims = String::from_utf8(b64::decode(jwt.split('.').nth(1).unwrap()).unwrap()).unwrap();
+    assert_eq!(claims, format!(r#"{{"aud":"https://fcm.googleapis.com","exp":{},"sub":"https://qxp.example"}}"#, T0 / 1000 + 43200));
+    use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+    let (unsigned, sig) = jwt.rsplit_once('.').unwrap();
+    let k = auth.split(", k=").nth(1).unwrap();
+    let vk = VerifyingKey::from_sec1_bytes(&b64::decode(k).unwrap()).unwrap();
+    assert_eq!(b64::decode(k).unwrap(), cbor::from_slice::<PushKey>(&b, bounds::OBJECT).unwrap().key);
+    vk.verify(unsigned.as_bytes(), &Signature::from_slice(&b64::decode(sig).unwrap()).unwrap()).unwrap();
 }

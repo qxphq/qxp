@@ -314,6 +314,23 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.body.innerText.includes('Connected')`);
     await alice.shot('16-settings');
     await alice.until(`document.querySelector('.main').innerText.includes('Version development')`);
+    // Pushes: the relay hands out its key and the switch registers this
+    // device. Headless Chrome has no push service, so subscribing is stubbed.
+    await alice.eval(`window.subscribed = null;
+      PushManager.prototype.getSubscription = async () => null;
+      PushManager.prototype.subscribe = async (o) => {
+        window.subscribed = o.applicationServerKey.byteLength;
+        return { endpoint: 'https://fcm.googleapis.com/fcm/send/e2e', options: o, unsubscribe: async () => true };
+      }`);
+    await alice.click('label.row', 'Also when qxp is closed');
+    await alice.until(`document.body.innerText.includes('even when qxp is closed')`, 15000);
+    assert.equal(await alice.eval(`window.subscribed`), 65);
+    assert.equal(await alice.eval(`localStorage.getItem('qxp.push')`), '1');
+    assert.ok(await alice.eval(`navigator.serviceWorker.getRegistration().then((r) => !!r)`));
+    // Reads now name the device, so the relay does not push it while open.
+    await alice.until(`performance.getEntriesByType('resource').some((e) => e.name.includes('&device='))`, 30000);
+    await alice.click('label.row', 'Also when qxp is closed');
+    await alice.until(`localStorage.getItem('qxp.push') === null`);
     // Text size scales all text, and stays after a reload.
     const bodySize = () => alice.eval(`parseFloat(getComputedStyle(document.body).fontSize)`);
     assert.equal(await bodySize(), 17);
@@ -407,8 +424,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('a.row .name', 'Carol');
     await alice.until(`document.querySelector('.main .composer') && !document.querySelector('.main .msg')`);
 
-    // No offline caching: no service worker, no caches.
-    assert.equal(await alice.eval(`navigator.serviceWorker.getRegistrations().then((r) => r.length)`), 0);
+    // No offline caching: pushes are off again, so after a reload no
+    // service worker, and no caches.
+    await alice.reload();
+    await alice.until(`document.querySelector('.bar .title')`);
+    await alice.until(`navigator.serviceWorker.getRegistrations().then((r) => r.length === 0)`);
     assert.equal(await alice.eval(`caches.keys().then((k) => k.length)`), 0);
   } catch (e) {
     for (const p of pages) console.log(p.logs.join('\n'));

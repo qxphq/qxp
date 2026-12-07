@@ -126,8 +126,31 @@ pub struct SendTokenBody {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SubmitPacket {
     pub ttl: u64,
+    /// The packet is not worth a push (§6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
     #[serde(with = "serde_bytes")]
     pub packet: Vec<u8>,
+}
+
+/// `PUT .../push` (§6): registers a device for pushes, or with neither
+/// `token` nor `provider`, removes it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PushRegistration {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(with = "serde_bytes")]
+    pub device_id: B32,
+}
+
+/// `GET /v0/push-key` (§6): the relay's VAPID public key, an uncompressed
+/// P-256 point.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PushKey {
+    #[serde(with = "serde_bytes")]
+    pub key: Vec<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
+import { NOTIFY, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
 
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
@@ -130,7 +130,7 @@ export function settings(app) {
         'Notification' in window
           ? [
               notifyGroup,
-              h('p', { class: 'muted small' }, 'For new messages while qxp is open in the background. When qxp is closed, it cannot notify you yet.'),
+              h('p', { class: 'muted small' }, 'While qxp is open in the background, a notification shows who wrote what. When it is closed, the relay can only wake this device, so the notification says just "New message".'),
             ]
           : h('p', { class: 'muted small' }, 'This browser cannot show notifications from qxp yet.'),
       ),
@@ -183,6 +183,24 @@ export function settings(app) {
         if (want) localStorage.setItem(NOTIFY, '1');
         else localStorage.removeItem(NOTIFY);
       }),
+      'PushManager' in window && 'serviceWorker' in navigator
+        ? switchRow('Also when qxp is closed', localStorage.getItem(PUSH) === '1' && Notification.permission === 'granted', async (want) => {
+            try {
+              if (want) {
+                if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in the browser settings for this site.');
+                await app.engine.pushOn(await navigator.serviceWorker.register('sw.js'));
+                localStorage.setItem(PUSH, '1');
+                app.toast('You get a notification for new messages, even when qxp is closed.');
+              } else {
+                localStorage.removeItem(PUSH);
+                await app.engine.pushOff(await navigator.serviceWorker.getRegistration());
+              }
+            } catch (e) {
+              app.toast(explain(e));
+            }
+            notifications();
+          })
+        : h('p', { class: 'muted small' }, 'This browser cannot notify you while qxp is closed. On iPhone, add qxp to your home screen first.'),
     );
   }
   function drawSizes() {

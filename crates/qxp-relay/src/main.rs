@@ -1,6 +1,6 @@
 use qxp_protocol::types::ProvisioningRecord;
 use qxp_protocol::{b64, cbor, origin};
-use qxp_relay::{DEFAULT_LIMITS, Relay, router, system_clock};
+use qxp_relay::{DEFAULT_LIMITS, PushJob, Relay, router, system_clock, vapid_header};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,7 +8,9 @@ use std::time::Duration;
 const USAGE: &str = "usage:
   qxp-relay serve --db PATH --listen ADDR
       Serve plain HTTP on ADDR (e.g. 127.0.0.1:8080). Put a TLS proxy in front:
-      clients only accept https:// origins.
+      clients only accept https:// origins. With QXP_PUSH_SUBJECT set to a
+      contact for push services (https://<host> or mailto:...), it also
+      sends Web Push wake-ups.
   qxp-relay provision --db PATH --origin ORIGIN
       Create a one-time provisioning invite and print the provisioning record
       as unpadded base64url of its CBOR. Needed only for the first member:
@@ -37,6 +39,33 @@ fn utc(ms: u64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", secs / 3600, secs / 60 % 60)
 }
 
+fn random32() -> Result<[u8; 32], String> {
+    let mut b = [0u8; 32];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|e| e.to_string())?;
+    Ok(b)
+}
+
+/// Sends pushes one by one: an empty Web Push (§6), so the push service
+/// learns nothing but that something arrived. Forgets devices whose
+/// subscription is gone.
+fn push_worker(relay: Arc<Relay>, subject: String, mut jobs: tokio::sync::mpsc::UnboundedReceiver<PushJob>) {
+    let http: ureq::Agent =
+        ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(15))).build().into();
+    let key = relay.push_signing_key().expect("push is on").clone();
+    while let Some(job) = jobs.blocking_recv() {
+        let auth = vapid_header(&key, &subject, &job.endpoint, (system_clock())());
+        let res = http.post(&job.endpoint).header("authorization", &auth).header("ttl", "86400").header("urgency", "high").send_empty();
+        match res.map(|r| r.status().as_u16()) {
+            Ok(404 | 410) => {
+                let _ = relay.drop_push(&job);
+            }
+            Ok(s) if s >= 300 => eprintln!("push to {} failed: {s}", job.endpoint.split('/').nth(2).unwrap_or("?")),
+            Ok(_) => {}
+            Err(e) => eprintln!("push failed: {e}"),
+        }
+    }
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("{e}");
@@ -62,8 +91,7 @@ fn run() -> Result<(), String> {
             if !origin::is_valid_origin(origin) {
                 return Err(format!("invalid relay origin: {origin}"));
             }
-            let mut cap = [0u8; 32];
-            std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut cap)).map_err(|e| e.to_string())?;
+            let cap = random32()?;
             open()?.add_invite(&cap).map_err(|e| format!("{e:?}"))?;
             println!("{}", b64::encode(&cbor::to_vec(&ProvisioningRecord::new(origin.into(), cap))));
             Ok(())
@@ -92,7 +120,21 @@ fn run() -> Result<(), String> {
         }
         "serve" => {
             let listen = opt("--listen")?.to_owned();
-            let relay = Arc::new(open()?);
+            let mut relay = open()?;
+            let subject = std::env::var("QXP_PUSH_SUBJECT").ok().filter(|s| !s.is_empty());
+            if let Some(s) = subject.as_ref().filter(|s| !(s.starts_with("https://") || s.starts_with("mailto:")) || s.contains(['"', '\\'])) {
+                return Err(format!("QXP_PUSH_SUBJECT must be https://... or mailto:..., not {s}"));
+            }
+            let jobs = match &subject {
+                Some(_) => Some(relay.enable_push(random32()?).map_err(|e| e.to_string())?),
+                None => None,
+            };
+            let relay = Arc::new(relay);
+            if let (Some(subject), Some(jobs)) = (subject, jobs) {
+                let r = relay.clone();
+                std::thread::spawn(move || push_worker(r, subject, jobs));
+                eprintln!("qxp-relay sends pushes as {}", std::env::var("QXP_PUSH_SUBJECT").unwrap_or_default());
+            }
             tokio::runtime::Runtime::new().map_err(|e| e.to_string())?.block_on(async move {
                 let purger = relay.clone();
                 tokio::spawn(async move {

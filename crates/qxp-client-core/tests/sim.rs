@@ -388,6 +388,32 @@ async fn receipts_go_to_the_author_and_self_only() {
 }
 
 #[tokio::test]
+async fn only_text_to_others_is_worth_a_push() {
+    use qxp_client_core::net::Op;
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let conv = w.dm("a1", "b1");
+    let quiet = |w: &World| -> Vec<bool> {
+        let out = &w.devices["a1"].core.state().outbox;
+        out.iter().filter_map(|r| match &r.op { Op::Submit { quiet, .. } => Some(*quiet), _ => None }).collect()
+    };
+    let before = quiet(&w).len();
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { text: "hi".into(), reply_to: None })).unwrap();
+    // The self-copy is quiet, the copy to Bob is not.
+    let mut got = quiet(&w)[before..].to_vec();
+    got.sort();
+    assert_eq!(got, [false, true]);
+    w.settle().await;
+    w.with("a1", |c, env| c.react(env, conv, id, "👍".into())).unwrap();
+    w.with("a1", |c, env| c.receipt(env, conv, bob, id, true)).unwrap();
+    assert!(quiet(&w).iter().all(|q| *q), "only text pushes");
+    // A device with pushes on names itself when it reads.
+    w.with("a1", |c, _| c.set_push([5; 32], Some("https://fcm.googleapis.com/x".into()))).unwrap();
+    let url = w.devices["a1"].core.read_request(0).unwrap().url;
+    assert!(url.ends_with(&format!("&device={}", qxp_protocol::b64::encode(&[5; 32]))), "{url}");
+}
+
+#[tokio::test]
 async fn handshake_race_other_devices_keep_first_messages() {
     let mut w = World::new();
     w.profile("a1", 1, R1, "Alice").await;
@@ -420,7 +446,7 @@ async fn handshake_race_other_devices_keep_first_messages() {
     assert!(inv.consumed && inv.retired);
     let mb = w.devices["a1"].core.state().invites.values().next().unwrap().invite.relay.mailbox_id;
     let r = &w.relays[R1].relay;
-    let res = r.submit(&mb, &inv.invite.send_token, &qxp_protocol::types::SubmitPacket { ttl: 1, packet: vec![1] });
+    let res = r.submit(&mb, &inv.invite.send_token, &qxp_protocol::types::SubmitPacket { ttl: 1, quiet: false, packet: vec![1] });
     assert!(res.is_err(), "invitation token still active");
 }
 

@@ -6,15 +6,16 @@ use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post, put};
 use axum::Router;
 use qxp_protocol::relay::{Capability, MailboxId, cap_hash};
 use qxp_protocol::types::*;
 use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
+use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 
 /// Milliseconds since the Unix epoch.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -33,12 +34,19 @@ const READ_OVERHEAD: usize = 32;
 /// Upper bound on an item's encoding beyond its packet bytes.
 const ITEM_OVERHEAD: usize = 80;
 pub const MAX_WAIT_SECS: u64 = 25;
+/// A device that read within this long gets no push: it is open (§6).
+pub const PUSH_ACTIVE_MS: u64 = 30_000;
+/// At most one push per device this often.
+pub const PUSH_EVERY_MS: u64 = 30_000;
+/// Push services the relay sends to (§6); others are refused.
+const PUSH_HOSTS: [&str; 4] = ["fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
 
 /// Failure statuses of §2. No body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fail {
     BadRequest,
     Unauthorized,
+    NotFound,
     Conflict,
     TooLarge,
     Internal,
@@ -55,6 +63,7 @@ impl IntoResponse for Fail {
         match self {
             Fail::BadRequest => StatusCode::BAD_REQUEST,
             Fail::Unauthorized => StatusCode::UNAUTHORIZED,
+            Fail::NotFound => StatusCode::NOT_FOUND,
             Fail::Conflict => StatusCode::CONFLICT,
             Fail::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Fail::Internal => StatusCode::INTERNAL_SERVER_ERROR,
@@ -93,6 +102,20 @@ CREATE TABLE IF NOT EXISTS invites_issued (
   hash   BLOB PRIMARY KEY,
   issuer BLOB NOT NULL
 );
+-- Push (§6): each device's push endpoint, when it last read, and when it
+-- was last pushed.
+CREATE TABLE IF NOT EXISTS push (
+  mailbox   BLOB NOT NULL,
+  device_id BLOB NOT NULL,
+  endpoint  TEXT NOT NULL,
+  last_read INTEGER NOT NULL DEFAULT 0,
+  last_push INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (mailbox, device_id)
+);
+CREATE TABLE IF NOT EXISTS settings (
+  name  TEXT PRIMARY KEY,
+  value BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS members (
   mailbox    BLOB PRIMARY KEY,
   joined_at  INTEGER,
@@ -117,6 +140,43 @@ pub struct Relay {
     clock: Clock,
     /// Wakes long-polling readers after every accepted packet.
     appended: Notify,
+    push: Option<Push>,
+}
+
+/// A push to send: the device, and its endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushJob {
+    pub mailbox: MailboxId,
+    pub device_id: [u8; 32],
+    pub endpoint: String,
+}
+
+struct Push {
+    key: SigningKey,
+    jobs: mpsc::UnboundedSender<PushJob>,
+}
+
+/// Whether the relay sends pushes to `endpoint`: https at a known push
+/// service, so the relay cannot be made to call anything else.
+pub fn is_push_endpoint(endpoint: &str) -> bool {
+    let Some(rest) = endpoint.strip_prefix("https://") else { return false };
+    let host = rest.split('/').next().unwrap_or("");
+    endpoint.len() <= 1024
+        && !host.contains(['@', ':'])
+        && PUSH_HOSTS.iter().any(|h| if h.starts_with('.') { host.ends_with(h) } else { host == *h })
+}
+
+/// The `Authorization` header of a Web Push (RFC 8292): a JWT for the
+/// endpoint's origin, valid 12 hours, signed with the relay's key.
+pub fn vapid_header(key: &SigningKey, subject: &str, endpoint: &str, now_ms: u64) -> String {
+    let rest = endpoint.strip_prefix("https://").unwrap_or(endpoint);
+    let aud = format!("https://{}", rest.split('/').next().unwrap_or(""));
+    let header = b64::encode(br#"{"typ":"JWT","alg":"ES256"}"#);
+    let claims = b64::encode(format!(r#"{{"aud":"{aud}","exp":{},"sub":"{subject}"}}"#, now_ms / 1000 + 12 * 3600).as_bytes());
+    let unsigned = format!("{header}.{claims}");
+    let sig: Signature = key.sign(unsigned.as_bytes());
+    let public = key.verifying_key().to_encoded_point(false);
+    format!("vapid t={unsigned}.{}, k={}", b64::encode(&sig.to_bytes()), b64::encode(public.as_bytes()))
 }
 
 impl Relay {
@@ -130,7 +190,83 @@ impl Relay {
         );
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         conn.execute_batch(SCHEMA)?;
-        Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new() })
+        Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None })
+    }
+
+    /// Turns on pushes (§6), with the VAPID key kept in the database (made
+    /// from `random` the first time). The caller sends the returned jobs.
+    pub fn enable_push(&mut self, random: [u8; 32]) -> rusqlite::Result<mpsc::UnboundedReceiver<PushJob>> {
+        let db = self.db.get_mut().unwrap_or_else(|e| e.into_inner());
+        db.execute("INSERT OR IGNORE INTO settings (name, value) VALUES ('vapid_key', ?1)", [&random[..]])?;
+        let secret: Vec<u8> = db.query_row("SELECT value FROM settings WHERE name = 'vapid_key'", [], |r| r.get(0))?;
+        let key = SigningKey::from_slice(&secret).expect("a valid P-256 key");
+        let (jobs, rx) = mpsc::unbounded_channel();
+        self.push = Some(Push { key, jobs });
+        Ok(rx)
+    }
+
+    /// The VAPID signing key, if pushes are on.
+    pub fn push_signing_key(&self) -> Option<&SigningKey> {
+        self.push.as_ref().map(|p| &p.key)
+    }
+
+    /// `GET /v0/push-key` (§6).
+    pub fn push_key(&self) -> R<PushKey> {
+        let p = self.push.as_ref().ok_or(Fail::NotFound)?;
+        Ok(PushKey { key: p.key.verifying_key().to_encoded_point(false).as_bytes().to_vec() })
+    }
+
+    /// `PUT .../push` (§6).
+    pub fn set_push(&self, mailbox: &MailboxId, owner_cap: &Capability, reg: &PushRegistration) -> R<()> {
+        if self.push.is_none() {
+            return Err(Fail::NotFound);
+        }
+        let db = self.db();
+        Self::check_owner(&db, mailbox, owner_cap)?;
+        match (&reg.provider, &reg.token) {
+            (None, None) => {
+                db.execute("DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2", params![mailbox, reg.device_id])?;
+            }
+            (Some(p), Some(endpoint)) if p == "webpush" && is_push_endpoint(endpoint) => {
+                db.execute(
+                    "INSERT INTO push (mailbox, device_id, endpoint) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (mailbox, device_id) DO UPDATE SET endpoint = ?3",
+                    params![mailbox, reg.device_id, endpoint],
+                )?;
+            }
+            _ => return Err(Fail::BadRequest),
+        }
+        Ok(())
+    }
+
+    /// Forgets a device whose push service said it is gone.
+    pub fn drop_push(&self, job: &PushJob) -> R<()> {
+        self.db().execute(
+            "DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2 AND endpoint = ?3",
+            params![job.mailbox, job.device_id, job.endpoint],
+        )?;
+        Ok(())
+    }
+
+    /// Queues a push to each registered device of `mailbox` that is not
+    /// reading it now and was not pushed recently.
+    fn push_mailbox(&self, db: &Connection, mailbox: &MailboxId) -> R<()> {
+        let Some(push) = &self.push else { return Ok(()) };
+        let now = (self.clock)();
+        let mut stmt = db.prepare_cached(
+            "UPDATE push SET last_push = ?2 WHERE mailbox = ?1 AND last_read <= ?3 AND last_push <= ?4
+             RETURNING device_id, endpoint",
+        )?;
+        let rows = stmt.query_map(
+            params![mailbox, now, now.saturating_sub(PUSH_ACTIVE_MS), now.saturating_sub(PUSH_EVERY_MS)],
+            |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        for row in rows {
+            let (id, endpoint) = row?;
+            let Ok(device_id) = id.try_into() else { continue };
+            let _ = push.jobs.send(PushJob { mailbox: *mailbox, device_id, endpoint });
+        }
+        Ok(())
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -348,6 +484,9 @@ impl Relay {
         )?;
         tx.execute("UPDATE mailboxes SET last = ?2 WHERE id = ?1", params![mailbox, out.position])?;
         tx.commit()?;
+        if !req.quiet {
+            self.push_mailbox(&db, mailbox)?;
+        }
         drop(db);
         self.appended.notify_waiters();
         Ok(out)
@@ -375,8 +514,38 @@ impl Relay {
         Ok(ReadResponse { last, items })
     }
 
-    /// `GET .../packets`, long-polling up to `wait`.
-    pub async fn read_wait(&self, mailbox: &MailboxId, owner_cap: &Capability, after: u64, wait: Duration) -> R<ReadResponse> {
+    /// Notes that `device` is reading, so it gets no push now (§2.3, §6).
+    fn note_read(&self, mailbox: &MailboxId, device: &[u8; 32]) -> R<()> {
+        self.db().execute(
+            "UPDATE push SET last_read = ?3 WHERE mailbox = ?1 AND device_id = ?2",
+            params![mailbox, device, (self.clock)()],
+        )?;
+        Ok(())
+    }
+
+    /// `GET .../packets`, long-polling up to `wait`. `device` is the reader's
+    /// push ID, if it gave one.
+    pub async fn read_wait(
+        &self,
+        mailbox: &MailboxId,
+        owner_cap: &Capability,
+        after: u64,
+        wait: Duration,
+        device: Option<[u8; 32]>,
+    ) -> R<ReadResponse> {
+        // Before and after: a device stays "reading" across its long polls.
+        if let Some(d) = device {
+            Self::check_owner(&self.db(), mailbox, owner_cap)?;
+            self.note_read(mailbox, &d)?;
+        }
+        let res = self.read_wait_inner(mailbox, owner_cap, after, wait).await?;
+        if let Some(d) = device {
+            self.note_read(mailbox, &d)?;
+        }
+        Ok(res)
+    }
+
+    async fn read_wait_inner(&self, mailbox: &MailboxId, owner_cap: &Capability, after: u64, wait: Duration) -> R<ReadResponse> {
         let deadline = tokio::time::Instant::now() + wait;
         loop {
             let notified = self.appended.notified();
@@ -405,6 +574,8 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
         .route("/v0/mailboxes/{id}/send-tokens/revoke-all", post(revoke_all))
         .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
+        .route("/v0/mailboxes/{id}/push", put(set_push))
+        .route("/v0/push-key", get(push_key))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
         .layer(middleware::from_fn(cors))
@@ -454,11 +625,19 @@ fn body<T: serde::de::DeserializeOwned>(b: &[u8], max: usize) -> R<T> {
     cbor::from_slice(b, max).map_err(|_| Fail::BadRequest)
 }
 
-/// `after` and `wait` (§2.3). Other parameters are ignored; repeats are not.
-fn read_params(query: Option<&str>) -> R<(u64, u64)> {
-    let (mut after, mut wait) = (None, None);
+/// `after`, `wait`, and `device` (§2.3). Other parameters are ignored;
+/// repeats are not.
+fn read_params(query: Option<&str>) -> R<(u64, u64, Option<[u8; 32]>)> {
+    let (mut after, mut wait, mut device) = (None, None, None);
     for kv in query.unwrap_or("").split('&').filter(|s| !s.is_empty()) {
         let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        if k == "device" {
+            if device.is_some() {
+                return Err(Fail::BadRequest);
+            }
+            device = Some(b64::decode32(v).ok_or(Fail::BadRequest)?);
+            continue;
+        }
         let slot = match k {
             "after" => &mut after,
             "wait" => &mut wait,
@@ -474,7 +653,7 @@ fn read_params(query: Option<&str>) -> R<(u64, u64)> {
         return Err(Fail::BadRequest);
     }
     // No position exceeds i64::MAX (SQLite's integer range).
-    Ok((after.unwrap_or(0).min(i64::MAX as u64), wait))
+    Ok((after.unwrap_or(0).min(i64::MAX as u64), wait, device))
 }
 
 async fn create_mailbox(State(relay): State<Arc<Relay>>, headers: HeaderMap, b: Bytes) -> R<Response> {
@@ -516,6 +695,17 @@ async fn submit(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers
 
 async fn read(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, RawQuery(q): RawQuery) -> R<Response> {
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
-    let (after, wait) = read_params(q.as_deref())?;
-    Ok(ok(&relay.read_wait(&mb, &cap, after, Duration::from_secs(wait)).await?))
+    let (after, wait, device) = read_params(q.as_deref())?;
+    Ok(ok(&relay.read_wait(&mb, &cap, after, Duration::from_secs(wait), device).await?))
+}
+
+async fn set_push(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {
+    let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
+    let req: PushRegistration = body(&b, bounds::OBJECT)?;
+    relay.set_push(&mb, &cap, &req)?;
+    Ok(ok(&Empty {}))
+}
+
+async fn push_key(State(relay): State<Arc<Relay>>) -> R<Response> {
+    Ok(ok(&relay.push_key()?))
 }

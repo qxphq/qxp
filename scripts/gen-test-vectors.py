@@ -419,6 +419,11 @@ def main():
         "bob_peer_token_for_alice": hx(bob_to_alice_token),
         "alice_create_mailbox_body": hx(cbor({"mailbox_id": alice_mb, "owner_cap_hash": cap_hash(alice_cap)})),
         "alice_register_send_token_body": hx(cbor({"send_token": alice_to_bob_token})),
+        # §2.3 and §6: a quiet submission, and push registration and removal.
+        "submit_quiet_body": hx(cbor({"packet": bytes([1, 2, 3]), "ttl": 604800000, "quiet": True})),
+        "push_register_body": hx(cbor({"device_id": bytes([9] * 32), "provider": "webpush",
+                                       "token": "https://fcm.googleapis.com/fcm/send/abc"})),
+        "push_remove_body": hx(cbor({"device_id": bytes([9] * 32)})),
     }
 
     # Direct message (§4, §5.1)

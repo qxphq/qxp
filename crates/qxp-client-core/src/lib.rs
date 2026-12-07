@@ -213,7 +213,7 @@ impl Core {
     /// The long-poll read of the current mailbox, once it exists.
     pub fn read_request(&self, wait: u64) -> Option<HttpRequest> {
         let relay = self.state.relay.as_ref().filter(|r| r.ready)?;
-        Some(net::read(&self.state.seed, &self.creds().ok()?.destination(), relay.cursor, wait))
+        Some(net::read(&self.state.seed, &self.creds().ok()?.destination(), relay.cursor, wait, self.state.push_device.as_ref()))
     }
 
     /// The response to `read_request`. `origin` names the relay it went to,
@@ -299,18 +299,29 @@ impl Core {
         Ok((ev, signed))
     }
 
-    fn submits(&self, env: &mut Env, signed: &[u8], to: &[Recipient]) -> Result<Vec<Request>> {
+    /// Only `text` to others is worth a push (§6).
+    fn submits(&self, env: &mut Env, signed: &[u8], kind: &str, to: &[Recipient]) -> Result<Vec<Request>> {
         to.iter()
             .map(|(key, dest, token)| {
                 let packet = packet::seal(signed, key, (env.random)())?;
-                Ok(Request::new(dest.clone(), Op::Submit { token: *token, packet }))
+                let quiet = kind != kind::TEXT || *key == self.me();
+                Ok(Request::new(dest.clone(), Op::Submit { token: *token, packet, quiet }))
             })
             .collect()
     }
 
+    /// Registers this device for pushes at `endpoint` on the current relay,
+    /// or with none, stops them (§6). `device_id` is random per device.
+    pub fn set_push(&mut self, device_id: [u8; 32], endpoint: Option<String>) -> Result<()> {
+        let creds = self.ready_creds()?;
+        self.state.push_device = endpoint.is_some().then_some(device_id);
+        self.enqueue(Request::new(creds.destination(), Op::SetPush { device_id, endpoint }));
+        Ok(())
+    }
+
     fn event_to(&mut self, env: &mut Env, conv: Id, kind: &str, body: &impl Serialize, to: &[Recipient]) -> Result<(Event, Vec<Request>)> {
         let (ev, signed) = self.sign(env, conv, kind, body)?;
-        Ok((ev, self.submits(env, &signed, to)?))
+        Ok((ev, self.submits(env, &signed, kind, to)?))
     }
 
     fn self_event(&mut self, env: &mut Env, kind: &str, body: &impl Serialize) -> Result<Vec<Request>> {
@@ -773,7 +784,7 @@ impl Core {
             gid,
             Group { signed: signed.clone(), state: st, created_at: ev.created_at, status: GroupStatus::Joined, status_at },
         );
-        self.submits(env, &signed, &to)
+        self.submits(env, &signed, kind::GROUP_STATE, &to)
     }
 
     /// Member: register the group token, then send `group-join` to the owner.

@@ -545,10 +545,11 @@ A sender adds a packet with:
 POST /v0/mailboxes/{mailbox_id}/packets
 Authorization: qxp <send_token>
 
-{ "packet": h'opaque delivery-packet bytes', "ttl": uint }
+{ "packet": h'opaque delivery-packet bytes', "ttl": uint, "quiet": bool? }
 ```
 
-`ttl` is a positive duration in milliseconds. Senders cannot see the
+`ttl` is a positive duration in milliseconds. `quiet: true` marks a packet
+not worth a push (§6); absent means false. Senders cannot see the
 recipient relay's limits, so they SHOULD use 7 days (604800000), and the relay
 clamps a larger `ttl` to its `max_ttl`. The relay accepts only an active token
 for the mailbox, enforces limits, appends the packet to the mailbox's log, and
@@ -571,7 +572,8 @@ Authorization: qxp <owner_cap>
 ```
 
 `after` is a position (absent means 0); the relay returns packets with a
-higher position. `wait` is a whole number of seconds from 0 through 25
+higher position. A device registered for pushes adds `&device=` and its
+`device_id` (§6) in base64url, so the relay does not push it while it reads. `wait` is a whole number of seconds from 0 through 25
 (absent means 0). The relay answers as soon as at least one such packet
 exists, or with an empty list once `wait` has elapsed:
 
@@ -959,31 +961,41 @@ blocked sender to trigger a notification.
 
 Push is an optional relay extension. It is a content-free wake-up; it never
 contains sender, conversation, message ID, or plaintext. The relay cannot see
-an event kind, so a push is only a generic wake-up; the receiving device
-decides locally whether the packet deserves a notification (normally `text`).
-Because the relay cannot tell a `receipt` from a `text`, a push extension MUST
-let the sender mark a submission as not worth a push, and senders MUST mark
-`receipt` packets so.
-An active `send_token` is required for every submission, so revoking a
-contact's token stops future packet delivery and pushes from that contact;
-packets already accepted stay in the log until they expire. No second
-push-specific token exists.
+an event kind, so senders mark every packet except `text` to another profile
+`quiet` (§2.3): receipts, changes, sync, and self-copies never push. An active
+`send_token` is required for every submission, so revoking a contact's token
+stops future packet delivery and pushes from that contact; packets already
+accepted stay in the log until they expire. No second push-specific token
+exists.
 
-Each device picks a random 32-byte `device_id` and registers its provider
-token on the mailbox:
+A relay that sends pushes publishes its VAPID key (RFC 8292), an uncompressed
+P-256 point; a relay without pushes answers 404:
+
+```text
+GET /v0/push-key
+
+{ "key": h'65 bytes' }
+```
+
+Each device picks a random 32-byte `device_id` and registers its Web Push
+subscription's endpoint (an https URL from the browser) on its mailbox:
 
 ```text
 PUT /v0/mailboxes/{mailbox_id}/push
 Authorization: qxp <owner_cap>
 
-{ "device_id": h'32 random bytes', "provider": "apns" | "fcm", "token": text }
+{ "device_id": h'32 random bytes', "provider": "webpush", "token": text }
 ```
 
-Registering again with the same `device_id` replaces that device's entry; a
-body with only `device_id` removes it. On each accepted packet the relay MAY
-push to every registered device, and may combine or drop pushes for rate
-limiting or provider failure. This lets the relay stop Apple/FCM pushes from a
-blocked contact without learning that contact's qxp identity.
+Registering again with the same `device_id` replaces that device's endpoint;
+a body with only `device_id` removes it. The relay MAY refuse endpoints
+outside known push services (400). For each accepted packet that is not
+`quiet`, the relay sends each registered device an empty Web Push (RFC 8030)
+signed for that key, except a device that read the mailbox within the last
+30 seconds (it is open) or was pushed within the last 30 seconds. It forgets
+a device whose push service answers 404 or 410. A device that gets a push
+shows a notification without content ("New message"): browsers require one
+per push.
 
 QR/link formats, ephemeral events, attachments, calls, backup, and device transfer are outside v0. An extension MAY
 add event kinds or relay endpoints, but MUST NOT change v0 identity,
@@ -1053,7 +1065,7 @@ reproducibility; production MUST generate them randomly.
 |---|---|
 | `origins` | which relay origins are valid (§2.1) |
 | `profiles` | profile keys from a seed (§1.1) |
-| `relay` | mailbox credentials, send tokens, and request bodies (§2.1, §2.2) |
+| `relay` | mailbox credentials, send tokens, and request bodies (§2.1–§2.3, §6) |
 | `direct_message` | event, signature, and delivery packets for two recipients (§4) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
