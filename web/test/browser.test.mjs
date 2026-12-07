@@ -213,6 +213,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button.send');
     await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('Hey Alice!') && m.textContent.includes('edited'))`, 15000);
     assert.equal(await bob.eval(`document.querySelector('.composer textarea').value`), '');
+    // Up in the empty composer edits the latest own message; cancel restores.
+    await bob.eval(`document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`);
+    await bob.until(`document.querySelector('.composer textarea').value === 'Hey Alice!' && document.body.innerText.includes('Edit message')`);
+    await bob.click('button[aria-label="Cancel edit"]');
+    await bob.until(`document.querySelector('.composer textarea').value === '' && !document.body.innerText.includes('Edit message')`);
     // Tapping the reactions shows the details.
     await alice.click('.msg.theirs .reactions');
     await alice.until(`document.querySelector('.sheet')?.innerText.includes('Reactions')`);

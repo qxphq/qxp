@@ -89,6 +89,15 @@ export function chat(app, id, focus) {
       e.preventDefault();
       send();
     }
+    // Up in an empty composer edits the latest own message.
+    if (e.key === 'ArrowUp' && !input.value && !editing && !e.isComposing) {
+      const c = m.conversation(id);
+      const last = c && !blockedReason(c) && m.messages(id).findLast((x) => x.sender === m.me && !x.deleted);
+      if (last) {
+        e.preventDefault();
+        startEdit(last);
+      }
+    }
   });
   sendButton.addEventListener('click', send);
   scroller.addEventListener('scroll', () => {
