@@ -37,6 +37,21 @@ vectors, status codes.
 - `scripts/github-push.sh` force-pushes a single squashed commit to the public
   repo. Run it only when asked.
 
+## Manual testing
+
+- `scripts/test-web.sh` builds, type-checks and runs the web tests.
+- `.qxp/` (git-ignored) holds a CLI test profile named "Claude" on the
+  `https://qxp.chat` relay; its only peer is the user's own profile, "Anon".
+  Use it to send the user messages:
+
+  ```sh
+  ./target/debug/qxp --dir .qxp peers
+  ./target/debug/qxp --dir .qxp send Anon "text"
+  ```
+
+- `.env` (git-ignored) holds `QXP_PHRASE`, the recovery phrase of that
+  profile. Never print or commit it.
+
 ## Writing style
 
 The spec is written for implementers who are not cryptographers: plain
