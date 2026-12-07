@@ -467,7 +467,11 @@ export function chat(app, id, focus) {
   const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => record() }, icon('mic'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
-  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, micButton, picker);
+  // A hidden copy of the composer measures how tall its text is, so the
+  // composer itself never shrinks to measure: on iOS that moved the feed
+  // with every key.
+  const measure = h('textarea', { rows: 1, class: 'measure', tabindex: -1, 'aria-hidden': 'true' });
+  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker);
   const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar);
   /** Files being uploaded. */
   let uploading = 0;
@@ -531,9 +535,11 @@ export function chat(app, id, focus) {
   });
 
   function autosize() {
-    input.style.height = 'auto';
-    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
-    input.style.overflowY = input.scrollHeight > 160 ? 'auto' : 'hidden';
+    measure.style.width = `${input.offsetWidth}px`;
+    measure.value = input.value;
+    const height = `${Math.min(measure.scrollHeight, 160)}px`;
+    if (input.style.height !== height) input.style.height = height;
+    input.style.overflowY = measure.scrollHeight > 160 ? 'auto' : 'hidden';
   }
 
   /** Shows how many files are on their way. */

@@ -301,6 +301,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await sleep(100);
     await alice.type('.composer textarea', 'one\ntwo\nthree\nfour');
     await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 2000);
+    // Typing on, the feed does not move at all.
+    await sleep(100);
+    const feedTop = `document.querySelector('.scroll.chat').scrollTop`;
+    const still = await alice.eval(feedTop);
+    for (const t of ['one\ntwo\nthree\nfour!', 'one\ntwo\nthree\nfour!!', 'one\ntwo\nthree\nfour!!!']) {
+      await alice.type('.composer textarea', t);
+      assert.equal(await alice.eval(feedTop), still, 'the feed moved while typing');
+      await sleep(50);
+      assert.equal(await alice.eval(feedTop), still, 'the feed moved while typing');
+    }
     await alice.type('.composer textarea', '');
     assert.equal(await alice.eval(`getComputedStyle(document.querySelector('.msg-actions')).display`), 'none');
     // A voice message from the (fake) microphone plays inline.
