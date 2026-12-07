@@ -850,9 +850,12 @@ export function chat(app, id, focus) {
     const canSend = live && !blockedReason(c);
     const peer = c.group && !mine ? m.peer(msg.sender) : null;
     sheet((close) => {
-      /** @param {string} label @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts] */
-      const item = (label, action, opts = {}) =>
-        actionButton(
+      /**
+       * @param {string} label @param {Parameters<typeof icon>[0]} name its icon
+       * @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts]
+       */
+      const item = (label, name, action, opts = {}) => {
+        const b = actionButton(
           app,
           label,
           async () => {
@@ -861,25 +864,28 @@ export function chat(app, id, focus) {
           },
           { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm },
         );
+        b.prepend(icon(name));
+        return b;
+      };
       return [
         canSend && reactRow(msg, close),
         h(
           'div',
           { class: 'group' },
-          canSend && item('Reply', () => startReply(msg)),
-          live && peer && !peer.pending && !peer.blocked && item('Reply privately', () => replyPrivately(msg, peer.conversation)),
-          live && item('Forward', () => forward(msg, anchor)),
-          live && msg.text && item('Copy', () => copy(app, msg.text)),
-          live && msg.file && item('Save file', () => save(/** @type {FileRef} */ (msg.file))),
-          canSend && mine && item('Edit', () => startEdit(msg)),
+          canSend && item('Reply', 'reply', () => startReply(msg)),
+          live && peer && !peer.pending && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
+          live && item('Forward', 'forward', () => forward(msg, anchor)),
+          live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
+          live && msg.file && item('Save file', 'download', () => save(/** @type {FileRef} */ (msg.file))),
+          canSend && mine && item('Edit', 'edit', () => startEdit(msg)),
         ),
         h(
           'div',
           { class: 'group' },
-          item('Delete for me', () => m.deleteMessages(id, [msg]), { danger: true }),
+          item('Delete for me', 'trash', () => m.deleteMessages(id, [msg]), { danger: true }),
           canSend &&
             mine &&
-            item('Delete for everyone', () => app.engine.deleteForEveryone(id, msg.message_id), {
+            item('Delete for everyone', 'trash', () => app.engine.deleteForEveryone(id, msg.message_id), {
               danger: true,
               confirm: 'Delete this message for everyone?',
             }),

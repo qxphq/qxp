@@ -295,7 +295,8 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 @keyframes dim { from { background-color: transparent; } }
 @keyframes rise { from { transform: translateY(6px) scale(0.98); } }
 .sheet { animation: rise 0.12s ease-out; }
-.sheet .group + .group { border-top: 1px solid var(--line); }
+.sheet .group .row.action { gap: 14px; border-bottom: 0; }
+.sheet .group .row.action svg { flex: none; }
 .sheet {
   width: 100%; max-width: 440px; max-height: 85vh; overflow-y: auto;
   padding: var(--s4) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
