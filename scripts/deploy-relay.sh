@@ -125,6 +125,10 @@ ssh -t $SSH_OPTS "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh instal
 
 cat <<EOF
 
-Create a provisioning record (one per new profile):
+The first member joins with a provisioning record; everyone after that joins
+with an invitation from a member:
   ssh -t $USER_AT sudo -u qxp-relay /usr/local/bin/qxp-relay provision --db /var/lib/qxp-relay/relay.db --origin https://$HOST
+List members, or ban one (mailbox ID from the contact's info in the app):
+  ssh -t $USER_AT sudo -u qxp-relay /usr/local/bin/qxp-relay mailboxes --db /var/lib/qxp-relay/relay.db
+  ssh -t $USER_AT sudo -u qxp-relay /usr/local/bin/qxp-relay ban --db /var/lib/qxp-relay/relay.db <mailbox-id>
 EOF

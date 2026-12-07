@@ -11,6 +11,12 @@ pub fn cap_hash(cap: &Capability) -> [u8; 32] {
     sha256(&[b"qxp-relay-cap-v0", cap])
 }
 
+/// The `invite_cap` an invitation carries: whoever holds the invitation
+/// can create one mailbox on the inviter's relay (§2.1, §3.1).
+pub fn invitation_invite_cap(secret: &[u8; 32]) -> Capability {
+    hkdf32(b"", secret, b"qxp-relay-invite-v0")
+}
+
 /// A profile's credentials at one relay origin.
 #[derive(Clone)]
 pub struct RelayCredentials {

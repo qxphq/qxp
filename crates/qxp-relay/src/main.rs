@@ -11,7 +11,31 @@ const USAGE: &str = "usage:
       clients only accept https:// origins.
   qxp-relay provision --db PATH --origin ORIGIN
       Create a one-time provisioning invite and print the provisioning record
-      as unpadded base64url of its CBOR.";
+      as unpadded base64url of its CBOR. Needed only for the first member:
+      every invitation a member makes also lets one new person join.
+  qxp-relay mailboxes --db PATH
+      List every mailbox: when it joined, whose invitation brought it in
+      (\"operator\" for a provisioning record), and whether it is banned.
+  qxp-relay ban --db PATH MAILBOX_ID
+      Remove a mailbox for good: its messages, its access, and invitations
+      it made that nobody used yet. The app shows a contact's mailbox ID in
+      the contact's info.";
+
+/// `YYYY-MM-DD HH:MM` UTC from Unix milliseconds.
+fn utc(ms: u64) -> String {
+    let (days, secs) = ((ms / 1000 / 86_400) as i64, ms / 1000 % 86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", secs / 3600, secs / 60 % 60)
+}
 
 fn main() {
     if let Err(e) = run() {
@@ -42,6 +66,28 @@ fn run() -> Result<(), String> {
             std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut cap)).map_err(|e| e.to_string())?;
             open()?.add_invite(&cap).map_err(|e| format!("{e:?}"))?;
             println!("{}", b64::encode(&cbor::to_vec(&ProvisioningRecord::new(origin.into(), cap))));
+            Ok(())
+        }
+        "mailboxes" => {
+            for m in open()?.members().map_err(|e| format!("{e:?}"))? {
+                let joined = m.joined_at.map_or("joined before records".into(), |t| format!("joined {}", utc(t)));
+                let by = match (m.joined_at, m.invited_by) {
+                    (_, Some(b)) => format!("invited by {}", b64::encode(&b)),
+                    (Some(_), None) => "invited by operator".into(),
+                    (None, None) => String::new(),
+                };
+                let banned = if m.banned { "  BANNED" } else { "" };
+                println!("{}  {joined}  {by}{banned}", b64::encode(&m.mailbox));
+            }
+            Ok(())
+        }
+        "ban" => {
+            let id = args.iter().skip(1).find(|a| !a.starts_with("--") && Some(a.as_str()) != opt("--db").ok());
+            let id = id.and_then(|a| b64::decode32(a)).ok_or(format!("missing or invalid MAILBOX_ID\n{USAGE}"))?;
+            if !open()?.ban(&id).map_err(|e| format!("{e:?}"))? {
+                return Err("no such mailbox".into());
+            }
+            println!("banned {}", b64::encode(&id));
             Ok(())
         }
         "serve" => {

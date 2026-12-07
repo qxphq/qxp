@@ -46,7 +46,8 @@ cargo run -p qxp-relay -- provision --db /tmp/relay.db --origin https://127.0.0.
 python3 -m http.server -d web 8000
 ```
 
-Open `http://localhost:8000` and paste the provisioning record. Relay
+Open `http://localhost:8000` and paste the provisioning record (later
+profiles can join with an invitation instead). Relay
 origins are always `https://`; when the page itself is served from
 `localhost` or `127.0.0.1`, the app reaches them over plain http instead,
 for a relay on the same machine. Each browser profile holds one qxp

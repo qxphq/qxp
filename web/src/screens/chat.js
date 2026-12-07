@@ -332,6 +332,16 @@ export function info(app, id) {
           'Profile key',
           h('div', { class: 'row' }, h('code', { class: 'grow key' }, p.profile), h('button', { class: 'text-button', onclick: () => copy(app, p.profile) }, 'Copy')),
         ),
+        p.mailbox &&
+          section(
+            'Mailbox',
+            h(
+              'div',
+              { class: 'row' },
+              h('div', { class: 'grow' }, h('code', { class: 'key' }, p.mailbox), h('div', { class: 'muted small' }, p.relay)),
+              h('button', { class: 'text-button', onclick: () => copy(app, p.mailbox ?? '') }, 'Copy'),
+            ),
+          ),
         section(
           null,
           p.blocked

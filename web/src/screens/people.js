@@ -51,7 +51,7 @@ export function invite(app) {
         h('button', { class: 'button primary wide', onclick: () => copy(app, text) }, 'Copy invitation'),
         'share' in navigator && h('button', { class: 'button wide', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Share'),
       ),
-      h('p', { class: 'muted small' }, 'They open qxp, tap +, choose "Add from invitation", and paste it. You become contacts when your device is online.'),
+      h('p', { class: 'muted small' }, 'New to qxp? They open the app, create a profile, and paste it. Already on qxp? They tap +, choose "Add from invitation", and paste it. You become contacts when your app is open.'),
       h(
         'details',
         { class: 'section' },

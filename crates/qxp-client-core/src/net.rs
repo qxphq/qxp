@@ -2,7 +2,7 @@
 //! HTTP form of each lane's head and reports the status back.
 
 use qxp_protocol::relay::RelayCredentials;
-use qxp_protocol::types::{CreateMailbox, Destination, SendTokenBody, SubmitPacket};
+use qxp_protocol::types::{CreateMailbox, Destination, InviteBody, SendTokenBody, SubmitPacket};
 use qxp_protocol::{b64, cbor, relay::cap_hash};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,11 @@ pub enum Op {
         token: [u8; 32],
     },
     RevokeAll,
+    /// Lets one new profile create a mailbox here (§2.1).
+    AddInvite {
+        #[serde(with = "serde_bytes")]
+        cap_hash: [u8; 32],
+    },
     Submit {
         #[serde(with = "serde_bytes")]
         token: [u8; 32],
@@ -116,6 +121,12 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
             url: mailbox_url(&req.dest, "/send-tokens/revoke-all"),
             authorization: auth(&owner()),
             body: None,
+        },
+        Op::AddInvite { cap_hash } => HttpRequest {
+            method: "POST",
+            url: mailbox_url(&req.dest, "/invites"),
+            authorization: auth(&owner()),
+            body: Some(cbor::to_vec(&InviteBody { invite_cap_hash: *cap_hash })),
         },
         Op::Submit { token, packet } => HttpRequest {
             method: "POST",

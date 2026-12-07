@@ -13,9 +13,14 @@ or plaintext, which the relay never sees.
 ```sh
 qxp-relay serve --db relay.db --listen 127.0.0.1:8080
 qxp-relay provision --db relay.db --origin https://relay.example
+qxp-relay mailboxes --db relay.db
+qxp-relay ban --db relay.db <mailbox-id>
 ```
 
-`provision` prints a one-time provisioning record for a new profile.
+`provision` prints a one-time provisioning record: the operator needs it only
+for the first member, because every invitation a member makes also lets one
+new person join. `mailboxes` lists who joined when and through whose
+invitation; `ban` removes a mailbox for good.
 
 `scripts/deploy-relay.sh <host> <user>` installs or upgrades the relay and
 the web app on an Ubuntu server, behind Caddy at `https://<host>`, and

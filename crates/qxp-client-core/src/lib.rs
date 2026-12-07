@@ -10,7 +10,7 @@ pub mod state;
 use net::{Followup, HttpRequest, Op, Outcome, Request};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::{ProfileKey, ProfileKeys};
-use qxp_protocol::relay::RelayCredentials;
+use qxp_protocol::relay::{RelayCredentials, cap_hash, invitation_invite_cap};
 use qxp_protocol::types::*;
 use qxp_protocol::{bounds, cbor, packet};
 use serde::Serialize;
@@ -362,37 +362,48 @@ impl Core {
 
     // --- relay (§2) ----------------------------------------------------------
 
-    /// Creates the mailbox from a provisioning record and registers
-    /// `self_token`. A profile that already has a relay moves instead.
-    /// Sets up the mailbox from a provisioning record. Moves the relay if
-    /// one is ready; replaces one whose mailbox was never created (for
-    /// example after the relay refused the record).
-    pub fn provision(&mut self, env: &mut Env, record: &[u8]) -> Result<()> {
+    /// Sets up the mailbox from a provisioning record or an invitation
+    /// (§2.1), and registers `self_token`. Moves the relay if one is ready;
+    /// replaces one whose mailbox was never created (for example after the
+    /// relay refused it). For an invitation, returns the inviter's key: once
+    /// the relay is ready, accept the same invitation to add them.
+    pub fn provision(&mut self, env: &mut Env, record: &[u8]) -> Result<Option<ProfileKey>> {
         if self.state.relay.as_ref().is_some_and(|r| r.ready) {
             return self.move_relay(env, record);
         }
-        let rec = ProvisioningRecord::decode(record)?;
+        let (origin, invite_cap, inviter) = Self::relay_invite(record)?;
         if let Some(old) = self.state.relay.take() {
             self.state.outbox.retain(|r| r.dest.url != old.origin);
         }
-        let creds = RelayCredentials::derive(&self.state.seed, &rec.origin)?;
-        self.state.relay = Some(RelayState { origin: rec.origin.clone(), cursor: 0, ready: false });
+        let creds = RelayCredentials::derive(&self.state.seed, &origin)?;
+        self.state.relay = Some(RelayState { origin, cursor: 0, ready: false });
         self.state.me.updated_at = env.now;
-        self.enqueue(Request::new(creds.destination(), Op::CreateMailbox { invite_cap: rec.invite_cap }));
+        self.enqueue(Request::new(creds.destination(), Op::CreateMailbox { invite_cap }));
         self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.self_token() }));
         let rec = self.self_record();
-        self.sync_now(env, vec![rec])
+        self.sync_now(env, vec![rec])?;
+        Ok(inviter)
+    }
+
+    /// The relay origin and `invite_cap` in a provisioning record or an
+    /// invitation, and the inviter if it is an invitation.
+    fn relay_invite(record: &[u8]) -> Result<(String, [u8; 32], Option<ProfileKey>)> {
+        if let Ok(inv) = PeerInvite::decode(record) {
+            return Ok((inv.relay.url.clone(), invitation_invite_cap(&inv.secret), Some(inv.profile)));
+        }
+        let rec = ProvisioningRecord::decode(record)?;
+        Ok((rec.origin, rec.invite_cap, None))
     }
 
     /// §3.2: create the new mailbox, register every token in use there, then
     /// switch and tell the other devices, peers, and group owners.
-    pub fn move_relay(&mut self, _env: &mut Env, record: &[u8]) -> Result<()> {
+    pub fn move_relay(&mut self, _env: &mut Env, record: &[u8]) -> Result<Option<ProfileKey>> {
         self.ready_creds()?;
-        let rec = ProvisioningRecord::decode(record)?;
-        if self.state.relay.as_ref().is_some_and(|r| r.origin == rec.origin) {
+        let (origin, invite_cap, _) = Self::relay_invite(record)?;
+        if self.state.relay.as_ref().is_some_and(|r| r.origin == origin) {
             return Err(ActionError::AlreadyProvisioned);
         }
-        let new = RelayCredentials::derive(&self.state.seed, &rec.origin)?;
+        let new = RelayCredentials::derive(&self.state.seed, &origin)?;
         let dest = new.destination();
         let mut tokens = vec![new.self_token()];
         tokens.extend(self.state.peers.iter().filter(|(_, p)| !p.blocked).map(|(k, _)| new.peer_token(k)));
@@ -400,10 +411,10 @@ impl Core {
             self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| new.group_token(id)),
         );
         let mut regs: Vec<Request> = tokens.into_iter().map(|t| Request::new(dest.clone(), Op::Register { token: t })).collect();
-        let last = regs.pop().expect("self_token").then(Followup::SwitchRelay(rec.origin.clone()));
+        let last = regs.pop().expect("self_token").then(Followup::SwitchRelay(origin));
         regs.push(last);
-        self.enqueue(Request::new(dest, Op::CreateMailbox { invite_cap: rec.invite_cap }).then_enqueue(regs));
-        Ok(())
+        self.enqueue(Request::new(dest, Op::CreateMailbox { invite_cap }).then_enqueue(regs));
+        Ok(None)
     }
 
     fn switch_relay(&mut self, env: &mut Env, origin: String) {
@@ -496,7 +507,9 @@ impl Core {
         let mut sync = self.sync(env, vec![record])?;
         let last = sync.pop().expect("one record").then(Followup::InviteReady(secret));
         sync.push(last);
-        self.enqueue(Request::new(creds.destination(), Op::Register { token }).then_enqueue(sync));
+        // The invitation also lets one new profile join this relay (§3.1).
+        let add = Request::new(creds.destination(), Op::AddInvite { cap_hash: cap_hash(&invitation_invite_cap(&secret)) });
+        self.enqueue(Request::new(creds.destination(), Op::Register { token }).then_enqueue(vec![add.then_enqueue(sync)]));
         Ok(secret)
     }
 

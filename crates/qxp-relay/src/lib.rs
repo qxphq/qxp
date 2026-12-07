@@ -87,7 +87,29 @@ CREATE TABLE IF NOT EXISTS packets (
   PRIMARY KEY (mailbox, position)
 );
 CREATE INDEX IF NOT EXISTS packets_expiry ON packets (expires_at);
+-- For the operator (qxp-relay mailboxes, ban): who registered each member
+-- invite, and when each mailbox joined and through whose invite.
+CREATE TABLE IF NOT EXISTS invites_issued (
+  hash   BLOB PRIMARY KEY,
+  issuer BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS members (
+  mailbox    BLOB PRIMARY KEY,
+  joined_at  INTEGER,
+  invited_by BLOB,           -- NULL: an operator's provisioning record
+  banned     INTEGER NOT NULL DEFAULT 0
+);
 ";
+
+/// A mailbox as the operator sees it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Member {
+    pub mailbox: MailboxId,
+    /// None for mailboxes created before the relay recorded it.
+    pub joined_at: Option<u64>,
+    pub invited_by: Option<MailboxId>,
+    pub banned: bool,
+}
 
 pub struct Relay {
     db: Mutex<Connection>,
@@ -122,6 +144,26 @@ impl Relay {
             params![cap_hash(invite_cap)],
         )?;
         if n == 0 { Err(Fail::Conflict) } else { Ok(()) }
+    }
+
+    /// `POST .../invites` (§2.1): a mailbox owner adds an invite, known by its
+    /// hash. Adding it again, even after it was used, changes nothing.
+    pub fn add_member_invite(&self, mailbox: &MailboxId, owner_cap: &Capability, hash: &[u8; 32]) -> R<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        Self::check_owner(&tx, mailbox, owner_cap)?;
+        let kind: Option<String> =
+            tx.query_row("SELECT kind FROM caps WHERE hash = ?1", [hash], |r| r.get(0)).optional()?;
+        match kind.as_deref() {
+            None => {
+                tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'invite', NULL, 1)", [hash])?;
+                tx.execute("INSERT OR IGNORE INTO invites_issued (hash, issuer) VALUES (?1, ?2)", params![hash, mailbox])?;
+            }
+            Some("invite") => {}
+            Some(_) => return Err(Fail::Conflict),
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// `POST /v0/mailboxes` (§2.1).
@@ -162,11 +204,64 @@ impl Relay {
                     params![req.owner_cap_hash, req.mailbox_id],
                 )?;
                 tx.execute("UPDATE caps SET active = 0, mailbox = ?2 WHERE hash = ?1", params![invite, req.mailbox_id])?;
+                let issuer: Option<Vec<u8>> = tx
+                    .query_row("SELECT issuer FROM invites_issued WHERE hash = ?1", [&invite], |r| r.get(0))
+                    .optional()?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO members (mailbox, joined_at, invited_by, banned) VALUES (?1, ?2, ?3, 0)",
+                    params![req.mailbox_id, (self.clock)(), issuer],
+                )?;
             }
-            Some((None, false)) => return Err(Fail::Internal),
+            // Withdrawn before use: its issuer was banned.
+            Some((None, false)) => return Err(Fail::Unauthorized),
         }
         tx.commit()?;
         Ok(CreateMailboxResponse { limits: self.limits })
+    }
+
+    /// Operator: every mailbox, oldest first.
+    pub fn members(&self) -> R<Vec<Member>> {
+        let db = self.db();
+        let mut stmt = db.prepare(
+            "SELECT m.id, s.joined_at, s.invited_by, COALESCE(s.banned, 0) FROM mailboxes m
+             LEFT JOIN members s ON s.mailbox = m.id ORDER BY COALESCE(s.joined_at, 0), m.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let id: Vec<u8> = r.get(0)?;
+            let by: Option<Vec<u8>> = r.get(2)?;
+            Ok(Member {
+                mailbox: id.try_into().unwrap_or_default(),
+                joined_at: r.get(1)?,
+                invited_by: by.and_then(|b| b.try_into().ok()),
+                banned: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Operator: removes a mailbox for good. Its packets go, its owner
+    /// capability and send tokens stop working, and invites it registered
+    /// but nobody used yet are withdrawn. The mailbox ID stays taken, so the
+    /// same profile cannot come back at this relay. False if unknown.
+    pub fn ban(&self, mailbox: &MailboxId) -> R<bool> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        if tx.query_row("SELECT 1 FROM mailboxes WHERE id = ?1", [mailbox], |_| Ok(())).optional()?.is_none() {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM packets WHERE mailbox = ?1", [mailbox])?;
+        tx.execute("DELETE FROM caps WHERE mailbox = ?1 AND kind IN ('owner', 'send')", [mailbox])?;
+        tx.execute(
+            "UPDATE caps SET active = 0 WHERE kind = 'invite' AND active = 1 AND mailbox IS NULL
+             AND hash IN (SELECT hash FROM invites_issued WHERE issuer = ?1)",
+            [mailbox],
+        )?;
+        tx.execute(
+            "INSERT INTO members (mailbox, banned) VALUES (?1, 1) ON CONFLICT (mailbox) DO UPDATE SET banned = 1",
+            [mailbox],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     fn check_owner(db: &Connection, mailbox: &MailboxId, owner_cap: &Capability) -> R<()> {
@@ -305,6 +400,7 @@ impl Relay {
 pub fn router(relay: Arc<Relay>) -> Router {
     Router::new()
         .route("/v0/mailboxes", post(create_mailbox))
+        .route("/v0/mailboxes/{id}/invites", post(add_invite))
         .route("/v0/mailboxes/{id}/send-tokens", post(register))
         .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
         .route("/v0/mailboxes/{id}/send-tokens/revoke-all", post(revoke_all))
@@ -384,6 +480,13 @@ fn read_params(query: Option<&str>) -> R<(u64, u64)> {
 async fn create_mailbox(State(relay): State<Arc<Relay>>, headers: HeaderMap, b: Bytes) -> R<Response> {
     let req: CreateMailbox = body(&b, bounds::OBJECT)?;
     Ok(ok(&relay.create_mailbox(&auth(&headers)?, &req)?))
+}
+
+async fn add_invite(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {
+    let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
+    let req: InviteBody = body(&b, bounds::OBJECT)?;
+    relay.add_member_invite(&mb, &cap, &req.invite_cap_hash)?;
+    Ok(ok(&Empty {}))
 }
 
 async fn register(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {

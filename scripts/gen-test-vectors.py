@@ -497,12 +497,15 @@ def main():
         "v": 0, "type": "peer-invite", "secret": secret, "profile": A,
         "relay": alice_dest, "send_token": invite_token, "name": "Alice",
     }
+    invitation_cap = hkdf(b"", secret, b"qxp-relay-invite-v0", 32)
     hello = {"secret": secret, "relay": bob_dest, "send_token": bob_to_alice_token, "name": "Bob"}
     accept = {"send_token": alice_to_bob_token}
     v["handshake"] = {
         "note": "Alice shows an invitation; Bob scans it and sends peer-hello; "
                 "Alice answers with peer-accept.",
         "peer_invite": hx(cbor(invite)),
+        "invite_cap": hx(invitation_cap),
+        "add_invite_body": hx(cbor({"invite_cap_hash": cap_hash(invitation_cap)})),
         "peer_hello_body": hx(cbor(hello)),
         "peer_accept_body": hx(cbor(accept)),
     }

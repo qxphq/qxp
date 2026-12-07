@@ -99,39 +99,48 @@ export function onboarding(root, store, opts) {
 }
 
 /**
- * Asks for a provisioning record and a name until the mailbox exists.
+ * Asks for an invitation (or an operator's provisioning record) and a name
+ * until the mailbox exists. An invitation also adds the inviter.
  * @param {HTMLElement} root
  * @param {Engine} engine
  * @returns {Promise<void>}
  */
 export function provision(root, engine) {
   return new Promise((resolve) => {
-    const record = h('textarea', { rows: 4, placeholder: 'Provisioning record', autocapitalize: 'none', spellcheck: 'false' });
+    const record = h('textarea', { rows: 5, placeholder: 'Paste the invitation', 'aria-label': 'Invitation', autocapitalize: 'none', spellcheck: 'false' });
     const name = h('input', { type: 'text', placeholder: 'Your name', maxlength: 64 });
     const status = h('p', { class: 'error', role: 'alert' });
-    const go = h('button', { class: 'button primary wide' }, 'Set up');
+    const go = h('button', { class: 'button primary wide' }, 'Join');
     let waiting = false;
+    /** The invitation to accept once the mailbox exists. */
+    let invite = '';
 
     const off = engine.on((e) => {
       if (e.type === 'request_failed' && waiting) {
         waiting = false;
         go.disabled = false;
-        status.textContent = 'The relay refused this record. It may be used already; ask for a new one.';
+        status.textContent = e.status === 409
+          ? 'This invitation was used already. Ask for a new one.'
+          : 'The server refused this invitation. Ask for a new one.';
       } else if (e.type === 'changed' && waiting && engine.state.relay?.ready) {
         waiting = false;
         off();
         const n = name.value.trim();
-        Promise.resolve(n ? engine.setProfile(n, null) : null).finally(() => resolve());
+        Promise.resolve(n ? engine.setProfile(n, null) : null)
+          .then(() => invite && engine.acceptInvite(invite))
+          .catch(() => {})
+          .finally(() => resolve());
       }
     });
 
     go.addEventListener('click', async () => {
       status.textContent = '';
       try {
-        await engine.provision(token(record.value));
+        const text = token(record.value);
+        invite = (await engine.provision(text)) ? text : '';
         waiting = true;
         go.disabled = true;
-        status.textContent = 'Setting up your mailbox…';
+        status.textContent = 'Joining…';
       } catch (e) {
         status.textContent = explain(e);
       }
@@ -142,10 +151,10 @@ export function provision(root, engine) {
       h(
         'main',
         { class: 'onboarding' },
-        h('h1', null, 'Connect to a relay'),
-        h('p', null, 'Paste the provisioning record from your relay operator. It works once.'),
-        h('label', null, 'Provisioning record', record),
-        h('label', null, 'Name (optional)', name),
+        h('h1', null, 'Join'),
+        h('p', null, 'Paste the invitation someone sent you.'),
+        record,
+        h('label', null, 'Your name', name),
         status,
         go,
       ),

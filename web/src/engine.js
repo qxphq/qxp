@@ -15,6 +15,8 @@ import { Client, b64_decode } from '../pkg/qxp_wasm.js';
  * @property {string | null} bio
  * @property {boolean} blocked
  * @property {boolean} pending The handshake has not finished.
+ * @property {string | null} relay Where they receive: the relay origin
+ * @property {string | null} mailbox and their mailbox ID there.
  */
 
 /**
@@ -31,7 +33,7 @@ import { Client, b64_decode } from '../pkg/qxp_wasm.js';
  * @property {string} profile
  * @property {string | null} name
  * @property {string | null} bio
- * @property {{ origin: string, ready: boolean } | null} relay
+ * @property {{ origin: string, mailbox: string, ready: boolean } | null} relay
  * @property {Peer[]} peers
  * @property {Group[]} groups
  * @property {number} queued Requests not yet accepted by a relay.
@@ -149,7 +151,13 @@ export class Engine {
     return out;
   }
 
-  /** A provisioning record (base64url); moves the relay if one is set. @param {string} record */
+  /**
+   * A provisioning record or an invitation (base64url); moves the relay if
+   * one is set. For an invitation, resolves with the inviter's key: accept
+   * the invitation once the relay is ready.
+   * @param {string} record
+   * @returns {Promise<string | undefined>}
+   */
   provision(record) {
     return this.#act((c) => c.provision(record.trim()));
   }

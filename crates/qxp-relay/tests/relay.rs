@@ -149,6 +149,73 @@ async fn create_mailbox() {
 }
 
 #[tokio::test]
+async fn member_invites() {
+    let h = Harness::new();
+    let alice = h.mailbox(10).await;
+    let path = format!("/v0/mailboxes/{}/invites", b64::encode(&alice.id));
+    let add = |cap: [u8; 32]| cbor::to_vec(&InviteBody { invite_cap_hash: cap_hash(&cap) });
+    let invite = [20; 32];
+
+    // Only the owner may add one; then it creates exactly one mailbox.
+    assert_eq!(h.call("POST", &path, None, add(invite)).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("POST", &path, Some(&[99; 32]), add(invite)).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("POST", &path, Some(&alice.owner), add(invite)).await.0, StatusCode::OK);
+    assert_eq!(h.call("POST", &path, Some(&alice.owner), add(invite)).await.0, StatusCode::OK);
+    assert_eq!(h.create(&invite, [21; 32], [22; 32]).await, StatusCode::OK);
+    assert_eq!(h.create(&invite, [23; 32], [24; 32]).await, StatusCode::CONFLICT);
+    // Adding a used invite again changes nothing.
+    assert_eq!(h.call("POST", &path, Some(&alice.owner), add(invite)).await.0, StatusCode::OK);
+    assert_eq!(h.create(&invite, [23; 32], [24; 32]).await, StatusCode::CONFLICT);
+    // A hash already used by another capability is refused.
+    assert_eq!(h.call("POST", &path, Some(&alice.owner), add(alice.owner)).await.0, StatusCode::CONFLICT);
+    assert_eq!(h.call("POST", &path, Some(&alice.owner), vec![0xa0]).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn ban() {
+    let h = Harness::new();
+    let alice = h.mailbox(10).await;
+    let add = |mb: &Mb, cap: [u8; 32]| {
+        let path = format!("/v0/mailboxes/{}/invites", b64::encode(&mb.id));
+        (path, cbor::to_vec(&InviteBody { invite_cap_hash: cap_hash(&cap) }))
+    };
+    // Alice brings in Bob; Bob registers two invites and one gets used.
+    let (p, b) = add(&alice, [20; 32]);
+    assert_eq!(h.call("POST", &p, Some(&alice.owner), b).await.0, StatusCode::OK);
+    let bob = Mb { id: [21; 32], owner: [22; 32] };
+    assert_eq!(h.create(&[20; 32], bob.id, bob.owner).await, StatusCode::OK);
+    for cap in [[30; 32], [31; 32]] {
+        let (p, b) = add(&bob, cap);
+        assert_eq!(h.call("POST", &p, Some(&bob.owner), b).await.0, StatusCode::OK);
+    }
+    let carol = Mb { id: [32; 32], owner: [33; 32] };
+    assert_eq!(h.create(&[30; 32], carol.id, carol.owner).await, StatusCode::OK);
+    let token = [40; 32];
+    assert_eq!(h.token_op(&bob, "", &bob.owner, &token).await, StatusCode::OK);
+    h.submit(&bob, &token, vec![1, 2, 3], DAY).await.unwrap();
+
+    let members = h.relay.members().unwrap();
+    let by = |id: [u8; 32]| members.iter().find(|m| m.mailbox == id).unwrap();
+    assert_eq!((by(alice.id).invited_by, by(alice.id).joined_at), (None, Some(T0)));
+    assert_eq!(by(bob.id).invited_by, Some(alice.id));
+    assert_eq!(by(carol.id).invited_by, Some(bob.id));
+
+    assert!(h.relay.ban(&bob.id).unwrap());
+    assert!(!h.relay.ban(&[99; 32]).unwrap());
+    assert!(h.relay.members().unwrap().iter().find(|m| m.mailbox == bob.id).unwrap().banned);
+    // Bob can no longer read, receive, or invite, and cannot come back.
+    assert_eq!(h.read(&bob, "").await.err(), Some(StatusCode::UNAUTHORIZED));
+    assert_eq!(h.submit(&bob, &token, vec![1], DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
+    let (p, b) = add(&bob, [34; 32]);
+    assert_eq!(h.call("POST", &p, Some(&bob.owner), b).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.create(&[31; 32], [35; 32], [36; 32]).await, StatusCode::UNAUTHORIZED);
+    let again = h.invite(50);
+    assert_eq!(h.create(&again, bob.id, bob.owner).await, StatusCode::CONFLICT);
+    // Carol, whom Bob brought in, stays.
+    assert!(h.read(&carol, "").await.is_ok());
+}
+
+#[tokio::test]
 async fn send_tokens() {
     let h = Harness::new();
     let a = h.mailbox(1).await;

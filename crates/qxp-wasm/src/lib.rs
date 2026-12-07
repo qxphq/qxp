@@ -9,6 +9,7 @@
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
 use qxp_client_core::{Core, Effect, Env};
+use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
 use qxp_protocol::types::{GroupStatus, TextBody};
@@ -91,6 +92,8 @@ struct StateView {
 #[derive(Serialize)]
 struct RelayView {
     origin: String,
+    /// This profile's mailbox ID there (base64url).
+    mailbox: String,
     ready: bool,
 }
 
@@ -104,6 +107,9 @@ struct PeerView {
     blocked: bool,
     /// The handshake has not finished; messages cannot be sent yet.
     pending: bool,
+    /// Where the peer receives: relay origin and mailbox ID (base64url).
+    relay: Option<String>,
+    mailbox: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -157,7 +163,11 @@ impl Client {
             profile: key(&me),
             name: s.me.name.clone(),
             bio: s.me.bio.clone(),
-            relay: s.relay.as_ref().map(|r| RelayView { origin: r.origin.clone(), ready: r.ready }),
+            relay: s.relay.as_ref().map(|r| RelayView {
+                origin: r.origin.clone(),
+                mailbox: RelayCredentials::derive(&s.seed, &r.origin).map(|c| key(&c.mailbox_id)).unwrap_or_default(),
+                ready: r.ready,
+            }),
             peers: s
                 .peers
                 .iter()
@@ -168,6 +178,8 @@ impl Client {
                     bio: p.bio.clone(),
                     blocked: p.blocked,
                     pending: p.send_token.is_none(),
+                    relay: p.relay.as_ref().map(|d| d.url.clone()),
+                    mailbox: p.relay.as_ref().map(|d| key(&d.mailbox_id)),
                 })
                 .collect(),
             groups: s
@@ -247,11 +259,12 @@ impl Client {
 
     // --- actions -------------------------------------------------------------
 
-    /// `record` is a base64url provisioning record. Moves the relay if one
-    /// is already set.
-    pub fn provision(&mut self, record: &str) -> Result<(), JsError> {
+    /// Takes a provisioning record or an invitation. For an invitation,
+    /// returns the inviter's key: accept it once the relay is ready. Moves
+    /// the relay if one is already set.
+    pub fn provision(&mut self, record: &str) -> Result<Option<String>, JsError> {
         let rec = decode(record)?;
-        self.run(|c, env| c.provision(env, &rec)).map_err(err)
+        self.run(|c, env| c.provision(env, &rec)).map(|k| k.map(|k| b64::encode(&k))).map_err(err)
     }
 
     pub fn set_profile(&mut self, name: Option<String>, bio: Option<String>) -> Result<(), JsError> {

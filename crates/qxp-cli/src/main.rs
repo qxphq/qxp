@@ -18,8 +18,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const USAGE: &str = "usage: qxp --dir DIR COMMAND
   create                       new profile; prints the recovery phrase
   recover ORIGIN               restore from the phrase on stdin
-  provision RECORD             create the mailbox from a provisioning record
-  move-relay RECORD            move to a new relay
+  provision RECORD             create the mailbox from a provisioning record or
+                               an invitation (which also adds the inviter)
+  move-relay RECORD            move to a new relay (record or invitation)
   whoami                       profile key, relay, name, bio
   profile [--name N] [--bio B] set name and bio (omitted ones are cleared)
   invite                       print a new invitation
@@ -299,8 +300,17 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
     let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     match cmd {
         "sync" => {}
-        "provision" => app.step(|c, env| c.provision(env, &decode(arg(0)?)?).map_err(err))??,
-        "move-relay" => app.step(|c, env| c.move_relay(env, &decode(arg(0)?)?).map_err(err))??,
+        "provision" => {
+            // An invitation also adds the inviter, once the mailbox exists.
+            let rec = decode(arg(0)?)?;
+            if app.step(|c, env| c.provision(env, &rec).map_err(err))??.is_some() {
+                app.sync()?;
+                app.step(|c, env| c.accept_invite(env, &rec).map_err(err))??;
+            }
+        }
+        "move-relay" => {
+            app.step(|c, env| c.move_relay(env, &decode(arg(0)?)?).map_err(err))??;
+        }
         "profile" => app.step(|c, env| c.set_profile(env, opt("--name"), opt("--bio")).map_err(err))??,
         "invite" => {
             app.step(|c, env| c.create_invite(env).map_err(err))??;

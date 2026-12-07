@@ -99,6 +99,13 @@ pub struct CreateMailboxResponse {
     pub limits: Limits,
 }
 
+/// Body of a member's invite registration (§2.1).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct InviteBody {
+    #[serde(with = "serde_bytes")]
+    pub invite_cap_hash: B32,
+}
+
 /// Body of register and revoke requests (§2.2).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SendTokenBody {

@@ -513,6 +513,42 @@ fn w_key_dummy() -> ProfileKey {
 }
 
 #[tokio::test]
+async fn joining_with_an_invitation() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.with("a1", |c, env| c.create_invite(env)).unwrap();
+    w.settle().await;
+    let invite = w.devices["a1"].effects.iter().rev().find_map(|e| match e {
+        Effect::InviteReady(b) => Some(b.clone()),
+        _ => None,
+    });
+    let invite = invite.expect("invite ready");
+
+    // Bob has no relay: the invitation creates his mailbox on Alice's relay.
+    w.add_device("b1", Core::create([2; 16]));
+    let inviter = w.with("b1", |c, env| c.provision(env, &invite)).unwrap();
+    assert_eq!(inviter, Some(w.key("a1")));
+    w.settle().await;
+    let relay = w.devices["b1"].core.state().relay.clone().unwrap();
+    assert!(relay.ready && relay.origin == R1, "{relay:?}");
+    w.with("b1", |c, env| c.accept_invite(env, &invite)).unwrap();
+    w.settle().await;
+    assert!(w.peer("a1", "b1").unwrap().send_token.is_some());
+    assert!(w.peer("b1", "a1").unwrap().send_token.is_some());
+    let conv = w.dm("b1", "a1");
+    w.send("b1", conv, "hi Alice");
+    w.settle().await;
+    assert_eq!(w.texts("a1"), ["hi Alice"]);
+
+    // The same invitation creates no second mailbox.
+    w.add_device("c1", Core::create([3; 16]));
+    w.with("c1", |c, env| c.provision(env, &invite)).unwrap();
+    w.settle().await;
+    assert!(!w.devices["c1"].core.state().relay.as_ref().unwrap().ready);
+    assert_eq!(w.failed("c1").first(), Some(&409));
+}
+
+#[tokio::test]
 async fn provisioning_again_after_a_refused_record() {
     let mut w = World::new();
     w.add_device("a1", Core::create([1; 16]));

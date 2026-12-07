@@ -16,16 +16,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
   const browser = await launch(chrome);
   const pages = [];
 
-  async function signup(p, name) {
+  async function signup(p, name, record = relay.record()) {
     await p.click('button', 'Create a profile');
     await p.until(`document.querySelectorAll('.phrase li').length === 12`);
     const phrase = await p.eval(`[...document.querySelectorAll('.phrase li')].map(l => l.textContent).join(' ')`);
     await p.shot(`01-phrase-${p.name}`);
     await p.eval(`document.getElementById('wrote').click()`);
     await p.click('button', 'Continue');
-    await p.type('textarea', relay.record());
+    await p.type('textarea', record);
     await p.type('input[type=text]', name);
-    await p.click('button', 'Set up');
+    await p.click('button', 'Join');
     await p.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`);
     return phrase;
   }
@@ -54,6 +54,29 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/contacts');
     await alice.until(`document.body.innerText.includes('Bob')`, 15000);
     await alice.shot('04-contacts');
+
+    // A new person joins with nothing but an invitation: it creates Carol's
+    // mailbox on Alice's relay and connects the two.
+    await alice.go('#/invite');
+    await alice.until(`document.querySelector('textarea.key')?.value.length > 40`);
+    const invite2 = await alice.eval(`document.querySelector('textarea.key').value`);
+    const carol = await browser.page('carol', web.url);
+    pages.push(carol);
+    await signup(carol, 'Carol', invite2);
+    await carol.until(`document.querySelector('a.row .name')?.textContent === 'Alice'`, 15000);
+    await alice.go('#/');
+    await alice.until(`[...document.querySelectorAll('a.row .name')].some((e) => e.textContent === 'Carol')`, 15000);
+    await carol.shot('04b-joined-by-invitation');
+    // The same invitation does not let anyone else join.
+    const dave = await browser.page('dave', web.url);
+    pages.push(dave);
+    await dave.click('button', 'Create a profile');
+    await dave.until(`document.querySelectorAll('.phrase li').length === 12`);
+    await dave.eval(`document.getElementById('wrote').click()`);
+    await dave.click('button', 'Continue');
+    await dave.type('textarea', invite2);
+    await dave.click('button', 'Join');
+    await dave.until(`document.body.innerText.includes('used already')`, 15000);
 
     // Direct messages.
     await alice.click('a.row .name', 'Bob');

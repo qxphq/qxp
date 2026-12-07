@@ -6,7 +6,7 @@ use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::{self, ProfileKeys};
 use qxp_protocol::origin::is_valid_origin;
 use qxp_protocol::packet;
-use qxp_protocol::relay::{RelayCredentials, cap_hash};
+use qxp_protocol::relay::{RelayCredentials, cap_hash, invitation_invite_cap};
 use qxp_protocol::types::*;
 use qxp_protocol::Error;
 use serde_json::Value as J;
@@ -213,6 +213,9 @@ fn handshake() {
     let inv = invite(&c);
     same(&inv, &hs["peer_invite"]);
     assert_eq!(PeerInvite::decode(&h(&hs["peer_invite"])).unwrap(), inv);
+    let invite_cap = invitation_invite_cap(&inv.secret);
+    assert_eq!(invite_cap, h32(&hs["invite_cap"]));
+    same(&InviteBody { invite_cap_hash: cap_hash(&invite_cap) }, &hs["add_invite_body"]);
     let hello = PeerHello {
         bio: None,
         name: Some("Bob".into()),

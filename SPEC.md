@@ -34,8 +34,9 @@ and chat state. Relays only store encrypted packets and deliver them.
 1. **Create.** The client picks 16 random bytes and shows them to the user as
    the recovery phrase. Every key and credential is derived from these bytes,
    so the phrase alone is enough to restore all of them (§1).
-2. **Get a mailbox.** A relay operator gives the user a one-time provisioning
-   record. From the phrase and the relay's address, the client derives two
+2. **Get a mailbox.** The user needs a one-time **relay invite**: either an
+   invitation from someone already on a relay (step 3), or a provisioning
+   record from the relay operator. From the phrase and the relay's address, the client derives two
    values: the mailbox ID, and the **owner capability**, a secret that lets
    the client read the mailbox. It then creates the mailbox (§2.1). The
    relay address plus the mailbox ID form the mailbox's **destination**. The
@@ -328,7 +329,7 @@ mailbox, granting a peer permission to add to it, and serving its log to the
 profile's devices.
 
 A relay knows mailboxes, opaque packets, push registrations (§6), and
-provisioning invites (§2.1). It does not know profiles, contacts, conversations, groups, or
+relay invites (§2.1). It does not know profiles, contacts, conversations, groups, or
 plaintext. Its API uses HTTPS with `Content-Type: application/cbor` for the
 deterministic-CBOR request and response bodies defined here. `mailbox_id`
 (§2.1) appears in request paths as the unpadded base64url of its 32 bytes. Requests
@@ -393,7 +394,7 @@ Authorization: qxp <unpadded-base64url(capability)>
 They MUST NOT occur in URLs or logs. In relay request and response bodies they
 appear only as a `send_token` in its registration and revocation requests
 (§2.2). An `invite_cap` also appears in its out-of-band provisioning record,
-and send tokens travel to peers inside invitations and encrypted events (§3).
+or is derived from an invitation (below), and send tokens travel to peers inside invitations and encrypted events (§3).
 Relays store every capability only as:
 
 ```text
@@ -418,12 +419,30 @@ owner_cap    = HKDF-SHA256("", relay_root, "qxp-relay-owner-v0", 32)
 A profile therefore has exactly one possible mailbox per relay origin, and a
 relay never learns credentials that work at another relay.
 
-An administrator supplies this provisioning record outside qxp:
+An `invite_cap` comes from one of two places. An administrator supplies a
+provisioning record outside qxp:
 
 ```js
 { "v": 0, "type": "relay-provisioning", "origin": "https://relay.example",
   "invite_cap": h'32 random bytes' }
 ```
+
+Or a member of the relay gives someone an invitation (§3.1), so every member
+can bring in new people. Its invite is derived from the invitation's
+`secret`, and the member registers it before showing the invitation:
+
+```text
+invite_cap = HKDF-SHA256("", secret, "qxp-relay-invite-v0", 32)
+
+POST /v0/mailboxes/{mailbox_id}/invites
+Authorization: qxp <owner_cap>
+
+{ "invite_cap_hash": h'32 bytes' }
+```
+
+`invite_cap_hash` is `cap_hash(invite_cap)`. Registering an invite the relay
+already has, used or not, changes nothing; a hash in use by another capability
+is rejected (409).
 
 The client validates the origin, derives credentials, and creates the mailbox:
 
@@ -448,6 +467,11 @@ packet fits. It MUST reject a mailbox ID that already exists under a different
 Re-creating an existing mailbox with the same `owner_cap_hash` and the invite
 that created it is idempotent and returns success, even though the invite is
 consumed; an invite is consumed only after successful creation.
+
+An operator MAY remove a mailbox. Afterwards its `owner_cap` and send tokens
+fail with 401, invites it registered and nobody used yet are withdrawn (401),
+and its mailbox ID cannot be created again (409). Clients treat this like a
+lost relay (§3.3).
 
 A relay destination is public routing data:
 
@@ -586,17 +610,20 @@ A **peer record** holds the peer's profile key, its latest profile data
 ```
 
 The invitation's `send_token` (the **invitation token**) is random. Before
-the invitation is shown, it is registered with the relay and the invitation
-is synced to the profile's other devices (§5.2). An invitation is a
-one-time secret.
+the invitation is shown, the token and the invitation's relay invite (§2.1)
+are registered with the relay, and the invitation is synced to the profile's
+other devices (§5.2). An invitation is a one-time secret.
+
+A scanner without a relay first creates its mailbox at the invitation's relay
+(`relay.url`) with the invitation's `invite_cap` (§2.1), then sends the hello.
+A scanner that already has a relay ignores the relay invite.
 
 `peer-hello` and `peer-accept` are event kinds in the direct conversation of
 the two profiles (§5.1). Together they are **bootstrap content**: the only
 content accepted from a profile that is not yet a peer. Bootstrap content is
 sent only to the other profile, never as a self-copy (§4).
 
-**Hello.** The scanner (the **initiator**) MUST already have a provisioned
-relay. It first stores the inviter as a peer with the invitation's relay,
+**Hello.** The scanner (the **initiator**) MUST have a ready relay. It first stores the inviter as a peer with the invitation's relay,
 name, and bio, no `send_token`, and `updated_at` 0, and syncs that record
 (§5.2), so its other devices know the inviter before any answer arrives. It
 then registers its `peer_token` for the inviter and sends `peer-hello` to the
@@ -934,8 +961,9 @@ revoked; a leaked `owner_cap` can read the mailbox's (encrypted) packets and
 manage its tokens. Derived tokens cannot be rotated: a peer's token is the
 same until revoked. An invitation leaked before use lets its finder race the
 intended peer; after a completed handshake the invitation token is revoked
-(§3.1). Relays SHOULD limit sends, reads, retained bytes, and provisioning
-attempts.
+(§3.1). An invitation also lets one new profile join the inviter's relay;
+the operator can remove a mailbox that misuses this (§2.1). Relays SHOULD limit sends, reads, retained bytes,
+and provisioning attempts.
 
 **One key for signing and encryption.** The profile's Ed25519 key is also used,
 converted, for X25519 encryption (§1.1). This combination is analyzed in the
@@ -987,7 +1015,7 @@ reproducibility; production MUST generate them randomly.
 | `relay` | mailbox credentials, send tokens, and request bodies (§2.1, §2.2) |
 | `direct_message` | event, signature, and delivery packets for two recipients (§4) |
 | `group` | group-state, join, and leave (§5.3) |
-| `handshake` | invitation, `peer-hello`, `peer-accept` (§3.1) |
+| `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `profile_update` | `profile-update` body (§3.2) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, and group status (§5.2, §5.3) |

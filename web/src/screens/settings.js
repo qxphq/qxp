@@ -11,7 +11,7 @@ export function settings(app) {
   const st = app.model.state;
   const name = h('input', { type: 'text', value: st.name ?? '', maxlength: 64 });
   const bio = h('textarea', { rows: 2, maxlength: 256 }, st.bio ?? '');
-  const record = h('textarea', { rows: 3, placeholder: 'Provisioning record for the new relay', autocapitalize: 'none', spellcheck: 'false' });
+  const record = h('textarea', { rows: 3, placeholder: 'Invitation from someone on the new server', autocapitalize: 'none', spellcheck: 'false' });
   const phrase = h('div');
   const relay = h('div', { class: 'row' });
 
@@ -66,7 +66,7 @@ export function settings(app) {
         'details',
         { class: 'section' },
         h('summary', null, 'Advanced'),
-        h('h3', { class: 'section-title' }, 'Move to another relay'),
+        h('h3', { class: 'section-title' }, 'Move to another server'),
         h('p', { class: 'muted small' }, 'Your contacts and groups follow you. Messages still waiting on the old relay are lost.'),
         record,
         actionButton(
@@ -94,7 +94,7 @@ export function settings(app) {
     const s = app.model.state;
     fill(
       relay,
-      h('code', { class: 'grow key' }, s.relay?.origin ?? 'none'),
+      h('div', { class: 'grow' }, h('code', { class: 'key' }, s.relay?.origin ?? 'none'), s.relay && h('div', { class: 'muted small' }, h('code', null, `Mailbox ${s.relay.mailbox}`))),
       h('span', { class: 'muted small' }, !s.relay?.ready ? 'Setting up…' : s.queued ? `${s.queued} waiting` : 'Connected'),
     );
   }
