@@ -166,8 +166,8 @@ export function chat(app, id, focus) {
     app.go(`#/chat/${conversation}`);
   }
 
-  /** @param {Message} msg */
-  function forward(msg) {
+  /** @param {Message} msg @param {Element} anchor the message's bubble */
+  function forward(msg, anchor) {
     const targets = m.conversations().filter((x) => !blockedReason(x));
     sheet((close) => [
       h('h3', { class: 'section-title' }, 'Forward to'),
@@ -189,11 +189,11 @@ export function chat(app, id, focus) {
             ),
           )
         : h('p', { class: 'muted' }, 'No chat to forward to.'),
-    ]);
+    ], { anchor });
   }
 
-  /** Who sent it and when, and who reacted. @param {Message} msg */
-  function details(msg) {
+  /** Who sent it and when, and who reacted. @param {Message} msg @param {Element} anchor the message's bubble */
+  function details(msg, anchor) {
     const reactions = Object.entries(msg.reactions ?? {}).filter(([, r]) => r.emoji);
     sheet(() => [
       h('h3', { class: 'section-title' }, 'Message'),
@@ -210,11 +210,11 @@ export function chat(app, id, focus) {
         h('h3', { class: 'section-title' }, 'Reactions'),
         h('div', { class: 'group' }, reactions.map(([who, r]) => infoRow(m.name(who), r.emoji))),
       ],
-    ]);
+    ], { anchor });
   }
 
-  /** The message menu. @param {Message} msg @param {Conversation} c */
-  function menu(msg, c) {
+  /** The message menu, next to the message. @param {Message} msg @param {Conversation} c @param {Element} anchor its bubble */
+  function menu(msg, c, anchor) {
     const mine = msg.sender === m.me;
     const live = !msg.deleted;
     const canSend = live && !blockedReason(c);
@@ -254,10 +254,10 @@ export function chat(app, id, focus) {
           { class: 'group' },
           canSend && item('Reply', () => startReply(msg)),
           live && peer && !peer.pending && !peer.blocked && item('Reply privately', () => replyPrivately(msg, peer.conversation)),
-          live && item('Forward', () => forward(msg)),
+          live && item('Forward', () => forward(msg, anchor)),
           live && item('Copy', () => copy(app, msg.text)),
           canSend && mine && item('Edit', () => startEdit(msg)),
-          item('Info', () => details(msg)),
+          item('Info', () => details(msg, anchor)),
         ),
         h(
           'div',
@@ -271,7 +271,7 @@ export function chat(app, id, focus) {
             }),
         ),
       ];
-    });
+    }, { anchor });
   }
 
   /** @param {Message} msg @param {Conversation} c */
@@ -290,10 +290,10 @@ export function chat(app, id, focus) {
         {
           // Only emojis: big, and without a bubble unless it quotes.
           class: emoji && !msg.reply_to ? 'bubble bare' : 'bubble',
-          onclick: () => {
+          onclick: (/** @type {Event} */ e) => {
             // Selecting message text is not a tap.
             if (getSelection()?.toString()) return;
-            menu(msg, /** @type {Conversation} */ (m.conversation(id)));
+            menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
           },
         },
         c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
@@ -323,7 +323,11 @@ export function chat(app, id, focus) {
       reactions.length > 0 &&
         h(
           'button',
-          { class: 'reactions', 'aria-label': 'Reactions', onclick: () => details(msg) },
+          {
+            class: 'reactions',
+            'aria-label': 'Reactions',
+            onclick: (/** @type {Event} */ e) => details(msg, /** @type {Element} */ (e.currentTarget)),
+          },
           reactions.map((r) => h('span', { class: r.from.includes(m.me) ? 'own' : '' }, r.emoji, r.from.length > 1 && ` ${r.from.length}`)),
         ),
     );

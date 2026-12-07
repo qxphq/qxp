@@ -155,14 +155,16 @@ let openSheet = null;
 export const closeSheet = () => openSheet?.();
 
 /**
- * A panel over the screen: at the bottom on phones, centered on wide
- * screens. Tapping outside it or Escape closes it; so does opening another.
+ * A panel over the screen: at the bottom on phones and centered on wide
+ * screens, or, with an `anchor`, a popover next to that element. Tapping
+ * outside it or Escape closes it; so does opening another.
  * @param {(close: () => void) => import('./dom.js').Child} build its content
+ * @param {{ anchor?: Element }} [opts]
  * @returns {() => void} close
  */
-export function sheet(build) {
+export function sheet(build, opts = {}) {
   closeSheet();
-  const backdrop = h('div', { class: 'sheet-backdrop' });
+  const backdrop = h('div', { class: opts.anchor ? 'sheet-backdrop clear' : 'sheet-backdrop' });
   const onKey = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && close();
   function close() {
     backdrop.remove();
@@ -170,11 +172,32 @@ export function sheet(build) {
     if (openSheet === close) openSheet = null;
   }
   backdrop.addEventListener('click', (e) => e.target === backdrop && close());
-  backdrop.append(h('div', { class: 'sheet flow', role: 'dialog', 'aria-modal': 'true' }, build(close)));
+  const panel = h('div', { class: opts.anchor ? 'sheet popover flow' : 'sheet flow', role: 'dialog', 'aria-modal': 'true' }, build(close));
+  backdrop.append(panel);
   document.addEventListener('keydown', onKey);
   document.body.append(backdrop);
+  if (opts.anchor) place(panel, opts.anchor);
   openSheet = close;
   return close;
+}
+
+/**
+ * Puts a popover below its anchor, or above when there is no room, on the
+ * anchor's side (own messages are on the right), inside the window.
+ * @param {HTMLElement} panel
+ * @param {Element} anchor
+ */
+function place(panel, anchor) {
+  const gap = 8;
+  const a = anchor.getBoundingClientRect();
+  const p = panel.getBoundingClientRect();
+  let top = a.bottom + gap;
+  if (top + p.height > innerHeight - gap) top = a.top - gap - p.height;
+  top = Math.max(gap, Math.min(top, innerHeight - gap - p.height));
+  let left = anchor.closest('.msg.mine') ? a.right - p.width : a.left;
+  left = Math.max(gap, Math.min(left, innerWidth - gap - p.width));
+  panel.style.top = `${top}px`;
+  panel.style.left = `${left}px`;
 }
 
 /** A short user-facing reason for a failed action. @param {unknown} e */

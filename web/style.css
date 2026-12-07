@@ -270,6 +270,13 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
   .sheet .react-pick button { background: color-mix(in srgb, var(--fill) 70%, transparent); }
 }
 .react-pick { display: flex; justify-content: space-between; }
+/* A popover next to what was tapped (ui.js place sets top and left). */
+.sheet-backdrop.clear { display: block; background: transparent; }
+.sheet.popover {
+  position: fixed; width: min(300px, calc(100vw - 16px)); max-height: 70vh;
+  padding: var(--s3); border-radius: 16px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.22);
+}
+.popover .react-pick button { width: 40px; height: 40px; font-size: 1.375rem; }
 .react-pick button { width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--fill); font-size: 1.625rem; cursor: pointer; }
 .react-pick button.on { background: var(--accent); }
 .banner {
