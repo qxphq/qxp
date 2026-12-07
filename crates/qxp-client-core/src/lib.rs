@@ -33,11 +33,33 @@ pub struct Message {
     pub text: TextBody,
 }
 
+/// A reaction, edit, or delete of an earlier message (§5.4). The adapter
+/// applies it to the stored message: an edit or delete only to `sender`'s
+/// own message `target`, and the latest `created_at` per sender wins.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub conversation: Id,
+    pub sender: ProfileKey,
+    pub target: Id,
+    pub created_at: u64,
+    pub kind: ChangeKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChangeKind {
+    /// Empty: the sender's reaction is removed.
+    React(String),
+    Edit(String),
+    Delete,
+}
+
 /// Things the adapter must persist or show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     /// A text message, received or sent, to store.
     Message(Message),
+    /// A change to a stored message, received or sent.
+    Change(Change),
     /// The invitation (encoded `peer-invite`) is ready to show.
     InviteReady(Vec<u8>),
     /// The user is asked to join this group (§5.3).
@@ -564,6 +586,58 @@ impl Core {
     /// group (its ID).
     pub fn send_text(&mut self, env: &mut Env, conversation: Id, text: TextBody) -> Result<Id> {
         text.validate()?;
+        let ev = self.send_content(env, conversation, kind::TEXT, &text)?;
+        self.effects.push(Effect::Message(Message {
+            conversation,
+            sender: ev.sender,
+            message_id: ev.message_id,
+            created_at: ev.created_at,
+            text,
+        }));
+        Ok(ev.message_id)
+    }
+
+    /// Reacts to a message; an empty `emoji` removes the reaction.
+    pub fn react(&mut self, env: &mut Env, conversation: Id, target: Id, emoji: String) -> Result<()> {
+        let body = ReactionBody { emoji, message: target };
+        body.validate()?;
+        self.send_change(env, conversation, target, kind::REACTION, &body, ChangeKind::React(body.emoji.clone()))
+    }
+
+    /// Replaces the text of one of this profile's messages.
+    pub fn edit(&mut self, env: &mut Env, conversation: Id, target: Id, text: String) -> Result<()> {
+        let body = EditBody { text, message: target };
+        body.validate()?;
+        self.send_change(env, conversation, target, kind::EDIT, &body, ChangeKind::Edit(body.text.clone()))
+    }
+
+    /// Deletes one of this profile's messages for everyone.
+    pub fn delete(&mut self, env: &mut Env, conversation: Id, target: Id) -> Result<()> {
+        self.send_change(env, conversation, target, kind::DELETE, &DeleteBody { message: target }, ChangeKind::Delete)
+    }
+
+    fn send_change<B: Serialize>(
+        &mut self,
+        env: &mut Env,
+        conversation: Id,
+        target: Id,
+        kind: &str,
+        body: &B,
+        change: ChangeKind,
+    ) -> Result<()> {
+        let ev = self.send_content(env, conversation, kind, body)?;
+        self.effects.push(Effect::Change(Change {
+            conversation,
+            sender: ev.sender,
+            target,
+            created_at: ev.created_at,
+            kind: change,
+        }));
+        Ok(())
+    }
+
+    /// Sends conversation content (§5.4) to its members and to self.
+    fn send_content<B: Serialize>(&mut self, env: &mut Env, conversation: Id, kind: &str, body: &B) -> Result<Event> {
         let mut to = vec![self.self_recipient()?];
         if let Some(g) = self.state.groups.get(&conversation) {
             if g.status != GroupStatus::Joined {
@@ -576,16 +650,9 @@ impl Core {
             let peer = self.dm_peer(&conversation).ok_or(ActionError::UnknownPeer)?;
             to.push(self.peer_recipient(&peer).ok_or(ActionError::Unreachable)?);
         }
-        let (ev, reqs) = self.event_to(env, conversation, kind::TEXT, &text, &to)?;
+        let (ev, reqs) = self.event_to(env, conversation, kind, body, &to)?;
         reqs.into_iter().for_each(|r| self.enqueue(r));
-        self.effects.push(Effect::Message(Message {
-            conversation,
-            sender: ev.sender,
-            message_id: ev.message_id,
-            created_at: ev.created_at,
-            text,
-        }));
-        Ok(ev.message_id)
+        Ok(ev)
     }
 
     /// The peer whose direct conversation this is.

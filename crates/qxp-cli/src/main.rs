@@ -136,7 +136,9 @@ impl App {
         tx.commit().map_err(err)?;
         for e in effects {
             match e {
-                Effect::Message(_) => {}
+                // The CLI shows messages as received; it ignores reactions,
+                // edits, and deletes.
+                Effect::Message(_) | Effect::Change(_) => {}
                 Effect::InviteReady(inv) => println!("invite {}", b64::encode(&inv)),
                 Effect::GroupInvite(gid) => eprintln!("group invitation: {} ({})", b64::encode(&gid), self.group_name(&gid)),
                 Effect::RequestFailed { request, status } => {

@@ -232,7 +232,8 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | Packet submission body (§2.3) | 67584 bytes |
 | Read response body (§2.3) | 1048576 bytes |
 | Any other qxp object, including events, invitations, provisioning records, and other relay request or response bodies | 65536 bytes |
-| `text` body text | 8192 bytes |
+| `text` body text, `edit` text | 8192 bytes |
+| `reaction` emoji | 64 bytes |
 | `name`, `bio` | 256 bytes each |
 | Relay origin | 512 bytes |
 
@@ -895,7 +896,7 @@ content, leave the group.
 
 | Kind | Conversation | Sent to |
 |---|---|---|
-| `text` | direct or group | the conversation's members, including self |
+| `text`, `reaction`, `edit`, `delete` | direct or group | the conversation's members, including self |
 | `profile-update` | direct | the peer only |
 | `peer-hello`, `peer-accept` | direct | the other profile only |
 | `group-state` | group | old and new members, including self |
@@ -907,6 +908,24 @@ All of these kinds are required. The `text` body is:
 ```js
 { "text": text, "reply_to": h'message_id'? }
 ```
+
+`reaction`, `edit`, and `delete` change an earlier message of the same
+conversation, named by its `message_id`:
+
+```js
+{ "message": h'message_id', "emoji": text }   // reaction
+{ "message": h'message_id', "text": text }    // edit
+{ "message": h'message_id' }                  // delete
+```
+
+- A `reaction` may target any member's message. It replaces the sender's
+  earlier reaction to that message; an empty `emoji` removes it.
+- An `edit` or `delete` targets only the sender's own message, so the receiver
+  looks it up by (sender, `message`). An edit replaces the text. A delete
+  removes it for good; later edits and reactions to it are ignored.
+- Of several reactions, or several edits, from one sender to one message, the
+  one with the latest `created_at` wins.
+- A change to a message the receiver does not have is ignored.
 
 An event of a known kind in a conversation the table does not allow is
 discarded. Unknown kinds are retained as unsupported or ignored without
@@ -943,8 +962,7 @@ push to every registered device, and may combine or drop pushes for rate
 limiting or provider failure. This lets the relay stop Apple/FCM pushes from a
 blocked contact without learning that contact's qxp identity.
 
-QR/link formats, ephemeral events, attachments, reactions, edits, deletes,
-receipts, calls, backup, and device transfer are outside v0. An extension MAY
+QR/link formats, ephemeral events, attachments, receipts, calls, backup, and device transfer are outside v0. An extension MAY
 add event kinds or relay endpoints, but MUST NOT change v0 identity,
 capabilities, event or packet formats, delivery, or authorization.
 
@@ -1017,6 +1035,7 @@ reproducibility; production MUST generate them randomly.
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `profile_update` | `profile-update` body (§3.2) |
+| `message_changes` | `reaction`, `edit`, and `delete` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, and group status (§5.2, §5.3) |
 | `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), and a `peer-hello` with the wrong secret (§3.1) |

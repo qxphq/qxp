@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY } from './ui.js';
+import { NOTIFY, closeSheet, refreshStamps } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -119,6 +119,7 @@ async function run(engine, persisted) {
   fill(root, layout);
 
   function show() {
+    closeSheet();
     screen?.dispose?.();
     try {
       screen = route(app, location.hash.replace(/^#\/?/, '').split('/'));
@@ -145,11 +146,14 @@ async function run(engine, persisted) {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       engine.kick();
+      refreshStamps();
       list.update?.();
       screen?.update?.();
     }
   });
   window.addEventListener('online', () => engine.kick());
+  // Relative message times ("5 min") move on.
+  setInterval(refreshStamps, 30000);
   show();
   engine.start();
 }

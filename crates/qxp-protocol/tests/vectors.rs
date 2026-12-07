@@ -230,6 +230,18 @@ fn handshake() {
 }
 
 #[test]
+fn message_changes() {
+    let v = vectors();
+    let mc = &v["message_changes"];
+    let message = h32(&v["direct_message"]["message_id"]);
+    same(&ReactionBody { message, emoji: "👍".into() }, &mc["reaction_body"]);
+    same(&ReactionBody { message, emoji: String::new() }, &mc["reaction_remove_body"]);
+    same(&EditBody { message, text: "hello, qxp".into() }, &mc["edit_body"]);
+    same(&DeleteBody { message }, &mc["delete_body"]);
+    assert_eq!(ReactionBody { message, emoji: "x".repeat(65) }.validate(), Err(Error::TooLarge));
+}
+
+#[test]
 fn profile_update_and_self() {
     let v = vectors();
     let c = ctx(&v);

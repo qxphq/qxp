@@ -8,7 +8,7 @@
 
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
-use qxp_client_core::{Core, Effect, Env};
+use qxp_client_core::{ChangeKind, Core, Effect, Env};
 use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
@@ -65,6 +65,29 @@ enum EffectView {
         created_at: u64,
         text: String,
         reply_to: Option<String>,
+    },
+    /// A change to `sender`'s message `target` (edit, delete) or to anyone's
+    /// (reaction); the latest `created_at` per sender wins.
+    Reaction {
+        conversation: String,
+        sender: String,
+        target: String,
+        created_at: u64,
+        /// Empty: removed.
+        emoji: String,
+    },
+    Edit {
+        conversation: String,
+        sender: String,
+        target: String,
+        created_at: u64,
+        text: String,
+    },
+    Delete {
+        conversation: String,
+        sender: String,
+        target: String,
+        created_at: u64,
     },
     InviteReady {
         invite: String,
@@ -212,6 +235,15 @@ impl Client {
                     text: m.text.text,
                     reply_to: m.text.reply_to.map(|r| b64::encode(&r)),
                 },
+                Effect::Change(c) => {
+                    let (conversation, sender, target, created_at) =
+                        (b64::encode(&c.conversation), b64::encode(&c.sender), b64::encode(&c.target), c.created_at);
+                    match c.kind {
+                        ChangeKind::React(emoji) => EffectView::Reaction { conversation, sender, target, created_at, emoji },
+                        ChangeKind::Edit(text) => EffectView::Edit { conversation, sender, target, created_at, text },
+                        ChangeKind::Delete => EffectView::Delete { conversation, sender, target, created_at },
+                    }
+                }
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
                 Effect::RequestFailed { request, status } => EffectView::RequestFailed { url: request.dest.url, status },
@@ -293,6 +325,24 @@ impl Client {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         self.run(|c, env| c.send_text(env, conv, TextBody { text, reply_to })).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// Reacts to a message; an empty `emoji` removes the reaction.
+    pub fn react(&mut self, conversation: &str, target: &str, emoji: String) -> Result<(), JsError> {
+        let (conv, target): (Id, Id) = (decode32(conversation)?, decode32(target)?);
+        self.run(|c, env| c.react(env, conv, target, emoji)).map_err(err)
+    }
+
+    /// Replaces the text of one of this profile's messages.
+    pub fn edit(&mut self, conversation: &str, target: &str, text: String) -> Result<(), JsError> {
+        let (conv, target): (Id, Id) = (decode32(conversation)?, decode32(target)?);
+        self.run(|c, env| c.edit(env, conv, target, text)).map_err(err)
+    }
+
+    /// Deletes one of this profile's messages for everyone.
+    pub fn delete(&mut self, conversation: &str, target: &str) -> Result<(), JsError> {
+        let (conv, target): (Id, Id) = (decode32(conversation)?, decode32(target)?);
+        self.run(|c, env| c.delete(env, conv, target)).map_err(err)
     }
 
     pub fn create_group(&mut self, name: Option<String>, members: Vec<String>) -> Result<String, JsError> {

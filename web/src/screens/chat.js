@@ -1,7 +1,7 @@
 // A conversation, and its info screen.
 
 import { h, fill, icon } from '../dom.js';
-import { actionButton, avatar, copy, day, explain, header, hue, linkButton, section, switchRow, time } from '../ui.js';
+import { actionButton, avatar, copy, day, emojiOnly, explain, header, hue, linkButton, section, sheet, stamp, switchRow, time } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -29,6 +29,15 @@ const msgKey = (m) => `${m.sender}.${m.message_id}`;
 /** Messages rendered at first, and added per scroll to the top. */
 const PAGE = 100;
 
+/** The reactions the message menu offers. */
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+/** Date and time, to the second. @param {number} ms */
+const full = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+
+/** A label and a value on one row. @param {string} label @param {import('../dom.js').Child} value */
+const infoRow = (label, value) => h('div', { class: 'row' }, h('span', { class: 'grow muted' }, label), h('span', null, value));
+
 /**
  * @param {App} app
  * @param {string} id
@@ -39,14 +48,19 @@ export function chat(app, id, focus) {
   const m = app.model;
   /** @type {Message | null} */
   let replyTo = null;
-  /** @type {string | null} */
-  let selected = null;
+  /** The own message being edited, and the draft to restore afterwards. */
+  /** @type {Message | null} */
+  let editing = null;
+  let draftBefore = '';
   let first = true;
   /** Index in `m.messages(id)` of the first rendered message, or -1. */
   let start = -1;
   /** Keys of the rendered messages, in order. */
   /** @type {string[]} */
   let rendered = [];
+  /** Each rendered message's `rev`, to redraw it when it changes. */
+  /** @type {Map<string, number>} */
+  const revs = new Map();
   /** @type {string | null} */
   let lastDay = null;
 
@@ -68,7 +82,7 @@ export function chat(app, id, focus) {
     autosize();
     showSend();
     clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => m.setMeta(id, { draft: input.value }), 400);
+    if (!editing) draftTimer = setTimeout(() => m.setMeta(id, { draft: input.value }), 400);
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) {
@@ -99,6 +113,11 @@ export function chat(app, id, focus) {
       return;
     }
     try {
+      if (editing) {
+        if (text !== editing.text) await app.engine.edit(id, editing.message_id, text);
+        stopEditing();
+        return;
+      }
       await app.engine.sendText(id, text, replyTo?.message_id ?? null);
       input.value = '';
       autosize();
@@ -112,29 +131,174 @@ export function chat(app, id, focus) {
     }
   }
 
+  /** @param {Message} msg */
+  function startReply(msg) {
+    if (editing) stopEditing();
+    replyTo = msg;
+    update();
+    input.focus();
+  }
+
+  /** @param {Message} msg */
+  function startEdit(msg) {
+    if (!editing) draftBefore = input.value;
+    editing = msg;
+    replyTo = null;
+    input.value = msg.text;
+    autosize();
+    showSend();
+    update();
+    input.focus();
+  }
+
+  function stopEditing() {
+    editing = null;
+    input.value = draftBefore;
+    autosize();
+    showSend();
+    update();
+  }
+
+  /** Opens the direct chat with the sender, quoting the message. @param {Message} msg @param {string} conversation */
+  async function replyPrivately(msg, conversation) {
+    const quote = msg.text.length > 80 ? `${msg.text.slice(0, 80)}…` : msg.text;
+    await m.setMeta(conversation, { draft: `“${quote}”\n` });
+    app.go(`#/chat/${conversation}`);
+  }
+
+  /** @param {Message} msg */
+  function forward(msg) {
+    const targets = m.conversations().filter((x) => !blockedReason(x));
+    sheet((close) => [
+      h('h3', { class: 'section-title' }, 'Forward to'),
+      targets.length
+        ? h(
+            'div',
+            { class: 'group' },
+            targets.map((x) =>
+              actionButton(
+                app,
+                x.title,
+                async () => {
+                  close();
+                  await app.engine.sendText(x.id, msg.text);
+                  app.toast(`Forwarded to ${x.title}.`);
+                },
+                { class: 'row action' },
+              ),
+            ),
+          )
+        : h('p', { class: 'muted' }, 'No chat to forward to.'),
+    ]);
+  }
+
+  /** Who sent it and when, and who reacted. @param {Message} msg */
+  function details(msg) {
+    const reactions = Object.entries(msg.reactions ?? {}).filter(([, r]) => r.emoji);
+    sheet(() => [
+      h('h3', { class: 'section-title' }, 'Message'),
+      h(
+        'div',
+        { class: 'group' },
+        infoRow('From', m.name(msg.sender)),
+        infoRow('Sent', full(msg.created_at)),
+        infoRow('Received', full(msg.received_at)),
+        msg.edited_at && !msg.deleted && infoRow('Edited', full(msg.edited_at)),
+        msg.deleted && infoRow('Status', 'Deleted'),
+      ),
+      reactions.length > 0 && [
+        h('h3', { class: 'section-title' }, 'Reactions'),
+        h('div', { class: 'group' }, reactions.map(([who, r]) => infoRow(m.name(who), r.emoji))),
+      ],
+    ]);
+  }
+
+  /** The message menu. @param {Message} msg @param {Conversation} c */
+  function menu(msg, c) {
+    const mine = msg.sender === m.me;
+    const live = !msg.deleted;
+    const canSend = live && !blockedReason(c);
+    const own = msg.reactions?.[m.me]?.emoji;
+    const peer = c.group && !mine ? m.peer(msg.sender) : null;
+    sheet((close) => {
+      /** @param {string} label @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts] */
+      const item = (label, action, opts = {}) =>
+        actionButton(
+          app,
+          label,
+          async () => {
+            close();
+            await action();
+          },
+          { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm },
+        );
+      return [
+        canSend &&
+          h(
+            'div',
+            { class: 'react-pick' },
+            REACTIONS.map((e) =>
+              actionButton(
+                app,
+                e,
+                async () => {
+                  close();
+                  await app.engine.react(id, msg.message_id, e === own ? '' : e);
+                },
+                { class: e === own ? 'on' : '' },
+              ),
+            ),
+          ),
+        h(
+          'div',
+          { class: 'group' },
+          canSend && item('Reply', () => startReply(msg)),
+          live && peer && !peer.pending && !peer.blocked && item('Reply privately', () => replyPrivately(msg, peer.conversation)),
+          live && item('Forward', () => forward(msg)),
+          live && item('Copy', () => copy(app, msg.text)),
+          canSend && mine && item('Edit', () => startEdit(msg)),
+          item('Info', () => details(msg)),
+        ),
+        h(
+          'div',
+          { class: 'group' },
+          item('Delete for me', () => m.deleteMessages(id, [msg]), { danger: true }),
+          canSend &&
+            mine &&
+            item('Delete for everyone', () => app.engine.deleteForEveryone(id, msg.message_id), {
+              danger: true,
+              confirm: 'Delete this message for everyone?',
+            }),
+        ),
+      ];
+    });
+  }
+
   /** @param {Message} msg @param {Conversation} c */
   function bubble(msg, c) {
     const mine = msg.sender === m.me;
     const key = msgKey(msg);
-    const quoted = msg.reply_to ? m.replied(id, msg.reply_to) : null;
+    const quoted = msg.reply_to && !msg.deleted ? m.replied(id, msg.reply_to) : null;
+    const emoji = msg.deleted ? 0 : emojiOnly(msg.text);
+    const reactions = m.reactions(msg);
+    revs.set(key, msg.rev ?? 0);
     const node = h(
       'div',
       { class: `msg ${mine ? 'mine' : 'theirs'}${focus === key ? ' focus' : ''}`, 'data-key': key },
       h(
         'div',
         {
-          class: 'bubble',
+          // Only emojis: big, and without a bubble unless it quotes.
+          class: emoji && !msg.reply_to ? 'bubble bare' : 'bubble',
           onclick: () => {
             // Selecting message text is not a tap.
             if (getSelection()?.toString()) return;
-            const was = selected;
-            selected = selected === key ? null : key;
-            if (was && was !== key) redraw(was);
-            redraw(key);
+            menu(msg, /** @type {Conversation} */ (m.conversation(id)));
           },
         },
         c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
         msg.reply_to &&
+          !msg.deleted &&
           h(
             'button',
             {
@@ -146,30 +310,21 @@ export function chat(app, id, focus) {
             },
             quoted ? [h('b', null, m.name(quoted.sender)), quoted.text] : 'Earlier message',
           ),
-        h('div', { class: 'text' }, msg.text),
-        h('div', { class: 'meta' }, time(msg.created_at)),
-      ),
-      selected === key &&
+        msg.deleted
+          ? h('div', { class: 'text deleted' }, 'Message deleted')
+          : h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
         h(
           'div',
-          { class: 'msg-actions' },
-          !blockedReason(c) &&
-            h(
-              'button',
-              {
-                class: 'button small',
-                onclick: () => {
-                  replyTo = msg;
-                  selected = null;
-                  redraw(key);
-                  update();
-                  input.focus();
-                },
-              },
-              'Reply',
-            ),
-          h('button', { class: 'button small', onclick: () => copy(app, msg.text) }, 'Copy'),
-          actionButton(app, 'Delete for me', () => m.deleteMessages(id, [msg]), { class: 'button small danger' }),
+          { class: 'meta' },
+          msg.edited_at && !msg.deleted && 'edited · ',
+          h('span', { 'data-at': msg.created_at, title: time(msg.created_at) }, stamp(msg.created_at)),
+        ),
+      ),
+      reactions.length > 0 &&
+        h(
+          'button',
+          { class: 'reactions', 'aria-label': 'Reactions', onclick: () => details(msg) },
+          reactions.map((r) => h('span', { class: r.from.includes(m.me) ? 'own' : '' }, r.emoji, r.from.length > 1 && ` ${r.from.length}`)),
         ),
     );
     return node;
@@ -198,6 +353,7 @@ export function chat(app, id, focus) {
     const latest = Math.max(0, all.length - PAGE);
     start = start < 0 ? latest : Math.min(start, latest);
     rendered = [];
+    revs.clear();
     lastDay = null;
     list.replaceChildren();
     for (const msg of all.slice(start)) append(msg, c);
@@ -209,6 +365,7 @@ export function chat(app, id, focus) {
     const tail = start < 0 ? [] : m.messages(id).slice(start);
     const same = start >= 0 && rendered.length > 0 && rendered.length <= tail.length && rendered.every((k, i) => k === msgKey(tail[i]));
     if (!same) return renderAll(c);
+    for (const msg of tail.slice(0, rendered.length)) if ((msg.rev ?? 0) !== revs.get(msgKey(msg))) redraw(msgKey(msg));
     for (const msg of tail.slice(rendered.length)) append(msg, c);
   }
 
@@ -241,6 +398,10 @@ export function chat(app, id, focus) {
     composer.hidden = !!reason;
     fill(
       replyBar,
+      editing && [
+        h('div', { class: 'quote grow' }, h('b', null, 'Edit message'), editing.text),
+        h('button', { class: 'icon', 'aria-label': 'Cancel edit', onclick: stopEditing }, icon('close')),
+      ],
       replyTo && [
         h('div', { class: 'quote grow' }, h('b', null, m.name(replyTo.sender)), replyTo.text),
         h(
@@ -257,7 +418,7 @@ export function chat(app, id, focus) {
         ),
       ],
     );
-    replyBar.hidden = !replyTo;
+    replyBar.hidden = !replyTo && !editing;
 
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     const before = scroller.scrollTop;
@@ -292,7 +453,8 @@ export function chat(app, id, focus) {
     update,
     dispose: () => {
       clearTimeout(draftTimer);
-      if (input.value !== (m.meta(id).draft ?? '')) m.setMeta(id, { draft: input.value });
+      const draft = editing ? draftBefore : input.value;
+      if (draft !== (m.meta(id).draft ?? '')) m.setMeta(id, { draft });
     },
   };
 }

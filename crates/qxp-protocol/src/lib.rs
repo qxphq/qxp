@@ -19,6 +19,7 @@ pub mod bounds {
     pub const READ_BODY: usize = 1_048_576;
     pub const OBJECT: usize = 65_536;
     pub const TEXT: usize = 8_192;
+    pub const EMOJI: usize = 64;
     pub const NAME: usize = 256;
     pub const BIO: usize = 256;
     pub const ORIGIN: usize = 512;

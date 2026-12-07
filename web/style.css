@@ -216,6 +216,13 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .msg.focus .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 13px; font-weight: 650; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Messages of only 1, 2, or 3 emojis (ui.js emojiOnly). */
+.text.emoji { line-height: 1.15; }
+.text.e1 { font-size: 56px; }
+.text.e2 { font-size: 44px; }
+.text.e3 { font-size: 36px; }
+.bubble.bare, .mine .bubble.bare { padding: 0; background: none; color: inherit; }
+.bubble.bare .meta { color: var(--muted); }
 .meta { color: var(--muted); font-size: 11px; text-align: right; }
 .mine .meta { color: rgba(4, 20, 15, 0.6); }
 .quote {
@@ -225,7 +232,28 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 }
 .mine .quote { border-left-color: rgba(4, 20, 15, 0.5); background: rgba(0, 0, 0, 0.08); }
 .quote b { display: block; font-weight: 650; }
-.msg-actions { display: flex; gap: var(--s2); padding-bottom: var(--s1); }
+.text.deleted { font-style: italic; opacity: 0.7; }
+.reactions {
+  display: flex; gap: var(--s2); padding: 2px var(--s2); border: 0; border-radius: 12px;
+  background: var(--fill); color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
+}
+.reactions .own { font-weight: 700; }
+.msg.theirs .reactions { align-self: flex-start; }
+.msg.mine .reactions { align-self: flex-end; }
+
+/* Sheets (ui.js sheet): at the bottom on phones, centered when wide. */
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(0, 0, 0, 0.32); animation: fade 0.12s ease-out;
+}
+.sheet {
+  width: 100%; max-width: 440px; max-height: 85vh; overflow-y: auto;
+  padding: var(--s4) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0; background: var(--bg);
+}
+.react-pick { display: flex; justify-content: space-between; }
+.react-pick button { width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--fill); font-size: 26px; cursor: pointer; }
+.react-pick button.on { background: var(--accent); }
 .banner {
   display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 var(--s3) var(--s1); padding: 10px var(--s3);
   border-radius: 12px; background: var(--fill); color: var(--muted); font-size: 15px;
@@ -268,3 +296,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .error-toast { pointer-events: auto; cursor: pointer; }
 .error-toast pre { margin: 0; padding-top: var(--s2); font-size: 11px; white-space: pre-wrap; word-break: break-all; opacity: 0.8; }
 @keyframes fade { from { opacity: 0; } }
+@media (min-width: 900px) {
+  .sheet-backdrop { align-items: center; }
+  .sheet { border-radius: 18px; }
+}

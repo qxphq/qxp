@@ -336,6 +336,47 @@ impl TextBody {
     }
 }
 
+// --- reaction, edit, delete (§5.4) ----------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReactionBody {
+    /// Empty: removes the sender's reaction.
+    pub emoji: String,
+    #[serde(with = "serde_bytes")]
+    pub message: B32,
+}
+
+impl ReactionBody {
+    pub fn validate(&self) -> Result<()> {
+        if self.emoji.len() > bounds::EMOJI {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct EditBody {
+    pub text: String,
+    #[serde(with = "serde_bytes")]
+    pub message: B32,
+}
+
+impl EditBody {
+    pub fn validate(&self) -> Result<()> {
+        if self.text.len() > bounds::TEXT {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DeleteBody {
+    #[serde(with = "serde_bytes")]
+    pub message: B32,
+}
+
 // --- device sync (§5.2) ------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

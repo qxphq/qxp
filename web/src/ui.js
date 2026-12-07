@@ -41,6 +41,24 @@ export function header(title, opts = {}) {
 /** A link styled as a button. @param {string} href @param {string} label @param {string} [cls] */
 export const linkButton = (href, label, cls = 'button') => h('a', { class: cls, href }, label);
 
+/** One emoji: a pictograph or flag, with its modifiers and joiners. */
+const EMOJI = /^(\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3)/u;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * How many emojis a message is made of, if it is only 1 to 3 emojis (spaces
+ * allowed); else 0. Such messages are shown big.
+ * @param {string} text
+ */
+export function emojiOnly(text) {
+  let n = 0;
+  for (const { segment } of graphemes.segment(text)) {
+    if (/^\s+$/.test(segment)) continue;
+    if (!EMOJI.test(segment) || ++n > 3) return 0;
+  }
+  return n;
+}
+
 /** localStorage key: notifications are on. */
 export const NOTIFY = 'qxp.notify';
 
@@ -97,6 +115,35 @@ export function actionButton(app, label, action, opts = {}) {
   return b;
 }
 
+/** @type {(() => void) | null} */
+let openSheet = null;
+
+/** Closes the open sheet, if any. */
+export const closeSheet = () => openSheet?.();
+
+/**
+ * A panel over the screen: at the bottom on phones, centered on wide
+ * screens. Tapping outside it or Escape closes it; so does opening another.
+ * @param {(close: () => void) => import('./dom.js').Child} build its content
+ * @returns {() => void} close
+ */
+export function sheet(build) {
+  closeSheet();
+  const backdrop = h('div', { class: 'sheet-backdrop' });
+  const onKey = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && close();
+  function close() {
+    backdrop.remove();
+    document.removeEventListener('keydown', onKey);
+    if (openSheet === close) openSheet = null;
+  }
+  backdrop.addEventListener('click', (e) => e.target === backdrop && close());
+  backdrop.append(h('div', { class: 'sheet flow', role: 'dialog', 'aria-modal': 'true' }, build(close)));
+  document.addEventListener('keydown', onKey);
+  document.body.append(backdrop);
+  openSheet = close;
+  return close;
+}
+
 /** A short user-facing reason for a failed action. @param {unknown} e */
 export function explain(e) {
   const s = e instanceof Error ? e.message : String(e);
@@ -123,6 +170,24 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'sho
 
 /** @param {number} ms */
 export const time = (ms) => timeFmt.format(ms);
+
+/**
+ * A message's time: "now" under a minute, "5 min" under an hour, else the
+ * clock time. Elements with `data-at` are refreshed by `refreshStamps`.
+ * @param {number} ms
+ */
+export function stamp(ms) {
+  const min = Math.floor((Date.now() - ms) / 60000);
+  return min < 1 ? 'now' : min < 60 ? `${min} min` : time(ms);
+}
+
+/** Refreshes every `[data-at]` element's `stamp`. */
+export function refreshStamps() {
+  for (const e of document.querySelectorAll('[data-at]')) {
+    const t = stamp(Number(/** @type {HTMLElement} */ (e).dataset.at));
+    if (e.textContent !== t) e.textContent = t;
+  }
+}
 
 /** @param {number} ms */
 export function day(ms) {

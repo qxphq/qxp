@@ -178,6 +178,13 @@
   "self_conversation": {
     "alice_self_conversation_id": "f4708b42a5073efbd496eac5e7ff3d9bff9523e00afcaf16c9d0dc04a448503e"
   },
+  "message_changes": {
+    "note": "Bodies that change direct_message's message (message_id 4041..5f): Bob reacts and removes his reaction; Alice edits and deletes it.",
+    "reaction_body": "a265656d6f6a6964f09f918d676d6573736167655820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "reaction_remove_body": "a265656d6f6a6960676d6573736167655820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "edit_body": "a264746578746a68656c6c6f2c20717870676d6573736167655820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "delete_body": "a1676d6573736167655820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+  },
   "must_reject": {
     "profile_keys": [
       {

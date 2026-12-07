@@ -85,7 +85,8 @@ def cbor(o):
     if isinstance(o, bytes):
         return _head(2, len(o)) + o
     if isinstance(o, str):
-        return _head(3, len(o)) + o.encode("utf-8")
+        b = o.encode("utf-8")
+        return _head(3, len(b)) + b
     if isinstance(o, (list, tuple)):
         return _head(4, len(o)) + b"".join(cbor(x) for x in o)
     if isinstance(o, dict):
@@ -548,6 +549,16 @@ def main():
         "profile_update_body": hx(cbor({"relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice"})),
     }
     v["self_conversation"] = {"alice_self_conversation_id": hx(sha256(b"qxp-self-v0" + A))}
+
+    # Reaction, edit, delete (§5.4), each naming direct_message's message.
+    v["message_changes"] = {
+        "note": "Bodies that change direct_message's message (message_id 4041..5f): "
+                "Bob reacts and removes his reaction; Alice edits and deletes it.",
+        "reaction_body": hx(cbor({"message": message_id, "emoji": "\U0001F44D"})),
+        "reaction_remove_body": hx(cbor({"message": message_id, "emoji": ""})),
+        "edit_body": hx(cbor({"message": message_id, "text": "hello, qxp"})),
+        "delete_body": hx(cbor({"message": message_id})),
+    }
 
     # Inputs that MUST be rejected
     sig_entry = cbor("signature") + cbor(signature)

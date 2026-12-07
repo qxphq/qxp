@@ -7,7 +7,7 @@ use axum::http::Request as HttpReq;
 use http_body_util::BodyExt;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Peer;
-use qxp_client_core::{Core, Effect, Env, Message};
+use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, Message};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::types::{GroupStatus, ProvisioningRecord, TextBody};
@@ -185,6 +185,18 @@ impl World {
         self.devices[dev].core.state().peers.get(&self.key(of)).cloned()
     }
 
+    /// Changes `dev` saw: (sender device's profile, target, kind).
+    fn changes(&self, dev: &str) -> Vec<(ProfileKey, [u8; 32], ChangeKind)> {
+        self.devices[dev]
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Change(c) => Some((c.sender, c.target, c.kind.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn texts(&self, dev: &str) -> Vec<String> {
         self.devices[dev].messages.iter().map(|m| m.text.text.clone()).collect()
     }
@@ -268,6 +280,48 @@ async fn profile_recovery_handshake_and_direct_messages() {
         assert_eq!((p.name.as_deref(), p.bio.as_deref()), (Some("Alicia"), Some("hi")));
     }
     assert!(w.failed("a1").is_empty() && w.failed("b1").is_empty());
+}
+
+#[tokio::test]
+async fn reactions_edits_and_deletes() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    let body = TextBody { text: "hi bob".into(), reply_to: None };
+    let id = w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.react(env, conv, id, "👍".into())).unwrap();
+    w.with("a1", |c, env| c.edit(env, conv, id, "hi, bob".into())).unwrap();
+    w.with("a2", |c, env| c.delete(env, conv, id)).unwrap();
+    w.settle().await;
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let want = [
+        (bob, id, ChangeKind::React("👍".into())),
+        (alice, id, ChangeKind::Edit("hi, bob".into())),
+        (alice, id, ChangeKind::Delete),
+    ];
+    // Every device of both profiles, the sender's included, sees each change.
+    for d in ["a1", "a2", "b1", "b2"] {
+        let got = w.changes(d);
+        for c in &want {
+            assert!(got.contains(c), "{d} misses {c:?}: {got:?}");
+        }
+    }
+    assert_eq!(
+        w.with("a1", |c, env| c.react(env, conv, id, "x".repeat(65))),
+        Err(ActionError::Protocol(qxp_protocol::Error::TooLarge))
+    );
+
+    // In a group, members see reactions too.
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    let body = TextBody { text: "group".into(), reply_to: None };
+    let gm = w.with("a1", |c, env| c.send_text(env, gid, body)).unwrap();
+    w.settle().await;
+    w.with("b2", |c, env| c.react(env, gid, gm, "❤️".into())).unwrap();
+    w.settle().await;
+    assert!(w.changes("a2").contains(&(bob, gm, ChangeKind::React("❤️".into()))));
 }
 
 #[tokio::test]

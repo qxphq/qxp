@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 /// Event kinds (§5.4).
 pub mod kind {
     pub const TEXT: &str = "text";
+    pub const REACTION: &str = "reaction";
+    pub const EDIT: &str = "edit";
+    pub const DELETE: &str = "delete";
     pub const PROFILE_UPDATE: &str = "profile-update";
     pub const PEER_HELLO: &str = "peer-hello";
     pub const PEER_ACCEPT: &str = "peer-accept";

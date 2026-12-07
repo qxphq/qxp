@@ -45,9 +45,23 @@ import { Client, b64_decode } from '../pkg/qxp_wasm.js';
  */
 
 /**
+ * A reaction, edit, or delete of an earlier message (§5.4). An edit or
+ * delete targets the sender's own message `target`; a reaction anyone's.
+ * @typedef {object} Change
+ * @property {'reaction' | 'edit' | 'delete'} kind
+ * @property {string} conversation
+ * @property {string} sender
+ * @property {string} target The message's `message_id`.
+ * @property {number} created_at
+ * @property {string} [emoji] reaction: empty removes it
+ * @property {string} [text] edit
+ */
+
+/**
  * Events for the UI. `changed` follows every stored change.
  * @typedef {{ type: 'changed' }
  *   | { type: 'message', message: Message }
+ *   | { type: 'change', change: Change }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
  *   | { type: 'request_failed', url: string, status: number }} EngineEvent
@@ -187,6 +201,21 @@ export class Engine {
     return this.#act((c) => c.send_text(conversation, text, replyTo ?? undefined));
   }
 
+  /** Reacts to a message; an empty emoji removes the reaction. @param {string} conversation @param {string} target @param {string} emoji */
+  react(conversation, target, emoji) {
+    return this.#act((c) => c.react(conversation, target, emoji));
+  }
+
+  /** Replaces the text of an own message. @param {string} conversation @param {string} target @param {string} text */
+  edit(conversation, target, text) {
+    return this.#act((c) => c.edit(conversation, target, text));
+  }
+
+  /** Deletes an own message for everyone. @param {string} conversation @param {string} target */
+  deleteForEveryone(conversation, target) {
+    return this.#act((c) => c.delete(conversation, target));
+  }
+
   /** @param {string | null} name @param {string[]} members @returns {Promise<string>} group ID */
   createGroup(name, members) {
     return this.#act((c) => c.create_group(name ?? undefined, members));
@@ -216,9 +245,10 @@ export class Engine {
     const now = Date.now();
     /** @type {EngineEvent[]} */
     const events = JSON.parse(this.client.take_effects()).map((/** @type {any} */ e) => {
-      if (e.type !== 'message') return e;
-      const { type, ...m } = e;
-      return { type, message: { ...m, received_at: now } };
+      const { type, ...rest } = e;
+      if (type === 'message') return { type, message: { ...rest, received_at: now } };
+      if (type === 'reaction' || type === 'edit' || type === 'delete') return { type: 'change', change: { kind: type, ...rest } };
+      return e;
     });
     const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
     const saved = this.store.commit(this.client.save(), messages);

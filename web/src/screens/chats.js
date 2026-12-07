@@ -19,7 +19,8 @@ function current() {
 /** @param {App} app @param {Conversation} c @param {string | null} open */
 function row(app, c, open) {
   const m = app.model;
-  const preview = c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${c.last.text}` : '';
+  const text = c.last?.deleted ? 'Message deleted' : c.last?.text;
+  const preview = c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
   return h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page' },

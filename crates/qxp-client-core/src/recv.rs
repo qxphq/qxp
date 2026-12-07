@@ -2,11 +2,16 @@
 
 use crate::net::{Op, Request};
 use crate::state::*;
-use crate::{Core, Effect, Env, Message};
+use crate::{Change, ChangeKind, Core, Effect, Env, Message};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::packet;
 use qxp_protocol::types::*;
+
+/// Conversation content (§5.4): text and changes to it.
+fn is_content(kind: &str) -> bool {
+    matches!(kind, kind::TEXT | kind::REACTION | kind::EDIT | kind::DELETE)
+}
 
 fn is_bootstrap(kind: &str) -> bool {
     kind == kind::PEER_HELLO || kind == kind::PEER_ACCEPT
@@ -39,34 +44,62 @@ impl Core {
         } else if self.state.groups.contains_key(&ev.conversation_id) {
             self.on_group_content(env, &ev);
         } else if ev.sender == me {
-            // Self-copy of a direct message.
-            if ev.kind == kind::TEXT && self.dm_peer(&ev.conversation_id).is_some() {
-                self.emit_text(&ev);
+            // Self-copy of direct-message content.
+            if is_content(&ev.kind) && self.dm_peer(&ev.conversation_id).is_some() {
+                self.emit_content(&ev);
             }
         } else if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) {
             match ev.kind.as_str() {
                 kind::PEER_HELLO => self.on_hello(env, &ev, at),
                 kind::PEER_ACCEPT => self.on_accept(&ev, at),
                 _ if self.state.peers.get(&ev.sender).is_none_or(|p| p.blocked) => {}
-                kind::TEXT => self.emit_text(&ev),
+                k if is_content(k) => self.emit_content(&ev),
                 kind::PROFILE_UPDATE => self.on_profile_update(&ev, at),
                 _ => {}
             }
         }
     }
 
-    fn emit_text(&mut self, ev: &Event) {
-        let Ok(text) = ev.body_as::<TextBody>() else { return };
-        if text.validate().is_err() {
-            return;
-        }
-        self.effects.push(Effect::Message(Message {
-            conversation: ev.conversation_id,
-            sender: ev.sender,
-            message_id: ev.message_id,
-            created_at: ev.created_at,
-            text,
-        }));
+    /// Hands text, or a change to it, to the adapter (§5.4).
+    fn emit_content(&mut self, ev: &Event) {
+        let change = |target, kind| {
+            Effect::Change(Change { conversation: ev.conversation_id, sender: ev.sender, target, created_at: ev.created_at, kind })
+        };
+        let effect = match ev.kind.as_str() {
+            kind::TEXT => {
+                let Ok(text) = ev.body_as::<TextBody>() else { return };
+                if text.validate().is_err() {
+                    return;
+                }
+                Effect::Message(Message {
+                    conversation: ev.conversation_id,
+                    sender: ev.sender,
+                    message_id: ev.message_id,
+                    created_at: ev.created_at,
+                    text,
+                })
+            }
+            kind::REACTION => {
+                let Ok(b) = ev.body_as::<ReactionBody>() else { return };
+                if b.validate().is_err() {
+                    return;
+                }
+                change(b.message, ChangeKind::React(b.emoji))
+            }
+            kind::EDIT => {
+                let Ok(b) = ev.body_as::<EditBody>() else { return };
+                if b.validate().is_err() {
+                    return;
+                }
+                change(b.message, ChangeKind::Edit(b.text))
+            }
+            kind::DELETE => {
+                let Ok(b) = ev.body_as::<DeleteBody>() else { return };
+                change(b.message, ChangeKind::Delete)
+            }
+            _ => return,
+        };
+        self.effects.push(effect);
     }
 
     /// §3.1: the initiator moved past bootstrap, so its invitation token goes.
@@ -271,7 +304,7 @@ impl Core {
             return;
         }
         match ev.kind.as_str() {
-            kind::TEXT if g.status == GroupStatus::Joined => self.emit_text(ev),
+            k if is_content(k) && g.status == GroupStatus::Joined => self.emit_content(ev),
             kind::GROUP_JOIN if g.state.owner == me && ev.sender != me => {
                 let Ok(join) = ev.body_as::<GroupJoin>() else { return };
                 if join.validate().is_err() {

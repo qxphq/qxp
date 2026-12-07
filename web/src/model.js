@@ -6,6 +6,7 @@
 /** @typedef {import('./engine.js').Group} Group */
 /** @typedef {import('./store.js').Message} Message */
 /** @typedef {import('./store.js').Meta} Meta */
+/** @typedef {import('./engine.js').Change} Change */
 
 /**
  * @typedef {object} Conversation
@@ -35,6 +36,7 @@ export class Model {
     this.store = engine.store;
     engine.on((e) => {
       if (e.type === 'message') this.#add(e.message);
+      else if (e.type === 'change') this.#apply(e.change);
       else if (e.type === 'changed') this.#changed();
     });
   }
@@ -65,6 +67,44 @@ export class Model {
     while (i > 0 && list[i - 1].created_at > m.created_at) i--;
     list.splice(i, 0, m);
     this.#messages.set(m.conversation, list);
+  }
+
+  /**
+   * Applies a reaction, edit, or delete (§5.4) to the stored message, and
+   * saves it. Changes to unknown or deleted messages, and changes older
+   * than the sender's latest of the same kind, are ignored.
+   * @param {Change} c
+   */
+  #apply(c) {
+    const m = c.kind === 'reaction' ? this.replied(c.conversation, c.target) : this.message(c.conversation, c.sender, c.target);
+    if (!m || m.deleted) return;
+    if (c.kind === 'reaction') {
+      const prev = m.reactions?.[c.sender];
+      if (prev && prev.at > c.created_at) return;
+      m.reactions = { ...m.reactions, [c.sender]: { emoji: c.emoji ?? '', at: c.created_at } };
+    } else if (c.kind === 'edit') {
+      if ((m.edited_at ?? 0) > c.created_at) return;
+      m.text = c.text ?? '';
+      m.edited_at = c.created_at;
+    } else {
+      m.deleted = true;
+      m.text = '';
+      m.reactions = {};
+    }
+    m.rev = (m.rev ?? 0) + 1;
+    this.store.putMessages([m]).catch(() => {});
+  }
+
+  /**
+   * A message's reactions, most given first: emoji, who gave it.
+   * @param {Message} m
+   * @returns {{ emoji: string, from: string[] }[]}
+   */
+  reactions(m) {
+    /** @type {Map<string, string[]>} */
+    const by = new Map();
+    for (const [who, r] of Object.entries(m.reactions ?? {})) if (r.emoji) by.set(r.emoji, [...(by.get(r.emoji) ?? []), who]);
+    return [...by].map(([emoji, from]) => ({ emoji, from })).sort((a, b) => b.from.length - a.from.length);
   }
 
   get state() {

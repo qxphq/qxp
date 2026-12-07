@@ -113,6 +113,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await carol.type('.composer textarea', 'Hi Alice');
     await carol.click('button.send');
     await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('Hi Alice'))`, 15000);
+
+    // Only emojis: big, smaller with each one, normal from four or with text.
+    for (const [i, t] of ['👍🏽', '🇨🇭 ❤️', '👨‍👩‍👧😀🎉', '😀😀😀😀', 'ok 👍'].entries()) {
+      await alice.type('.composer textarea', t);
+      await alice.click('button.send');
+      await alice.until(`document.querySelectorAll('.msg.mine').length === ${i + 2}`);
+    }
+    // Recent messages show relative times.
+    assert.equal(await alice.eval(`document.querySelector('.msg.mine .meta').textContent`), 'now');
+    assert.deepEqual(
+      await alice.eval(`[...document.querySelectorAll('.msg.mine')].slice(1).map((m) => m.querySelector('.text').className + (m.querySelector('.bare') ? ' bare' : ''))`),
+      ['text emoji e1 bare', 'text emoji e2 bare', 'text emoji e3 bare', 'text', 'text'],
+    );
+    await alice.shot('06b-emoji');
     await alice.go('#/');
 
     // Notifications: on in Settings; a message while qxp is in the
@@ -155,7 +169,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelectorAll('.msg.theirs').length === 1`);
     if (await bob.eval(`!!document.querySelector('.msg b')`)) throw new Error('HTML was rendered');
     await bob.click('.bubble', 'Hi Bob');
-    await bob.click('.msg-actions button', 'Reply');
+    await bob.click('.sheet button', 'Reply');
     await bob.type('.composer textarea', 'Hey Alice');
     await bob.click('button.send');
     await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
@@ -170,6 +184,41 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.setDark(true);
     await bob.shot('07b-chat-bob-dark');
     await bob.setDark(false);
+
+    // The message menu. Alice reacts to Bob's reply; Bob sees it.
+    await alice.click('.msg.theirs .bubble', 'Hey Alice');
+    await alice.until(`document.querySelector('.sheet .react-pick')`);
+    await sleep(300);
+    await alice.shot('07c-message-menu');
+    await spaced(alice);
+    await alice.click('.react-pick button', '👍');
+    await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
+    await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
+    // Bob edits it; Alice sees the new text, marked edited.
+    await bob.click('.msg.mine .bubble', 'Hey Alice');
+    await bob.click('.sheet button', 'Edit');
+    await bob.until(`document.querySelector('.composer textarea').value === 'Hey Alice'`);
+    await bob.type('.composer textarea', 'Hey Alice!');
+    await bob.click('button.send');
+    await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('Hey Alice!') && m.textContent.includes('edited'))`, 15000);
+    assert.equal(await bob.eval(`document.querySelector('.composer textarea').value`), '');
+    // Tapping the reactions shows the details.
+    await alice.click('.msg.theirs .reactions');
+    await alice.until(`document.querySelector('.sheet')?.innerText.includes('Reactions')`);
+    await sleep(300);
+    await alice.shot('07d-message-info');
+    await alice.eval(`document.querySelector('.sheet-backdrop').click()`);
+    // Forward to Carol.
+    await alice.click('.msg.theirs .bubble', 'Hey Alice!');
+    await alice.click('.sheet button', 'Forward');
+    await alice.click('.sheet button', 'Carol');
+    await alice.until(`document.body.innerText.includes('Forwarded to Carol')`);
+    // Bob deletes it for everyone.
+    await bob.eval(`window.confirm = () => true`);
+    await bob.click('.msg.mine .bubble', 'Hey Alice!');
+    await bob.click('.sheet button', 'Delete for everyone');
+    await alice.until(`document.querySelector('.msg.theirs .text.deleted')`, 15000);
+    await bob.until(`document.querySelector('.msg.mine .text.deleted')`);
 
     // Draft survives navigation.
     await alice.type('.composer textarea', 'unfinished');

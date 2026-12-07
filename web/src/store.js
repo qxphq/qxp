@@ -9,8 +9,13 @@
  * @property {string} message_id
  * @property {number} created_at Sender's clock, for ordering in a chat.
  * @property {number} received_at This device's clock, for unread and the list.
- * @property {string} text
+ * @property {string} text Empty once deleted.
  * @property {string | null} reply_to
+ * @property {number} [edited_at] `created_at` of the latest edit applied.
+ * @property {boolean} [deleted] Deleted by its sender for everyone.
+ * @property {Record<string, { emoji: string, at: number }>} [reactions]
+ *   Latest reaction per profile; an empty emoji is a removed one.
+ * @property {number} [rev] Bumped on every change, so views redraw it.
  */
 
 /**
@@ -35,6 +40,8 @@
  *   A conversation's messages, oldest first.
  * @property {() => Promise<Message[]>} allMessages
  * @property {(messages: Message[]) => Promise<void>} deleteMessages
+ * @property {(messages: Message[]) => Promise<void>} putMessages
+ *   Saves changed messages over the stored ones.
  * @property {() => Promise<Map<string, Meta>>} metas
  * @property {(conversation: string, meta: Meta) => Promise<void>} setMeta
  */
@@ -76,6 +83,11 @@ export class MemoryStore {
   /** @param {Message[]} messages */
   async deleteMessages(messages) {
     for (const m of messages) this.all.delete(key(m));
+  }
+
+  /** @param {Message[]} messages */
+  async putMessages(messages) {
+    for (const m of messages) this.all.set(key(m), m);
   }
 
   async metas() {
@@ -169,6 +181,13 @@ export class IdbStore {
   deleteMessages(messages) {
     const tx = this.db.transaction('messages', 'readwrite');
     for (const m of messages) tx.objectStore('messages').delete([m.sender, m.message_id]);
+    return complete(tx);
+  }
+
+  /** @param {Message[]} messages */
+  putMessages(messages) {
+    const tx = this.db.transaction('messages', 'readwrite');
+    for (const m of messages) tx.objectStore('messages').put(m);
     return complete(tx);
   }
 
