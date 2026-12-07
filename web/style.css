@@ -40,6 +40,7 @@ input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -web
     --bg: #000000;
     --fill: #1c1c1e;
     --fill-2: #2c2c2e;
+    --glass: #3a3a3c;
     --text: #f2f2f2;
     --muted: #8e8e93;
     --line: #2c2c2e;
@@ -304,9 +305,10 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 /* Frosted glass where the browser can blur what is behind. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sheet {
-    background: color-mix(in srgb, var(--bg) 45%, transparent);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
-    backdrop-filter: blur(16px) saturate(180%);
+    /* Mostly opaque and, in the dark, grey rather than black. */
+    background: color-mix(in srgb, var(--glass, var(--bg)) 75%, transparent);
+    -webkit-backdrop-filter: blur(30px) saturate(180%);
+    backdrop-filter: blur(30px) saturate(180%);
     border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
   }
   .sheet .react-pick button { background: color-mix(in srgb, var(--fill) 70%, transparent); }

@@ -224,6 +224,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet .react-pick')`);
     await sleep(300);
     await alice.shot('07c-message-menu');
+    await alice.setDark(true);
+    await alice.shot('07c-message-menu-dark');
+    await alice.setDark(false);
     await spaced(alice);
     await alice.click('.react-pick button', '👍');
     await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
@@ -295,8 +298,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`!document.querySelector('.viewer')`);
     // A growing composer keeps the feed at its latest message.
     await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); s.scrollTop = s.scrollHeight; })()`);
+    await sleep(100);
     await alice.type('.composer textarea', 'one\ntwo\nthree\nfour');
-    assert.ok((await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight; })()`)) < 2);
+    await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 2000);
     await alice.type('.composer textarea', '');
     assert.equal(await alice.eval(`getComputedStyle(document.querySelector('.msg-actions')).display`), 'none');
     // A voice message from the (fake) microphone plays inline.

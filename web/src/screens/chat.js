@@ -512,7 +512,17 @@ export function chat(app, id, focus) {
   // iOS losing focus closes the keyboard after every message.
   sendButton.addEventListener('mousedown', (e) => e.preventDefault());
   sendButton.addEventListener('click', send);
+  // When the feed itself gets shorter or taller (the keyboard opens, the
+  // composer grows a line, the window resizes), what is at its bottom
+  // stays in place instead of what is at its top.
+  let below = 0;
+  let height = 0;
+  new ResizeObserver(() => {
+    if (scroller.clientHeight !== height) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
+    height = scroller.clientHeight;
+  }).observe(scroller);
   scroller.addEventListener('scroll', () => {
+    if (scroller.clientHeight === height) below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     if (scroller.scrollTop > 40 || start <= 0) return;
     const fromBottom = scroller.scrollHeight - scroller.scrollTop;
     start = Math.max(0, start - PAGE);
@@ -521,14 +531,9 @@ export function chat(app, id, focus) {
   });
 
   function autosize() {
-    // The feed keeps what is at its bottom in place while the composer
-    // grows or shrinks, instead of moving with each line.
-    const below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-    const before = input.style.height;
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
     input.style.overflowY = input.scrollHeight > 160 ? 'auto' : 'hidden';
-    if (input.style.height !== before) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
   }
 
   /** Shows how many files are on their way. */
