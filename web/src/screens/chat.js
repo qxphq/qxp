@@ -235,10 +235,138 @@ const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} kB
 
 /** A picture over the whole window; a tap closes it. @param {string} url */
 function viewer(url) {
-  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture', onclick: () => el.remove() }, h('img', { src: url, alt: '' }));
-  const esc = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && el.remove();
-  document.addEventListener('keydown', esc, { once: true });
+  const img = h('img', { src: url, alt: '', draggable: false });
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture' }, img);
+  // Fingers: two pinch to zoom (and move), one moves a zoomed picture, or
+  // swipes an unzoomed one down to close it; a tap closes or unzooms.
+  /** @type {Map<number, { x: number, y: number }>} */
+  const fingers = new Map();
+  let s = 1;
+  let tx = 0;
+  let ty = 0;
+  /** The gesture's start: zoom, offset, and where its fingers were. */
+  let from = { s: 1, tx: 0, ty: 0, x: 0, y: 0, d: 1 };
+  let moved = false;
+  const at = () => {
+    const p = [...fingers.values()];
+    const x = p.reduce((a, q) => a + q.x, 0) / p.length;
+    const y = p.reduce((a, q) => a + q.y, 0) / p.length;
+    return { x, y, d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 1 };
+  };
+  const begin = () => (from = { s, tx, ty, ...at() });
+  /** @param {boolean} [animate] */
+  const show = (animate) => {
+    img.style.transition = animate ? 'transform 0.2s ease-out' : '';
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    el.style.backgroundColor = s === 1 && ty ? `rgba(0, 0, 0, ${0.9 * Math.max(0.2, 1 - Math.abs(ty) / 400)})` : '';
+  };
+  const close = () => {
+    el.remove();
+    document.removeEventListener('keydown', esc);
+  };
+  const esc = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && close();
+  el.addEventListener('pointerdown', (e) => {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 1) moved = false;
+    begin();
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = at();
+    if (Math.hypot(now.x - from.x, now.y - from.y) > 10 || fingers.size > 1) moved = true;
+    if (!moved) return;
+    if (fingers.size > 1) {
+      // The point between the fingers stays under them; transforms work
+      // from the picture's center.
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      s = Math.min(5, Math.max(1, (from.s * now.d) / from.d));
+      tx = now.x - cx - ((from.x - cx - from.tx) * s) / from.s;
+      ty = now.y - cy - ((from.y - cy - from.ty) * s) / from.s;
+    } else if (s > 1) {
+      tx = from.tx + now.x - from.x;
+      ty = from.ty + now.y - from.y;
+    } else {
+      tx = 0;
+      ty = now.y - from.y;
+    }
+    show();
+  });
+  /** @param {PointerEvent} e */
+  const lift = (e) => {
+    if (!fingers.delete(e.pointerId)) return;
+    if (fingers.size) return begin();
+    if (!moved) {
+      if (s > 1) {
+        s = 1;
+        tx = ty = 0;
+        show(true);
+      } else close();
+    } else if (s === 1) {
+      if (Math.abs(ty) > 120) close();
+      else {
+        ty = 0;
+        show(true);
+      }
+    }
+  };
+  el.addEventListener('pointerup', lift);
+  el.addEventListener('pointercancel', lift);
+  // A mouse wheel or trackpad pinch zooms too.
+  el.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      s = Math.min(5, Math.max(1, s * Math.exp(-e.deltaY / 300)));
+      if (s === 1) tx = ty = 0;
+      show();
+    },
+    { passive: false },
+  );
+  document.addEventListener('keydown', esc);
   document.body.append(el);
+}
+
+/**
+ * Calls `run` when `el` is held, as a finger does for a menu, or
+ * right-clicked. The click that ends a hold, which lands on whatever `run`
+ * opened, is swallowed.
+ * @param {HTMLElement} el @param {() => void} run
+ */
+function onHold(el, run) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  let x = 0;
+  let y = 0;
+  let held = false;
+  const cancel = () => clearTimeout(timer);
+  /** @param {Event} e */
+  const swallow = (e) => (e.stopPropagation(), e.preventDefault());
+  el.addEventListener('pointerdown', (e) => {
+    held = false;
+    if (e.pointerType !== 'touch') return;
+    x = e.clientX;
+    y = e.clientY;
+    timer = setTimeout(() => {
+      held = true;
+      navigator.vibrate?.(10);
+      run();
+    }, 450);
+  });
+  el.addEventListener('pointermove', (e) => Math.hypot(e.clientX - x, e.clientY - y) > 10 && cancel());
+  el.addEventListener('pointercancel', cancel);
+  el.addEventListener('pointerup', () => {
+    cancel();
+    if (!held) return;
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500);
+  });
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!held) run();
+  });
 }
 
 /** `text` bodies are at most 8192 bytes (§5.4). */
@@ -263,7 +391,37 @@ const msgKey = (m) => `${m.sender}.${m.message_id}`;
 const PAGE = 100;
 
 /** The reactions the message menu offers. */
-const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+/** Reactions offered before any were used. */
+const REACTIONS = ['👍', '❤️', '😂', '😮'];
+/** The last reactions used, latest first. */
+const RECENT = 'qxp.recent-reactions';
+const recent = () => {
+  /** @type {string[]} */
+  let used = [];
+  try {
+    used = JSON.parse(localStorage.getItem(RECENT) ?? '[]');
+  } catch {}
+  return [...new Set([...used, ...REACTIONS])].slice(0, REACTIONS.length);
+};
+/** @param {string} e */
+const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent().filter((x) => x !== e)]));
+
+/**
+ * Every emoji the picker offers, by group: Unicode's emoji-test.txt, fully
+ * qualified, up to Emoji 15.0 so that phones a few years old show them,
+ * without skin tones.
+ */
+const EMOJI = [
+  ['Smileys', '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 🫠 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😶‍🌫️ 😏 😒 🙄 😬 😮‍💨 🤥 🫨 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️‍🔥 ❤️‍🩹 ❤️ 🩷 🧡 💛 💚 💙 🩵 💜 🤎 🖤 🩶 🤍 💋 💯 💢 💥 💫 💦 💨 🕳️ 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤'],
+  ['People', '👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 🫷 🫸 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 🫦 👶 🧒 👦 👧 🧑 👱 👨 🧔 🧔‍♂️ 🧔‍♀️ 👨‍🦰 👨‍🦱 👨‍🦳 👨‍🦲 👩 👩‍🦰 🧑‍🦰 👩‍🦱 🧑‍🦱 👩‍🦳 🧑‍🦳 👩‍🦲 🧑‍🦲 👱‍♀️ 👱‍♂️ 🧓 👴 👵 🙍 🙍‍♂️ 🙍‍♀️ 🙎 🙎‍♂️ 🙎‍♀️ 🙅 🙅‍♂️ 🙅‍♀️ 🙆 🙆‍♂️ 🙆‍♀️ 💁 💁‍♂️ 💁‍♀️ 🙋 🙋‍♂️ 🙋‍♀️ 🧏 🧏‍♂️ 🧏‍♀️ 🙇 🙇‍♂️ 🙇‍♀️ 🤦 🤦‍♂️ 🤦‍♀️ 🤷 🤷‍♂️ 🤷‍♀️ 🧑‍⚕️ 👨‍⚕️ 👩‍⚕️ 🧑‍🎓 👨‍🎓 👩‍🎓 🧑‍🏫 👨‍🏫 👩‍🏫 🧑‍⚖️ 👨‍⚖️ 👩‍⚖️ 🧑‍🌾 👨‍🌾 👩‍🌾 🧑‍🍳 👨‍🍳 👩‍🍳 🧑‍🔧 👨‍🔧 👩‍🔧 🧑‍🏭 👨‍🏭 👩‍🏭 🧑‍💼 👨‍💼 👩‍💼 🧑‍🔬 👨‍🔬 👩‍🔬 🧑‍💻 👨‍💻 👩‍💻 🧑‍🎤 👨‍🎤 👩‍🎤 🧑‍🎨 👨‍🎨 👩‍🎨 🧑‍✈️ 👨‍✈️ 👩‍✈️ 🧑‍🚀 👨‍🚀 👩‍🚀 🧑‍🚒 👨‍🚒 👩‍🚒 👮 👮‍♂️ 👮‍♀️ 🕵️ 🕵️‍♂️ 🕵️‍♀️ 💂 💂‍♂️ 💂‍♀️ 🥷 👷 👷‍♂️ 👷‍♀️ 🫅 🤴 👸 👳 👳‍♂️ 👳‍♀️ 👲 🧕 🤵 🤵‍♂️ 🤵‍♀️ 👰 👰‍♂️ 👰‍♀️ 🤰 🫃 🫄 🤱 👩‍🍼 👨‍🍼 🧑‍🍼 👼 🎅 🤶 🧑‍🎄 🦸 🦸‍♂️ 🦸‍♀️ 🦹 🦹‍♂️ 🦹‍♀️ 🧙 🧙‍♂️ 🧙‍♀️ 🧚 🧚‍♂️ 🧚‍♀️ 🧛 🧛‍♂️ 🧛‍♀️ 🧜 🧜‍♂️ 🧜‍♀️ 🧝 🧝‍♂️ 🧝‍♀️ 🧞 🧞‍♂️ 🧞‍♀️ 🧟 🧟‍♂️ 🧟‍♀️ 🧌 💆 💆‍♂️ 💆‍♀️ 💇 💇‍♂️ 💇‍♀️ 🚶 🚶‍♂️ 🚶‍♀️ 🧍 🧍‍♂️ 🧍‍♀️ 🧎 🧎‍♂️ 🧎‍♀️ 🧑‍🦯 👨‍🦯 👩‍🦯 🧑‍🦼 👨‍🦼 👩‍🦼 🧑‍🦽 👨‍🦽 👩‍🦽 🏃 🏃‍♂️ 🏃‍♀️ 💃 🕺 🕴️ 👯 👯‍♂️ 👯‍♀️ 🧖 🧖‍♂️ 🧖‍♀️ 🧗 🧗‍♂️ 🧗‍♀️ 🤺 🏇 ⛷️ 🏂 🏌️ 🏌️‍♂️ 🏌️‍♀️ 🏄 🏄‍♂️ 🏄‍♀️ 🚣 🚣‍♂️ 🚣‍♀️ 🏊 🏊‍♂️ 🏊‍♀️ ⛹️ ⛹️‍♂️ ⛹️‍♀️ 🏋️ 🏋️‍♂️ 🏋️‍♀️ 🚴 🚴‍♂️ 🚴‍♀️ 🚵 🚵‍♂️ 🚵‍♀️ 🤸 🤸‍♂️ 🤸‍♀️ 🤼 🤼‍♂️ 🤼‍♀️ 🤽 🤽‍♂️ 🤽‍♀️ 🤾 🤾‍♂️ 🤾‍♀️ 🤹 🤹‍♂️ 🤹‍♀️ 🧘 🧘‍♂️ 🧘‍♀️ 🛀 🛌 🧑‍🤝‍🧑 👭 👫 👬 💏 👩‍❤️‍💋‍👨 👨‍❤️‍💋‍👨 👩‍❤️‍💋‍👩 💑 👩‍❤️‍👨 👨‍❤️‍👨 👩‍❤️‍👩 👨‍👩‍👦 👨‍👩‍👧 👨‍👩‍👧‍👦 👨‍👩‍👦‍👦 👨‍👩‍👧‍👧 👨‍👨‍👦 👨‍👨‍👧 👨‍👨‍👧‍👦 👨‍👨‍👦‍👦 👨‍👨‍👧‍👧 👩‍👩‍👦 👩‍👩‍👧 👩‍👩‍👧‍👦 👩‍👩‍👦‍👦 👩‍👩‍👧‍👧 👨‍👦 👨‍👦‍👦 👨‍👧 👨‍👧‍👦 👨‍👧‍👧 👩‍👦 👩‍👦‍👦 👩‍👧 👩‍👧‍👦 👩‍👧‍👧 🗣️ 👤 👥 🫂 👪 👣'],
+  ['Nature', '🐵 🐒 🦍 🦧 🐶 🐕 🦮 🐕‍🦺 🐩 🐺 🦊 🦝 🐱 🐈 🐈‍⬛ 🦁 🐯 🐅 🐆 🐴 🫎 🫏 🐎 🦄 🦓 🦌 🦬 🐮 🐂 🐃 🐄 🐷 🐖 🐗 🐽 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦣 🦏 🦛 🐭 🐁 🐀 🐹 🐰 🐇 🐿️ 🦫 🦔 🦇 🐻 🐻‍❄️ 🐨 🐼 🦥 🦦 🦨 🦘 🦡 🐾 🦃 🐔 🐓 🐣 🐤 🐥 🐦 🐧 🕊️ 🦅 🦆 🦢 🦉 🦤 🪶 🦩 🦚 🦜 🪽 🐦‍⬛ 🪿 🐸 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖 🐳 🐋 🐬 🦭 🐟 🐠 🐡 🦈 🐙 🐚 🪸 🪼 🦀 🦞 🦐 🦑 🦪 🐌 🦋 🐛 🐜 🐝 🪲 🐞 🦗 🪳 🕷️ 🕸️ 🦂 🦟 🪰 🪱 🦠 💐 🌸 💮 🪷 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🪻 🌱 🪴 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍁 🍂 🍃 🪹 🪺 🍄'],
+  ['Food', '🍇 🍈 🍉 🍊 🍋 🍌 🍍 🥭 🍎 🍏 🍐 🍑 🍒 🍓 🫐 🥝 🍅 🫒 🥥 🥑 🍆 🥔 🥕 🌽 🌶️ 🫑 🥒 🥬 🥦 🧄 🧅 🥜 🫘 🌰 🫚 🫛 🍞 🥐 🥖 🫓 🥨 🥯 🥞 🧇 🧀 🍖 🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🫔 🥙 🧆 🥚 🍳 🥘 🍲 🫕 🥣 🥗 🍿 🧈 🧂 🥫 🍱 🍘 🍙 🍚 🍛 🍜 🍝 🍠 🍢 🍣 🍤 🍥 🥮 🍡 🥟 🥠 🥡 🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🫖 🍵 🍶 🍾 🍷 🍸 🍹 🍺 🍻 🥂 🥃 🫗 🥤 🧋 🧃 🧉 🧊 🥢 🍽️ 🍴 🥄 🔪 🫙 🏺'],
+  ['Travel', '🌍 🌎 🌏 🌐 🗺️ 🗾 🧭 🏔️ ⛰️ 🌋 🗻 🏕️ 🏖️ 🏜️ 🏝️ 🏞️ 🏟️ 🏛️ 🏗️ 🧱 🪨 🪵 🛖 🏘️ 🏚️ 🏠 🏡 🏢 🏣 🏤 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🗼 🗽 ⛪ 🕌 🛕 🕍 ⛩️ 🕋 ⛲ ⛺ 🌁 🌃 🏙️ 🌄 🌅 🌆 🌇 🌉 ♨️ 🎠 🛝 🎡 🎢 💈 🎪 🚂 🚃 🚄 🚅 🚆 🚇 🚈 🚉 🚊 🚝 🚞 🚋 🚌 🚍 🚎 🚐 🚑 🚒 🚓 🚔 🚕 🚖 🚗 🚘 🚙 🛻 🚚 🚛 🚜 🏎️ 🏍️ 🛵 🦽 🦼 🛺 🚲 🛴 🛹 🛼 🚏 🛣️ 🛤️ 🛢️ ⛽ 🛞 🚨 🚥 🚦 🛑 🚧 ⚓ 🛟 ⛵ 🛶 🚤 🛳️ ⛴️ 🛥️ 🚢 ✈️ 🛩️ 🛫 🛬 🪂 💺 🚁 🚟 🚠 🚡 🛰️ 🚀 🛸 🛎️ 🧳 ⌛ ⏳ ⌚ ⏰ ⏱️ ⏲️ 🕰️ 🕛 🕧 🕐 🕜 🕑 🕝 🕒 🕞 🕓 🕟 🕔 🕠 🕕 🕡 🕖 🕢 🕗 🕣 🕘 🕤 🕙 🕥 🕚 🕦 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 🌡️ ☀️ 🌝 🌞 🪐 ⭐ 🌟 🌠 🌌 ☁️ ⛅ ⛈️ 🌤️ 🌥️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌀 🌈 🌂 ☂️ ☔ ⛱️ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊'],
+  ['Activities', '🎃 🎄 🎆 🎇 🧨 ✨ 🎈 🎉 🎊 🎋 🎍 🎎 🎏 🎐 🎑 🧧 🎀 🎁 🎗️ 🎟️ 🎫 🎖️ 🏆 🏅 🥇 🥈 🥉 ⚽ ⚾ 🥎 🏀 🏐 🏈 🏉 🎾 🥏 🎳 🏏 🏑 🏒 🥍 🏓 🏸 🥊 🥋 🥅 ⛳ ⛸️ 🎣 🤿 🎽 🎿 🛷 🥌 🎯 🪀 🪁 🔫 🎱 🔮 🪄 🎮 🕹️ 🎰 🎲 🧩 🧸 🪅 🪩 🪆 ♠️ ♥️ ♦️ ♣️ ♟️ 🃏 🀄 🎴 🎭 🖼️ 🎨 🧵 🪡 🧶 🪢'],
+  ['Objects', '👓 🕶️ 🥽 🥼 🦺 👔 👕 👖 🧣 🧤 🧥 🧦 👗 👘 🥻 🩱 🩲 🩳 👙 👚 🪭 👛 👜 👝 🛍️ 🎒 🩴 👞 👟 🥾 🥿 👠 👡 🩰 👢 🪮 👑 👒 🎩 🎓 🧢 🪖 ⛑️ 📿 💄 💍 💎 🔇 🔈 🔉 🔊 📢 📣 📯 🔔 🔕 🎼 🎵 🎶 🎙️ 🎚️ 🎛️ 🎤 🎧 📻 🎷 🎺 🪗 🎸 🎹 🎻 🪕 🥁 🪘 🪇 🪈 📱 📲 ☎️ 📞 📟 📠 🔋 🪫 🔌 💻 🖥️ 🖨️ ⌨️ 🖱️ 🖲️ 💽 💾 💿 📀 🧮 🎥 🎞️ 📽️ 🎬 📺 📷 📸 📹 📼 🔍 🔎 🕯️ 💡 🔦 🏮 🪔 📔 📕 📖 📗 📘 📙 📚 📓 📒 📃 📜 📄 📰 🗞️ 📑 🔖 🏷️ 🪙 💰 💴 💵 💶 💷 💸 💳 🧾 💹 ✉️ 📧 📨 📩 📤 📥 📦 📫 📪 📬 📭 📮 🗳️ ✏️ ✒️ 🖋️ 🖊️ 🖌️ 🖍️ 📝 💼 📁 📂 🗂️ 📅 📆 🗒️ 🗓️ 📇 📈 📉 📊 📋 📌 📍 📎 🖇️ 📏 📐 ✂️ 🗃️ 🗄️ 🗑️ 🔒 🔓 🔏 🔐 🔑 🗝️ 🔨 🪓 ⛏️ ⚒️ 🛠️ 🗡️ ⚔️ 💣 🪃 🏹 🛡️ 🪚 🔧 🪛 🔩 ⚙️ 🗜️ ⚖️ 🦯 🔗 ⛓️ 🪝 🧰 🧲 🪜 ⚗️ 🧪 🧫 🧬 🔬 🔭 📡 💉 🩸 💊 🩹 🩼 🩺 🩻 🚪 🛗 🪞 🪟 🛏️ 🛋️ 🪑 🚽 🪠 🚿 🛁 🪤 🪒 🧴 🧷 🧹 🧺 🧻 🪣 🧼 🫧 🪥 🧽 🧯 🛒 🚬 ⚰️ 🪦 ⚱️ 🧿 🪬 🗿 🪧 🪪'],
+  ['Symbols', '🏧 🚮 🚰 ♿ 🚹 🚺 🚻 🚼 🚾 🛂 🛃 🛄 🛅 ⚠️ 🚸 ⛔ 🚫 🚳 🚭 🚯 🚱 🚷 📵 🔞 ☢️ ☣️ ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ ⤴️ ⤵️ 🔃 🔄 🔙 🔚 🔛 🔜 🔝 🛐 ⚛️ 🕉️ ✡️ ☸️ ☯️ ✝️ ☦️ ☪️ ☮️ 🕎 🔯 🪯 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⛎ 🔀 🔁 🔂 ▶️ ⏩ ⏭️ ⏯️ ◀️ ⏪ ⏮️ 🔼 ⏫ 🔽 ⏬ ⏸️ ⏹️ ⏺️ ⏏️ 🎦 🔅 🔆 📶 🛜 📳 📴 ♀️ ♂️ ⚧️ ✖️ ➕ ➖ ➗ 🟰 ♾️ ‼️ ⁉️ ❓ ❔ ❕ ❗ 〰️ 💱 💲 ⚕️ ♻️ ⚜️ 🔱 📛 🔰 ⭕ ✅ ☑️ ✔️ ❌ ❎ ➰ ➿ 〽️ ✳️ ✴️ ❇️ ©️ ®️ ™️ #️⃣ *️⃣ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔠 🔡 🔢 🔣 🔤 🅰️ 🆎 🅱️ 🆑 🆒 🆓 ℹ️ 🆔 Ⓜ️ 🆕 🆖 🅾️ 🆗 🅿️ 🆘 🆙 🆚 🈁 🈂️ 🈷️ 🈶 🈯 🉐 🈹 🈚 🈲 🉑 🈸 🈴 🈳 ㊗️ ㊙️ 🈺 🈵 🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ ◼️ ◻️ ◾ ◽ ▪️ ▫️ 🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲'],
+  ['Flags', '🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️ 🇦🇨 🇦🇩 🇦🇪 🇦🇫 🇦🇬 🇦🇮 🇦🇱 🇦🇲 🇦🇴 🇦🇶 🇦🇷 🇦🇸 🇦🇹 🇦🇺 🇦🇼 🇦🇽 🇦🇿 🇧🇦 🇧🇧 🇧🇩 🇧🇪 🇧🇫 🇧🇬 🇧🇭 🇧🇮 🇧🇯 🇧🇱 🇧🇲 🇧🇳 🇧🇴 🇧🇶 🇧🇷 🇧🇸 🇧🇹 🇧🇻 🇧🇼 🇧🇾 🇧🇿 🇨🇦 🇨🇨 🇨🇩 🇨🇫 🇨🇬 🇨🇭 🇨🇮 🇨🇰 🇨🇱 🇨🇲 🇨🇳 🇨🇴 🇨🇵 🇨🇷 🇨🇺 🇨🇻 🇨🇼 🇨🇽 🇨🇾 🇨🇿 🇩🇪 🇩🇬 🇩🇯 🇩🇰 🇩🇲 🇩🇴 🇩🇿 🇪🇦 🇪🇨 🇪🇪 🇪🇬 🇪🇭 🇪🇷 🇪🇸 🇪🇹 🇪🇺 🇫🇮 🇫🇯 🇫🇰 🇫🇲 🇫🇴 🇫🇷 🇬🇦 🇬🇧 🇬🇩 🇬🇪 🇬🇫 🇬🇬 🇬🇭 🇬🇮 🇬🇱 🇬🇲 🇬🇳 🇬🇵 🇬🇶 🇬🇷 🇬🇸 🇬🇹 🇬🇺 🇬🇼 🇬🇾 🇭🇰 🇭🇲 🇭🇳 🇭🇷 🇭🇹 🇭🇺 🇮🇨 🇮🇩 🇮🇪 🇮🇱 🇮🇲 🇮🇳 🇮🇴 🇮🇶 🇮🇷 🇮🇸 🇮🇹 🇯🇪 🇯🇲 🇯🇴 🇯🇵 🇰🇪 🇰🇬 🇰🇭 🇰🇮 🇰🇲 🇰🇳 🇰🇵 🇰🇷 🇰🇼 🇰🇾 🇰🇿 🇱🇦 🇱🇧 🇱🇨 🇱🇮 🇱🇰 🇱🇷 🇱🇸 🇱🇹 🇱🇺 🇱🇻 🇱🇾 🇲🇦 🇲🇨 🇲🇩 🇲🇪 🇲🇫 🇲🇬 🇲🇭 🇲🇰 🇲🇱 🇲🇲 🇲🇳 🇲🇴 🇲🇵 🇲🇶 🇲🇷 🇲🇸 🇲🇹 🇲🇺 🇲🇻 🇲🇼 🇲🇽 🇲🇾 🇲🇿 🇳🇦 🇳🇨 🇳🇪 🇳🇫 🇳🇬 🇳🇮 🇳🇱 🇳🇴 🇳🇵 🇳🇷 🇳🇺 🇳🇿 🇴🇲 🇵🇦 🇵🇪 🇵🇫 🇵🇬 🇵🇭 🇵🇰 🇵🇱 🇵🇲 🇵🇳 🇵🇷 🇵🇸 🇵🇹 🇵🇼 🇵🇾 🇶🇦 🇷🇪 🇷🇴 🇷🇸 🇷🇺 🇷🇼 🇸🇦 🇸🇧 🇸🇨 🇸🇩 🇸🇪 🇸🇬 🇸🇭 🇸🇮 🇸🇯 🇸🇰 🇸🇱 🇸🇲 🇸🇳 🇸🇴 🇸🇷 🇸🇸 🇸🇹 🇸🇻 🇸🇽 🇸🇾 🇸🇿 🇹🇦 🇹🇨 🇹🇩 🇹🇫 🇹🇬 🇹🇭 🇹🇯 🇹🇰 🇹🇱 🇹🇲 🇹🇳 🇹🇴 🇹🇷 🇹🇹 🇹🇻 🇹🇼 🇹🇿 🇺🇦 🇺🇬 🇺🇲 🇺🇳 🇺🇸 🇺🇾 🇺🇿 🇻🇦 🇻🇨 🇻🇪 🇻🇬 🇻🇮 🇻🇳 🇻🇺 🇼🇫 🇼🇸 🇽🇰 🇾🇪 🇾🇹 🇿🇦 🇿🇲 🇿🇼 🏴󠁧󠁢󠁥󠁮󠁧󠁿 🏴󠁧󠁢󠁳󠁣󠁴󠁿 🏴󠁧󠁢󠁷󠁬󠁳󠁿'],
+];
 
 /** Date and time, to the second. @param {number} ms */
 const full = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -363,9 +521,14 @@ export function chat(app, id, focus) {
   });
 
   function autosize() {
+    // The feed keeps what is at its bottom in place while the composer
+    // grows or shrinks, instead of moving with each line.
+    const below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    const before = input.style.height;
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
     input.style.overflowY = input.scrollHeight > 160 ? 'auto' : 'hidden';
+    if (input.style.height !== before) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
   }
 
   /** Shows how many files are on their way. */
@@ -598,26 +761,50 @@ export function chat(app, id, focus) {
     ];
   }
 
-  /** Just the reactions, next to the hovered message's quick actions. @param {Message} msg @param {Element} anchor */
-  function reactPicker(msg, anchor) {
+  /**
+   * The last used reactions and a fifth button for any emoji; choosing the
+   * one already given takes it back.
+   * @param {Message} msg @param {() => void} close
+   */
+  function reactRow(msg, close) {
     const own = msg.reactions?.[m.me]?.emoji;
+    /** @param {string} e */
+    const react = async (e) => {
+      close();
+      if (e !== own) used(e);
+      await app.engine.react(id, msg.message_id, e === own ? '' : e);
+    };
+    const shown = recent();
+    if (own && !shown.includes(own)) shown[shown.length - 1] = own;
+    return h(
+      'div',
+      { class: 'react-pick' },
+      shown.map((e) => actionButton(app, e, () => react(e), { class: e === own ? 'on' : '' })),
+      h('button', { class: 'more', 'aria-label': 'More reactions', title: 'More reactions', onclick: () => (close(), allEmoji(react)) }, icon('plus')),
+    );
+  }
+
+  /** Every emoji, by group. @param {(e: string) => void} choose */
+  function allEmoji(choose) {
     sheet((close) =>
       h(
         'div',
-        { class: 'react-pick' },
-        REACTIONS.map((e) =>
-          actionButton(
-            app,
-            e,
-            async () => {
-              close();
-              await app.engine.react(id, msg.message_id, e === own ? '' : e);
-            },
-            { class: e === own ? 'on' : '' },
+        { class: 'emoji-all' },
+        EMOJI.map(([group, list]) => [
+          h('h3', { class: 'section-title' }, group),
+          h(
+            'div',
+            { class: 'emoji-grid' },
+            list.split(' ').map((e) => h('button', { onclick: () => (close(), choose(e)) }, e)),
           ),
-        ),
+        ]),
       ),
-    { anchor });
+    );
+  }
+
+  /** Just the reactions, next to the hovered message's quick actions. @param {Message} msg @param {Element} anchor */
+  function reactPicker(msg, anchor) {
+    sheet((close) => reactRow(msg, close), { anchor });
   }
 
   /** The message menu, next to the message. @param {Message} msg @param {Conversation} c @param {Element} anchor its bubble */
@@ -625,7 +812,6 @@ export function chat(app, id, focus) {
     const mine = msg.sender === m.me;
     const live = !msg.deleted;
     const canSend = live && !blockedReason(c);
-    const own = msg.reactions?.[m.me]?.emoji;
     const peer = c.group && !mine ? m.peer(msg.sender) : null;
     sheet((close) => {
       /** @param {string} label @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts] */
@@ -640,22 +826,7 @@ export function chat(app, id, focus) {
           { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm },
         );
       return [
-        canSend &&
-          h(
-            'div',
-            { class: 'react-pick' },
-            REACTIONS.map((e) =>
-              actionButton(
-                app,
-                e,
-                async () => {
-                  close();
-                  await app.engine.react(id, msg.message_id, e === own ? '' : e);
-                },
-                { class: e === own ? 'on' : '' },
-              ),
-            ),
-          ),
+        canSend && reactRow(msg, close),
         h(
           'div',
           { class: 'group' },
@@ -665,7 +836,6 @@ export function chat(app, id, focus) {
           live && msg.text && item('Copy', () => copy(app, msg.text)),
           live && msg.file && item('Save file', () => save(/** @type {FileRef} */ (msg.file))),
           canSend && mine && item('Edit', () => startEdit(msg)),
-          item('Info', () => details(msg, anchor)),
         ),
         h(
           'div',
@@ -817,6 +987,8 @@ export function chat(app, id, focus) {
           quick('Forward', 'forward', (a) => forward(msg, a)),
         ),
     );
+    const bubble = /** @type {HTMLElement} */ (node.querySelector('.bubble'));
+    onHold(bubble, () => menu(msg, /** @type {Conversation} */ (m.conversation(id)), bubble));
     return node;
   }
 

@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
+import { NOTIFY, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
@@ -38,7 +38,6 @@ export function settings(app) {
   const st = app.model.state;
   const name = h('input', { type: 'text', value: st.name ?? '', maxlength: 64 });
   const bio = h('textarea', { rows: 2, maxlength: 256 }, st.bio ?? '');
-  const record = h('textarea', { rows: 3, placeholder: 'Invitation from someone on the new server', autocapitalize: 'none', spellcheck: 'false' });
   const phrase = h('div', { class: 'flow' });
   const relay = h('div', { class: 'row' });
   const notifyGroup = h('div', { class: 'group' });
@@ -150,22 +149,6 @@ export function settings(app) {
         ),
       ),
       version,
-      disclosure(
-        'Advanced',
-        h('h3', { class: 'section-title' }, 'Move to another server'),
-        h('p', { class: 'muted small' }, 'Your contacts and groups follow you. Messages still waiting on the old relay are lost.'),
-        record,
-        actionButton(
-          app,
-          'Move',
-          async () => {
-            await app.engine.provision(token(record.value));
-            record.value = '';
-            app.toast('Moving. This finishes when the new relay answers.');
-          },
-          { class: 'button danger', confirm: 'Move to the new relay?' },
-        ),
-      ),
     ),
   );
 

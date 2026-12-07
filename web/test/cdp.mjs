@@ -190,6 +190,11 @@ export async function launch(chrome) {
         const [x, y] = await p.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
         await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       },
+      /** A touch event: `points` are [x, y] fingers (none to end). */
+      touch: (type, points) =>
+        s('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) }),
+      /** The middle of the first element matching `sel`. */
+      center: (sel) => p.eval(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`),
       /** Sets a field's value as typing would. */
       async type(sel, value) {
         await p.until(`document.querySelector(${JSON.stringify(sel)})`);

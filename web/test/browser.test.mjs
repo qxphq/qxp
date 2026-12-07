@@ -206,6 +206,19 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.shot('07b-chat-bob-dark');
     await bob.setDark(false);
 
+    // Holding a message opens its menu, as on a phone; the tap that ends
+    // the hold does not close it again.
+    const held = await alice.center('.msg.theirs .bubble');
+    await alice.touch('touchStart', [held]);
+    await sleep(600);
+    await alice.touch('touchEnd', []);
+    await alice.until(`document.querySelector('.sheet .react-pick')`);
+    await sleep(200);
+    assert.ok(await alice.eval(`!!document.querySelector('.sheet .react-pick')`));
+    assert.ok(!(await alice.eval(`document.querySelector('.sheet').innerText.includes('Info')`)));
+    await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await alice.until(`!document.querySelector('.sheet')`);
+
     // The message menu. Alice reacts to Bob's reply; Bob sees it.
     await alice.click('.msg.theirs .bubble', 'Hey Alice');
     await alice.until(`document.querySelector('.sheet .react-pick')`);
@@ -263,6 +276,28 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const fills = await alice.eval(`(() => { const b = document.querySelector('.bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
     assert.deepEqual(fills, [0, 0]);
     await alice.shot('07d-files');
+    // Tapped, a picture opens full screen: two fingers zoom it, a tap
+    // unzooms it, and a swipe down closes it.
+    await alice.click('.msg.theirs img.media');
+    await alice.until(`document.querySelector('.viewer img')`);
+    const zoom = `new DOMMatrix(getComputedStyle(document.querySelector('.viewer img')).transform).a`;
+    const [vx, vy] = await alice.center('.viewer');
+    await alice.touch('touchStart', [[vx - 20, vy], [vx + 20, vy]]);
+    for (const d of [40, 60, 80]) await alice.touch('touchMove', [[vx - d, vy], [vx + d, vy]]);
+    await alice.touch('touchEnd', []);
+    assert.ok((await alice.eval(zoom)) > 3, 'pinch zooms');
+    await alice.touch('touchStart', [[vx, vy]]);
+    await alice.touch('touchEnd', []);
+    await alice.until(`${zoom} === 1`);
+    await alice.touch('touchStart', [[vx, vy]]);
+    for (const d of [50, 100, 200]) await alice.touch('touchMove', [[vx, vy + d]]);
+    await alice.touch('touchEnd', []);
+    await alice.until(`!document.querySelector('.viewer')`);
+    // A growing composer keeps the feed at its latest message.
+    await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); s.scrollTop = s.scrollHeight; })()`);
+    await alice.type('.composer textarea', 'one\ntwo\nthree\nfour');
+    assert.ok((await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight; })()`)) < 2);
+    await alice.type('.composer textarea', '');
     assert.equal(await alice.eval(`getComputedStyle(document.querySelector('.msg-actions')).display`), 'none');
     // A voice message from the (fake) microphone plays inline.
     await bob.click('button[aria-label="Record a voice message"]');
@@ -443,9 +478,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await spaced(alice);
     await alice.shot('16b-settings-phrase');
     await alice.click('button', 'Hide');
-    await alice.eval(`document.querySelector('.disclosure').open = true`);
-    await spaced(alice);
-    await alice.shot('16c-settings-advanced');
+    // No moving to another relay from the settings any more.
+    assert.ok(!(await alice.eval(`document.body.innerText.includes('Move to another')`)));
     await bob.reload();
     await bob.until(`document.querySelector('.main .bar .title')?.textContent === 'Info' && document.body.innerText.includes('Unblock')`);
     await bob.go('#/');
@@ -469,6 +503,15 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button[aria-label="Cancel reply"]');
     await bob.click('.msg-actions button[aria-label=React]');
     await bob.until(`document.querySelector('.sheet.popover .react-pick')`);
+    // The fifth button offers every emoji; the one chosen leads next time.
+    assert.equal(await bob.eval(`document.querySelectorAll('.sheet .react-pick button').length`), 5);
+    await bob.click('.react-pick button[aria-label="More reactions"]');
+    await bob.until(`document.querySelector('.sheet .emoji-all')`);
+    await bob.shot('17c-emoji-picker');
+    await bob.click('.emoji-grid button', '🦊');
+    await bob.until(`document.querySelector('.msg:has(.msg-actions) .reactions')?.textContent === '🦊'`);
+    await bob.click('.msg-actions button[aria-label=React]');
+    await bob.until(`document.querySelector('.sheet .react-pick button')?.textContent === '🦊'`);
     await bob.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await bob.click('button.fab');
     await bob.until(`!document.querySelector('.menu').hidden`);
