@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, closeSheet, refreshStamps } from './ui.js';
+import { NOTIFY, closeSheet, fetchVersion, refreshStamps } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -152,6 +152,19 @@ async function run(engine, persisted) {
     }
   });
   window.addEventListener('online', () => engine.kick());
+
+  // A page left open across a deploy offers to reload (chats.js shows it).
+  // The page's own version is the server's when it started.
+  const started = fetchVersion();
+  async function checkVersion() {
+    const [mine, now] = await Promise.all([started, fetchVersion()]);
+    if (mine && now && now !== mine && !app.updateReady) {
+      app.updateReady = true;
+      list.update?.();
+    }
+  }
+  setInterval(checkVersion, 30 * 60000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkVersion());
   // Relative message times ("5 min") move on.
   setInterval(refreshStamps, 30000);
   show();

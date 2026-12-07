@@ -18,6 +18,7 @@ import { h, icon } from './dom.js';
  * @property {(path: string) => void} go Navigates to a `#/` path.
  * @property {(message: string) => void} toast
  * @property {boolean} persisted Whether the browser agreed to keep the data.
+ * @property {boolean} [updateReady] The server has a newer version than this page.
  */
 
 /**
@@ -58,6 +59,17 @@ export function emojiOnly(text) {
   }
   return n;
 }
+
+/**
+ * The deployed version (scripts/deploy-relay.sh writes version.txt), or
+ * null in development or offline.
+ * @returns {Promise<string | null>}
+ */
+export const fetchVersion = () =>
+  fetch('version.txt', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : null))
+    .then((v) => v?.trim() || null)
+    .catch(() => null);
 
 /** localStorage key: notifications are on. */
 export const NOTIFY = 'qxp.notify';

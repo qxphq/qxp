@@ -270,7 +270,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     pages.push(alice2);
     await alice2.click('button', 'Restore');
     await alice2.type('textarea', phraseA.toUpperCase());
-    await alice2.type('input[type=url]', relay.origin);
+    // Without https://, which is the default.
+    await alice2.type('input[type=url]', relay.origin.replace('https://', '') + '/');
     await alice2.click('button', 'Restore');
     await alice2.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`);
     await alice2.go('#/contacts');
@@ -351,6 +352,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.body.innerText.includes('Connected')`);
     await bob.shot('19-wide-settings-dark');
     await bob.setDark(false);
+
+    // A page left open across a deploy offers to reload.
+    web.state.version = 'aaaaaa';
+    await bob.reload();
+    await bob.until(`document.querySelector('.bar .title')`);
+    await bob.go('#/');
+    web.state.version = 'bbbbbb';
+    await bob.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await bob.until(`document.querySelector('.notice')?.innerText.includes('A new version')`);
+    await bob.click('.notice button', 'Reload');
+    await bob.until(`document.querySelector('a.row') && !document.querySelector('.notice')?.innerText.includes('A new version')`, 15000);
+    web.state.version = null;
 
     // No offline caching: no service worker, no caches.
     assert.equal(await alice.eval(`navigator.serviceWorker.getRegistrations().then((r) => r.length)`), 0);

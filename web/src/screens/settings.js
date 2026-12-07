@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, actionButton, avatar, copy, disclosure, explain, field, header, section, switchRow, token } from '../ui.js';
+import { NOTIFY, actionButton, avatar, copy, disclosure, explain, fetchVersion, field, header, section, switchRow, token } from '../ui.js';
 
 /** Avatars are at most 16 KiB (§0.2), sent as 128×128 pixels (§3.2). */
 const AVATAR_MAX = 16384;
@@ -168,10 +168,7 @@ export function settings(app) {
   }
   notifications();
   // Written by scripts/deploy-relay.sh; absent in development.
-  fetch('version.txt', { cache: 'no-store' })
-    .then((r) => (r.ok ? r.text() : 'development'))
-    .then((v) => (version.textContent = `Version ${v.trim()}`))
-    .catch(() => (version.textContent = 'Version unknown'));
+  fetchVersion().then((v) => (version.textContent = `Version ${v ?? 'development'}`));
 
   const hidden = () => fill(phrase, h('button', { class: 'button', onclick: show }, 'Show'));
   function show() {

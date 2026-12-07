@@ -31,7 +31,14 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/jav
  * @param {{ port: number }} relay
  */
 export async function serveWeb(relay) {
+  /** What /version.txt serves; none (404) while null, as in development. */
+  const state = { version: /** @type {string | null} */ (null) };
   const server = createServer(async (req, res) => {
+    if (req.url?.startsWith('/version.txt') && state.version) {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(state.version);
+      return;
+    }
     if (req.url.startsWith('/v0/')) {
       const fwd = request({ host: '127.0.0.1', port: relay.port, path: req.url, method: req.method, headers: req.headers }, (r) => {
         res.writeHead(r.statusCode ?? 502, r.headers);
@@ -55,6 +62,7 @@ export async function serveWeb(relay) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   return {
+    state,
     url: `http://127.0.0.1:${port}/`,
     /** The relay origin through this server (the app sends it over http). */
     origin: `https://127.0.0.1:${port}`,

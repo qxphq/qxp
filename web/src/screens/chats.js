@@ -93,7 +93,12 @@ export function chats(app, archived = false) {
     const storage = !app.persisted && !localStorage.getItem(NOTICE_DISMISSED);
     fill(
       notice,
-      !relay?.ready
+      app.updateReady
+        ? [
+            h('span', { class: 'grow' }, 'A new version of qxp is available.'),
+            h('button', { class: 'button small primary', onclick: () => location.reload() }, 'Reload'),
+          ]
+        : !relay?.ready
         ? h('span', { class: 'grow' }, 'Connecting to your relay…')
         : storage && [
             h('span', { class: 'grow' }, 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it.'),

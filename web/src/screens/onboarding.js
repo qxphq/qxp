@@ -61,9 +61,22 @@ export function onboarding(root, store, opts) {
       );
     }
 
+    /** `https://` is the default: relays only use it (§2.1). @param {string} v */
+    function relayOrigin(v) {
+      const s = v.trim().toLowerCase().replace(/\/+$/, '');
+      return /^[a-z]+:\/\//.test(s) ? s : `https://${s}`;
+    }
+
     function restore() {
       const phrase = h('textarea', { rows: 3, placeholder: '12 words', autocapitalize: 'none', spellcheck: 'false' });
-      const origin = h('input', { type: 'url', placeholder: 'https://relay.example', autocapitalize: 'none' });
+      // Served by the relay itself (scripts/deploy-relay.sh), the app's own
+      // address is the likely relay.
+      const origin = h('input', {
+        type: 'url',
+        placeholder: 'relay.example',
+        autocapitalize: 'none',
+        value: location.protocol === 'https:' ? location.host : '',
+      });
       fill(
         root,
         h(
@@ -81,7 +94,7 @@ export function onboarding(root, store, opts) {
               onclick: async () => {
                 try {
                   const words = phrase.value.trim().toLowerCase().split(/\s+/).join(' ');
-                  resolve(await Engine.recover(store, words, origin.value.trim(), opts));
+                  resolve(await Engine.recover(store, words, relayOrigin(origin.value), opts));
                 } catch (e) {
                   fail(e);
                 }
