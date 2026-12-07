@@ -85,6 +85,28 @@ async function describe(file) {
   return info;
 }
 
+/** Pictures and videos are scaled to fit this box, as on iOS. */
+const MEDIA_W = 220;
+const MEDIA_H = 260;
+
+/**
+ * The shown size of a picture or video of `w`×`hgt` pixels: as large as
+ * fits the box, keeping its shape. Unknown sizes fill the box's width.
+ * @param {number} [w] @param {number} [hgt]
+ */
+function fit(w, hgt) {
+  if (!w || !hgt) return { width: MEDIA_W };
+  const s = Math.min(MEDIA_W / w, MEDIA_H / hgt);
+  return { width: Math.round(w * s), height: Math.round(hgt * s) };
+}
+
+/** Sizes an element to fit once its own pixel size is known. @param {HTMLImageElement | HTMLVideoElement} el @param {number} w @param {number} hgt */
+function refit(el, w, hgt) {
+  const { width, height } = fit(w, hgt);
+  el.setAttribute('width', String(width));
+  if (height) el.setAttribute('height', String(height));
+}
+
 /** `m:ss` for a duration in milliseconds. @param {number} ms */
 const clock = (ms) => {
   const s = Math.round(ms / 1000);
@@ -541,10 +563,18 @@ export function chat(app, id, focus) {
     if (!url && !error) app.engine.loadFile(file).catch(() => {});
     const kind = fileKind(file);
     const stop = (/** @type {Event} */ e) => e.stopPropagation();
-    const size = { width: file.width, height: file.height };
-    if (url && kind === 'image')
-      return h('img', { class: 'media', src: url, alt: file.name ?? 'Photo', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) });
-    if (url && kind === 'video') return h('video', { class: 'media', src: url, controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop });
+    const size = fit(file.width, file.height);
+    const known = !!(file.width && file.height);
+    if (url && kind === 'image') {
+      const img = h('img', { class: 'media', src: url, alt: file.name ?? 'Photo', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) });
+      if (!known) img.addEventListener('load', () => refit(img, img.naturalWidth, img.naturalHeight), { once: true });
+      return img;
+    }
+    if (url && kind === 'video') {
+      const v = h('video', { class: 'media', src: url, controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop });
+      if (!known) v.addEventListener('loadedmetadata', () => refit(v, v.videoWidth, v.videoHeight), { once: true });
+      return v;
+    }
     if (url && kind === 'audio')
       return h(
         'div',
@@ -577,6 +607,10 @@ export function chat(app, id, focus) {
     const key = msgKey(msg);
     const quoted = msg.reply_to && !msg.deleted ? m.replied(id, msg.reply_to) : null;
     const emoji = msg.deleted || msg.file ? 0 : emojiOnly(msg.text);
+    // Pictures and videos reach the bubble's edges; a picture without a
+    // caption is the whole bubble, with the time over it.
+    const kind = msg.deleted || !msg.file ? null : fileKind(msg.file);
+    const kindClass = kind === 'image' || kind === 'video' ? (msg.text || msg.reply_to || kind === 'video' ? ' has-media' : ' has-media media-only') : '';
     const reactions = m.reactions(msg);
     revs.set(key, msg.rev ?? 0);
     const node = h(
@@ -586,7 +620,7 @@ export function chat(app, id, focus) {
         'div',
         {
           // Only emojis: big, and without a bubble unless it quotes.
-          class: emoji && !msg.reply_to ? 'bubble bare' : 'bubble',
+          class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
           onclick: (/** @type {Event} */ e) => {
             // Selecting message text is not a tap.
             if (getSelection()?.toString()) return;

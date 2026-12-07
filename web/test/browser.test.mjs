@@ -237,6 +237,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       const dt = new DataTransfer();
       dt.items.add(new File([png], 'red.png', { type: 'image/png' }));
       dt.items.add(new File(['<script>parent.pwned = 1</script>'], 'page.html', { type: 'text/html' }));
+      c.width = 30; c.height = 60;
+      c.getContext('2d').fillStyle = 'blue';
+      c.getContext('2d').fillRect(0, 0, 30, 60);
+      dt.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], 'tall.png', { type: 'image/png' }));
       const input = document.querySelector('.composer input[type=file]');
       input.files = dt.files;
       input.dispatchEvent(new Event('change'));
@@ -245,8 +249,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.querySelector('img.media')?.naturalWidth === 64 && m.textContent.includes('red'))`, 15000);
     await alice.until(`document.querySelector('.msg.theirs .file-row')?.textContent.includes('page.html')`, 15000);
     assert.equal(await alice.eval(`document.querySelectorAll('.msg iframe, .msg object, .msg embed').length`), 0);
-    const pic = await alice.eval(`document.querySelector('.msg.theirs img.media').getAttribute('width') + 'x' + document.querySelector('.msg.theirs img.media').getAttribute('height')`);
-    assert.equal(pic, '64x48');
+    // Scaled to fit 220×260, keeping the shape; without a caption the
+    // picture is the whole bubble.
+    await alice.until(`document.querySelectorAll('.msg.theirs img.media').length === 2`, 15000);
+    const sizes = await alice.eval(`[...document.querySelectorAll('.msg.theirs img.media')].map((i) => { const r = i.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); })`);
+    assert.deepEqual(sizes, ['220x165', '130x260']);
+    const fills = await alice.eval(`(() => { const b = document.querySelector('.bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
+    assert.deepEqual(fills, [0, 0]);
     await alice.shot('07d-files');
     // A voice message from the (fake) microphone plays inline.
     await bob.click('button[aria-label="Record a voice message"]');
