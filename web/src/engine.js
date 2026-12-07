@@ -203,22 +203,19 @@ export class Engine {
 
   /** Stores the state with the new messages; then tells the UI. */
   #persist() {
-    /** @type {any[]} */
-    const effects = JSON.parse(this.client.take_effects());
-    /** @type {Message[]} */
-    const messages = effects.filter((e) => e.type === 'message').map(({ type, ...m }) => m);
+    const now = Date.now();
+    /** @type {EngineEvent[]} */
+    const events = JSON.parse(this.client.take_effects()).map((/** @type {any} */ e) => {
+      if (e.type !== 'message') return e;
+      const { type, ...m } = e;
+      return { type, message: { ...m, received_at: now } };
+    });
+    const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
     const saved = this.store.commit(this.client.save(), messages);
     this.state = JSON.parse(this.client.state());
     if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
     return saved.then(() => {
-      for (const e of effects) {
-        if (e.type === 'message') {
-          const { type, ...message } = e;
-          this.#emit({ type, message });
-        } else {
-          this.#emit(e);
-        }
-      }
+      for (const e of events) this.#emit(e);
       this.#emit({ type: 'changed' });
       this.#wake();
     });

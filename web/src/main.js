@@ -1,0 +1,110 @@
+// Boot: load the WASM core, take the profile lock, open or create the
+// profile, then route between screens by the URL hash.
+
+import init from '../pkg/qxp_wasm.js';
+import { Engine, holdLock, persistStorage } from './engine.js';
+import { IdbStore } from './store.js';
+import { Model } from './model.js';
+import { h, fill } from './dom.js';
+import { onboarding, provision } from './screens/onboarding.js';
+import { chats, search } from './screens/chats.js';
+import { chat, info } from './screens/chat.js';
+import { add, contacts, invite, members, newGroup } from './screens/people.js';
+import { settings } from './screens/settings.js';
+
+/** @typedef {import('./ui.js').App} App */
+/** @typedef {import('./ui.js').Screen} Screen */
+
+const root = /** @type {HTMLElement} */ (document.getElementById('app'));
+const toasts = /** @type {HTMLElement} */ (document.getElementById('toasts'));
+
+/** @param {string} message */
+function toast(message) {
+  const t = h('div', { class: 'toast', role: 'status' }, message);
+  toasts.append(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+/** @param {App} app @param {string[]} parts @returns {Screen} */
+function route(app, parts) {
+  const [page, id, extra] = parts;
+  switch (page) {
+    case 'chat':
+      if (id && app.model.conversation(id)) return chat(app, id, extra);
+      break;
+    case 'info':
+      if (id && app.model.conversation(id)) return info(app, id);
+      break;
+    case 'members':
+      if (id && app.model.group(id)?.owner === app.model.me) return members(app, id);
+      break;
+    case 'archived':
+      return chats(app, true);
+    case 'search':
+      return search(app);
+    case 'contacts':
+      return contacts(app);
+    case 'invite':
+      return invite(app);
+    case 'add':
+      return add(app);
+    case 'new-group':
+      return newGroup(app);
+    case 'settings':
+      return settings(app);
+  }
+  return chats(app);
+}
+
+/** @param {Engine} engine @param {boolean} persisted */
+async function run(engine, persisted) {
+  const model = await Model.load(engine);
+  /** @type {App} */
+  const app = { model, engine, toast, persisted, go: (path) => (location.hash = path) };
+  /** @type {Screen | null} */
+  let screen = null;
+
+  function show() {
+    screen?.dispose?.();
+    screen = route(app, location.hash.replace(/^#\/?/, '').split('/'));
+    fill(root, screen.el);
+  }
+  window.addEventListener('hashchange', show);
+  model.onChange(() => {
+    screen?.update?.();
+    if ('setAppBadge' in navigator) navigator.setAppBadge(model.totalUnread()).catch(() => {});
+  });
+  engine.on((e) => {
+    if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      engine.kick();
+      screen?.update?.();
+    }
+  });
+  window.addEventListener('online', () => engine.kick());
+  show();
+  engine.start();
+}
+
+async function main() {
+  await init();
+  if (!(await holdLock())) {
+    fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp is open in another tab'), h('p', null, 'Close it, then reload this one.')));
+    return;
+  }
+  const persisted = await persistStorage();
+  const store = await IdbStore.open();
+  // Local development: a relay on this machine speaks plain http.
+  const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname) };
+  const engine = (await Engine.open(store, opts)) ?? (await onboarding(root, store, opts));
+  const relay = engine.state.relay;
+  // No relay yet, or one that refused the record with nothing left to send.
+  if (!relay || (!relay.ready && !engine.state.queued)) await provision(root, engine);
+  await run(engine, persisted);
+}
+
+main().catch((e) => {
+  fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp could not start'), h('p', { class: 'error' }, String(e))));
+});

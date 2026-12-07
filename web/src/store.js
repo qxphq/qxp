@@ -1,14 +1,26 @@
 // Local storage for one profile: the core state and the messages, written
-// together in one transaction after every core call (ARCHITECTURE.md).
+// together in one transaction after every core call (ARCHITECTURE.md), plus
+// per-conversation settings that never leave the device.
 
 /**
  * @typedef {object} Message
  * @property {string} conversation
  * @property {string} sender
  * @property {string} message_id
- * @property {number} created_at
+ * @property {number} created_at Sender's clock, for ordering in a chat.
+ * @property {number} received_at This device's clock, for unread and the list.
  * @property {string} text
  * @property {string | null} reply_to
+ */
+
+/**
+ * Local-only conversation settings.
+ * @typedef {object} Meta
+ * @property {boolean} [pinned]
+ * @property {boolean} [muted]
+ * @property {boolean} [archived]
+ * @property {string} [draft]
+ * @property {number} [last_read] `received_at` of the last message seen.
  */
 
 /**
@@ -20,7 +32,14 @@
  *   land in call order.
  * @property {(conversation: string) => Promise<Message[]>} messages
  *   A conversation's messages, oldest first.
+ * @property {() => Promise<Message[]>} allMessages
+ * @property {(messages: Message[]) => Promise<void>} deleteMessages
+ * @property {() => Promise<Map<string, Meta>>} metas
+ * @property {(conversation: string, meta: Meta) => Promise<void>} setMeta
  */
+
+/** @param {Message} m */
+const key = (m) => `${m.sender}|${m.message_id}`;
 
 /** @implements {Store} */
 export class MemoryStore {
@@ -28,6 +47,8 @@ export class MemoryStore {
   state = null;
   /** @type {Map<string, Message>} */
   all = new Map();
+  /** @type {Map<string, Meta>} */
+  meta = new Map();
 
   async load() {
     return this.state;
@@ -36,10 +57,7 @@ export class MemoryStore {
   /** @param {Uint8Array} state @param {Message[]} messages */
   commit(state, messages) {
     this.state = state;
-    for (const m of messages) {
-      const key = `${m.sender}|${m.message_id}`;
-      if (!this.all.has(key)) this.all.set(key, m);
-    }
+    for (const m of messages) if (!this.all.has(key(m))) this.all.set(key(m), m);
     return Promise.resolve();
   }
 
@@ -49,18 +67,43 @@ export class MemoryStore {
       .filter((m) => m.conversation === conversation)
       .sort((a, b) => a.created_at - b.created_at);
   }
+
+  async allMessages() {
+    return [...this.all.values()];
+  }
+
+  /** @param {Message[]} messages */
+  async deleteMessages(messages) {
+    for (const m of messages) this.all.delete(key(m));
+  }
+
+  async metas() {
+    return new Map(this.meta);
+  }
+
+  /** @param {string} conversation @param {Meta} meta */
+  async setMeta(conversation, meta) {
+    this.meta.set(conversation, meta);
+  }
 }
 
-/** @param {IDBRequest | IDBTransaction} r */
-function done(r) {
+/**
+ * @template T
+ * @param {IDBRequest<T>} r
+ * @returns {Promise<T>}
+ */
+function result(r) {
   return new Promise((resolve, reject) => {
-    if (r instanceof IDBTransaction) {
-      r.oncomplete = () => resolve(undefined);
-      r.onerror = r.onabort = () => reject(r.error);
-    } else {
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    }
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+/** @param {IDBTransaction} tx @returns {Promise<void>} */
+function complete(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }
 
@@ -77,15 +120,15 @@ export class IdbStore {
     req.onupgradeneeded = () => {
       const db = req.result;
       db.createObjectStore('core');
+      db.createObjectStore('meta');
       const messages = db.createObjectStore('messages', { keyPath: ['sender', 'message_id'] });
       messages.createIndex('conversation', ['conversation', 'created_at']);
     };
-    return new IdbStore(await done(req));
+    return new IdbStore(await result(req));
   }
 
   async load() {
-    const tx = this.db.transaction('core', 'readonly');
-    const state = await done(tx.objectStore('core').get('state'));
+    const state = await result(this.db.transaction('core').objectStore('core').get('state'));
     return state ? new Uint8Array(state) : null;
   }
 
@@ -101,13 +144,39 @@ export class IdbStore {
         e.stopPropagation();
       };
     }
-    return done(tx);
+    return complete(tx);
   }
 
   /** @param {string} conversation */
   async messages(conversation) {
-    const tx = this.db.transaction('messages', 'readonly');
-    const range = IDBKeyRange.bound([conversation, 0], [conversation, Infinity]);
-    return done(tx.objectStore('messages').index('conversation').getAll(range));
+    const range = IDBKeyRange.bound([conversation, -Infinity], [conversation, Infinity]);
+    return result(this.db.transaction('messages').objectStore('messages').index('conversation').getAll(range));
+  }
+
+  async allMessages() {
+    return result(this.db.transaction('messages').objectStore('messages').getAll());
+  }
+
+  /** @param {Message[]} messages */
+  deleteMessages(messages) {
+    const tx = this.db.transaction('messages', 'readwrite');
+    for (const m of messages) tx.objectStore('messages').delete([m.sender, m.message_id]);
+    return complete(tx);
+  }
+
+  async metas() {
+    const tx = this.db.transaction('meta');
+    const [keys, values] = await Promise.all([
+      result(tx.objectStore('meta').getAllKeys()),
+      result(tx.objectStore('meta').getAll()),
+    ]);
+    return new Map(keys.map((k, i) => [String(k), values[i]]));
+  }
+
+  /** @param {string} conversation @param {Meta} meta */
+  setMeta(conversation, meta) {
+    const tx = this.db.transaction('meta', 'readwrite');
+    tx.objectStore('meta').put(meta, conversation);
+    return complete(tx);
   }
 }
