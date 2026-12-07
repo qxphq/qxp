@@ -236,7 +236,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
   .msg-actions { display: flex; visibility: hidden; }
   .msg:hover .msg-actions, .msg-actions:focus-within { visibility: visible; }
 }
-.bubble { display: flex; flex-direction: column; gap: 2px; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); cursor: pointer; }
+.bubble { display: flex; flex-direction: column; gap: 2px; max-width: 100%; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); cursor: pointer; }
 .mine .bubble { background: var(--accent); color: var(--on-accent); }
 .msg.focus .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 0.8125rem; font-weight: 650; }
@@ -259,6 +259,8 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
   border-radius: 6px; background: var(--quote); color: inherit; font: inherit; font-size: 0.875rem; text-align: left;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
+/* Its one long line must not widen a bubble that sizes to its picture. */
+.bubble.has-media > .quote { contain: inline-size; }
 .mine .quote { border-left-color: rgba(4, 20, 15, 0.5); background: rgba(0, 0, 0, 0.08); }
 .quote b { display: block; font-weight: 650; }
 .text.deleted { font-style: italic; opacity: 0.7; }
