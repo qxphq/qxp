@@ -1,5 +1,6 @@
-// Gate for qxp-wasm: the qxp-cli scenarios through the WASM bindings under
-// Node, against a real qxp-relay process. Run with scripts/test-web.sh.
+// Gate for qxp-wasm and the web adapter: the qxp-cli scenarios through the
+// Engine (with an in-memory store) under Node, against a real qxp-relay
+// process. Run with scripts/test-web.sh.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,9 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initSync, Client, b64_decode } from '../pkg/qxp_wasm.js';
+import { initSync } from '../pkg/qxp_wasm.js';
+import { Engine } from '../src/engine.js';
+import { MemoryStore } from '../src/store.js';
 
 initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.url)) });
 
@@ -34,107 +37,78 @@ async function waitForRelay() {
   throw new Error('relay did not start');
 }
 
+const opts = { plainHttp: true };
 const record = () => execFileSync(RELAY, ['provision', '--db', db, '--origin', origin]).toString().trim();
 
-async function send(req) {
-  try {
-    const res = await fetch(local(req.url), {
-      method: req.method,
-      headers: { authorization: req.authorization, ...(req.body ? { 'content-type': 'application/cbor' } : {}) },
-      body: req.body ? b64_decode(req.body) : undefined,
-    });
-    return { status: res.status, body: new Uint8Array(await res.arrayBuffer()) };
-  } catch {
-    return { status: 0, body: new Uint8Array() };
-  }
-}
-
 class Device {
-  constructor(client) {
-    this.client = client;
-    /** @type {Map<string, any>} */
-    this.messages = new Map();
+  /** @param {Engine} engine */
+  constructor(engine) {
+    this.store = engine.store;
     this.invite = null;
     this.failures = [];
-    this.drain();
+    this.attach(engine);
   }
 
-  drain() {
-    for (const e of JSON.parse(this.client.take_effects())) {
-      if (e.type === 'message') this.messages.set(`${e.sender}|${e.message_id}`, e);
-      else if (e.type === 'invite_ready') this.invite = e.invite;
+  attach(engine) {
+    this.engine = engine;
+    engine.on((e) => {
+      if (e.type === 'invite_ready') this.invite = e.invite;
       else if (e.type === 'request_failed') this.failures.push(e.status);
-    }
+    });
   }
 
-  do(f) {
-    const out = f(this.client);
-    this.drain();
-    return out;
+  static async create() {
+    return new Device(await Engine.create(new MemoryStore(), opts));
   }
 
-  /** Sends queued requests and reads until a round changes nothing, then
-   * reloads from the saved state as an app restart would. */
+  static async recover(phrase) {
+    return new Device(await Engine.recover(new MemoryStore(), phrase, origin, opts));
+  }
+
+  /** Sends and reads until quiet, then reopens from the store as an app
+   * restart would. */
   async sync() {
-    for (let round = 0; round < 100; round++) {
-      const before = this.client.save();
-      await Promise.all(
-        JSON.parse(this.client.pending()).map(async (req) => {
-          const res = await send(req);
-          this.do((c) => c.on_response(req.id, res.status, res.body));
-        }),
-      );
-      const read = this.client.read_request(0);
-      if (read) {
-        const from = this.client.origin();
-        const res = await send(JSON.parse(read));
-        this.do((c) => c.on_read(from, res.status, res.body));
-      }
-      if (Buffer.from(before).equals(Buffer.from(this.client.save()))) break;
-    }
-    this.client = Client.load(this.client.save());
+    await this.engine.sync();
+    this.attach(await Engine.open(this.store, opts));
     return this;
   }
 
   get state() {
-    return JSON.parse(this.client.state());
+    return this.engine.state;
   }
 
   /** Texts of a conversation, oldest first, as "sender-name: text". */
-  texts(conversation) {
+  async texts(conversation) {
     const st = this.state;
     const name = (k) => (k === st.profile ? 'me' : st.peers.find((p) => p.profile === k)?.name ?? k);
-    return [...this.messages.values()]
-      .filter((m) => m.conversation === conversation)
-      .sort((a, b) => a.created_at - b.created_at)
-      .map((m) => `${name(m.sender)}: ${m.text}`);
+    return (await this.store.messages(conversation)).map((m) => `${name(m.sender)}: ${m.text}`);
   }
 }
 
 test('two profiles with two devices each', async () => {
   await waitForRelay();
 
-  const a1 = new Device(Client.create());
-  const phraseA = a1.client.recovery_phrase();
-  a1.do((c) => c.provision(record()));
+  const a1 = await Device.create();
+  const phraseA = a1.engine.recoveryPhrase();
+  await a1.engine.provision(record());
   await a1.sync();
-  a1.do((c) => c.set_profile('alice', undefined));
+  await a1.engine.setProfile('alice', null);
   await a1.sync();
 
-  const b1 = new Device(Client.create());
-  const phraseB = b1.client.recovery_phrase();
-  b1.do((c) => c.provision(record()));
+  const b1 = await Device.create();
+  const phraseB = b1.engine.recoveryPhrase();
+  await b1.engine.provision(record());
   await b1.sync();
-  b1.do((c) => c.set_profile('bob', undefined));
+  await b1.engine.setProfile('bob', null);
   await b1.sync();
-  const b2 = await new Device(Client.recover(phraseB, origin)).sync();
+  const b2 = await (await Device.recover(phraseB)).sync();
   assert.equal(b2.state.name, 'bob');
 
   // Handshake.
-  a1.do((c) => c.create_invite());
+  await a1.engine.createInvite();
   await a1.sync();
   assert.ok(a1.invite, 'invite ready');
-  const alice = b1.do((c) => c.accept_invite(a1.invite));
+  const alice = await b1.engine.acceptInvite(a1.invite);
   await b1.sync();
   await a1.sync();
   await b1.sync();
@@ -148,67 +122,94 @@ test('two profiles with two devices each', async () => {
   const dmB = b1.state.peers[0].conversation;
   const dmA = a1.state.peers[0].conversation;
   assert.equal(dmA, dmB);
-  b1.do((c) => c.send_text(dmB, 'hi alice', undefined));
+  await b1.engine.sendText(dmB, 'hi alice');
   await b1.sync();
   await a1.sync();
-  const first = [...a1.messages.values()][0].message_id;
-  a1.do((c) => c.send_text(dmA, 'hi bob', first));
+  const first = (await a1.store.messages(dmA))[0].message_id;
+  await a1.engine.sendText(dmA, 'hi bob', first);
   await a1.sync();
   await b2.sync();
-  b2.do((c) => c.send_text(dmB, "from bob's phone", undefined));
+  await b2.engine.sendText(dmB, "from bob's phone");
   await b2.sync();
   await a1.sync();
   await b1.sync();
   const dm = ['me: hi alice', 'alice: hi bob', "me: from bob's phone"];
-  assert.deepEqual(b1.texts(dmB), dm);
-  assert.deepEqual(b2.texts(dmB), dm);
-  assert.deepEqual(a1.texts(dmA), ['bob: hi alice', 'me: hi bob', "bob: from bob's phone"]);
-  const reply = [...b2.messages.values()].find((m) => m.text === 'hi bob');
+  assert.deepEqual(await b1.texts(dmB), dm);
+  assert.deepEqual(await b2.texts(dmB), dm);
+  assert.deepEqual(await a1.texts(dmA), ['bob: hi alice', 'me: hi bob', "bob: from bob's phone"]);
+  const reply = (await b2.store.messages(dmB)).find((m) => m.text === 'hi bob');
   assert.equal(reply.reply_to, first);
 
   // Recovery: Alice's second device gets her peers back by device sync.
-  const a2 = await new Device(Client.recover(phraseA, origin)).sync();
+  const a2 = await (await Device.recover(phraseA)).sync();
   await a1.sync();
   await a2.sync();
   assert.deepEqual(a2.state.peers.map((p) => p.name), ['bob']);
-  a2.do((c) => c.send_text(dmA, 'new laptop', undefined));
+  await a2.engine.sendText(dmA, 'new laptop');
   await a2.sync();
   await b1.sync();
   await a1.sync();
-  assert.equal(b1.texts(dmB).at(-1), 'alice: new laptop');
-  assert.equal(a1.texts(dmA).at(-1), 'me: new laptop');
+  assert.equal((await b1.texts(dmB)).at(-1), 'alice: new laptop');
+  assert.equal((await a1.texts(dmA)).at(-1), 'me: new laptop');
 
   // Group: created on Alice's laptop, joined on Bob's phone.
-  const gid = a2.do((c) => c.create_group('club', [bob]));
+  const gid = await a2.engine.createGroup('club', [bob]);
   await a2.sync();
   await b1.sync();
   await b2.sync();
   assert.equal(b2.state.groups[0].status, 'pending');
-  b2.do((c) => c.join_group(gid));
+  await b2.engine.joinGroup(gid);
   await b2.sync();
   await a1.sync();
   await a2.sync();
   await b1.sync();
   assert.equal(b1.state.groups[0].status, 'joined');
-  b1.do((c) => c.send_text(gid, 'hello club', undefined));
+  await b1.engine.sendText(gid, 'hello club');
   await b1.sync();
   await a1.sync();
-  a1.do((c) => c.send_text(gid, 'welcome', undefined));
+  await a1.engine.sendText(gid, 'welcome');
   await a1.sync();
   for (const d of [a2, b2]) {
     await d.sync();
-    assert.deepEqual(d.texts(gid).map((t) => t.split(': ')[1]), ['hello club', 'welcome']);
+    assert.deepEqual((await d.texts(gid)).map((t) => t.split(': ')[1]), ['hello club', 'welcome']);
   }
 
   // Block: Alice's phone blocks Bob; the relay refuses his next message.
-  a1.do((c) => c.set_blocked(bob, true));
+  await a1.engine.setBlocked(bob, true);
   await a1.sync();
   await a2.sync();
   assert.equal(a2.state.peers[0].blocked, true);
-  b2.do((c) => c.send_text(dmB, 'are you there?', undefined));
+  await b2.engine.sendText(dmB, 'are you there?');
   await b2.sync();
   assert.deepEqual(b2.failures, [401]);
   await a1.sync();
   await a2.sync();
-  for (const d of [a1, a2]) assert.equal(d.texts(dmA).at(-1), 'me: new laptop');
+  for (const d of [a1, a2]) assert.equal((await d.texts(dmA)).at(-1), 'me: new laptop');
+});
+
+test('background loops deliver without explicit syncs', async () => {
+  await waitForRelay();
+  const a = await Device.create();
+  const b = await Device.create();
+  await a.engine.provision(record());
+  await b.engine.provision(record());
+  a.engine.start();
+  b.engine.start();
+  const until = async (cond) => {
+    for (let i = 0; i < 200 && !(await cond()); i++) await new Promise((r) => setTimeout(r, 25));
+    assert.ok(await cond());
+  };
+  await until(() => a.state.relay?.ready && b.state.relay?.ready);
+  await a.engine.createInvite();
+  await until(() => a.invite);
+  await b.engine.acceptInvite(a.invite);
+  await until(() => a.state.peers[0]?.pending === false && b.state.peers[0]?.pending === false);
+  const conv = a.state.peers[0].conversation;
+  // Bob is waiting in a long poll; the message wakes it at once.
+  const sent = Date.now();
+  await a.engine.sendText(conv, 'live');
+  await until(async () => (await b.texts(conv)).at(-1)?.endsWith(': live'));
+  assert.ok(Date.now() - sent < 5000);
+  a.engine.close();
+  b.engine.close();
 });

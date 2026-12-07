@@ -1,0 +1,374 @@
+// The web adapter: runs the qxp client core (qxp-wasm), sends its requests,
+// long-polls the mailbox, and stores every change through a Store.
+// The WASM module must be initialized before an Engine is created.
+
+import { Client, b64_decode } from '../pkg/qxp_wasm.js';
+
+/** @typedef {import('./store.js').Store} Store */
+/** @typedef {import('./store.js').Message} Message */
+
+/**
+ * @typedef {object} Peer
+ * @property {string} profile
+ * @property {string} conversation The direct conversation's ID.
+ * @property {string | null} name
+ * @property {string | null} bio
+ * @property {boolean} blocked
+ * @property {boolean} pending The handshake has not finished.
+ */
+
+/**
+ * @typedef {object} Group
+ * @property {string} id
+ * @property {string | null} name
+ * @property {string} owner
+ * @property {string[]} members
+ * @property {'pending' | 'joined' | 'left'} status
+ */
+
+/**
+ * @typedef {object} State
+ * @property {string} profile
+ * @property {string | null} name
+ * @property {string | null} bio
+ * @property {{ origin: string, ready: boolean } | null} relay
+ * @property {Peer[]} peers
+ * @property {Group[]} groups
+ * @property {number} queued Requests not yet accepted by a relay.
+ */
+
+/**
+ * @typedef {{ id: number, method: string, url: string, authorization: string, body: string | null }} Request
+ * @typedef {{ status: number, body: Uint8Array }} Response
+ */
+
+/**
+ * Events for the UI. `changed` follows every stored change.
+ * @typedef {{ type: 'changed' }
+ *   | { type: 'message', message: Message }
+ *   | { type: 'invite_ready', invite: string }
+ *   | { type: 'group_invite', group: string }
+ *   | { type: 'request_failed', url: string, status: number }} EngineEvent
+ */
+
+/**
+ * @typedef {object} Options
+ * @property {boolean} [plainHttp] Send https:// origins over plain http
+ *   (local testing only).
+ */
+
+/** Long-poll wait, in seconds. */
+const WAIT = 25;
+const MIN_DELAY = 500;
+const MAX_DELAY = 60_000;
+
+/** @param {Uint8Array} a @param {Uint8Array} b */
+function equal(a, b) {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+export class Engine {
+  /** @type {Set<(e: EngineEvent) => void>} */
+  #listeners = new Set();
+  /** Sends in flight, by request ID. */
+  #inflight = new Set();
+  /** @type {Set<Promise<void>>} */
+  #tasks = new Set();
+  /** @type {Map<number, { delay: number, at: number }>} */
+  #retry = new Map();
+  #closed = false;
+  /** @type {AbortController | null} */
+  #read = null;
+  /** @type {string | null} */
+  #readOrigin = null;
+  /** @type {() => void} */
+  #wake = () => {};
+
+  /** @param {Client} client @param {Store} store @param {Options} opts */
+  constructor(client, store, opts) {
+    this.client = client;
+    this.store = store;
+    this.opts = opts;
+    /** @type {State} */
+    this.state = JSON.parse(client.state());
+  }
+
+  /** The stored profile, or null if there is none. @param {Store} store @param {Options} [opts] */
+  static async open(store, opts = {}) {
+    const saved = await store.load();
+    return saved ? new Engine(Client.load(saved), store, opts) : null;
+  }
+
+  /** A new profile. @param {Store} store @param {Options} [opts] */
+  static async create(store, opts = {}) {
+    const e = new Engine(Client.create(), store, opts);
+    await e.#persist();
+    return e;
+  }
+
+  /** Restores a profile on this device (§1.2).
+   * @param {Store} store @param {string} phrase @param {string} origin @param {Options} [opts] */
+  static async recover(store, phrase, origin, opts = {}) {
+    const e = new Engine(Client.recover(phrase, origin), store, opts);
+    await e.#persist();
+    return e;
+  }
+
+  /** @param {(e: EngineEvent) => void} fn @returns {() => void} unsubscribe */
+  on(fn) {
+    this.#listeners.add(fn);
+    return () => this.#listeners.delete(fn);
+  }
+
+  /** @param {EngineEvent} e */
+  #emit(e) {
+    for (const fn of this.#listeners) fn(e);
+  }
+
+  recoveryPhrase() {
+    return this.client.recovery_phrase();
+  }
+
+  /** @param {string} conversation */
+  messages(conversation) {
+    return this.store.messages(conversation);
+  }
+
+  // --- actions --------------------------------------------------------------
+
+  /**
+   * Runs a core call, stores the result, and sends what it queued.
+   * @template T
+   * @param {(c: Client) => T} f
+   * @returns {Promise<T>}
+   */
+  async #act(f) {
+    const out = f(this.client);
+    await this.#persist();
+    this.#pump();
+    return out;
+  }
+
+  /** A provisioning record (base64url); moves the relay if one is set. @param {string} record */
+  provision(record) {
+    return this.#act((c) => c.provision(record.trim()));
+  }
+
+  /** @param {string | null} name @param {string | null} bio */
+  setProfile(name, bio) {
+    return this.#act((c) => c.set_profile(name ?? undefined, bio ?? undefined));
+  }
+
+  /** The invitation arrives as an `invite_ready` event. */
+  createInvite() {
+    return this.#act((c) => c.create_invite());
+  }
+
+  /** @param {string} invite @returns {Promise<string>} the inviter's profile key */
+  acceptInvite(invite) {
+    return this.#act((c) => c.accept_invite(invite.trim()));
+  }
+
+  /** @param {string} peer @param {boolean} blocked */
+  setBlocked(peer, blocked) {
+    return this.#act((c) => c.set_blocked(peer, blocked));
+  }
+
+  /** @param {string} conversation @param {string} text @param {string | null} [replyTo] */
+  sendText(conversation, text, replyTo = null) {
+    return this.#act((c) => c.send_text(conversation, text, replyTo ?? undefined));
+  }
+
+  /** @param {string | null} name @param {string[]} members @returns {Promise<string>} group ID */
+  createGroup(name, members) {
+    return this.#act((c) => c.create_group(name ?? undefined, members));
+  }
+
+  /** @param {string} group @param {string[]} members */
+  setGroupMembers(group, members) {
+    return this.#act((c) => c.set_group_members(group, members));
+  }
+
+  /** @param {string} group */
+  joinGroup(group) {
+    return this.#act((c) => c.join_group(group));
+  }
+
+  /** @param {string} group */
+  leaveGroup(group) {
+    return this.#act((c) => c.leave_group(group));
+  }
+
+  // --- storage --------------------------------------------------------------
+
+  /** Stores the state with the new messages; then tells the UI. */
+  #persist() {
+    /** @type {any[]} */
+    const effects = JSON.parse(this.client.take_effects());
+    /** @type {Message[]} */
+    const messages = effects.filter((e) => e.type === 'message').map(({ type, ...m }) => m);
+    const saved = this.store.commit(this.client.save(), messages);
+    this.state = JSON.parse(this.client.state());
+    if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
+    return saved.then(() => {
+      for (const e of effects) {
+        if (e.type === 'message') {
+          const { type, ...message } = e;
+          this.#emit({ type, message });
+        } else {
+          this.#emit(e);
+        }
+      }
+      this.#emit({ type: 'changed' });
+      this.#wake();
+    });
+  }
+
+  // --- network --------------------------------------------------------------
+
+  /** @param {Request} req @param {AbortSignal} [signal] @returns {Promise<Response>} */
+  async #http(req, signal) {
+    const url = this.opts.plainHttp ? req.url.replace(/^https:/, 'http:') : req.url;
+    try {
+      const res = await fetch(url, {
+        method: req.method,
+        headers: { authorization: req.authorization, ...(req.body ? { 'content-type': 'application/cbor' } : {}) },
+        body: req.body ? /** @type {Uint8Array<ArrayBuffer>} */ (b64_decode(req.body)) : undefined,
+        signal,
+      });
+      return { status: res.status, body: new Uint8Array(await res.arrayBuffer()) };
+    } catch {
+      return { status: 0, body: new Uint8Array() };
+    }
+  }
+
+  /** Sends each lane's head request that is not in flight or waiting to retry. */
+  #pump() {
+    if (this.#closed) return;
+    /** @type {Request[]} */
+    const reqs = JSON.parse(this.client.pending());
+    for (const req of reqs) {
+      if (this.#inflight.has(req.id) || (this.#retry.get(req.id)?.at ?? 0) > Date.now()) continue;
+      this.#inflight.add(req.id);
+      const task = this.#http(req).then(async (res) => {
+        this.#inflight.delete(req.id);
+        if (res.status === 0 || res.status === 429 || res.status >= 500) {
+          const delay = Math.min((this.#retry.get(req.id)?.delay ?? MIN_DELAY / 2) * 2, MAX_DELAY);
+          this.#retry.set(req.id, { delay, at: Date.now() + delay });
+          setTimeout(() => this.#pump(), delay);
+        } else {
+          this.#retry.delete(req.id);
+        }
+        this.client.on_response(req.id, res.status, res.body);
+        await this.#persist();
+        this.#pump();
+      });
+      this.#tasks.add(task);
+      task.finally(() => this.#tasks.delete(task));
+    }
+  }
+
+  /** Waits until no send is in flight (retries waiting on a timer excluded). */
+  async flush() {
+    while (this.#tasks.size) await Promise.all([...this.#tasks]);
+  }
+
+  /**
+   * One mailbox read. Returns null before the mailbox exists, else whether
+   * the relay answered with success.
+   * @param {number} wait seconds
+   */
+  async #readOnce(wait) {
+    const json = this.client.read_request(wait);
+    const origin = this.client.origin();
+    if (!json || !origin) return null;
+    this.#read = new AbortController();
+    this.#readOrigin = origin;
+    const res = await this.#http(JSON.parse(json), this.#read.signal);
+    this.#readOrigin = null;
+    this.client.on_read(origin, res.status, res.body);
+    await this.#persist();
+    this.#pump();
+    return res.status >= 200 && res.status < 300;
+  }
+
+  /** Sends and reads until a round changes nothing; for tests and refresh. */
+  async sync() {
+    for (let round = 0; round < 100; round++) {
+      const before = this.client.save();
+      this.#pump();
+      await this.flush();
+      await this.#readOnce(0);
+      await this.flush();
+      if (equal(before, this.client.save())) return;
+    }
+  }
+
+  /** Waits for `ms`, or less if `kick()` or a stored change comes first. @param {number} ms */
+  #sleep(ms) {
+    return new Promise((resolve) => {
+      const t = setTimeout(done, ms);
+      function done() {
+        clearTimeout(t);
+        resolve(undefined);
+      }
+      this.#wake = done;
+    });
+  }
+
+  /** Runs the send and long-poll loops until `close()`. */
+  async start() {
+    this.#pump();
+    let delay = MIN_DELAY;
+    while (!this.#closed) {
+      const ok = await this.#readOnce(WAIT);
+      if (this.#closed) break;
+      if (ok === null) {
+        await this.#sleep(MAX_DELAY);
+      } else if (ok) {
+        delay = MIN_DELAY;
+      } else {
+        await this.#sleep(delay);
+        delay = Math.min(delay * 2, MAX_DELAY);
+      }
+    }
+  }
+
+  /** Retries now, e.g. when the page becomes visible or the network returns. */
+  kick() {
+    this.#retry.clear();
+    this.#read?.abort();
+    this.#wake();
+    this.#pump();
+  }
+
+  close() {
+    this.#closed = true;
+    this.#read?.abort();
+    this.#wake();
+  }
+}
+
+/**
+ * Makes this tab the only one running the profile. Resolves false if
+ * another tab holds it. The lock lasts as long as the page.
+ * @param {string} name
+ * @returns {Promise<boolean>}
+ */
+export function holdLock(name = 'qxp') {
+  return new Promise((resolve) => {
+    navigator.locks.request(name, { ifAvailable: true }, (lock) => {
+      resolve(lock !== null);
+      return lock ? new Promise(() => {}) : undefined;
+    });
+  });
+}
+
+/**
+ * Asks the browser not to evict the stored data. Resolves whether it agreed.
+ * @returns {Promise<boolean>}
+ */
+export async function persistStorage() {
+  if (!navigator.storage?.persist) return false;
+  return (await navigator.storage.persisted()) || navigator.storage.persist();
+}
