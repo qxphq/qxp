@@ -168,6 +168,12 @@ a.row:hover, a.row[aria-current] { background: var(--fill); }
 .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview { color: var(--muted); font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview.wrap { white-space: normal; }
+/* In the chat list, up to two lines of the last message. */
+a.row .preview {
+  flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
+a.row .line:has(.preview) { align-items: flex-start; }
 .time { color: var(--muted); font-size: 0.8125rem; flex-shrink: 0; }
 .flags { display: flex; gap: 6px; align-items: center; flex-shrink: 0; color: var(--muted); }
 .flags .svg-icon { display: block; width: 15px; height: 15px; }
