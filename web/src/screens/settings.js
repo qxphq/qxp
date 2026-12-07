@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { actionButton, copy, disclosure, field, header, section, token } from '../ui.js';
+import { NOTIFY, actionButton, copy, disclosure, field, header, section, switchRow, token } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -14,6 +14,7 @@ export function settings(app) {
   const record = h('textarea', { rows: 3, placeholder: 'Invitation from someone on the new server', autocapitalize: 'none', spellcheck: 'false' });
   const phrase = h('div', { class: 'flow' });
   const relay = h('div', { class: 'row' });
+  const notifyGroup = h('div', { class: 'group' });
 
   const el = h(
     'div',
@@ -62,6 +63,32 @@ export function settings(app) {
             : 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it, and keep another device signed in.',
         ),
       ),
+      h(
+        'section',
+        { class: 'section flow' },
+        h('h3', { class: 'section-title' }, 'Notifications'),
+        'Notification' in window
+          ? [
+              notifyGroup,
+              h('p', { class: 'muted small' }, 'For new messages while qxp is open in the background. When qxp is closed, it cannot notify you yet.'),
+            ]
+          : h('p', { class: 'muted small' }, 'This browser cannot show notifications from qxp yet.'),
+      ),
+      h(
+        'section',
+        { class: 'section flow' },
+        h('h3', { class: 'section-title' }, 'This device'),
+        h('p', { class: 'muted small' }, 'Removes your profile, contacts, and chats from this browser. Your other devices keep them. To use the profile here again, you need your recovery phrase.'),
+        actionButton(
+          app,
+          'Remove from this device',
+          async () => {
+            await app.engine.remove();
+            location.replace(location.pathname);
+          },
+          { class: 'button danger', confirm: 'Remove your profile from this browser? Without your recovery phrase it is gone for good.' },
+        ),
+      ),
       disclosure(
         'Advanced',
         h('h3', { class: 'section-title' }, 'Move to another server'),
@@ -80,6 +107,24 @@ export function settings(app) {
       ),
     ),
   );
+
+  function notifications() {
+    if (!('Notification' in window)) return;
+    const on = localStorage.getItem(NOTIFY) === '1' && Notification.permission === 'granted';
+    fill(
+      notifyGroup,
+      switchRow('Notify me of new messages', on, async (want) => {
+        if (want && (await Notification.requestPermission()) !== 'granted') {
+          app.toast('Notifications are blocked in the browser settings for this site.');
+          notifications();
+          return;
+        }
+        if (want) localStorage.setItem(NOTIFY, '1');
+        else localStorage.removeItem(NOTIFY);
+      }),
+    );
+  }
+  notifications();
 
   const hidden = () => fill(phrase, h('button', { class: 'button', onclick: show }, 'Show'));
   function show() {

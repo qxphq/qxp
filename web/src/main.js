@@ -8,6 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
+import { NOTIFY } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -47,6 +48,30 @@ function report(e) {
 const reported = new Set();
 window.addEventListener('error', (e) => report(e.error ?? e.message));
 window.addEventListener('unhandledrejection', (e) => report(e.reason));
+
+/**
+ * Notifies of a new message while qxp is in the background. Not from this
+ * profile, not in a muted chat, not from the backlog a new device reads.
+ * @param {App} app
+ * @param {import('./store.js').Message} m
+ */
+function notify(app, m) {
+  if (localStorage.getItem(NOTIFY) !== '1' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (document.visibilityState === 'visible' || m.sender === app.model.me || Date.now() - m.created_at > 10 * 60000) return;
+  const c = app.model.conversation(m.conversation);
+  if (!c || c.meta.muted) return;
+  try {
+    // One per chat: a newer message replaces the shown one.
+    const n = new Notification(c.title, { body: m.text.slice(0, 200), tag: m.conversation, icon: 'icons/icon-192.png' });
+    n.onclick = () => {
+      window.focus();
+      app.go(`#/chat/${m.conversation}`);
+      n.close();
+    };
+  } catch {
+    // Some browsers (iOS) only notify through a service worker.
+  }
+}
 
 /** The main pane's screen, or null for none. @param {App} app @param {string[]} parts @returns {Screen | null} */
 function route(app, parts) {
@@ -107,9 +132,12 @@ async function run(engine, persisted) {
   model.onChange(() => {
     list.update?.();
     screen?.update?.();
-    if ('setAppBadge' in navigator) navigator.setAppBadge(model.totalUnread()).catch(() => {});
+    const unread = model.totalUnread();
+    document.title = unread ? `(${unread}) qxp` : 'qxp';
+    if ('setAppBadge' in navigator) navigator.setAppBadge(unread).catch(() => {});
   });
   engine.on((e) => {
+    if (e.type === 'message') notify(app, e.message);
     if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
   });
   document.addEventListener('visibilitychange', () => {

@@ -30,6 +30,7 @@
  *   Saves the state and adds the messages in one transaction. The
  *   transaction must start before `commit` returns its promise, so commits
  *   land in call order.
+ * @property {() => Promise<void>} [destroy] Deletes everything stored.
  * @property {(conversation: string) => Promise<Message[]>} messages
  *   A conversation's messages, oldest first.
  * @property {() => Promise<Message[]>} allMessages
@@ -109,9 +110,16 @@ function complete(tx) {
 
 /** @implements {Store} */
 export class IdbStore {
-  /** @param {IDBDatabase} db */
-  constructor(db) {
+  /** @param {IDBDatabase} db @param {string} name */
+  constructor(db, name) {
     this.db = db;
+    this.name = name;
+  }
+
+  /** Closes the database and deletes it. */
+  async destroy() {
+    this.db.close();
+    await result(indexedDB.deleteDatabase(this.name));
   }
 
   /** @param {string} name */
@@ -124,7 +132,7 @@ export class IdbStore {
       const messages = db.createObjectStore('messages', { keyPath: ['sender', 'message_id'] });
       messages.createIndex('conversation', ['conversation', 'created_at']);
     };
-    return new IdbStore(await result(req));
+    return new IdbStore(await result(req), name);
   }
 
   async load() {

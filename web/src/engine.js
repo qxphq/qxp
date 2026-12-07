@@ -211,6 +211,8 @@ export class Engine {
 
   /** Stores the state with the new messages; then tells the UI. */
   #persist() {
+    // Removed: the store is gone; work still in flight has nothing to save.
+    if (this.#removed) return Promise.resolve();
     const now = Date.now();
     /** @type {EngineEvent[]} */
     const events = JSON.parse(this.client.take_effects()).map((/** @type {any} */ e) => {
@@ -347,10 +349,25 @@ export class Engine {
     this.#pump();
   }
 
+  /** Set by `remove`. */
+  #removed = false;
+
   close() {
     this.#closed = true;
     this.#read?.abort();
     this.#wake();
+  }
+
+  /**
+   * Stops and deletes this device's copy of the profile: its state, its
+   * messages, and the app's local settings (localStorage `qxp.*`). The
+   * profile lives on in its other devices and its recovery phrase.
+   */
+  async remove() {
+    this.#removed = true;
+    this.close();
+    await this.store.destroy?.();
+    for (const k of Object.keys(localStorage)) if (k.startsWith('qxp.')) localStorage.removeItem(k);
   }
 }
 

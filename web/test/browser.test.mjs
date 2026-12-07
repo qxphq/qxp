@@ -115,6 +115,33 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('Hi Alice'))`, 15000);
     await alice.go('#/');
 
+    // Notifications: on in Settings; a message while qxp is in the
+    // background shows one. A fake Notification records them.
+    await alice.eval(`(() => {
+      window.shown = [];
+      window.Notification = class { constructor(title, o) { shown.push({ title, body: o.body }); } close() {} };
+      Notification.permission = 'default';
+      Notification.requestPermission = async () => (Notification.permission = 'granted');
+    })()`);
+    await alice.go('#/settings');
+    await alice.click('label.row', 'Notify me of new messages');
+    await alice.until(`localStorage.getItem('qxp.notify') === '1'`);
+    await alice.eval(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })`);
+    await carol.type('.composer textarea', 'Are you there?');
+    await carol.click('button.send');
+    await alice.until(`shown.some((n) => n.title === 'Carol' && n.body === 'Are you there?')`, 15000);
+    await alice.until(`document.title === '(1) qxp'`);
+    await alice.eval(`delete document.visibilityState`);
+    await alice.go('#/');
+
+    // Carol removes her profile from this browser and is back at the start.
+    await carol.eval(`window.confirm = () => true`);
+    await carol.go('#/settings');
+    await carol.click('button', 'Remove from this device');
+    await carol.until(`document.body.innerText.includes('Create a profile')`, 15000);
+    // The app opened a fresh, empty database for the welcome screen.
+    assert.equal(await carol.eval(`new Promise((r) => { const q = indexedDB.open('qxp'); q.onsuccess = () => { const g = q.result.transaction('core').objectStore('core').count(); g.onsuccess = () => r(g.result); }; })`), 0);
+
     // Direct messages.
     await alice.click('a.row .name', 'Bob');
     await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);

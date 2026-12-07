@@ -41,6 +41,9 @@ export function header(title, opts = {}) {
 /** A link styled as a button. @param {string} href @param {string} label @param {string} [cls] */
 export const linkButton = (href, label, cls = 'button') => h('a', { class: cls, href }, label);
 
+/** localStorage key: notifications are on. */
+export const NOTIFY = 'qxp.notify';
+
 /** A labeled input: the label text above the field. @param {string} label @param {HTMLElement} input */
 export const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
 
