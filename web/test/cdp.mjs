@@ -1,0 +1,152 @@
+// A small Chrome DevTools Protocol driver with no packages: a static server
+// for web/, a relay process, and headless Chromium with isolated browser
+// contexts (one per device, each with its own storage).
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFile, writeFile } from 'node:fs/promises';
+import { mkdtempSync, readdirSync, existsSync } from 'node:fs';
+import { join, extname } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const REPO = new URL('../..', import.meta.url).pathname;
+/** Screenshots go here when set. */
+const SHOTS = process.env.QXP_SHOTS;
+
+/** QXP_CHROME, else a Playwright-cached Chromium, else null. */
+export function findChrome() {
+  if (process.env.QXP_CHROME) return process.env.QXP_CHROME;
+  const cache = join(process.env.HOME ?? '', '.cache/ms-playwright');
+  if (!existsSync(cache)) return null;
+  for (const d of readdirSync(cache).filter((d) => d.startsWith('chromium-')).sort().reverse()) {
+    const bin = join(cache, d, 'chrome-linux/chrome');
+    if (existsSync(bin)) return bin;
+  }
+  return null;
+}
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+
+export async function serveWeb() {
+  const server = createServer(async (req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const file = join(REPO, 'web', path === '/' ? 'index.html' : path);
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() };
+}
+
+export async function startRelay() {
+  const dir = mkdtempSync(join(tmpdir(), 'qxp-e2e-'));
+  const db = join(dir, 'relay.db');
+  const port = 30000 + Math.floor(Math.random() * 20000);
+  const origin = `https://127.0.0.1:${port}`;
+  const bin = join(REPO, 'target/debug/qxp-relay');
+  const proc = spawn(bin, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], { stdio: 'ignore' });
+  for (let i = 0; i < 100; i++) {
+    try { await fetch(`http://127.0.0.1:${port}/`, { method: 'OPTIONS' }); break; } catch { await sleep(50); }
+  }
+  return { origin, record: () => execFileSync(bin, ['provision', '--db', db, '--origin', origin]).toString().trim(), close: () => proc.kill() };
+}
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function launch(chrome) {
+  const dir = mkdtempSync(join(tmpdir(), 'qxp-chrome-'));
+  const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-sandbox', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const wsUrl = await new Promise((resolve, reject) => {
+    let buf = '';
+    proc.stderr.on('data', (d) => {
+      buf += d;
+      const m = buf.match(/DevTools listening on (ws:\S+)/);
+      if (m) resolve(m[1]);
+    });
+    proc.on('exit', () => reject(new Error('chrome exited: ' + buf)));
+  });
+  const ws = new WebSocket(wsUrl);
+  await new Promise((r) => ws.addEventListener('open', r));
+  let id = 0;
+  const pending = new Map();
+  const listeners = [];
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result);
+    } else for (const l of listeners) l(msg);
+  });
+  const send = (method, params = {}, sessionId) =>
+    new Promise((resolve, reject) => {
+      const mid = ++id;
+      pending.set(mid, { resolve, reject });
+      ws.send(JSON.stringify({ id: mid, method, params, sessionId }));
+    });
+
+  /** A page in its own browser context (own storage). */
+  async function page(name, url, width = 390, height = 844) {
+    const { browserContextId } = await send('Target.createBrowserContext');
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const s = (m, p) => send(m, p, sessionId);
+    const logs = [];
+    listeners.push((msg) => {
+      if (msg.sessionId !== sessionId) return;
+      if (msg.method === 'Runtime.consoleAPICalled') logs.push(`[${name}] console.${msg.params.type}: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`);
+      if (msg.method === 'Runtime.exceptionThrown') logs.push(`[${name}] EXCEPTION: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
+      if (msg.method === 'Log.entryAdded') logs.push(`[${name}] log ${msg.params.entry.level}: ${msg.params.entry.text}`);
+    });
+    await s('Runtime.enable');
+    await s('Log.enable');
+    await s('Page.enable');
+    await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
+    await s('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], browserContextId }).catch(() => {});
+    await s('Page.navigate', { url });
+    const p = {
+      name,
+      logs,
+      async eval(expr) {
+        const r = await s('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+        if (r.exceptionDetails) throw new Error(`${name}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+        return r.result.value;
+      },
+      /** Waits until `expr` is truthy. */
+      async until(expr, ms = 10000) {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (await p.eval(expr).catch(() => false)) return;
+          await sleep(50);
+        }
+        await p.shot(`fail-${name}`);
+        throw new Error(`${name}: timed out waiting for ${expr}\n${logs.join('\n')}`);
+      },
+      /** Clicks the first element matching `sel` whose text includes `text`. */
+      async click(sel, text = '') {
+        await p.until(`[...document.querySelectorAll(${JSON.stringify(sel)})].some(e => e.textContent.includes(${JSON.stringify(text)}) && !e.disabled)`);
+        await p.eval(`[...document.querySelectorAll(${JSON.stringify(sel)})].find(e => e.textContent.includes(${JSON.stringify(text)}) && !e.disabled).click()`);
+      },
+      /** Sets a field's value as typing would. */
+      async type(sel, value) {
+        await p.until(`document.querySelector(${JSON.stringify(sel)})`);
+        await p.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      },
+      text: () => p.eval('document.body.innerText'),
+      async shot(file) {
+        if (!SHOTS) return;
+        const { data } = await s('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(SHOTS, `${file}.png`), Buffer.from(data, 'base64'));
+      },
+      go: (hash) => p.eval(`location.hash = ${JSON.stringify(hash)}`),
+      setDark: (dark) => s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }),
+      reload: () => s('Page.reload'),
+    };
+    return p;
+  }
+  return { page, close: () => proc.kill() };
+}

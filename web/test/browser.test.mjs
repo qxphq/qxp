@@ -1,0 +1,162 @@
+// The web client in headless Chromium against a real relay: Alice, her
+// second device, and Bob go through sign-up, an invitation, direct messages
+// with a reply, a draft, a group, search, recovery, a block, and a reload.
+// Skipped when no Chromium is found (see cdp.mjs). QXP_SHOTS=<dir> saves
+// screenshots.
+
+import { test } from 'node:test';
+import { findChrome, launch, serveWeb, startRelay, sleep } from './cdp.mjs';
+
+const chrome = findChrome();
+
+test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_CHROME' }, async () => {
+  const web = await serveWeb();
+  const relay = await startRelay();
+  const browser = await launch(chrome);
+  const pages = [];
+
+  async function signup(p, name) {
+    await p.click('button', 'Create a profile');
+    await p.until(`document.querySelectorAll('.phrase li').length === 12`);
+    const phrase = await p.eval(`[...document.querySelectorAll('.phrase li')].map(l => l.textContent).join(' ')`);
+    await p.shot(`01-phrase-${p.name}`);
+    await p.eval(`document.getElementById('wrote').click()`);
+    await p.click('button', 'Continue');
+    await p.type('textarea', relay.record());
+    await p.type('input[type=text]', name);
+    await p.click('button', 'Set up');
+    await p.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`);
+    return phrase;
+  }
+
+  try {
+    const alice = await browser.page('alice', web.url);
+    const bob = await browser.page('bob', web.url);
+    pages.push(alice, bob);
+    await alice.until(`document.body.innerText.includes('Create a profile')`);
+    await alice.shot('00-welcome');
+    const phraseA = await signup(alice, 'Alice');
+    await signup(bob, 'Bob');
+    await alice.shot('02-empty-chats');
+
+    // Invitation.
+    await alice.go('#/invite');
+    await alice.until(`document.querySelector('textarea.key')?.value.length > 40`);
+    const invite = await alice.eval(`document.querySelector('textarea.key').value`);
+    await alice.shot('03-invite');
+    await bob.go('#/add');
+    await bob.type('textarea', `here is my invite: ${invite} see you`);
+    await bob.click('button', 'Add');
+    await bob.until(`location.hash === '#/contacts'`);
+    await bob.until(`document.body.innerText.includes('Alice') && !document.body.innerText.includes('Waiting')`, 15000);
+    await alice.go('#/contacts');
+    await alice.until(`document.body.innerText.includes('Bob')`, 15000);
+    await alice.shot('04-contacts');
+
+    // Direct messages.
+    await alice.click('a.row .name', 'Bob');
+    await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
+    await alice.type('.composer textarea', 'Hi Bob! 👋\nSecond line <b>not bold</b>');
+    await alice.click('button.send');
+    await alice.until(`document.querySelectorAll('.msg.mine').length === 1`);
+    await bob.go('#/');
+    await bob.until(`document.querySelector('.badge')?.textContent === '1'`, 15000);
+    await bob.shot('05-unread');
+    await bob.click('a.row .name', 'Alice');
+    await bob.until(`document.querySelectorAll('.msg.theirs').length === 1`);
+    if (await bob.eval(`!!document.querySelector('.msg b')`)) throw new Error('HTML was rendered');
+    await bob.click('.bubble', 'Hi Bob');
+    await bob.click('.msg-actions button', 'Reply');
+    await bob.type('.composer textarea', 'Hey Alice');
+    await bob.click('button.send');
+    await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
+    await alice.until(`document.querySelectorAll('.msg.theirs').length === 1`, 15000);
+    await alice.shot('06-chat-alice');
+    await bob.shot('07-chat-bob');
+    await bob.setDark(true);
+    await bob.shot('07b-chat-bob-dark');
+    await bob.setDark(false);
+
+    // Draft survives navigation.
+    await alice.type('.composer textarea', 'unfinished');
+    await alice.go('#/');
+    await alice.until(`document.body.innerText.includes('Draft: unfinished')`);
+    await alice.shot('08-draft');
+
+    // Group.
+    await alice.go('#/new-group');
+    await alice.type('input[type=text]', 'Club');
+    await alice.eval(`document.querySelector('.card input[type=checkbox]').click()`);
+    await alice.click('button', 'Create');
+    await alice.until(`location.hash.startsWith('#/chat/')`);
+    await bob.go('#/');
+    await bob.until(`document.querySelector('.invitation')`, 15000);
+    await bob.shot('09-group-invitation');
+    await bob.click('.invitation button', 'Join');
+    await bob.until(`!document.querySelector('.invitation') && document.body.innerText.includes('Club')`, 15000);
+    await bob.click('a.row .name', 'Club');
+    await bob.until(`document.querySelector('.composer:not([hidden])')`);
+    await bob.type('.composer textarea', 'hello club');
+    await bob.click('button.send');
+    await alice.until(`document.body.innerText.includes('hello club')`, 15000);
+    await alice.shot('10-group-alice');
+    await alice.eval(`document.querySelector('.bar .title').click()`);
+    await alice.until(`document.body.textContent.includes('2 members')`);
+    await alice.shot('11-group-info');
+
+    // Search.
+    await alice.go('#/search');
+    await alice.type('input[type=search]', 'club');
+    await alice.until(`document.querySelectorAll('.list .row').length === 1`);
+    await alice.shot('12-search');
+
+    // Recovery on a second device.
+    const alice2 = await browser.page('alice2', web.url);
+    pages.push(alice2);
+    await alice2.click('button', 'Restore');
+    await alice2.type('textarea', phraseA.toUpperCase());
+    await alice2.type('input[type=url]', relay.origin);
+    await alice2.click('button', 'Restore');
+    await alice2.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`);
+    await alice2.go('#/contacts');
+    await alice2.until(`document.body.innerText.includes('Bob')`, 20000);
+    await alice2.go('#/');
+    await alice2.until(`document.body.innerText.includes('Club')`, 20000);
+    await alice2.shot('13-recovered');
+
+    // Block: Bob blocks Alice; Alice's next message is refused.
+    await bob.go('#/contacts');
+    await bob.click('a.row .name', 'Alice');
+    await bob.until(`document.querySelector('.bar .title')`);
+    await bob.eval(`document.querySelector('.bar .title').click()`);
+    await bob.eval(`window.confirm = () => true`);
+    await bob.click('button', 'Block');
+    await bob.until(`document.body.innerText.includes('Unblock')`);
+    await bob.shot('14-blocked');
+    await sleep(500);
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Bob');
+    await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
+    await alice.type('.composer textarea', 'are you there?');
+    await alice.click('button.send');
+    await alice.until(`document.body.innerText.includes('refused')`, 15000);
+    await alice.shot('15-refused');
+
+    // Settings and reload persistence.
+    await alice.go('#/settings');
+    await alice.until(`document.body.innerText.includes('Connected')`);
+    await alice.shot('16-settings');
+    await bob.reload();
+    await bob.until(`document.querySelector('.bar .title')?.textContent === 'Info' && document.body.innerText.includes('Unblock')`);
+    await bob.go('#/');
+    await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`);
+    await bob.until(`document.body.innerText.includes('Club')`);
+  } catch (e) {
+    for (const p of pages) console.log(p.logs.join('\n'));
+    throw e;
+  } finally {
+    browser.close();
+    relay.close();
+    web.close();
+  }
+});
