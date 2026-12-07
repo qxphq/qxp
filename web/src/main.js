@@ -52,6 +52,9 @@ window.addEventListener('unhandledrejection', (e) => report(e.reason));
 // iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
+/** The shown notification per conversation. @type {Map<string, Notification>} */
+const shown = new Map();
+
 /**
  * Notifies of a new message while qxp is in the background. Not from this
  * profile, not in a muted chat, not from the backlog a new device reads.
@@ -64,8 +67,13 @@ function notify(app, m) {
   const c = app.model.conversation(m.conversation);
   if (!c || c.meta.muted) return;
   try {
-    // One per chat: a newer message replaces the shown one.
-    const n = new Notification(c.title, { body: m.text.slice(0, 200), tag: m.conversation, icon: 'icons/icon-192.png' });
+    // One per chat: a newer message replaces the shown one. Closed by hand,
+    // not by `tag`: Brave shows a notification replacing a tagged one
+    // silently, even with `renotify`.
+    shown.get(m.conversation)?.close();
+    const n = new Notification(c.title, { body: m.text.slice(0, 200), icon: 'icons/icon-192.png' });
+    shown.set(m.conversation, n);
+    n.onclose = () => shown.get(m.conversation) === n && shown.delete(m.conversation);
     n.onclick = () => {
       window.focus();
       app.go(`#/chat/${m.conversation}`);
