@@ -3,7 +3,8 @@
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
@@ -308,8 +309,28 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
         .route("/v0/mailboxes/{id}/send-tokens/revoke-all", post(revoke_all))
         .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
+        .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
+        .layer(middleware::from_fn(cors))
         .with_state(relay)
+}
+
+/// §2: any web origin may call the relay; preflights need no capability.
+async fn cors(req: axum::extract::Request, next: Next) -> Response {
+    let mut resp = if req.method() == Method::OPTIONS {
+        let mut r = StatusCode::NO_CONTENT.into_response();
+        let h = r.headers_mut();
+        h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET, POST, PUT"));
+        h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("Authorization, Content-Type"));
+        h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
+        r
+    } else {
+        next.run(req).await
+    };
+    let h = resp.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("Retry-After"));
+    resp
 }
 
 fn ok<T: serde::Serialize>(v: &T) -> Response {

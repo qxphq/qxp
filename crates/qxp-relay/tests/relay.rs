@@ -333,3 +333,29 @@ async fn long_poll() {
     assert_eq!(h.read(&a, "?wait=25").await.unwrap().0.items.len(), 1);
     assert!(start.elapsed() < Duration::from_secs(1));
 }
+
+#[tokio::test]
+async fn cors() {
+    let h = Harness::new();
+    let send = |method: &str, path: &str| {
+        let req = Request::builder().method(method).uri(path).header(header::ORIGIN, "https://app.example");
+        router(h.relay.clone()).oneshot(req.body(Body::empty()).unwrap())
+    };
+    // Preflights succeed on any path, without a capability.
+    for path in ["/v0/mailboxes", "/v0/mailboxes/x/packets", "/nowhere"] {
+        let resp = send("OPTIONS", path).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT, "{path}");
+        let hd = resp.headers();
+        assert_eq!(hd[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(hd[header::ACCESS_CONTROL_ALLOW_METHODS], "GET, POST, PUT");
+        assert_eq!(hd[header::ACCESS_CONTROL_ALLOW_HEADERS], "Authorization, Content-Type");
+        assert_eq!(hd[header::ACCESS_CONTROL_MAX_AGE], "86400");
+    }
+    // Failures and unknown paths carry the headers too.
+    for (method, path, status) in [("POST", "/v0/mailboxes", StatusCode::BAD_REQUEST), ("GET", "/nowhere", StatusCode::NOT_FOUND)] {
+        let resp = send(method, path).await.unwrap();
+        assert_eq!(resp.status(), status);
+        assert_eq!(resp.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert_eq!(resp.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS], "Retry-After");
+    }
+}

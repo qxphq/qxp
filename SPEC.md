@@ -346,6 +346,18 @@ shown. Failures have no defined body and use these statuses:
 | 429 | Rate limited; MAY carry `Retry-After`. | Retry later. |
 | 5xx | Transient relay failure. | MAY retry. |
 
+Relays MUST serve web clients on any origin; capabilities travel in a header,
+not cookies, so this grants nothing. Every response, failures included,
+carries `Access-Control-Allow-Origin: *` and
+`Access-Control-Expose-Headers: Retry-After`. An `OPTIONS` request to any
+path, without a capability, returns 204 with that and:
+
+```text
+Access-Control-Allow-Methods: GET, POST, PUT
+Access-Control-Allow-Headers: Authorization, Content-Type
+Access-Control-Max-Age: 86400
+```
+
 Network failures are also transient; clients MAY retry any request after one.
 Every write defined here is idempotent under retry, except that a retried
 packet submission may store the packet twice (§2.3).
