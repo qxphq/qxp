@@ -99,6 +99,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 
 /* Top bar */
 .bar { display: flex; align-items: center; gap: 2px; min-height: 56px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; }
+/* iOS only (the one engine with -webkit-touch-callout): it draws a
+   gradient under the status bar that reaches into the bar. */
+@supports (-webkit-touch-callout: none) {
+  .bar { padding-top: calc(env(safe-area-inset-top) + 18px); }
+}
 .bar .title {
   flex: 1; min-width: 0; padding: 0 8px; border: 0; background: none; text-align: left;
   font-size: 1.25rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
