@@ -71,6 +71,27 @@ export const fetchVersion = () =>
     .then((v) => v?.trim() || null)
     .catch(() => null);
 
+/** localStorage key: the text size, a factor of the browser's. */
+const TEXT_SIZE = 'qxp.text-size';
+/** The text sizes Settings offers. */
+export const TEXT_SIZES = /** @type {const} */ ([['Small', 0.9], ['Default', 1], ['Large', 1.15], ['Larger', 1.3]]);
+
+/** The chosen text size factor. */
+export const textSize = () => Number(localStorage.getItem(TEXT_SIZE)) || 1;
+
+/**
+ * Scales all text (style.css sizes text in rem), keeping the browser's own
+ * text size as the base. Without a factor, applies the saved one.
+ * @param {number} [factor]
+ */
+export function setTextSize(factor) {
+  if (factor !== undefined) {
+    if (factor === 1) localStorage.removeItem(TEXT_SIZE);
+    else localStorage.setItem(TEXT_SIZE, String(factor));
+  }
+  document.documentElement.style.fontSize = `${textSize() * 100}%`;
+}
+
 /** localStorage key: notifications are on. */
 export const NOTIFY = 'qxp.notify';
 

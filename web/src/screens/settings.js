@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, actionButton, avatar, copy, disclosure, explain, fetchVersion, field, header, section, switchRow, token } from '../ui.js';
+import { NOTIFY, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
 
 /** Avatars are at most 16 KiB (§0.2), sent as 128×128 pixels (§3.2). */
 const AVATAR_MAX = 16384;
@@ -39,6 +39,7 @@ export function settings(app) {
   const phrase = h('div', { class: 'flow' });
   const relay = h('div', { class: 'row' });
   const notifyGroup = h('div', { class: 'group' });
+  const sizes = h('div', { class: 'choices', role: 'group', 'aria-label': 'Text size' });
   const photo = h('div', { class: 'row photo' });
   const picker = h('input', { type: 'file', accept: 'image/*', hidden: true });
   picker.addEventListener('change', async () => {
@@ -104,6 +105,7 @@ export function settings(app) {
             : 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it, and keep another device signed in.',
         ),
       ),
+      h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Text size'), sizes),
       h(
         'section',
         { class: 'section flow' },
@@ -166,6 +168,26 @@ export function settings(app) {
       }),
     );
   }
+  function drawSizes() {
+    fill(
+      sizes,
+      TEXT_SIZES.map(([label, factor]) =>
+        h(
+          'button',
+          {
+            class: factor === textSize() ? 'button small primary' : 'button small',
+            'aria-pressed': String(factor === textSize()),
+            onclick: () => {
+              setTextSize(factor);
+              drawSizes();
+            },
+          },
+          label,
+        ),
+      ),
+    );
+  }
+  drawSizes();
   notifications();
   // Written by scripts/deploy-relay.sh; absent in development.
   fetchVersion().then((v) => (version.textContent = `Version ${v ?? 'development'}`));

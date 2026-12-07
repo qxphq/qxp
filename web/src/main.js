@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, closeSheet, fetchVersion, refreshStamps } from './ui.js';
+import { NOTIFY, closeSheet, fetchVersion, refreshStamps, setTextSize } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -46,6 +46,7 @@ function report(e) {
 }
 /** @type {Set<string>} */
 const reported = new Set();
+setTextSize();
 window.addEventListener('error', (e) => report(e.error ?? e.message));
 window.addEventListener('unhandledrejection', (e) => report(e.reason));
 // iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.

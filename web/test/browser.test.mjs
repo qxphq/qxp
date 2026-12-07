@@ -304,6 +304,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.body.innerText.includes('Connected')`);
     await alice.shot('16-settings');
     await alice.until(`document.querySelector('.main').innerText.includes('Version development')`);
+    // Text size scales all text, and stays after a reload.
+    const bodySize = () => alice.eval(`parseFloat(getComputedStyle(document.body).fontSize)`);
+    assert.equal(await bodySize(), 17);
+    await alice.click('.choices button', 'Larger');
+    assert.equal(await bodySize(), 17 * 1.3);
+    await alice.shot('16e-text-larger');
+    await alice.reload();
+    await alice.until(`document.querySelector('.choices button[aria-pressed=true]')?.textContent === 'Larger'`);
+    await alice.click('.choices button', 'Default');
+    assert.equal(await bodySize(), 17);
     // A photo: picked, shrunk to a small square, and shown to contacts.
     await alice.eval(`(async () => {
       const c = new OffscreenCanvas(600, 400);
