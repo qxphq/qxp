@@ -48,6 +48,8 @@ function report(e) {
 const reported = new Set();
 window.addEventListener('error', (e) => report(e.error ?? e.message));
 window.addEventListener('unhandledrejection', (e) => report(e.reason));
+// iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.
+document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 /**
  * Notifies of a new message while qxp is in the background. Not from this

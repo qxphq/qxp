@@ -161,6 +161,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
     await alice.until(`document.querySelectorAll('.msg.theirs').length === 1`, 15000);
     await alice.shot('06-chat-alice');
+    // Native feel: only message text and fields can be selected.
+    assert.deepEqual(
+      await alice.eval(`['.main .bar', '.msg .meta', '.msg .text', '.composer textarea'].map((s) => getComputedStyle(document.querySelector(s)).userSelect)`),
+      ['none', 'none', 'text', 'text'],
+    );
     await bob.shot('07-chat-bob');
     await bob.setDark(true);
     await bob.shot('07b-chat-bob-dark');
@@ -237,6 +242,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/settings');
     await alice.until(`document.body.innerText.includes('Connected')`);
     await alice.shot('16-settings');
+    await alice.until(`document.querySelector('.main').innerText.includes('Version development')`);
     await alice.eval(`window.confirm = () => true`);
     await alice.click('button', 'Show');
     await alice.until(`document.querySelectorAll('.phrase li').length === 12`);

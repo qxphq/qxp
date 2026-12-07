@@ -69,6 +69,10 @@ cp target/release/qxp-relay "$STAGE/"
 cp web/pkg/qxp_wasm.js web/pkg/qxp_wasm_bg.wasm "$STAGE/web/pkg/"
 VERSION=$(git -C "$REPO" describe --always --dirty)
 echo "$VERSION" > "$STAGE/VERSION"
+# Shown in the app's Settings: the first 6 characters of HEAD.
+WEB_VERSION=$(git -C "$REPO" rev-parse --short=6 HEAD)
+git -C "$REPO" diff --quiet HEAD || WEB_VERSION="$WEB_VERSION-dirty"
+echo "$WEB_VERSION" > "$STAGE/web/version.txt"
 
 # The CSP from index.html, as a header too, where frame-ancestors works.
 CSP=$(sed -n 's/.*http-equiv="Content-Security-Policy" content="\([^"]*\)".*/\1/p' web/index.html)

@@ -15,6 +15,7 @@ export function settings(app) {
   const phrase = h('div', { class: 'flow' });
   const relay = h('div', { class: 'row' });
   const notifyGroup = h('div', { class: 'group' });
+  const version = h('p', { class: 'muted small' });
 
   const el = h(
     'div',
@@ -89,6 +90,7 @@ export function settings(app) {
           { class: 'button danger', confirm: 'Remove your profile from this browser? Without your recovery phrase it is gone for good.' },
         ),
       ),
+      version,
       disclosure(
         'Advanced',
         h('h3', { class: 'section-title' }, 'Move to another server'),
@@ -125,6 +127,11 @@ export function settings(app) {
     );
   }
   notifications();
+  // Written by scripts/deploy-relay.sh; absent in development.
+  fetch('version.txt', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : 'development'))
+    .then((v) => (version.textContent = `Version ${v.trim()}`))
+    .catch(() => (version.textContent = 'Version unknown'));
 
   const hidden = () => fill(phrase, h('button', { class: 'button', onclick: show }, 'Show'));
   function show() {

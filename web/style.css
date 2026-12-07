@@ -22,6 +22,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Like a native app: no zooming (also index.html and main.js), and no
+   selecting or long-press menus, except in message text and in fields. */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: default; }
+input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
 @media (prefers-color-scheme: dark) {
   :root {
     --accent-text: #3ddbb0;

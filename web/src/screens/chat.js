@@ -125,6 +125,8 @@ export function chat(app, id, focus) {
         {
           class: 'bubble',
           onclick: () => {
+            // Selecting message text is not a tap.
+            if (getSelection()?.toString()) return;
             const was = selected;
             selected = selected === key ? null : key;
             if (was && was !== key) redraw(was);
