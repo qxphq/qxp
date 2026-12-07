@@ -367,7 +367,8 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         "peers" => {
             for (k, p) in &app.core.state().peers {
                 let flag = if p.blocked { " blocked" } else if p.send_token.is_none() { " pending" } else { "" };
-                println!("{} {}{flag}", b64::encode(k), p.name.as_deref().unwrap_or("-"));
+                let avatar = p.avatar.as_ref().map(|a| format!(" (avatar {} bytes)", a.len())).unwrap_or_default();
+                println!("{} {}{flag}{avatar}", b64::encode(k), p.name.as_deref().unwrap_or("-"));
             }
         }
         "groups" => {
