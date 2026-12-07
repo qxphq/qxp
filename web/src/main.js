@@ -75,9 +75,9 @@ function favicon(unread) {
       g.drawImage(img, 0, 0, 64, 64);
       g.fillStyle = '#ff3b30';
       g.strokeStyle = '#fff';
-      g.lineWidth = 4;
+      g.lineWidth = 3.5;
       g.beginPath();
-      g.arc(46, 18, 15, 0, 2 * Math.PI);
+      g.arc(50, 14, 13, 0, 2 * Math.PI);
       g.fill();
       g.stroke();
       resolve(c.toDataURL('image/png'));

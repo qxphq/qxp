@@ -197,6 +197,66 @@ function fmtNum(v) {
   return s === "-0" ? "0" : s;
 }
 
+// Real ink bounds of the absolute subpaths, in viewBox units, so a consumer
+// can frame the mark instead of the viewBox it happens to sit in (the
+// canonical one leaves ~9% empty on each side). Curve extrema are exact.
+export function inkBounds(subpaths) {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  const growX = (v) => {
+    if (v < minX) minX = v;
+    if (v > maxX) maxX = v;
+  };
+  const growY = (v) => {
+    if (v < minY) minY = v;
+    if (v > maxY) maxY = v;
+  };
+  // One axis of a cubic: its endpoints plus the roots of B'(t) inside (0,1).
+  const extrema = (p0, p1, p2, p3) => {
+    const out = [p0, p3];
+    const a = 3 * (-p0 + 3 * p1 - 3 * p2 + p3);
+    const b = 6 * (p0 - 2 * p1 + p2);
+    const c = 3 * (p1 - p0);
+    const roots = [];
+    if (Math.abs(a) < 1e-12) {
+      if (Math.abs(b) > 1e-12) roots.push(-c / b);
+    } else {
+      const disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        const r = Math.sqrt(disc);
+        roots.push((-b + r) / (2 * a), (-b - r) / (2 * a));
+      }
+    }
+    for (const t of roots) {
+      if (!(t > 0 && t < 1)) continue;
+      const u = 1 - t;
+      out.push(u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3);
+    }
+    return out;
+  };
+  for (const sub of subpaths) {
+    let px = 0,
+      py = 0;
+    for (const op of sub) {
+      if (op[0] === "M" || op[0] === "L") {
+        px = op[1];
+        py = op[2];
+        growX(px);
+        growY(py);
+      } else if (op[0] === "C") {
+        const [, c1x, c1y, c2x, c2y, x, y] = op;
+        for (const v of extrema(px, c1x, c2x, x)) growX(v);
+        for (const v of extrema(py, c1y, c2y, y)) growY(v);
+        px = x;
+        py = y;
+      }
+    }
+  }
+  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
 // Re-serialise absolute subpaths to a compact SVG `d` string.
 export function subpathsToD(subs) {
   const parts = [];

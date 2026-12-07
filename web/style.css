@@ -305,7 +305,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .onboarding > h1, .onboarding > p { text-align: center; }
 .onboarding h1 { font-size: 1.75rem; font-weight: 700; }
 .onboarding.welcome { justify-content: center; padding-bottom: 15vh; }
-.logo { align-self: center; width: 96px; height: 96px; background: url(icon.svg) center / contain no-repeat; }
+.logo { align-self: center; width: 84px; height: 84px; background: url(icon.svg) center / contain no-repeat; }
 .phrase {
   columns: 2; margin: 0; padding: 14px 14px 14px 40px; border-radius: 14px; background: var(--fill);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1rem; line-height: 1.9;
