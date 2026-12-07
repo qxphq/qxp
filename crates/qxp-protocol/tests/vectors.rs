@@ -340,7 +340,9 @@ fn device_sync() {
             r#type: SelfRecord::TYPE.into(),
             relay: Some(c.a_relay.destination()),
             avatar: None,
+            settings: Some(h(&d["self_settings"])),
             updated_at: created_at,
+            settings_at: created_at,
         }),
         SyncRecord::Peer(PeerRecord {
             bio: None,

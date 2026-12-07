@@ -308,6 +308,21 @@ async fn profile_recovery_handshake_and_direct_messages() {
     }
     assert!(w.with("a1", |c, env| c.set_profile(env, None, None, Some(b"GIF89a".to_vec()))).is_err());
 
+    // Settings reach the other device, survive a later profile change, and
+    // keep the keys of other clients.
+    use qxp_protocol::cbor::Value;
+    let text = |s: &str| Value::Text(s.into());
+    w.with("a1", |c, env| c.set_setting(env, "zz-other-client", Some(Value::Bool(true)))).unwrap();
+    w.with("a1", |c, env| c.set_setting(env, "accent", Some(text("purple")))).unwrap();
+    w.settle().await;
+    w.with("a2", |c, env| c.set_profile(env, Some("Alicia".into()), Some("hi!".into()), Some(jpeg(1)))).unwrap();
+    w.with("a2", |c, env| c.set_setting(env, "accent", Some(text("pink")))).unwrap();
+    w.settle().await;
+    let want = vec![(text("accent"), text("pink")), (text("zz-other-client"), Value::Bool(true))];
+    assert_eq!(w.devices["a1"].core.settings(), want);
+    assert_eq!(w.devices["a1"].core.state().me.name.as_deref(), Some("Alicia"));
+    assert!(w.with("a1", |c, env| c.set_setting(env, "big", Some(Value::Bytes(vec![0; 5000])))).is_err());
+
     // A new contact gets the inviter's picture with the accept, and the
     // inviter the scanner's with the hello.
     w.profile("c1", 3, R1, "Carol").await;

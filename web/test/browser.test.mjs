@@ -486,6 +486,15 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice2.go('#/settings');
     await alice2.until(`document.querySelector('.main .row.photo img.avatar')`, 15000);
     await alice.shot('16d-avatar');
+    // A color picked on one device shows on the other (a synced setting).
+    const accent = `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`;
+    assert.equal(await alice2.eval(accent), '#0b8466');
+    await alice.click('.swatch[aria-label=Purple]');
+    await alice.until(`${accent} === '#7c3aed' && document.querySelector('.swatch.on')?.title === 'Purple'`);
+    await alice.shot('16e-accent');
+    await alice2.until(`${accent} === '#7c3aed'`, 15000);
+    await alice.click('.swatch[aria-label=Mint]');
+    await alice2.until(`${accent} === '#0b8466'`, 15000);
     await alice.eval(`window.confirm = () => true`);
     await alice.click('button', 'Show');
     await alice.until(`document.querySelectorAll('.phrase li').length === 12`);

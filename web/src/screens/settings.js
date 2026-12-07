@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize } from '../ui.js';
+import { ACCENTS, NOTIFY, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
@@ -42,6 +42,7 @@ export function settings(app) {
   const relay = h('div', { class: 'row' });
   const notifyGroup = h('div', { class: 'group' });
   const sizes = h('div', { class: 'choices', role: 'group', 'aria-label': 'Text size' });
+  const accents = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' });
   const photo = h('div', { class: 'row photo' });
   const picker = h('input', { type: 'file', accept: 'image/*', hidden: true });
   picker.addEventListener('change', async () => {
@@ -115,6 +116,7 @@ export function settings(app) {
           }),
         ),
       ),
+      h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Color'), accents),
       h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Text size'), sizes),
       section(
         'Privacy',
@@ -226,6 +228,21 @@ export function settings(app) {
 
   function update() {
     const s = app.model.state;
+    // Synced to the user's other devices (§5.2).
+    const current = s.settings?.accent && s.settings.accent in ACCENTS ? s.settings.accent : 'mint';
+    fill(
+      accents,
+      Object.entries(ACCENTS).map(([name, [color]]) => {
+        const b = actionButton(app, '', () => app.engine.setSetting('accent', name === 'mint' ? null : name), {
+          class: name === current ? 'swatch on' : 'swatch',
+        });
+        b.style.background = color;
+        b.title = name[0].toUpperCase() + name.slice(1);
+        b.setAttribute('aria-label', b.title);
+        b.setAttribute('aria-pressed', String(name === current));
+        return b;
+      }),
+    );
     fill(
       photo,
       avatar(s.name || '?', s.profile, s.avatar),

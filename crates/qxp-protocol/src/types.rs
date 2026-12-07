@@ -517,7 +517,17 @@ pub struct SelfRecord {
     /// A small square picture, JPEG or WebP (§3.2).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
+    /// The clients' settings for the user's own devices, opaque here (§5.2).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub settings: Option<Vec<u8>>,
     pub updated_at: u64,
+    /// When the user last changed `settings`; 0 if never.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub settings_at: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -592,6 +602,9 @@ impl SyncRecord {
                 check_dest(&r.relay)?;
                 check_text(&r.name, bounds::NAME)?;
                 check_text(&r.bio, bounds::BIO)?;
+                if r.settings.as_ref().is_some_and(|s| s.len() > bounds::SETTINGS) {
+                    return Err(Error::TooLarge);
+                }
                 check_avatar(&r.avatar)?;
                 Ok(SyncRecord::Profile(r))
             }),

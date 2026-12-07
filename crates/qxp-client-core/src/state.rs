@@ -18,6 +18,12 @@ pub struct SelfProfile {
     pub avatar: Option<Vec<u8>>,
     /// When the user last changed name, bio, avatar, or relay.
     pub updated_at: u64,
+    /// The clients' settings for the user's own devices: a CBOR map with
+    /// text keys (§5.2). Not sent to peers.
+    #[serde(default, with = "serde_bytes")]
+    pub settings: Option<Vec<u8>>,
+    #[serde(default)]
+    pub settings_at: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

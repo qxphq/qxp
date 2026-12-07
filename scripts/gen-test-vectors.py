@@ -534,8 +534,11 @@ def main():
     state_sig = ed25519_sign(alice["sign_seed"], state_transcript)
     assert ed25519_verify(A, state_sig, state_transcript)
     signed_state = cbor({"v": 0, "event": state_event, "signature": state_sig})
+    # Settings are opaque to the protocol; clients keep a map of their own.
+    settings = cbor({"accent": "blue"})
     records = [
-        {"type": "self", "relay": alice_dest, "name": "Alice", "updated_at": created_at},
+        {"type": "self", "relay": alice_dest, "name": "Alice", "settings": settings,
+         "updated_at": created_at, "settings_at": created_at},
         {"type": "peer", "profile": B, "relay": bob_dest, "send_token": bob_to_alice_token,
          "name": "Bob", "updated_at": created_at, "blocked": False, "blocked_at": 0},
         {"type": "invite", "invite": invite, "consumed": True},
@@ -546,6 +549,7 @@ def main():
                 "record carries her signed group-state event for the successor state "
                 "(message_id c0c1..df, created_at as in direct_message).",
         "group_state_signed_event": hx(signed_state),
+        "self_settings": hx(settings),
         "device_sync_body": hx(cbor({"records": records})),
         "group_records": {
             status: hx(cbor(dict(records[3], status=status)))

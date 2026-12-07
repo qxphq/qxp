@@ -239,6 +239,7 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | `reaction` emoji | 64 bytes |
 | `name`, `bio` | 256 bytes each |
 | `avatar`, file `thumb` | 16384 bytes |
+| `self` record `settings` (§5.2) | 4096 bytes |
 | File `type`, file `name` | 256 bytes each |
 | Blob (§2.4) | 67108864 bytes (64 MiB) |
 | Relay origin | 512 bytes |
@@ -851,7 +852,7 @@ Each record is a snapshot of one item:
 
 ```js
 { "type": "self", "relay": relay_destination?, "name": text?, "bio": text?,
-  "avatar": bytes?, "updated_at": uint }
+  "avatar": bytes?, "updated_at": uint, "settings": bytes?, "settings_at": uint? }
 
 { "type": "peer", "profile": h'profile_key', "relay": relay_destination?,
   "send_token": h'32 bytes'?, "name": text?, "bio": text?, "avatar": bytes?,
@@ -867,7 +868,8 @@ Each record is a snapshot of one item:
 Each value carries its own date, and a record changes a stored value only if
 that date is newer (§0.4); the date of the sync event itself does not matter:
 
-- `self`: `updated_at` is when the user last changed it.
+- `self`: `updated_at` is when the user last changed it, except `settings`,
+  dated by `settings_at` (0 or absent if never).
 - `peer`, keyed by profile key: `relay`, `send_token`, `name`, and `bio` are
   the profile data, dated by `updated_at`, the `created_at` they came with
   (§3.1, §3.2). `blocked` is dated by `blocked_at`, when the user last
@@ -877,6 +879,12 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
 - `group`: the device verifies the owner's original event and applies it
   exactly as if it had arrived from the owner (§5.3). `status` (§5.3) is
   dated by `status_at`.
+
+`settings` holds the clients' preferences for the user's own devices, such
+as a color; it is never sent to peers and the protocol does not read it. It
+is one CBOR map with text keys, encoded as in §0.1; the newest `settings_at`
+replaces it whole. A client changing it MUST keep the keys it does not know,
+and ignores a value it cannot read.
 
 Records of an unknown `type` are ignored. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.

@@ -179,6 +179,9 @@ struct StateView {
     bio: Option<String>,
     /// JPEG or WebP bytes (base64url).
     avatar: Option<String>,
+    /// The text settings of the user's own devices (§5.2); others are kept
+    /// but not shown.
+    settings: std::collections::BTreeMap<String, String>,
     relay: Option<RelayView>,
     peers: Vec<PeerView>,
     groups: Vec<GroupView>,
@@ -262,6 +265,12 @@ impl Client {
             name: s.me.name.clone(),
             bio: s.me.bio.clone(),
             avatar: s.me.avatar.as_ref().map(|a| b64::encode(a)),
+            settings: self
+                .core
+                .settings()
+                .into_iter()
+                .filter_map(|(k, v)| Some((k.into_text().ok()?, v.into_text().ok()?)))
+                .collect(),
             relay: s.relay.as_ref().map(|r| RelayView {
                 origin: r.origin.clone(),
                 mailbox: RelayCredentials::derive(&s.seed, &r.origin).map(|c| key(&c.mailbox_id)).unwrap_or_default(),
@@ -425,6 +434,13 @@ impl Client {
     /// ones are cleared.
     pub fn set_profile(&mut self, name: Option<String>, bio: Option<String>, avatar: Option<Vec<u8>>) -> Result<(), JsError> {
         self.run(|c, env| c.set_profile(env, name, bio, avatar)).map_err(err)
+    }
+
+    /// Sets a text setting for the user's own devices, or removes it with
+    /// `null` (§5.2).
+    pub fn set_setting(&mut self, key: &str, value: Option<String>) -> Result<(), JsError> {
+        let v = value.map(qxp_protocol::cbor::Value::Text);
+        self.run(|c, env| c.set_setting(env, key, v)).map_err(err)
     }
 
     /// The invitation arrives as an `invite_ready` effect once registered.

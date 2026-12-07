@@ -196,9 +196,15 @@ impl Core {
         for r in records {
             match r {
                 SyncRecord::Profile(r) => {
+                    let at = r.settings_at.min(now);
+                    if at > self.state.me.settings_at {
+                        self.state.me.settings = r.settings;
+                        self.state.me.settings_at = at;
+                    }
                     let at = r.updated_at.min(now);
                     if at > self.state.me.updated_at {
-                        self.state.me = SelfProfile { name: r.name, bio: r.bio, avatar: r.avatar, updated_at: at };
+                        let me = &mut self.state.me;
+                        (me.name, me.bio, me.avatar, me.updated_at) = (r.name, r.bio, r.avatar, at);
                         let moved = r.relay.filter(|d| self.state.relay.as_ref().is_none_or(|c| c.origin != d.url));
                         if let Some(d) = moved {
                             self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true });

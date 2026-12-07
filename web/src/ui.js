@@ -453,3 +453,33 @@ export function menuItem(app, close, label, name, action, opts = {}) {
   b.prepend(icon(name));
   return b;
 }
+
+/**
+ * Accent colors: the fill (dark enough for white text, contrast at least
+ * 4.5), text on it, and text in the accent's color on a light and a dark
+ * background. The user's choice syncs as the `accent`
+ * setting (§5.2); the first is the default.
+ */
+export const ACCENTS = /** @type {const} */ ({
+  mint: ['#0b8466', '#ffffff', '#08745a', '#3ddbb0'],
+  blue: ['#2563eb', '#ffffff', '#1d4ed8', '#60a5fa'],
+  purple: ['#7c3aed', '#ffffff', '#6d28d9', '#a78bfa'],
+  pink: ['#db2777', '#ffffff', '#be185d', '#f472b6'],
+  orange: ['#c2410c', '#ffffff', '#c2410c', '#fb923c'],
+  gold: ['#a16207', '#ffffff', '#a16207', '#facc15'],
+});
+
+/** Remembered here too, so the next start shows it before the core loads. */
+const ACCENT = 'qxp.accent';
+
+/** Shows an accent; unknown names show the default. @param {string | null | undefined} [name] */
+export function applyAccent(name = localStorage.getItem(ACCENT)) {
+  const key = name && name in ACCENTS ? /** @type {keyof typeof ACCENTS} */ (name) : 'mint';
+  const [fill, on, light, dark] = ACCENTS[key];
+  const root = document.documentElement.style;
+  root.setProperty('--accent', fill);
+  root.setProperty('--on-accent', on);
+  root.setProperty('--accent-text-light', light);
+  root.setProperty('--accent-text-dark', dark);
+  if (localStorage.getItem(ACCENT) !== key) localStorage.setItem(ACCENT, key);
+}

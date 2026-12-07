@@ -37,6 +37,7 @@ import { fileKind } from './store.js';
  * @property {string | null} name
  * @property {string | null} bio
  * @property {string | null} avatar This profile's picture, base64url.
+ * @property {Record<string, string>} settings For the user's own devices (§5.2).
  * @property {{ origin: string, mailbox: string, ready: boolean } | null} relay
  * @property {Peer[]} peers
  * @property {Group[]} groups
@@ -223,6 +224,12 @@ export class Engine {
   /** @param {string} invite @returns {Promise<string>} the inviter's profile key */
   acceptInvite(invite) {
     return this.#act((c) => c.accept_invite(invite.trim()));
+  }
+
+  /** @param {string} peer @param {boolean} blocked */
+  /** Sets a setting on all the user's devices; null removes it. @param {string} key @param {string | null} value */
+  setSetting(key, value) {
+    return this.#act((c) => c.set_setting(key, value));
   }
 
   /** @param {string} peer @param {boolean} blocked */

@@ -394,7 +394,9 @@ impl Core {
             r#type: SelfRecord::TYPE.into(),
             relay: self.creds().ok().map(|c| c.destination()),
             avatar: self.state.me.avatar.clone(),
+            settings: self.state.me.settings.clone(),
             updated_at: self.state.me.updated_at,
+            settings_at: self.state.me.settings_at,
         })
     }
 
@@ -593,8 +595,38 @@ impl Core {
         let up = ProfileUpdate { bio, name, relay: None, avatar, send_token: None };
         up.validate()?;
         self.ready_creds()?;
-        self.state.me = SelfProfile { name: up.name, bio: up.bio, avatar: up.avatar, updated_at: env.now };
+        let me = &mut self.state.me;
+        (me.name, me.bio, me.avatar, me.updated_at) = (up.name, up.bio, up.avatar, env.now);
         self.announce(env, None, false)
+    }
+
+    /// The settings map (§5.2), empty if there is none or it is not a map.
+    pub fn settings(&self) -> Vec<(cbor::Value, cbor::Value)> {
+        let bytes = self.state.me.settings.as_deref().unwrap_or_default();
+        match cbor::from_slice::<cbor::Value>(bytes, bounds::SETTINGS) {
+            Ok(cbor::Value::Map(m)) => m,
+            _ => vec![],
+        }
+    }
+
+    /// Sets one setting (removes it with `None`), keeping the others, even
+    /// those of other clients, and tells the other devices (§5.2).
+    pub fn set_setting(&mut self, env: &mut Env, key: &str, value: Option<cbor::Value>) -> Result<()> {
+        self.ready_creds()?;
+        let mut map = self.settings();
+        map.retain(|(k, _)| k.as_text() != Some(key));
+        if let Some(v) = value {
+            map.push((cbor::Value::Text(key.into()), v));
+        }
+        map.sort_by_cached_key(|(k, _)| cbor::to_vec(k));
+        let bytes = cbor::to_vec(&cbor::Value::Map(map));
+        if bytes.len() > bounds::SETTINGS {
+            return Err(qxp_protocol::Error::TooLarge.into());
+        }
+        self.state.me.settings = Some(bytes);
+        self.state.me.settings_at = env.now;
+        let record = self.self_record();
+        self.sync_now(env, vec![record])
     }
 
     // --- peers (§3.1) --------------------------------------------------------

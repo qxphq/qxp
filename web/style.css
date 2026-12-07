@@ -2,9 +2,9 @@
    gradients; the only motion is the switch and the toast fade. */
 
 :root {
-  --accent: #14c79a;
-  --on-accent: #04140f;
-  --accent-text: #0a8a68;
+  --accent: #0b8466;
+  --on-accent: #ffffff;
+  --accent-text: var(--accent-text-light, #08745a);
   --bg: #ffffff;
   --fill: #f2f2f2;
   --fill-2: #e6e6e6;
@@ -36,7 +36,7 @@ input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -web
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent-text: #3ddbb0;
+    --accent-text: var(--accent-text-dark, #3ddbb0);
     --bg: #000000;
     --fill: #1c1c1e;
     --fill-2: #2c2c2e;
@@ -232,6 +232,9 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .row.photo .avatar { width: 72px; height: 72px; font-size: 1.875rem; }
 .text-button.danger { color: var(--danger); }
 .choices { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.swatches { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.swatch { width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer; }
+.swatch.on { outline: 3px solid var(--text); outline-offset: 3px; }
 .profile .avatar { width: 84px; height: 84px; font-size: 2.125rem; }
 .profile h2 { font-size: 1.5rem; font-weight: 650; }
 
@@ -265,7 +268,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .text.e3 { font-size: 2.25rem; }
 .bubble.bare, .mine .bubble.bare { padding: 0; background: none; color: inherit; }
 .meta { color: var(--muted); font-size: 0.6875rem; text-align: right; }
-.mine .meta { color: rgba(4, 20, 15, 0.6); }
+.mine .meta { color: color-mix(in srgb, var(--on-accent) 70%, transparent); }
 /* After .mine .meta: no bubble behind it, so the page's muted color. */
 .bubble.bare .meta { color: var(--muted); }
 .ticks { letter-spacing: -0.2em; }
@@ -284,7 +287,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 }
 /* The quote must not widen a bubble that sizes to its picture. */
 .bubble.has-media > .quote { contain: inline-size; }
-.mine .quote { border-left-color: rgba(4, 20, 15, 0.5); background: rgba(0, 0, 0, 0.08); }
+.mine .quote { border-left-color: color-mix(in srgb, var(--on-accent) 60%, transparent); background: rgba(0, 0, 0, 0.12); }
 .quote b { display: block; font-weight: 650; }
 .text.deleted { font-style: italic; opacity: 0.7; }
 .reactions {
@@ -318,7 +321,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sheet {
     /* Mostly opaque and, in the dark, grey rather than black. */
-    background: color-mix(in srgb, var(--glass, var(--bg)) 75%, transparent);
+    background: color-mix(in srgb, var(--glass, var(--bg)) 65%, transparent);
     -webkit-backdrop-filter: blur(30px) saturate(180%);
     backdrop-filter: blur(30px) saturate(180%);
     border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);

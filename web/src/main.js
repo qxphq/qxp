@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, isMuted, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, PUSH, closeSheet, fetchVersion, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, PUSH, applyAccent, closeSheet, fetchVersion, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -47,6 +47,7 @@ function report(e) {
 /** @type {Set<string>} */
 const reported = new Set();
 setTextSize();
+applyAccent();
 window.addEventListener('error', (e) => report(e.error ?? e.message));
 window.addEventListener('unhandledrejection', (e) => report(e.reason));
 // iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.
@@ -186,7 +187,11 @@ async function run(engine, persisted) {
     favicon(unread > 0);
     if ('setAppBadge' in navigator) navigator.setAppBadge(unread).catch(() => {});
   }
+  // The accent the user picked on any of its devices (§5.2).
+  // No accent set means the default, not the one remembered here.
+  applyAccent(engine.state.settings?.accent ?? null);
   model.onChange(() => {
+    applyAccent(engine.state.settings?.accent ?? null);
     list.update?.();
     screen?.update?.();
     syncUnread();
