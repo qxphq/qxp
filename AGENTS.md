@@ -40,7 +40,7 @@ vectors, status codes.
 ## Manual testing
 
 - `scripts/test-web.sh` builds, type-checks and runs the web tests.
-- `.qxp/` (git-ignored) holds a CLI test profile named "Claude" on the
+- `.qxp/` (git-ignored) holds a CLI test profile named "Bot" on the
   `https://qxp.chat` relay; its only peer is the user's own profile, "Anon".
   Use it to send the user messages:
 
