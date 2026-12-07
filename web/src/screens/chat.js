@@ -484,7 +484,12 @@ export function chat(app, id, focus) {
   );
   el.querySelector('.title')?.append(title);
   update();
-  queueMicrotask(autosize);
+  queueMicrotask(() => {
+    autosize();
+    // On desktop, typing goes straight to the composer. Not on touch, where
+    // focus would pop up the keyboard.
+    if (!composer.hidden && matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
+  });
   return {
     el,
     update,
