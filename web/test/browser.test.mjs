@@ -175,9 +175,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelectorAll('.msg.mine').length === 1`);
     await bob.go('#/');
     await bob.until(`document.querySelector('.badge')?.textContent === '1'`, 15000);
+    // A red dot on the tab icon while there are unread messages.
+    await bob.until(`document.querySelector('link[rel=icon]').href.startsWith('data:image/png')`);
     await bob.shot('05-unread');
     await bob.click('a.row .name', 'Alice');
     await bob.until(`document.querySelectorAll('.msg.theirs').length === 1`);
+    await bob.until(`document.querySelector('link[rel=icon]').getAttribute('href') === 'icon.svg'`);
     if (await bob.eval(`!!document.querySelector('.msg b')`)) throw new Error('HTML was rendered');
     await bob.click('.bubble', 'Hi Bob');
     await bob.click('.sheet button', 'Reply');

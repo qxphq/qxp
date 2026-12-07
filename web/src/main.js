@@ -52,6 +52,44 @@ window.addEventListener('unhandledrejection', (e) => report(e.reason));
 // iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
+/** The icon with a red dot, drawn once. @type {Promise<string> | null} */
+let dotted = null;
+/** Whether the dot should show now. */
+let wantDot = false;
+
+/** Shows a red dot on the tab icon while there are unread messages. @param {boolean} unread */
+function favicon(unread) {
+  const link = /** @type {HTMLLinkElement | null} */ (document.querySelector('link[rel=icon]'));
+  wantDot = unread;
+  if (!link) return;
+  if (!unread) {
+    if (link.getAttribute('href') !== 'icon.svg') link.href = 'icon.svg';
+    return;
+  }
+  dotted ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+      g.drawImage(img, 0, 0, 64, 64);
+      g.fillStyle = '#ff3b30';
+      g.strokeStyle = '#fff';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(46, 18, 15, 0, 2 * Math.PI);
+      g.fill();
+      g.stroke();
+      resolve(c.toDataURL('image/png'));
+    };
+    img.src = 'icon.svg';
+  });
+  dotted.then((url) => {
+    // Read again: the dot may be gone by now.
+    if (wantDot) link.href = url;
+  });
+}
+
 /** The shown notification per conversation. @type {Map<string, Notification>} */
 const shown = new Map();
 
@@ -146,6 +184,7 @@ async function run(engine, persisted) {
     screen?.update?.();
     const unread = model.totalUnread();
     document.title = unread ? `(${unread}) qxp` : 'qxp';
+    favicon(unread > 0);
     if ('setAppBadge' in navigator) navigator.setAppBadge(unread).catch(() => {});
   });
   engine.on((e) => {
