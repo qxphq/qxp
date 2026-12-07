@@ -1,6 +1,7 @@
 # qxp implementation plan
 
-Non-normative. Order of work for the Rust core library and the relay server.
+Non-normative. Order of work for the Rust core library, the relay server, and
+the web client.
 `SPEC.md` is the source of truth and `ARCHITECTURE.md` defines the crate
 boundaries; this plan only sets the order and the gate for each step.
 
@@ -14,6 +15,9 @@ crates/
   qxp-relay/        relay server
   qxp-client-core/  client state machine, no I/O
   qxp-cli/          reference client (thin platform adapter)
+  qxp-wasm/         WASM bindings for the web client
+web/                the web client (PWA)
+assets/             logo and icon generator
 ```
 
 `target/` goes in `.gitignore`. `scripts/github-push.sh` publishes the whole
@@ -38,6 +42,7 @@ Pure Rust, so the same crates build for WASM.
 | Recovery words | `bip39` (no default features) |
 | Relay HTTP and storage | `axum`, `tokio`, `rusqlite` |
 | CLI HTTP client | `ureq` (`rustls`) |
+| WASM bindings | `wasm-bindgen` |
 | Test only: libsodium cross-check | `libsodium-sys` (needs libsodium headers) |
 
 Hand-written: origin validation, the X25519 private-key conversion, unpadded
@@ -108,14 +113,48 @@ in-memory relay, and controlled clock and packet order.
 ### 4. `qxp-cli`
 
 Thin adapter: SQLite, HTTP client, terminal. Exercises the core against the
-real relay and serves as the model for the mobile adapters.
+real relay and serves as the model for the web adapter.
 
 **Gate:** two profiles with two devices each, on a local relay, complete a
 handshake, direct messages, a group, a block, and a recovery.
 
-### 5. Later
+### 5. Web client (PWA)
 
-Push (§6), UniFFI bindings for Swift and Kotlin, WASM build.
+The only client app. Plain JavaScript modules and HTML: no framework, no
+bundler, no build step beyond `wasm-bindgen`. Types are JSDoc comments
+checked by `tsc --noEmit`, a development tool only. The DOM is built by one
+helper that sets text, never HTML, and a strict Content-Security-Policy
+allows only the app's own scripts.
+
+1. Relay CORS: `SPEC.md` first (relays answer browser preflights; no
+   cookies, so any origin), then `qxp-relay`.
+2. `qxp-wasm`: `qxp-client-core` behind a narrow API (actions, `pending`,
+   `on_response`, `read_request`, `on_read`, effects, state snapshots). The
+   core takes time and randomness as input, so no RNG crate is needed.
+3. `web/` adapter: IndexedDB with one transaction per core call, `fetch`
+   with a long-poll read, `crypto.getRandomValues`, Web Locks so one tab owns
+   the profile, `navigator.storage.persist()` with a warning if refused.
+4. `web/` UI: onboarding (create with recovery phrase, provision, recover),
+   chats (direct and group, text and replies), contacts (share and paste
+   invitations, block), groups (create, members, join or decline, leave),
+   settings (name and bio, recovery phrase, relay move). Local only: pin,
+   mute, archive, drafts, unread, search, delete for me.
+5. PWA shell: manifest, icons from `assets/` (add a `web` platform to the
+   generator), a service worker that caches the app for offline start.
+
+**Gate:**
+
+- the step 4 scenarios pass through `qxp-wasm` under Node against a local
+  relay, with an in-memory store;
+- installed to the home screen on an iPhone and on a desktop browser, two
+  profiles complete a handshake, direct messages, a group, a block, and a
+  recovery.
+
+### 6. Later
+
+- Push (§6) as Web Push: a `webpush` provider, and a submit flag so the
+  relay pushes only for packets worth a notification. `SPEC.md` first.
+- Encrypted export and import of the local state.
 
 ## Rules while implementing
 

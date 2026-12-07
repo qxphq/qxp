@@ -9,7 +9,7 @@ share that behavior without coupling platform code to the core.
 ```text
 qxp-protocol       Pure protocol primitives
 qxp-client-core    Client state machine and durable-state rules
-platform adapters  iOS / Android / desktop / web
+platform adapters  CLI, web (PWA)
 ```
 
 `qxp-protocol` owns deterministic-CBOR encoding, duplicate-key rejection,
@@ -24,7 +24,7 @@ and joins, duplicate suppression, token registration and revocation
 "process, then advance the cursor" invariant.
 
 Platform adapters own secure key storage, entropy, SQLite or other local
-persistence, HTTPS and long-poll transport, APNs/FCM registration, UI,
+persistence, HTTPS and long-poll transport, push registration, UI,
 permissions, application lifecycle, and optional QR/link presentation. The
 core must not directly call platform services.
 
@@ -49,6 +49,5 @@ including the `must_reject` cases. Beyond those, the project should maintain con
 status codes and idempotency, handshake retries, device sync, and group-state
 decisions.
 
-Swift/Kotlin bindings may use UniFFI; web clients may compile the pure crates
-to WASM. Bindings should expose a narrow byte-oriented API rather than Rust
-internal data models.
+The web client compiles the pure crates to WASM. Bindings should expose a
+narrow byte-oriented API rather than Rust internal data models.
