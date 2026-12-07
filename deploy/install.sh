@@ -1,0 +1,206 @@
+#!/bin/sh
+# Runs on the server as root, in the bundle scripts/deploy-relay.sh uploads:
+#
+#   sh install.sh <host> <ssh user>
+#
+# Every step changes only what differs, so a second run changes nothing.
+set -eu
+HOST=$1
+ADMIN=$2
+CHANGED=0
+RESTART_CADDY=0
+
+# Copies $1 to $2 with mode $3 if the contents differ; returns 0 if it did.
+put() {
+    if [ -f "$2" ] && cmp -s "$1" "$2"; then
+        return 1
+    fi
+    mkdir -p "$(dirname "$2")"
+    install -m "$3" "$1" "$2.new"
+    mv -f "$2.new" "$2"
+    echo "   updated $2"
+    CHANGED=1
+}
+
+# Stops and disables unit $1 if it is enabled or running.
+off() {
+    systemctl cat "$1" >/dev/null 2>&1 || return 0
+    if [ "$(systemctl is-enabled "$1" 2>/dev/null)" = enabled ] || systemctl is-active -q "$1"; then
+        systemctl disable -q --now "$1" 2>/dev/null || true
+        echo "   disabled $1"
+        CHANGED=1
+    fi
+}
+
+# --- host ------------------------------------------------------------------
+
+echo "== packages"
+put caddy.asc /usr/share/keyrings/caddy.asc 0644 || :
+put caddy.sources /etc/apt/sources.list.d/caddy.sources 0644 || :
+put caddy.pref /etc/apt/preferences.d/caddy 0644 || :
+put apt.conf /etc/apt/apt.conf.d/51-qxp 0644 || :
+need=
+for p in caddy ufw unattended-upgrades; do
+    dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || need="$need $p"
+done
+if [ -n "$need" ]; then
+    apt-get update -q
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $need
+    CHANGED=1
+fi
+
+echo "== ssh"
+# Only $ADMIN may log in, with a key: refuse if that would lock everyone out.
+[ "$ADMIN" != root ] || { echo "deploy as a sudo user, not root" >&2; exit 1; }
+home=$(getent passwd "$ADMIN" | cut -d: -f6)
+grep -Eq '(ssh-ed25519|ssh-rsa|ecdsa-sha2|sk-)' "$home/.ssh/authorized_keys" 2>/dev/null || {
+    echo "$ADMIN has no key in $home/.ssh/authorized_keys; not restricting ssh" >&2
+    exit 1
+}
+{ cat sshd.conf; echo "AllowUsers $ADMIN"; } > sshd.full
+SSHD=/etc/ssh/sshd_config.d/00-qxp.conf
+if ! { [ -f "$SSHD" ] && cmp -s sshd.full "$SSHD"; }; then
+    [ -f "$SSHD" ] && cp -p "$SSHD" sshd.old
+    put sshd.full "$SSHD" 0644 || :
+    if sshd -t; then
+        systemctl try-reload-or-restart ssh.service
+    else
+        if [ -f sshd.old ]; then cp -p sshd.old "$SSHD"; else rm -f "$SSHD"; fi
+        echo "sshd rejected the new config; the previous one is back" >&2
+        exit 1
+    fi
+fi
+
+echo "== firewall"
+if ! ufw status | grep -q 'Status: active'; then
+    ufw --force default deny incoming >/dev/null
+    ufw default allow outgoing >/dev/null
+    ufw default deny routed >/dev/null
+    # limit: allowed, at most 6 new connections per 30 s from one address.
+    ufw limit 22/tcp >/dev/null
+    ufw --force enable >/dev/null
+    echo "   enabled ufw"
+    CHANGED=1
+fi
+for port in 80/tcp 443/tcp; do
+    ufw status | grep -q "^$port .*ALLOW" || { ufw allow "$port" >/dev/null && echo "   allowed $port" && CHANGED=1; }
+done
+
+echo "== system"
+put sysctl.conf /etc/sysctl.d/99-qxp.conf 0644 && sysctl -e -q --system >/dev/null
+put modprobe.conf /etc/modprobe.d/99-qxp.conf 0644 || :
+put journald.conf /etc/systemd/journald.conf.d/99-qxp.conf 0644 && systemctl restart systemd-journald
+# No crash reports: they would hold process memory.
+if [ -f /etc/default/apport ] && grep -q '^enabled=1' /etc/default/apport; then
+    sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport
+    echo "   disabled apport"
+    CHANGED=1
+fi
+if systemctl cat apport.service >/dev/null 2>&1 && [ "$(systemctl is-enabled apport.service 2>/dev/null)" != masked ]; then
+    systemctl mask -q --now apport.service
+    echo "   masked apport.service"
+    CHANGED=1
+fi
+off apport-autoreport.path
+off apport-autoreport.timer
+# Services a single-purpose VM does not need.
+if ! (command -v multipath >/dev/null && multipath -ll 2>/dev/null | grep -q .); then
+    off multipathd.socket
+    off multipathd.service
+fi
+if ! (command -v snap >/dev/null && snap list 2>/dev/null | grep -q .); then
+    off snapd.socket
+    off snapd.service
+    off snapd.seeded.service
+    off snapd.apparmor.service
+    off lxd-installer.socket
+fi
+for u in ModemManager.service udisks2.service iscsid.socket open-iscsi.service \
+    fwupd-refresh.timer motd-news.timer vgauth.service open-vm-tools.service; do
+    off "$u"
+done
+# The lxd group is root-equivalent.
+if id -nG "$ADMIN" | grep -qw lxd; then
+    gpasswd -d "$ADMIN" lxd >/dev/null
+    echo "   removed $ADMIN from group lxd"
+    CHANGED=1
+fi
+
+# --- qxp -------------------------------------------------------------------
+
+if ! id qxp-relay >/dev/null 2>&1; then
+    useradd --system --home-dir /var/lib/qxp-relay --no-create-home --shell /usr/sbin/nologin qxp-relay
+    echo "   created user qxp-relay"
+    CHANGED=1
+fi
+
+echo "== relay"
+RESTART_RELAY=0
+if [ -f /usr/local/bin/qxp-relay ] && ! cmp -s qxp-relay /usr/local/bin/qxp-relay; then
+    cp -f /usr/local/bin/qxp-relay /usr/local/bin/qxp-relay.prev
+fi
+put qxp-relay /usr/local/bin/qxp-relay 0755 && RESTART_RELAY=1
+put qxp-relay.service /etc/systemd/system/qxp-relay.service 0644 && RESTART_RELAY=1
+put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644 && RESTART_CADDY=1
+systemctl daemon-reload
+systemctl enable -q qxp-relay
+if [ $RESTART_RELAY = 1 ]; then
+    systemctl restart qxp-relay
+else
+    systemctl start qxp-relay
+fi
+
+echo "== web app"
+if ! { [ -d /var/www/qxp ] && diff -rq web /var/www/qxp >/dev/null 2>&1; }; then
+    mkdir -p /var/www
+    rm -rf /var/www/qxp.new /var/www/qxp.old
+    cp -r web /var/www/qxp.new
+    chmod -R u=rwX,go=rX /var/www/qxp.new
+    [ -d /var/www/qxp ] && mv /var/www/qxp /var/www/qxp.old
+    mv /var/www/qxp.new /var/www/qxp
+    rm -rf /var/www/qxp.old
+    echo "   updated /var/www/qxp"
+    CHANGED=1
+fi
+
+echo "== caddy"
+if ! grep -q 'Managed by qxp' /etc/caddy/Caddyfile 2>/dev/null && [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.before-qxp ]; then
+    cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-qxp
+    echo "   kept the previous Caddyfile as /etc/caddy/Caddyfile.before-qxp"
+fi
+caddy validate --adapter caddyfile --config Caddyfile >/dev/null
+put Caddyfile /etc/caddy/Caddyfile 0644 && RESTART_CADDY=1
+systemctl enable -q caddy
+# The admin API is off, so a new config needs a restart, not a reload.
+if [ $RESTART_CADDY = 1 ]; then
+    systemctl restart caddy
+else
+    systemctl start caddy
+fi
+
+echo "== checking"
+ok=0
+for _ in $(seq 1 50); do
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1:8080/)" = 204 ]; then
+        ok=1
+        break
+    fi
+    sleep 0.2
+done
+if [ $ok = 1 ]; then echo "   relay answers"; else
+    echo "   relay does not answer; see: journalctl -u qxp-relay" >&2
+    exit 1
+fi
+if curl -fsS -o /dev/null --max-time 20 "https://$HOST/"; then
+    echo "   https://$HOST/ serves the app"
+else
+    echo "   https://$HOST/ not reachable yet (certificate pending, DNS, or a provider firewall?); see: journalctl -u caddy" >&2
+fi
+
+install -m 0644 VERSION /usr/local/share/qxp-relay.version
+if [ $CHANGED = 0 ]; then
+    echo "== up to date ($(cat VERSION))"
+else
+    echo "== deployed $(cat VERSION)"
+fi

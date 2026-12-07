@@ -1,0 +1,13 @@
+# Managed by qxp scripts/deploy-relay.sh. Caddy comes from Caddy's
+# repository only, and that repository supplies nothing else.
+Package: caddy
+Pin: origin dl.cloudsmith.io
+Pin-Priority: 500
+
+Package: caddy
+Pin: release o=Ubuntu
+Pin-Priority: -1
+
+Package: *
+Pin: origin dl.cloudsmith.io
+Pin-Priority: -1

@@ -14,6 +14,11 @@
 # version replaces the binary or files and restarts only what uses them.
 # The relay database is never touched. The previous binary is kept as
 # /usr/local/bin/qxp-relay.prev.
+#
+# It also hardens the host (deploy/install.sh): only <user> may log in over
+# SSH, with a key; a firewall allows only SSH, HTTP and HTTPS; automatic
+# security updates; no crash dumps; unneeded services off. Caddy comes from
+# its own apt repository, pinned to the key in deploy/caddy.asc.
 set -eu
 
 usage() {
@@ -30,12 +35,23 @@ echo "$HOST" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-
     echo "invalid host: $HOST (use the lowercase DNS name)" >&2
     exit 2
 }
+echo "$2" | grep -Eq '^[a-z_][a-z0-9_-]*$' || {
+    echo "invalid user: $2" >&2
+    exit 2
+}
 
 cd "$(dirname "$0")/.."
 REPO=$(pwd)
 
+STAGE=$(mktemp -d)
+# One SSH connection for all steps: the firewall limits new ones.
+SSH_OPTS="-o ControlMaster=auto -o ControlPath=$STAGE.ssh -o ControlPersist=120"
+# shellcheck disable=SC2064
+trap "ssh $SSH_OPTS -O exit '$USER_AT' 2>/dev/null; rm -rf '$STAGE' '$STAGE.tgz'" EXIT
+
 echo "== checking $USER_AT"
-ARCH=$(ssh "$USER_AT" uname -m)
+# shellcheck disable=SC2086
+ARCH=$(ssh $SSH_OPTS "$USER_AT" uname -m)
 [ "$ARCH" = x86_64 ] || {
     echo "the server is $ARCH; this script builds for x86_64 only" >&2
     exit 1
@@ -45,9 +61,8 @@ echo "== building"
 cargo build --release -p qxp-relay
 ./scripts/build-wasm.sh
 
-STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/web/pkg"
+cp deploy/* "$STAGE/"
 cp target/release/qxp-relay "$STAGE/"
 # Only the files the app serves (see web/sw.js).
 (cd web && cp -r index.html style.css icon.svg manifest.webmanifest sw.js icons src "$STAGE/web/")
@@ -62,43 +77,25 @@ CSP=$(sed -n 's/.*http-equiv="Content-Security-Policy" content="\([^"]*\)".*/\1/
     exit 1
 }
 
-cat > "$STAGE/qxp-relay.service" <<EOF
-[Unit]
-Description=qxp relay
-After=network.target
-
-[Service]
-User=qxp-relay
-Group=qxp-relay
-ExecStart=/usr/local/bin/qxp-relay serve --db /var/lib/qxp-relay/relay.db --listen 127.0.0.1:8080
-Restart=on-failure
-StateDirectory=qxp-relay
-StateDirectoryMode=0700
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictNamespaces=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
-CapabilityBoundingSet=
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
 cat > "$STAGE/Caddyfile" <<EOF
 # Managed by qxp scripts/deploy-relay.sh; changes here are overwritten.
+# No access log: request paths name mailboxes.
+{
+	# Nothing local may reconfigure Caddy; changes need a restart.
+	admin off
+	persist_config off
+}
+
 $HOST {
-	header Strict-Transport-Security "max-age=31536000"
-	header X-Content-Type-Options nosniff
-	header Referrer-Policy no-referrer
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	request_body {
+		max_size 1MB
+	}
 
 	handle /v0/* {
 		reverse_proxy 127.0.0.1:8080
@@ -115,123 +112,16 @@ $HOST {
 }
 EOF
 
-cat > "$STAGE/install.sh" <<'EOF'
-#!/bin/sh
-# Runs on the server as root, in the unpacked bundle.
-set -eu
-HOST=$1
-CHANGED_RELAY=0
-CHANGED_CADDY=0
-CHANGED_WEB=0
-
-# Copies $1 to $2 with mode $3 if the contents differ; returns 0 if it did.
-put() {
-    if [ -f "$2" ] && cmp -s "$1" "$2"; then
-        return 1
-    fi
-    install -m "$3" "$1" "$2.new"
-    mv -f "$2.new" "$2"
-    echo "   updated $2"
-}
-
-if ! command -v caddy >/dev/null; then
-    echo "== installing caddy"
-    apt-get update -q
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -q caddy
-fi
-
-if ! id qxp-relay >/dev/null 2>&1; then
-    echo "== creating user qxp-relay"
-    useradd --system --home-dir /var/lib/qxp-relay --no-create-home --shell /usr/sbin/nologin qxp-relay
-fi
-
-echo "== relay"
-if [ -f /usr/local/bin/qxp-relay ] && ! cmp -s qxp-relay /usr/local/bin/qxp-relay; then
-    cp -f /usr/local/bin/qxp-relay /usr/local/bin/qxp-relay.prev
-fi
-put qxp-relay /usr/local/bin/qxp-relay 0755 && CHANGED_RELAY=1
-put qxp-relay.service /etc/systemd/system/qxp-relay.service 0644 && CHANGED_RELAY=1
-if [ $CHANGED_RELAY = 1 ]; then
-    systemctl daemon-reload
-    systemctl enable -q qxp-relay
-    systemctl restart qxp-relay
-else
-    systemctl enable -q --now qxp-relay
-fi
-
-echo "== web app"
-if [ -d /var/www/qxp ] && diff -rq web /var/www/qxp >/dev/null 2>&1; then
-    :
-else
-    mkdir -p /var/www
-    rm -rf /var/www/qxp.new
-    cp -r web /var/www/qxp.new
-    chmod -R u=rwX,go=rX /var/www/qxp.new
-    rm -rf /var/www/qxp.old
-    [ -d /var/www/qxp ] && mv /var/www/qxp /var/www/qxp.old
-    mv /var/www/qxp.new /var/www/qxp
-    rm -rf /var/www/qxp.old
-    CHANGED_WEB=1
-    echo "   updated /var/www/qxp"
-fi
-
-echo "== caddy"
-if [ -f /etc/caddy/Caddyfile ] && ! grep -q 'Managed by qxp' /etc/caddy/Caddyfile && [ ! -f /etc/caddy/Caddyfile.before-qxp ]; then
-    cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-qxp
-    echo "   kept the previous Caddyfile as /etc/caddy/Caddyfile.before-qxp"
-fi
-caddy validate --adapter caddyfile --config Caddyfile >/dev/null
-put Caddyfile /etc/caddy/Caddyfile 0644 && CHANGED_CADDY=1
-if [ $CHANGED_CADDY = 1 ]; then
-    systemctl enable -q caddy
-    systemctl reload-or-restart caddy
-else
-    systemctl enable -q --now caddy
-fi
-
-if command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then
-    for port in 80/tcp 443/tcp; do
-        ufw status | grep -q "^$port .*ALLOW" || { ufw allow "$port" >/dev/null && echo "   ufw: allowed $port"; }
-    done
-fi
-
-echo "== checking"
-ok=0
-for _ in $(seq 1 50); do
-    if [ "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1:8080/)" = 204 ]; then
-        ok=1
-        break
-    fi
-    sleep 0.2
-done
-if [ $ok = 1 ]; then echo "   relay answers"; else
-    echo "   relay does not answer; see: journalctl -u qxp-relay" >&2
-    exit 1
-fi
-if curl -fsS -o /dev/null --max-time 20 "https://$HOST/"; then
-    echo "   https://$HOST/ serves the app"
-else
-    echo "   https://$HOST/ not reachable yet (certificate pending, DNS, or firewall?); see: journalctl -u caddy" >&2
-fi
-
-install -m 0644 VERSION /usr/local/share/qxp-relay.version 2>/dev/null || {
-    mkdir -p /usr/local/share && install -m 0644 VERSION /usr/local/share/qxp-relay.version
-}
-if [ $CHANGED_RELAY = 0 ] && [ $CHANGED_WEB = 0 ] && [ $CHANGED_CADDY = 0 ]; then
-    echo "== up to date ($(cat VERSION))"
-else
-    echo "== deployed $(cat VERSION)"
-fi
-EOF
-
 echo "== uploading"
 tar -C "$STAGE" -czf "$STAGE.tgz" .
-REMOTE=$(ssh "$USER_AT" mktemp -d)
-scp -q "$STAGE.tgz" "$USER_AT:$REMOTE/bundle.tgz"
-rm -f "$STAGE.tgz"
+# shellcheck disable=SC2086
+REMOTE=$(ssh $SSH_OPTS "$USER_AT" mktemp -d)
+# shellcheck disable=SC2086
+scp -q $SSH_OPTS "$STAGE.tgz" "$USER_AT:$REMOTE/bundle.tgz"
 
 echo "== installing on $HOST"
-ssh -t "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh install.sh $HOST; status=\$?; rm -rf $REMOTE; exit \$status"
+# shellcheck disable=SC2086
+ssh -t $SSH_OPTS "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh install.sh $HOST $2; status=\$?; rm -rf $REMOTE; exit \$status"
 
 cat <<EOF
 

@@ -1,0 +1,6 @@
+# Managed by qxp scripts/deploy-relay.sh. Caddy's own repository.
+Types: deb
+URIs: https://dl.cloudsmith.io/public/caddy/stable/deb/debian
+Suites: any-version
+Components: main
+Signed-By: /usr/share/keyrings/caddy.asc
