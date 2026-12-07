@@ -902,6 +902,7 @@ content, leave the group.
 | Kind | Conversation | Sent to |
 |---|---|---|
 | `text`, `reaction`, `edit`, `delete` | direct or group | the conversation's members, including self |
+| `receipt` | direct or group | the author of the named message, and self |
 | `profile-update` | direct | the peer only |
 | `peer-hello`, `peer-accept` | direct | the other profile only |
 | `group-state` | group | old and new members, including self |
@@ -932,6 +933,20 @@ conversation, named by its `message_id`:
   one with the latest `created_at` wins.
 - A change to a message the receiver does not have is ignored.
 
+`receipt` tells the author of a message that the sender has it:
+
+```js
+{ "message": h'message_id', "read": bool }
+```
+
+It covers every message of that author in the conversation up to the named
+one (by `created_at`), and says they are read when `read` is true, else only
+delivered. A receiver keeps, per sender, the latest message covered as
+delivered and as read; a receipt never moves either back. A receipt from the
+receiver's own profile means it read them on another device. Sending
+receipts is optional, and one receipt may cover many messages. Receipts
+never cause a notification (see §6).
+
 An event of a known kind in a conversation the table does not allow is
 discarded. Unknown kinds are retained as unsupported or ignored without
 invalidating later events.
@@ -946,6 +961,9 @@ Push is an optional relay extension. It is a content-free wake-up; it never
 contains sender, conversation, message ID, or plaintext. The relay cannot see
 an event kind, so a push is only a generic wake-up; the receiving device
 decides locally whether the packet deserves a notification (normally `text`).
+Because the relay cannot tell a `receipt` from a `text`, a push extension MUST
+let the sender mark a submission as not worth a push, and senders MUST mark
+`receipt` packets so.
 An active `send_token` is required for every submission, so revoking a
 contact's token stops future packet delivery and pushes from that contact;
 packets already accepted stay in the log until they expire. No second
@@ -967,7 +985,7 @@ push to every registered device, and may combine or drop pushes for rate
 limiting or provider failure. This lets the relay stop Apple/FCM pushes from a
 blocked contact without learning that contact's qxp identity.
 
-QR/link formats, ephemeral events, attachments, receipts, calls, backup, and device transfer are outside v0. An extension MAY
+QR/link formats, ephemeral events, attachments, calls, backup, and device transfer are outside v0. An extension MAY
 add event kinds or relay endpoints, but MUST NOT change v0 identity,
 capabilities, event or packet formats, delivery, or authorization.
 
@@ -1040,7 +1058,7 @@ reproducibility; production MUST generate them randomly.
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
-| `message_changes` | `reaction`, `edit`, and `delete` bodies (§5.4) |
+| `message_changes` | `reaction`, `edit`, `delete`, and `receipt` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, and group status (§5.2, §5.3) |
 | `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), and a `peer-hello` with the wrong secret (§3.1) |

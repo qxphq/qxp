@@ -92,6 +92,9 @@ export function setTextSize(factor) {
   document.documentElement.style.fontSize = `${textSize() * 100}%`;
 }
 
+/** localStorage key: '0' when read receipts are off. */
+export const READ_RECEIPTS = 'qxp.read-receipts';
+
 /** localStorage key: notifications are on. */
 export const NOTIFY = 'qxp.notify';
 

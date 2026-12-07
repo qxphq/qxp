@@ -2,7 +2,7 @@
 
 use crate::net::{Op, Request};
 use crate::state::*;
-use crate::{Change, ChangeKind, Core, Effect, Env, Message};
+use crate::{Change, ChangeKind, Core, Effect, Env, Message, Receipt};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::packet;
@@ -10,7 +10,7 @@ use qxp_protocol::types::*;
 
 /// Conversation content (§5.4): text and changes to it.
 fn is_content(kind: &str) -> bool {
-    matches!(kind, kind::TEXT | kind::REACTION | kind::EDIT | kind::DELETE)
+    matches!(kind, kind::TEXT | kind::REACTION | kind::EDIT | kind::DELETE | kind::RECEIPT)
 }
 
 fn is_bootstrap(kind: &str) -> bool {
@@ -96,6 +96,10 @@ impl Core {
             kind::DELETE => {
                 let Ok(b) = ev.body_as::<DeleteBody>() else { return };
                 change(b.message, ChangeKind::Delete)
+            }
+            kind::RECEIPT => {
+                let Ok(b) = ev.body_as::<ReceiptBody>() else { return };
+                Effect::Receipt(Receipt { conversation: ev.conversation_id, sender: ev.sender, target: b.message, read: b.read })
             }
             _ => return,
         };

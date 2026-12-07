@@ -7,7 +7,7 @@ use axum::http::Request as HttpReq;
 use http_body_util::BodyExt;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Peer;
-use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, Message};
+use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, Message, Receipt};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::types::{GroupStatus, ProvisioningRecord, TextBody};
@@ -197,6 +197,18 @@ impl World {
             .collect()
     }
 
+    /// Receipts `dev` saw: (sender, target, read).
+    fn receipts(&self, dev: &str) -> Vec<(ProfileKey, [u8; 32], bool)> {
+        self.devices[dev]
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Receipt(Receipt { sender, target, read, .. }) => Some((*sender, *target, *read)),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn texts(&self, dev: &str) -> Vec<String> {
         self.devices[dev].messages.iter().map(|m| m.text.text.clone()).collect()
     }
@@ -339,6 +351,40 @@ async fn reactions_edits_and_deletes() {
     w.with("b2", |c, env| c.react(env, gid, gm, "❤️".into())).unwrap();
     w.settle().await;
     assert!(w.changes("a2").contains(&(bob, gm, ChangeKind::React("❤️".into()))));
+}
+
+#[tokio::test]
+async fn receipts_go_to_the_author_and_self_only() {
+    let mut w = alice_and_bob().await;
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let conv = w.dm("a1", "b1");
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { text: "hi".into(), reply_to: None })).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.receipt(env, conv, alice, id, false)).unwrap();
+    w.with("b1", |c, env| c.receipt(env, conv, alice, id, true)).unwrap();
+    w.settle().await;
+    // Alice's devices, and Bob's other device, which learns what Bob read.
+    for d in ["a1", "a2", "b2"] {
+        let got = w.receipts(d);
+        assert!(got.contains(&(bob, id, false)) && got.contains(&(bob, id, true)), "{d}: {got:?}");
+    }
+    assert_eq!(w.with("b1", |c, env| c.receipt(env, conv, [9; 32], id, true)), Err(ActionError::UnknownPeer));
+
+    // In a group, only the author gets it, not the other members.
+    w.profile("c1", 3, R2, "Carol").await;
+    w.handshake("a1", "c1").await;
+    let carol = w.key("c1");
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob, carol])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { text: "all".into(), reply_to: None })).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.receipt(env, gid, alice, gm, true)).unwrap();
+    w.settle().await;
+    assert!(w.receipts("a2").contains(&(bob, gm, true)));
+    assert!(w.receipts("c1").is_empty());
 }
 
 #[tokio::test]

@@ -231,6 +231,8 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .bubble.bare .meta { color: var(--muted); }
 .meta { color: var(--muted); font-size: 0.6875rem; text-align: right; }
 .mine .meta { color: rgba(4, 20, 15, 0.6); }
+.ticks { letter-spacing: -0.2em; }
+.ticks.read { color: #0a5bd8; font-weight: 700; }
 .quote {
   display: block; width: 100%; padding: 4px 8px; border: 0; border-left: 3px solid var(--accent-text);
   border-radius: 6px; background: var(--quote); color: inherit; font: inherit; font-size: 0.875rem; text-align: left;

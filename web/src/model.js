@@ -19,6 +19,9 @@
  * @property {Meta} meta
  */
 
+/** localStorage key: '0' when read receipts are off (ui.js READ_RECEIPTS). */
+const READ_RECEIPTS = 'qxp.read-receipts';
+
 /** A short, stable label for a key nobody named. @param {string} key */
 export const short = (key) => key.slice(0, 8);
 
@@ -29,14 +32,19 @@ export class Model {
   #meta = new Map();
   /** @type {Set<() => void>} */
   #listeners = new Set();
+  /** Conversations with new messages to confirm as delivered. @type {Set<string>} */
+  #toConfirm = new Set();
 
   /** @param {Engine} engine */
   constructor(engine) {
     this.engine = engine;
     this.store = engine.store;
     engine.on((e) => {
-      if (e.type === 'message') this.#add(e.message);
-      else if (e.type === 'change') this.#apply(e.change);
+      if (e.type === 'message') {
+        this.#add(e.message);
+        if (e.message.sender !== this.me) this.#confirmSoon(e.message.conversation);
+      } else if (e.type === 'change') this.#apply(e.change);
+      else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'changed') this.#changed();
     });
   }
@@ -93,6 +101,80 @@ export class Model {
     }
     m.rev = (m.rev ?? 0) + 1;
     this.store.putMessages([m]).catch(() => {});
+  }
+
+  /**
+   * Stores a receipt (§5.4). From a member: how far they have this
+   * profile's messages, never moving back. From this profile's other
+   * device: what it read there.
+   * @param {{ conversation: string, sender: string, target: string, read: boolean }} r
+   */
+  #receipt(r) {
+    const meta = this.meta(r.conversation);
+    if (r.sender === this.me) {
+      const t = this.replied(r.conversation, r.target);
+      if (!t || !r.read) return;
+      const acked = { ...meta.acked, [t.sender]: { at: Math.max(meta.acked?.[t.sender]?.at ?? 0, t.created_at), read: true } };
+      this.setMeta(r.conversation, { acked, last_read: Math.max(meta.last_read ?? 0, t.received_at) });
+      return;
+    }
+    const t = this.message(r.conversation, this.me, r.target);
+    if (!t) return;
+    const prev = meta.receipts?.[r.sender] ?? { delivered: 0, read: 0 };
+    const next = { delivered: Math.max(prev.delivered, t.created_at), read: r.read ? Math.max(prev.read, t.created_at) : prev.read };
+    if (next.delivered === prev.delivered && next.read === prev.read) return;
+    // Redraw own messages whose ticks may change.
+    for (const x of this.messages(r.conversation)) if (x.sender === this.me && x.created_at > prev.read && x.created_at <= next.delivered) x.rev = (x.rev ?? 0) + 1;
+    this.setMeta(r.conversation, { receipts: { ...meta.receipts, [r.sender]: next } });
+  }
+
+  /**
+   * Who has, and who has read, an own message: the peer, or the group's
+   * other members.
+   * @param {Message} msg
+   * @returns {{ readers: string[], delivered: string[], read: string[] }}
+   */
+  receipts(msg) {
+    const c = this.conversation(msg.conversation);
+    const readers = c?.peer ? [c.peer.profile] : (c?.group?.members ?? []).filter((k) => k !== this.me);
+    const got = this.meta(msg.conversation).receipts ?? {};
+    return {
+      readers,
+      delivered: readers.filter((k) => (got[k]?.delivered ?? 0) >= msg.created_at),
+      read: readers.filter((k) => (got[k]?.read ?? 0) >= msg.created_at),
+    };
+  }
+
+  /** Confirms new messages as delivered, once per burst. @param {string} conversation */
+  #confirmSoon(conversation) {
+    if (!this.#toConfirm.size) setTimeout(() => {
+      for (const id of this.#toConfirm) this.#ack(id, false);
+      this.#toConfirm.clear();
+    }, 1000);
+    this.#toConfirm.add(conversation);
+  }
+
+  /**
+   * Sends each author in a conversation one receipt for their latest
+   * message, unless one already covers it. Failures (blocked, left) are
+   * ignored: receipts are a courtesy.
+   * @param {string} conversation @param {boolean} read
+   */
+  #ack(conversation, read) {
+    if (read && localStorage.getItem(READ_RECEIPTS) === '0') read = false;
+    /** @type {Map<string, Message>} */
+    const latest = new Map();
+    for (const x of this.messages(conversation)) if (x.sender !== this.me) latest.set(x.sender, x);
+    const acked = { ...this.meta(conversation).acked };
+    let sent = false;
+    for (const [author, x] of latest) {
+      const done = acked[author];
+      if (done && done.at >= x.created_at && (done.read || !read)) continue;
+      this.engine.receipt(conversation, author, x.message_id, read).catch(() => {});
+      acked[author] = { at: x.created_at, read };
+      sent = true;
+    }
+    if (sent) this.setMeta(conversation, { acked });
   }
 
   /**
@@ -210,6 +292,7 @@ export class Model {
   markRead(conversation) {
     const last = this.messages(conversation).at(-1);
     if (!last || last.received_at <= (this.meta(conversation).last_read ?? 0)) return;
+    this.#ack(conversation, true);
     return this.setMeta(conversation, { last_read: last.received_at });
   }
 

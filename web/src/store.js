@@ -26,6 +26,12 @@
  * @property {boolean} [archived]
  * @property {string} [draft]
  * @property {number} [last_read] `received_at` of the last message seen.
+ * @property {Record<string, { delivered: number, read: number }>} [receipts]
+ *   Per member: `created_at` of this profile's latest message they have, and
+ *   have read (§5.4).
+ * @property {Record<string, { at: number, read: boolean }>} [acked]
+ *   Per author: `created_at` of their latest message this profile sent a
+ *   receipt for, and whether it said read.
  */
 
 /**

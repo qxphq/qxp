@@ -215,11 +215,30 @@ export function chat(app, id, focus) {
         msg.edited_at && !msg.deleted && infoRow('Edited', full(msg.edited_at)),
         msg.deleted && infoRow('Status', 'Deleted'),
       ),
+      msg.sender === m.me && !msg.deleted && receiptRows(msg),
       reactions.length > 0 && [
         h('h3', { class: 'section-title' }, 'Reactions'),
         h('div', { class: 'group' }, reactions.map(([who, r]) => infoRow(m.name(who), r.emoji))),
       ],
     ], { anchor });
+  }
+
+  /** ✓ delivered (to anyone), ✓✓ read (by everyone). @param {Message} msg */
+  function ticks(msg) {
+    const r = m.receipts(msg);
+    const read = r.readers.length > 0 && r.read.length === r.readers.length;
+    if (!read && !r.delivered.length) return null;
+    return h('span', { class: read ? 'ticks read' : 'ticks', title: read ? 'Read' : 'Delivered' }, read ? ' ✓✓' : ' ✓');
+  }
+
+  /** Who has read, and who only has, an own message. @param {Message} msg */
+  function receiptRows(msg) {
+    const r = m.receipts(msg);
+    const only = r.delivered.filter((k) => !r.read.includes(k));
+    return [
+      r.read.length > 0 && [h('h3', { class: 'section-title' }, 'Read by'), h('div', { class: 'group' }, r.read.map((k) => infoRow(m.name(k), '✓✓')))],
+      only.length > 0 && [h('h3', { class: 'section-title' }, 'Delivered to'), h('div', { class: 'group' }, only.map((k) => infoRow(m.name(k), '✓')))],
+    ];
   }
 
   /** The message menu, next to the message. @param {Message} msg @param {Conversation} c @param {Element} anchor its bubble */
@@ -327,6 +346,7 @@ export function chat(app, id, focus) {
           { class: 'meta' },
           msg.edited_at && !msg.deleted && 'edited · ',
           h('span', { 'data-at': msg.created_at, title: time(msg.created_at) }, stamp(msg.created_at)),
+          mine && !msg.deleted && ticks(msg),
         ),
       ),
       reactions.length > 0 &&

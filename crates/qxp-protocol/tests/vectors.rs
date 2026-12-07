@@ -239,6 +239,8 @@ fn message_changes() {
     same(&ReactionBody { message, emoji: String::new() }, &mc["reaction_remove_body"]);
     same(&EditBody { message, text: "hello, qxp".into() }, &mc["edit_body"]);
     same(&DeleteBody { message }, &mc["delete_body"]);
+    same(&ReceiptBody { message, read: false }, &mc["receipt_delivered_body"]);
+    same(&ReceiptBody { message, read: true }, &mc["receipt_read_body"]);
     assert_eq!(ReactionBody { message, emoji: "x".repeat(65) }.validate(), Err(Error::TooLarge));
 }
 

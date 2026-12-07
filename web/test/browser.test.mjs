@@ -132,7 +132,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     );
     await alice.resize(390, 844);
     // Recent messages show relative times.
-    assert.equal(await alice.eval(`document.querySelector('.msg.mine .meta').textContent`), 'now');
+    assert.equal(await alice.eval(`document.querySelector('.msg.mine .meta [data-at]').textContent`), 'now');
     assert.deepEqual(
       await alice.eval(`[...document.querySelectorAll('.msg.mine')].slice(1).map((m) => m.querySelector('.text').className + (m.querySelector('.bare') ? ' bare' : ''))`),
       ['text emoji e1 bare', 'text emoji e2 bare', 'text emoji e3 bare', 'text', 'text'],
@@ -185,6 +185,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button.send');
     await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
     await alice.until(`document.querySelectorAll('.msg.theirs').length === 1`, 15000);
+    // Bob opened the chat: Alice's message shows as read, and Info says by whom.
+    await alice.until(`document.querySelector('.msg.mine .ticks.read')`, 15000);
     await alice.shot('06-chat-alice');
     // Native feel: only message text and fields can be selected.
     assert.deepEqual(

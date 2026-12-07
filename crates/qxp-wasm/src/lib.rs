@@ -89,6 +89,14 @@ enum EffectView {
         target: String,
         created_at: u64,
     },
+    /// `sender` has the author's messages up to `target`, and has read them
+    /// when `read`; from self, this profile read them on another device.
+    Receipt {
+        conversation: String,
+        sender: String,
+        target: String,
+        read: bool,
+    },
     InviteReady {
         invite: String,
     },
@@ -250,6 +258,12 @@ impl Client {
                         ChangeKind::Delete => EffectView::Delete { conversation, sender, target, created_at },
                     }
                 }
+                Effect::Receipt(r) => EffectView::Receipt {
+                    conversation: b64::encode(&r.conversation),
+                    sender: b64::encode(&r.sender),
+                    target: b64::encode(&r.target),
+                    read: r.read,
+                },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
                 Effect::RequestFailed { request, status } => EffectView::RequestFailed { url: request.dest.url, status },
@@ -339,6 +353,13 @@ impl Client {
     pub fn react(&mut self, conversation: &str, target: &str, emoji: String) -> Result<(), JsError> {
         let (conv, target): (Id, Id) = (decode32(conversation)?, decode32(target)?);
         self.run(|c, env| c.react(env, conv, target, emoji)).map_err(err)
+    }
+
+    /// Tells `author` this profile has their messages up to `target`, and
+    /// has read them when `read`.
+    pub fn receipt(&mut self, conversation: &str, author: &str, target: &str, read: bool) -> Result<(), JsError> {
+        let (conv, author, target): (Id, ProfileKey, Id) = (decode32(conversation)?, decode32(author)?, decode32(target)?);
+        self.run(|c, env| c.receipt(env, conv, author, target, read)).map_err(err)
     }
 
     /// Replaces the text of one of this profile's messages.

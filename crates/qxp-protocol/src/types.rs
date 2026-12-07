@@ -392,6 +392,15 @@ impl EditBody {
     }
 }
 
+/// §5.4: the sender has every message of the recipient up to `message`,
+/// and has read them when `read`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReceiptBody {
+    pub read: bool,
+    #[serde(with = "serde_bytes")]
+    pub message: B32,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct DeleteBody {
     #[serde(with = "serde_bytes")]

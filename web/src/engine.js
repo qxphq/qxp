@@ -64,6 +64,7 @@ import { Client, b64_decode } from '../pkg/qxp_wasm.js';
  * @typedef {{ type: 'changed' }
  *   | { type: 'message', message: Message }
  *   | { type: 'change', change: Change }
+ *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
  *   | { type: 'request_failed', url: string, status: number }} EngineEvent
@@ -213,6 +214,15 @@ export class Engine {
   /** Reacts to a message; an empty emoji removes the reaction. @param {string} conversation @param {string} target @param {string} emoji */
   react(conversation, target, emoji) {
     return this.#act((c) => c.react(conversation, target, emoji));
+  }
+
+  /**
+   * Tells `author` this profile has their messages up to `target`, and has
+   * read them when `read` (§5.4).
+   * @param {string} conversation @param {string} author @param {string} target @param {boolean} read
+   */
+  receipt(conversation, author, target, read) {
+    return this.#act((c) => c.receipt(conversation, author, target, read));
   }
 
   /** Replaces the text of an own message. @param {string} conversation @param {string} target @param {string} text */

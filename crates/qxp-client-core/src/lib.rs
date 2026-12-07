@@ -53,6 +53,17 @@ pub enum ChangeKind {
     Delete,
 }
 
+/// A receipt (§5.4): `sender` has `author`'s messages in `conversation` up
+/// to `target`, and has read them when `read`. From this profile's other
+/// devices, it tells them what this profile has read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Receipt {
+    pub conversation: Id,
+    pub sender: ProfileKey,
+    pub target: Id,
+    pub read: bool,
+}
+
 /// Things the adapter must persist or show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -60,6 +71,8 @@ pub enum Effect {
     Message(Message),
     /// A change to a stored message, received or sent.
     Change(Change),
+    /// A receipt, received or sent; never worth a notification.
+    Receipt(Receipt),
     /// The invitation (encoded `peer-invite`) is ready to show.
     InviteReady(Vec<u8>),
     /// The user is asked to join this group (§5.3).
@@ -627,6 +640,27 @@ impl Core {
     /// Deletes one of this profile's messages for everyone.
     pub fn delete(&mut self, env: &mut Env, conversation: Id, target: Id) -> Result<()> {
         self.send_change(env, conversation, target, kind::DELETE, &DeleteBody { message: target }, ChangeKind::Delete)
+    }
+
+    /// Tells `author` that this profile has their messages in `conversation`
+    /// up to `target`, and has read them when `read` (§5.4). Goes to the
+    /// author and to self only, also in groups.
+    pub fn receipt(&mut self, env: &mut Env, conversation: Id, author: ProfileKey, target: Id, read: bool) -> Result<()> {
+        let mut to = vec![self.self_recipient()?];
+        if author != self.me() {
+            if let Some(g) = self.state.groups.get(&conversation) {
+                let m = g.state.member(&author).filter(|_| g.status == GroupStatus::Joined).ok_or(ActionError::Unreachable)?;
+                to.push((m.profile, m.relay.clone().ok_or(ActionError::Unreachable)?, m.send_token.ok_or(ActionError::Unreachable)?));
+            } else if self.dm_peer(&conversation) == Some(author) {
+                to.push(self.peer_recipient(&author).ok_or(ActionError::Unreachable)?);
+            } else {
+                return Err(ActionError::UnknownPeer);
+            }
+        }
+        let (ev, reqs) = self.event_to(env, conversation, kind::RECEIPT, &ReceiptBody { read, message: target }, &to)?;
+        reqs.into_iter().for_each(|r| self.enqueue(r));
+        self.effects.push(Effect::Receipt(Receipt { conversation, sender: ev.sender, target, read }));
+        Ok(())
     }
 
     fn send_change<B: Serialize>(

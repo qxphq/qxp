@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
+import { NOTIFY, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
 
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
@@ -117,6 +117,12 @@ export function settings(app) {
         ),
       ),
       h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Text size'), sizes),
+      section(
+        'Privacy',
+        switchRow('Send read receipts', localStorage.getItem(READ_RECEIPTS) !== '0', (on) =>
+          on ? localStorage.removeItem(READ_RECEIPTS) : localStorage.setItem(READ_RECEIPTS, '0'),
+        ),
+      ),
       h(
         'section',
         { class: 'section flow' },

@@ -557,11 +557,14 @@ def main():
     # Reaction, edit, delete (§5.4), each naming direct_message's message.
     v["message_changes"] = {
         "note": "Bodies that change direct_message's message (message_id 4041..5f): "
-                "Bob reacts and removes his reaction; Alice edits and deletes it.",
+                "Bob reacts and removes his reaction; Alice edits and deletes it; "
+                "Bob confirms it delivered, then read.",
         "reaction_body": hx(cbor({"message": message_id, "emoji": "\U0001F44D"})),
         "reaction_remove_body": hx(cbor({"message": message_id, "emoji": ""})),
         "edit_body": hx(cbor({"message": message_id, "text": "hello, qxp"})),
         "delete_body": hx(cbor({"message": message_id})),
+        "receipt_delivered_body": hx(cbor({"message": message_id, "read": False})),
+        "receipt_read_body": hx(cbor({"message": message_id, "read": True})),
     }
 
     # Inputs that MUST be rejected
