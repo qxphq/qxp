@@ -109,7 +109,8 @@ if ! (command -v multipath >/dev/null && multipath -ll 2>/dev/null | grep -q .);
     off multipathd.socket
     off multipathd.service
 fi
-if ! (command -v snap >/dev/null && snap list 2>/dev/null | grep -q .); then
+# Installed snaps are files here; `snap list` would hang once snapd is off.
+if ! ls /var/lib/snapd/snaps/*.snap >/dev/null 2>&1; then
     off snapd.socket
     off snapd.service
     off snapd.seeded.service
