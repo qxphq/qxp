@@ -101,6 +101,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await dave.click('button', 'Join');
     await dave.until(`document.body.innerText.includes('used already')`, 15000);
 
+    // Messages both ways with the person who joined by invitation.
+    await alice.click('a.row .name', 'Carol');
+    await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
+    await alice.type('.composer textarea', 'Hi Carol');
+    await alice.click('button.send');
+    await carol.go('#/');
+    await carol.until(`document.querySelector('.badge')?.textContent === '1'`, 15000);
+    await carol.click('a.row .name', 'Alice');
+    await carol.until(`document.querySelector('.composer:not([hidden]) textarea')`);
+    await carol.type('.composer textarea', 'Hi Alice');
+    await carol.click('button.send');
+    await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('Hi Alice'))`, 15000);
+    await alice.go('#/');
+
     // Direct messages.
     await alice.click('a.row .name', 'Bob');
     await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
@@ -226,17 +240,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.shot('19-wide-settings-dark');
     await bob.setDark(false);
 
-    // Offline start: with the web server gone, the app loads from the
-    // service worker's cache with the stored chats. Relay replies are
-    // never cached: they would hide new packets.
-    await alice.until(`navigator.serviceWorker.controller !== null`);
-    await alice.until(`caches.open('qxp-1').then((c) => c.keys()).then((k) => k.length >= 22)`);
-    assert.equal(await alice.eval(`caches.open('qxp-1').then((c) => c.keys()).then((k) => k.filter((r) => r.url.includes('/v0/')).length)`), 0);
-    web.close();
-    await alice.reload();
-    await alice.until(`document.querySelector('.main .bar .title')?.textContent === 'Settings'`);
-    await alice.go('#/');
-    await alice.until(`document.body.innerText.includes('Club')`);
+    // No offline caching: no service worker, no caches.
+    assert.equal(await alice.eval(`navigator.serviceWorker.getRegistrations().then((r) => r.length)`), 0);
+    assert.equal(await alice.eval(`caches.keys().then((k) => k.length)`), 0);
   } catch (e) {
     for (const p of pages) console.log(p.logs.join('\n'));
     throw e;

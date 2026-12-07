@@ -27,6 +27,27 @@ function toast(message) {
   setTimeout(() => t.remove(), 4000);
 }
 
+/**
+ * Shows an unexpected error on screen, where it can be photographed on a
+ * phone without developer tools. The same text shows at most once a minute.
+ * @param {unknown} e
+ */
+function report(e) {
+  const err = e instanceof Error ? e : null;
+  const text = `Something went wrong: ${err ? err.message : String(e)}`;
+  if (reported.has(text)) return;
+  reported.add(text);
+  setTimeout(() => reported.delete(text), 60000);
+  const where = err?.stack?.split('\n').slice(0, 3).join('\n');
+  const t = h('div', { class: 'toast error-toast', role: 'alert', onclick: () => t.remove() }, text, where && h('pre', null, where));
+  toasts.append(t);
+  setTimeout(() => t.remove(), 15000);
+}
+/** @type {Set<string>} */
+const reported = new Set();
+window.addEventListener('error', (e) => report(e.error ?? e.message));
+window.addEventListener('unhandledrejection', (e) => report(e.reason));
+
 /** The main pane's screen, or null for none. @param {App} app @param {string[]} parts @returns {Screen | null} */
 function route(app, parts) {
   const [page, id, extra] = parts;
@@ -72,7 +93,12 @@ async function run(engine, persisted) {
 
   function show() {
     screen?.dispose?.();
-    screen = route(app, location.hash.replace(/^#\/?/, '').split('/'));
+    try {
+      screen = route(app, location.hash.replace(/^#\/?/, '').split('/'));
+    } catch (e) {
+      screen = null;
+      report(e);
+    }
     layout.classList.toggle('detail', !!screen);
     fill(main, screen ? screen.el : h('div', { class: 'placeholder' }, 'Select a chat'));
     list.update?.();
@@ -99,8 +125,9 @@ async function run(engine, persisted) {
 }
 
 async function main() {
-  // Offline start and background updates (sw.js); qxp works without it.
-  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  // Offline caching is off: remove any service worker an earlier version
+  // installed (sw.js removes itself too).
+  navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
   await init();
   if (!(await holdLock())) {
     fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp is open in another tab'), h('p', null, 'Close it, then reload this one.')));

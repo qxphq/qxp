@@ -259,4 +259,6 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
   max-width: min(90%, 420px); padding: 10px 16px; border-radius: 12px;
   background: var(--text); color: var(--bg); font-size: 15px; animation: fade 0.12s ease-out;
 }
+.error-toast { pointer-events: auto; cursor: pointer; }
+.error-toast pre { margin: 0; padding-top: var(--s2); font-size: 11px; white-space: pre-wrap; word-break: break-all; opacity: 0.8; }
 @keyframes fade { from { opacity: 0; } }

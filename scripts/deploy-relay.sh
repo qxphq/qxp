@@ -64,7 +64,7 @@ cargo build --release -p qxp-relay
 mkdir -p "$STAGE/web/pkg"
 cp deploy/* "$STAGE/"
 cp target/release/qxp-relay "$STAGE/"
-# Only the files the app serves (see web/sw.js).
+# Only the files the app serves.
 (cd web && cp -r index.html style.css icon.svg manifest.webmanifest sw.js icons src "$STAGE/web/")
 cp web/pkg/qxp_wasm.js web/pkg/qxp_wasm_bg.wasm "$STAGE/web/pkg/"
 VERSION=$(git -C "$REPO" describe --always --dirty)
