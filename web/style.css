@@ -259,7 +259,13 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
   border-radius: 6px; background: var(--quote); color: inherit; font: inherit; font-size: 0.875rem; text-align: left;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
-/* Its one long line must not widen a bubble that sizes to its picture. */
+/* In a message: up to three lines of the quoted message, then "…". */
+.bubble .quote { white-space: normal; }
+.bubble .quote .quoted {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+  overflow: hidden; white-space: pre-line; overflow-wrap: anywhere;
+}
+/* The quote must not widen a bubble that sizes to its picture. */
 .bubble.has-media > .quote { contain: inline-size; }
 .mine .quote { border-left-color: rgba(4, 20, 15, 0.5); background: rgba(0, 0, 0, 0.08); }
 .quote b { display: block; font-weight: 650; }

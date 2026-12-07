@@ -783,7 +783,7 @@ export function chat(app, id, focus) {
                   if (quoted) scrollTo(msgKey(quoted));
                 },
               },
-              quoted ? [h('b', null, m.name(quoted.sender)), summary(quoted)] : 'Earlier message',
+              quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
             ),
           !msg.deleted && msg.file && fileView(msg.file),
           msg.deleted

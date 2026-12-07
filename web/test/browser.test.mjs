@@ -190,6 +190,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // A quote of a long message stays inside the screen, cut short.
     const quoted = await bob.eval(`[document.documentElement.clientWidth, ...[...document.querySelectorAll('.msg .bubble')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })]`);
     assert.ok(quoted.slice(1).every(([l, r]) => l >= 0 && r <= quoted[0]), `bubbles span ${quoted.slice(1).join(' ')} in ${quoted[0]}`);
+    // The quote wraps onto more than one line instead of being cut.
+    assert.ok(await bob.eval(`document.querySelector('.msg.mine .quote .quoted').getBoundingClientRect().height > 30`));
     await alice.until(`document.querySelectorAll('.msg.theirs').length === 1`, 15000);
     // Bob opened the chat: Alice's message shows as read, and Info says by whom.
     await alice.until(`document.querySelector('.msg.mine .ticks.read')`, 15000);
