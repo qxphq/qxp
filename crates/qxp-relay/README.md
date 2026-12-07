@@ -17,5 +17,8 @@ qxp-relay provision --db relay.db --origin https://relay.example
 
 `provision` prints a one-time provisioning record for a new profile.
 
+`scripts/deploy-relay.sh <host> <user>` installs or upgrades the relay and
+the web app on an Ubuntu server, behind Caddy at `https://<host>`.
+
 **Tests:** `cargo test -p qxp-relay` covers status codes, idempotent retries,
 positions and `last`, `ttl` clamping, size bounds, expiry, and CORS.

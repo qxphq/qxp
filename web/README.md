@@ -54,6 +54,11 @@ profile; a second tab of the same one is refused.
 
 ## Deploy
 
+`scripts/deploy-relay.sh <host> <user>` builds here and installs the relay
+and this app on an Ubuntu server: Caddy serves the app at `https://<host>/`
+and forwards `/v0/` to the relay, so the relay origin is `https://<host>`.
+Running it again changes only what differs. Otherwise:
+
 Serve this folder, with `pkg/` built from the published source, as static
 files over HTTPS. Anyone who controls the server can change the code the
 app runs, so serve it yourself and keep the files identical to the
