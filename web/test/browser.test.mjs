@@ -5,6 +5,7 @@
 // Skipped when no Chromium is found (see cdp.mjs). QXP_SHOTS=<dir> saves
 // screenshots.
 
+import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findChrome, launch, serveWeb, startRelay, sleep } from './cdp.mjs';
 
@@ -26,12 +27,14 @@ async function spaced(p) {
 }
 
 test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_CHROME' }, async () => {
-  const web = await serveWeb();
+  // One origin for the app and the relay, as deployed.
   const relay = await startRelay();
+  const web = await serveWeb(relay);
+  relay.origin = web.origin;
   const browser = await launch(chrome);
   const pages = [];
 
-  async function signup(p, name, record = relay.record()) {
+  async function signup(p, name, record = relay.record(web.origin)) {
     await p.click('button', 'Create a profile');
     await p.until(`document.querySelectorAll('.phrase li').length === 12`);
     const phrase = await p.eval(`[...document.querySelectorAll('.phrase li')].map(l => l.textContent).join(' ')`);
@@ -224,9 +227,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.setDark(false);
 
     // Offline start: with the web server gone, the app loads from the
-    // service worker's cache and still reaches the relay.
+    // service worker's cache with the stored chats. Relay replies are
+    // never cached: they would hide new packets.
     await alice.until(`navigator.serviceWorker.controller !== null`);
-    await alice.until(`caches.open('qxp').then((c) => c.keys()).then((k) => k.length >= 22)`);
+    await alice.until(`caches.open('qxp-1').then((c) => c.keys()).then((k) => k.length >= 22)`);
+    assert.equal(await alice.eval(`caches.open('qxp-1').then((c) => c.keys()).then((k) => k.filter((r) => r.url.includes('/v0/')).length)`), 0);
     web.close();
     await alice.reload();
     await alice.until(`document.querySelector('.main .bar .title')?.textContent === 'Settings'`);

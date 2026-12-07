@@ -2,7 +2,7 @@
 // for web/, a relay process, and headless Chromium with isolated browser
 // contexts (one per device, each with its own storage).
 import { spawn, execFileSync } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { mkdtempSync, readdirSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
@@ -25,8 +25,22 @@ export function findChrome() {
 }
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 
-export async function serveWeb() {
+/**
+ * Serves web/ and, like the deployed proxy, forwards /v0/ to the relay, so
+ * the app and the relay share one origin (what the service worker sees).
+ * @param {{ port: number }} relay
+ */
+export async function serveWeb(relay) {
   const server = createServer(async (req, res) => {
+    if (req.url.startsWith('/v0/')) {
+      const fwd = request({ host: '127.0.0.1', port: relay.port, path: req.url, method: req.method, headers: req.headers }, (r) => {
+        res.writeHead(r.statusCode ?? 502, r.headers);
+        r.pipe(res);
+      });
+      fwd.on('error', () => (res.headersSent ? res.destroy() : (res.writeHead(502), res.end())));
+      req.pipe(fwd);
+      return;
+    }
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const file = join(REPO, 'web', path === '/' ? 'index.html' : path);
     try {
@@ -39,8 +53,11 @@ export async function serveWeb() {
     }
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
   return {
-    url: `http://127.0.0.1:${server.address().port}/`,
+    url: `http://127.0.0.1:${port}/`,
+    /** The relay origin through this server (the app sends it over http). */
+    origin: `https://127.0.0.1:${port}`,
     close: () => {
       server.close();
       server.closeAllConnections();
@@ -58,7 +75,13 @@ export async function startRelay() {
   for (let i = 0; i < 100; i++) {
     try { await fetch(`http://127.0.0.1:${port}/`, { method: 'OPTIONS' }); break; } catch { await sleep(50); }
   }
-  return { origin, record: () => execFileSync(bin, ['provision', '--db', db, '--origin', origin]).toString().trim(), close: () => proc.kill() };
+  return {
+    port,
+    origin,
+    /** @param {string} [as] The origin to put in the record. */
+    record: (as = origin) => execFileSync(bin, ['provision', '--db', db, '--origin', as]).toString().trim(),
+    close: () => proc.kill(),
+  };
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

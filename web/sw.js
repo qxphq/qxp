@@ -1,9 +1,11 @@
 // Service worker: the app starts from its cache, offline too, and every
 // start refreshes the cache in the background, so the next start runs the
-// newest files (stale-while-revalidate). Relay requests are cross-origin
-// and never touched.
+// newest files (stale-while-revalidate). Relay requests (/v0/, also when
+// the relay shares this origin) are never touched: a cached mailbox read
+// would hide new packets.
 
-const CACHE = 'qxp';
+// Renamed when what it may hold changes; older caches are deleted.
+const CACHE = 'qxp-1';
 const FILES = [
   './',
   'index.html',
@@ -39,12 +41,18 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
 });
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/v0/')) return;
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
