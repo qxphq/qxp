@@ -455,7 +455,9 @@ export function chat(app, id, focus) {
   /** @type {string | null} */
   let lastDay = null;
 
-  const title = h('span');
+  // The header shows who the chat is with: their photo (or initial) and name.
+  const title = h('span', { class: 'who' });
+  let shown = '';
   const banner = h('div', { class: 'banner' });
   const list = h('div', { class: 'messages' });
   const scroller = h('main', { class: 'scroll chat' }, list);
@@ -1087,7 +1089,11 @@ export function chat(app, id, focus) {
       app.go('#/');
       return;
     }
-    title.textContent = c.title;
+    const who = JSON.stringify([c.title, c.peer?.avatar]);
+    if (who !== shown) {
+      shown = who;
+      title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), h('span', { class: 'name' }, c.title));
+    }
     const reason = blockedReason(c);
     fill(
       banner,

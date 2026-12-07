@@ -115,6 +115,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   font-size: 1.25rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 button.title { cursor: pointer; }
+.bar .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bar .who .avatar { flex: none; width: 34px; height: 34px; font-size: 0.875rem; }
+.bar .who .name { overflow: hidden; text-overflow: ellipsis; }
 .bar .actions { display: flex; }
 .icon {
   display: inline-grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
@@ -158,6 +161,8 @@ input.switch:checked::after { transform: translateX(18px); }
 
 /* Lists */
 .row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; }
+/* Chats in the list get more room than other rows. */
+a.row { min-height: 76px; padding-block: 12px; }
 a.row:hover, a.row[aria-current] { background: var(--fill); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
