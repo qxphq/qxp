@@ -1,7 +1,31 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, actionButton, copy, disclosure, field, header, section, switchRow, token } from '../ui.js';
+import { NOTIFY, actionButton, avatar, copy, disclosure, explain, field, header, section, switchRow, token } from '../ui.js';
+
+/** Avatars are at most 16 KiB (§0.2), sent as 128×128 pixels (§3.2). */
+const AVATAR_MAX = 16384;
+const AVATAR_SIDE = 128;
+
+/**
+ * A picture cut to a centered square and shrunk to 128×128 WebP, or JPEG
+ * where the browser cannot write WebP, small enough to send.
+ * @param {Blob} file
+ * @returns {Promise<Uint8Array>}
+ */
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = AVATAR_SIDE;
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.85], ['image/webp', 0.6], ['image/jpeg', 0.85], ['image/jpeg', 0.6]])) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+    if (blob instanceof Blob && blob.type === type && blob.size <= AVATAR_MAX) return new Uint8Array(await blob.arrayBuffer());
+  }
+  throw new Error('That picture could not be made small enough.');
+}
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -15,6 +39,20 @@ export function settings(app) {
   const phrase = h('div', { class: 'flow' });
   const relay = h('div', { class: 'row' });
   const notifyGroup = h('div', { class: 'group' });
+  const photo = h('div', { class: 'row photo' });
+  const picker = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  picker.addEventListener('change', async () => {
+    const file = picker.files?.[0];
+    picker.value = '';
+    if (!file) return;
+    try {
+      const s = app.model.state;
+      await app.engine.setProfile(s.name, s.bio, await shrink(file));
+      app.toast('Photo updated. Your contacts get it.');
+    } catch (e) {
+      app.toast(e instanceof Error && e.message.startsWith('That picture') ? e.message : explain(e));
+    }
+  });
   const version = h('p', { class: 'muted small' });
 
   const el = h(
@@ -28,6 +66,8 @@ export function settings(app) {
         'section',
         { class: 'section flow' },
         h('h3', { class: 'section-title' }, 'Profile'),
+        photo,
+        picker,
         field('Name', name),
         field('About', bio),
         actionButton(
@@ -142,6 +182,16 @@ export function settings(app) {
 
   function update() {
     const s = app.model.state;
+    fill(
+      photo,
+      avatar(s.name || '?', s.profile, s.avatar),
+      h('div', { class: 'grow' }),
+      h('button', { class: 'text-button', onclick: () => picker.click() }, s.avatar ? 'Change photo' : 'Add photo'),
+      s.avatar &&
+        actionButton(app, 'Remove', () => app.engine.setProfile(s.name, s.bio, null), {
+          class: 'text-button danger',
+        }),
+    );
     fill(
       relay,
       h('div', { class: 'grow' }, h('code', { class: 'key' }, s.relay?.origin ?? 'none'), s.relay && h('div', { class: 'muted small' }, h('code', null, `Mailbox ${s.relay.mailbox}`))),

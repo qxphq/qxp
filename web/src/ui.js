@@ -214,9 +214,20 @@ export function hue(seed) {
  * A round badge with a name's first letter, colored by `seed`.
  * @param {string} name
  * @param {string} seed a profile key or group id
+ * @param {string | null} [photo] their picture (base64url), shown instead
  */
-export const avatar = (name, seed) =>
-  h('span', { class: `avatar ${hue(seed)}`, 'aria-hidden': 'true' }, [...name][0]?.toUpperCase() ?? '?');
+export const avatar = (name, seed, photo = null) =>
+  photo
+    ? h('img', { class: 'avatar', src: photoUrl(photo), alt: '' })
+    : h('span', { class: `avatar ${hue(seed)}`, 'aria-hidden': 'true' }, [...name][0]?.toUpperCase() ?? '?');
+
+/** A data: URL for a picture (JPEG or WebP, base64url). @param {string} b64url */
+function photoUrl(b64url) {
+  const b = b64url.replace(/-/g, '+').replace(/_/g, '/');
+  // JPEG starts with ff d8 ff, "/9j/" in base64.
+  const type = b.startsWith('/9j/') ? 'image/jpeg' : 'image/webp';
+  return `data:${type};base64,${b}${'='.repeat((4 - (b.length % 4)) % 4)}`;
+}
 
 /** Copies text and confirms with a toast. @param {App} app @param {string} text */
 export async function copy(app, text) {

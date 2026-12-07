@@ -313,6 +313,7 @@ impl Core {
             name: self.state.me.name.clone(),
             r#type: SelfRecord::TYPE.into(),
             relay: self.creds().ok().map(|c| c.destination()),
+            avatar: self.state.me.avatar.clone(),
             updated_at: self.state.me.updated_at,
         })
     }
@@ -324,6 +325,7 @@ impl Core {
             name: p.name.clone(),
             r#type: PeerRecord::TYPE.into(),
             relay: p.relay.clone(),
+            avatar: p.avatar.clone(),
             blocked: p.blocked,
             profile: *key,
             blocked_at: p.blocked_at,
@@ -494,14 +496,24 @@ impl Core {
             bio: self.state.me.bio.clone(),
             name: self.state.me.name.clone(),
             relay: Some(c.destination()),
+            avatar: self.state.me.avatar.clone(),
             send_token: Some(c.peer_token(peer)),
         })
     }
 
-    pub fn set_profile(&mut self, env: &mut Env, name: Option<String>, bio: Option<String>) -> Result<()> {
-        ProfileUpdate { bio: bio.clone(), name: name.clone(), relay: None, send_token: None }.validate()?;
+    /// Sets name, bio, and avatar (absent ones are cleared) and tells peers,
+    /// groups, and the other devices.
+    pub fn set_profile(
+        &mut self,
+        env: &mut Env,
+        name: Option<String>,
+        bio: Option<String>,
+        avatar: Option<Vec<u8>>,
+    ) -> Result<()> {
+        let up = ProfileUpdate { bio, name, relay: None, avatar, send_token: None };
+        up.validate()?;
         self.ready_creds()?;
-        self.state.me = SelfProfile { name, bio, updated_at: env.now };
+        self.state.me = SelfProfile { name: up.name, bio: up.bio, avatar: up.avatar, updated_at: env.now };
         self.announce(env, None, false)
     }
 
@@ -559,6 +571,7 @@ impl Core {
             bio: self.state.me.bio.clone(),
             name: self.state.me.name.clone(),
             relay: creds.destination(),
+            avatar: self.state.me.avatar.clone(),
             secret: inv.secret,
             send_token: creds.peer_token(&k),
         };

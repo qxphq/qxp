@@ -22,6 +22,7 @@ pub mod bounds {
     pub const EMOJI: usize = 64;
     pub const NAME: usize = 256;
     pub const BIO: usize = 256;
+    pub const AVATAR: usize = 16_384;
     pub const ORIGIN: usize = 512;
     pub const GROUP_MEMBERS: usize = 128;
     pub const READ_ITEMS: usize = 256;

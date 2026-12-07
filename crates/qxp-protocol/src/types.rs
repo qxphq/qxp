@@ -17,6 +17,16 @@ fn check_text(s: &Option<String>, max: usize) -> Result<()> {
     }
 }
 
+/// §3.2: at most `bounds::AVATAR` bytes of JPEG or WebP.
+pub fn check_avatar(a: &Option<Vec<u8>>) -> Result<()> {
+    match a {
+        None => Ok(()),
+        Some(b) if b.len() > bounds::AVATAR => Err(Error::TooLarge),
+        Some(b) if b.starts_with(&[0xff, 0xd8, 0xff]) || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP") => Ok(()),
+        Some(_) => Err(Error::Invalid("avatar is not JPEG or WebP")),
+    }
+}
+
 fn both_or_neither<A, B>(a: &Option<A>, b: &Option<B>) -> Result<()> {
     if a.is_some() != b.is_some() {
         return Err(Error::Invalid("relay and send_token must be both present or both absent"));
@@ -192,6 +202,9 @@ pub struct PeerHello {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub relay: Destination,
+    /// A small square picture, JPEG or WebP (§3.2).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
     #[serde(with = "serde_bytes")]
     pub secret: B32,
     #[serde(with = "serde_bytes")]
@@ -202,7 +215,8 @@ impl PeerHello {
     pub fn validate(&self) -> Result<()> {
         self.relay.validate()?;
         check_text(&self.name, bounds::NAME)?;
-        check_text(&self.bio, bounds::BIO)
+        check_text(&self.bio, bounds::BIO)?;
+        check_avatar(&self.avatar)
     }
 
     /// §3.1: the secret matches the invitation, compared in constant time.
@@ -213,13 +227,16 @@ impl PeerHello {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PeerAccept {
+    /// The inviter's picture: the invitation has none, to stay short.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
     #[serde(with = "serde_bytes")]
     pub send_token: B32,
 }
 
 impl PeerAccept {
     pub fn validate(&self) -> Result<()> {
-        Ok(())
+        check_avatar(&self.avatar)
     }
 }
 
@@ -231,6 +248,9 @@ pub struct ProfileUpdate {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relay: Option<Destination>,
+    /// A small square picture, JPEG or WebP (§3.2).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub send_token: Option<B32>,
 }
@@ -240,7 +260,8 @@ impl ProfileUpdate {
         both_or_neither(&self.relay, &self.send_token)?;
         check_dest(&self.relay)?;
         check_text(&self.name, bounds::NAME)?;
-        check_text(&self.bio, bounds::BIO)
+        check_text(&self.bio, bounds::BIO)?;
+        check_avatar(&self.avatar)
     }
 }
 
@@ -408,6 +429,9 @@ pub struct SelfRecord {
     pub r#type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relay: Option<Destination>,
+    /// A small square picture, JPEG or WebP (§3.2).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
     pub updated_at: u64,
 }
 
@@ -420,6 +444,9 @@ pub struct PeerRecord {
     pub r#type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relay: Option<Destination>,
+    /// A small square picture, JPEG or WebP (§3.2).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
     pub blocked: bool,
     #[serde(with = "serde_bytes")]
     pub profile: ProfileKey,
@@ -480,6 +507,7 @@ impl SyncRecord {
                 check_dest(&r.relay)?;
                 check_text(&r.name, bounds::NAME)?;
                 check_text(&r.bio, bounds::BIO)?;
+                check_avatar(&r.avatar)?;
                 Ok(SyncRecord::Profile(r))
             }),
             "peer" => cbor::from_value::<PeerRecord>(v).and_then(|r| {
@@ -487,6 +515,7 @@ impl SyncRecord {
                 check_dest(&r.relay)?;
                 check_text(&r.name, bounds::NAME)?;
                 check_text(&r.bio, bounds::BIO)?;
+                check_avatar(&r.avatar)?;
                 Ok(SyncRecord::Peer(r))
             }),
             "invite" => cbor::from_value::<InviteRecord>(v).and_then(|r| {

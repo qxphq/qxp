@@ -189,6 +189,7 @@ a.row:hover, a.row[aria-current] { background: var(--fill); }
 .section-title { color: var(--muted); font-size: 13px; font-weight: 600; }
 .group .row { min-height: 48px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .group .row:last-child { border-bottom: 0; }
+img.avatar { object-fit: cover; }
 .group .avatar { width: 36px; height: 36px; font-size: 15px; }
 label.row { color: var(--text); font-size: 17px; cursor: pointer; }
 button.row { width: 100%; border: 0; border-left: 0; background: none; text-align: left; cursor: pointer; }
@@ -201,6 +202,9 @@ button.row { width: 100%; border: 0; border-left: 0; background: none; text-alig
 .disclosure > .flow { padding-top: var(--s3); }
 textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .profile { display: grid; justify-items: center; gap: 6px; padding: 24px 0 4px; text-align: center; }
+.row.photo { gap: var(--s4); }
+.row.photo .avatar { width: 72px; height: 72px; font-size: 30px; }
+.text-button.danger { color: var(--danger); }
 .profile .avatar { width: 84px; height: 84px; font-size: 34px; }
 .profile h2 { font-size: 24px; font-weight: 650; }
 
@@ -256,9 +260,9 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 /* Frosted glass where the browser can blur what is behind. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sheet {
-    background: color-mix(in srgb, var(--bg) 70%, transparent);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    backdrop-filter: blur(24px) saturate(180%);
+    background: color-mix(in srgb, var(--bg) 45%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    backdrop-filter: blur(16px) saturate(180%);
     border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
   }
   .sheet .react-pick button { background: color-mix(in srgb, var(--fill) 70%, transparent); }

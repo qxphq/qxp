@@ -22,7 +22,9 @@ const USAGE: &str = "usage: qxp --dir DIR COMMAND
                                an invitation (which also adds the inviter)
   move-relay RECORD            move to a new relay (record or invitation)
   whoami                       profile key, relay, name, bio
-  profile [--name N] [--bio B] set name and bio (omitted ones are cleared)
+  profile [--name N] [--bio B] [--avatar FILE]
+                               set name, bio, and avatar (a JPEG or WebP of
+                               at most 16 KiB); omitted ones are cleared
   invite                       print a new invitation
   accept INVITE                scan an invitation
   peers                        list peers
@@ -313,7 +315,10 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         "move-relay" => {
             app.step(|c, env| c.move_relay(env, &decode(arg(0)?)?).map_err(err))??;
         }
-        "profile" => app.step(|c, env| c.set_profile(env, opt("--name"), opt("--bio")).map_err(err))??,
+        "profile" => {
+            let avatar = opt("--avatar").map(std::fs::read).transpose().map_err(err)?;
+            app.step(|c, env| c.set_profile(env, opt("--name"), opt("--bio"), avatar).map_err(err))??
+        }
         "invite" => {
             app.step(|c, env| c.create_invite(env).map_err(err))??;
         }
@@ -357,6 +362,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
             println!("relay {}", s.relay.as_ref().map_or("-", |r| r.origin.as_str()));
             println!("name {}", s.me.name.as_deref().unwrap_or("-"));
             println!("bio {}", s.me.bio.as_deref().unwrap_or("-"));
+            println!("avatar {}", s.me.avatar.as_ref().map_or("-".into(), |a| format!("{} bytes", a.len())));
         }
         "peers" => {
             for (k, p) in &app.core.state().peers {

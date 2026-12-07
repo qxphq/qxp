@@ -20,7 +20,7 @@ export function contacts(app) {
         h(
           'a',
           { class: 'row', href: `#/chat/${p.conversation}` },
-          avatar(m.name(p.profile), p.profile),
+          avatar(m.name(p.profile), p.profile, p.avatar),
           h(
             'div',
             { class: 'grow' },
@@ -134,7 +134,7 @@ function picker(app, current) {
       .map((k) => {
         const box = h('input', { type: 'checkbox', checked: current.includes(k) });
         boxes.set(k, box);
-        return h('label', { class: 'row' }, avatar(m.name(k), k), h('span', { class: 'grow' }, m.name(k)), box);
+        return h('label', { class: 'row' }, avatar(m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), box);
       }),
     !keys.size && h('p', { class: 'empty' }, 'Add contacts first.'),
   );

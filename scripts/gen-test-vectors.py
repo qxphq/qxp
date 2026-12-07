@@ -543,10 +543,14 @@ def main():
         },
     }
 
-    # Profile update (§3.2) and self conversation (§5.2)
+    # Profile update (§3.2) and self conversation (§5.2). The avatar is only
+    # the start of a JPEG: receivers check the format by its first bytes.
+    avatar = bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")
     v["profile_update"] = {
         "note": "Alice tells Bob her name.",
         "profile_update_body": hx(cbor({"relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice"})),
+        "avatar": hx(avatar),
+        "profile_update_avatar_body": hx(cbor({"relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice", "avatar": avatar})),
     }
     v["self_conversation"] = {"alice_self_conversation_id": hx(sha256(b"qxp-self-v0" + A))}
 

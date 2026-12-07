@@ -106,6 +106,8 @@ struct StateView {
     profile: String,
     name: Option<String>,
     bio: Option<String>,
+    /// JPEG or WebP bytes (base64url).
+    avatar: Option<String>,
     relay: Option<RelayView>,
     peers: Vec<PeerView>,
     groups: Vec<GroupView>,
@@ -127,6 +129,8 @@ struct PeerView {
     conversation: String,
     name: Option<String>,
     bio: Option<String>,
+    /// JPEG or WebP bytes (base64url).
+    avatar: Option<String>,
     blocked: bool,
     /// The handshake has not finished; messages cannot be sent yet.
     pending: bool,
@@ -186,6 +190,7 @@ impl Client {
             profile: key(&me),
             name: s.me.name.clone(),
             bio: s.me.bio.clone(),
+            avatar: s.me.avatar.as_ref().map(|a| b64::encode(a)),
             relay: s.relay.as_ref().map(|r| RelayView {
                 origin: r.origin.clone(),
                 mailbox: RelayCredentials::derive(&s.seed, &r.origin).map(|c| key(&c.mailbox_id)).unwrap_or_default(),
@@ -199,6 +204,7 @@ impl Client {
                     conversation: key(&dm_conversation_id(&me, k)),
                     name: p.name.clone(),
                     bio: p.bio.clone(),
+                    avatar: p.avatar.as_ref().map(|a| b64::encode(a)),
                     blocked: p.blocked,
                     pending: p.send_token.is_none(),
                     relay: p.relay.as_ref().map(|d| d.url.clone()),
@@ -299,8 +305,10 @@ impl Client {
         self.run(|c, env| c.provision(env, &rec)).map(|k| k.map(|k| b64::encode(&k))).map_err(err)
     }
 
-    pub fn set_profile(&mut self, name: Option<String>, bio: Option<String>) -> Result<(), JsError> {
-        self.run(|c, env| c.set_profile(env, name, bio)).map_err(err)
+    /// Sets name, bio, and avatar (JPEG or WebP, at most 16 KiB); absent
+    /// ones are cleared.
+    pub fn set_profile(&mut self, name: Option<String>, bio: Option<String>, avatar: Option<Vec<u8>>) -> Result<(), JsError> {
+        self.run(|c, env| c.set_profile(env, name, bio, avatar)).map_err(err)
     }
 
     /// The invitation arrives as an `invite_ready` effect once registered.

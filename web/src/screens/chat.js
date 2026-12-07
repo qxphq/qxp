@@ -493,7 +493,7 @@ export function info(app, id) {
       const p = c.peer;
       fill(
         body,
-        h('div', { class: 'profile' }, avatar(c.title, p.profile), h('h2', null, c.title), p.bio && h('p', { class: 'muted' }, p.bio)),
+        h('div', { class: 'profile' }, avatar(c.title, p.profile, p.avatar), h('h2', null, c.title), p.bio && h('p', { class: 'muted' }, p.bio)),
         p.pending && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
         switches,
         section(
@@ -534,7 +534,7 @@ export function info(app, id) {
           h(
             'div',
             { class: 'group' },
-            g.members.map((k) => h('div', { class: 'row' }, avatar(m.name(k), k), h('span', { class: 'grow' }, m.name(k)))),
+            g.members.map((k) => h('div', { class: 'row' }, avatar(m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)))),
           ),
         ),
         switches,

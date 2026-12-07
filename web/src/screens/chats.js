@@ -24,7 +24,7 @@ function row(app, c, open) {
   return h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page' },
-    avatar(c.title, c.peer?.profile ?? c.id),
+    avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar),
     h(
       'div',
       { class: 'grow' },

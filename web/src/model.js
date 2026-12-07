@@ -125,6 +125,11 @@ export class Model {
     return this.state.groups.find((g) => g.id === id) ?? null;
   }
 
+  /** A person's picture (base64url), if they set one. @param {string} profile */
+  photo(profile) {
+    return profile === this.me ? this.state.avatar : (this.peer(profile)?.avatar ?? null);
+  }
+
   /** A person's display name. @param {string} profile */
   name(profile) {
     if (profile === this.me) return 'You';

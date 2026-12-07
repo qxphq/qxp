@@ -303,6 +303,25 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.body.innerText.includes('Connected')`);
     await alice.shot('16-settings');
     await alice.until(`document.querySelector('.main').innerText.includes('Version development')`);
+    // A photo: picked, shrunk to a small square, and shown to contacts.
+    await alice.eval(`(async () => {
+      const c = new OffscreenCanvas(600, 400);
+      const g = c.getContext('2d');
+      g.fillStyle = '#c33'; g.fillRect(0, 0, 600, 400);
+      g.fillStyle = '#36c'; g.fillRect(200, 100, 200, 200);
+      const file = new File([await c.convertToBlob({ type: 'image/png' })], 'me.png', { type: 'image/png' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const input = document.querySelector('.main input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await alice.until(`document.querySelector('.main .row.photo img.avatar')`, 15000);
+    assert.ok((await alice.eval(`document.querySelector('.main .row.photo img.avatar').src`)).startsWith('data:image/webp;base64,'));
+    // Bob has blocked Alice by now; her other device gets it by device sync.
+    await alice2.go('#/settings');
+    await alice2.until(`document.querySelector('.main .row.photo img.avatar')`, 15000);
+    await alice.shot('16d-avatar');
     await alice.eval(`window.confirm = () => true`);
     await alice.click('button', 'Show');
     await alice.until(`document.querySelectorAll('.phrase li').length === 12`);

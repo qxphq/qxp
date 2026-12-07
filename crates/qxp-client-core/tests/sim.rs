@@ -118,7 +118,7 @@ impl World {
         self.with(dev, |c, env| c.provision(env, &rec)).unwrap();
         self.settle().await;
         let name = name.to_string();
-        self.with(dev, |c, env| c.set_profile(env, Some(name), None)).unwrap();
+        self.with(dev, |c, env| c.set_profile(env, Some(name), None, None)).unwrap();
         self.settle().await;
     }
 
@@ -235,6 +235,11 @@ impl World {
     }
 }
 
+/// A tiny stand-in JPEG, different per `n`.
+fn jpeg(n: u8) -> Vec<u8> {
+    vec![0xff, 0xd8, 0xff, 0xe0, n, 0xff, 0xd9]
+}
+
 /// Alice (a1, a2) and Bob (b1, b2) on relay one, peers of each other.
 async fn alice_and_bob() -> World {
     let mut w = World::new();
@@ -272,13 +277,25 @@ async fn profile_recovery_handshake_and_direct_messages() {
     }
 
     // Profile update reaches the peer and the other device.
-    w.with("a2", |c, env| c.set_profile(env, Some("Alicia".into()), Some("hi".into()))).unwrap();
+    w.with("a2", |c, env| c.set_profile(env, Some("Alicia".into()), Some("hi".into()), Some(jpeg(1)))).unwrap();
     w.settle().await;
     assert_eq!(w.devices["a1"].core.state().me.name.as_deref(), Some("Alicia"));
+    assert_eq!(w.devices["a1"].core.state().me.avatar, Some(jpeg(1)));
     for d in ["b1", "b2"] {
         let p = w.peer(d, "a1").unwrap();
         assert_eq!((p.name.as_deref(), p.bio.as_deref()), (Some("Alicia"), Some("hi")));
+        assert_eq!(p.avatar, Some(jpeg(1)), "{d}");
     }
+    assert!(w.with("a1", |c, env| c.set_profile(env, None, None, Some(b"GIF89a".to_vec()))).is_err());
+
+    // A new contact gets the inviter's picture with the accept, and the
+    // inviter the scanner's with the hello.
+    w.profile("c1", 3, R1, "Carol").await;
+    w.with("c1", |c, env| c.set_profile(env, Some("Carol".into()), None, Some(jpeg(3)))).unwrap();
+    w.settle().await;
+    w.handshake("a1", "c1").await;
+    assert_eq!(w.peer("c1", "a1").unwrap().avatar, Some(jpeg(1)));
+    assert_eq!(w.peer("a2", "c1").unwrap().avatar, Some(jpeg(3)));
     assert!(w.failed("a1").is_empty() && w.failed("b1").is_empty());
 }
 
@@ -413,7 +430,7 @@ async fn stale_device_sync_reply_does_not_overwrite_newer_data() {
     // a2 goes offline. a1 blocks Bob and Bob renames himself; a2 misses both
     // because the packets expire before it reads again.
     w.devices.get_mut("a2").unwrap().online = false;
-    w.with("b1", |c, env| c.set_profile(env, Some("Robert".into()), None)).unwrap();
+    w.with("b1", |c, env| c.set_profile(env, Some("Robert".into()), None, None)).unwrap();
     w.settle().await;
     w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
     w.settle().await;
@@ -620,7 +637,7 @@ async fn provisioning_again_after_a_refused_record() {
     let relay = w.devices["a1"].core.state().relay.clone().unwrap();
     assert!(relay.ready && relay.origin == R2, "{relay:?}");
     assert!(w.devices["a1"].core.state().outbox.is_empty());
-    w.with("a1", |c, env| c.set_profile(env, Some("Alice".into()), None)).unwrap();
+    w.with("a1", |c, env| c.set_profile(env, Some("Alice".into()), None, None)).unwrap();
 }
 
 #[test]

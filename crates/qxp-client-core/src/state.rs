@@ -13,7 +13,10 @@ pub type Id = [u8; 32];
 pub struct SelfProfile {
     pub name: Option<String>,
     pub bio: Option<String>,
-    /// When the user last changed name, bio, or relay.
+    /// JPEG or WebP, at most 16 KiB (§3.2).
+    #[serde(default, with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
+    /// When the user last changed name, bio, avatar, or relay.
     pub updated_at: u64,
 }
 
@@ -34,6 +37,9 @@ pub struct Peer {
     pub send_token: Option<[u8; 32]>,
     pub name: Option<String>,
     pub bio: Option<String>,
+    /// JPEG or WebP, at most 16 KiB (§3.2).
+    #[serde(default, with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
     pub updated_at: u64,
     pub blocked: bool,
     pub blocked_at: u64,

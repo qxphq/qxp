@@ -220,13 +220,14 @@ fn handshake() {
         bio: None,
         name: Some("Bob".into()),
         relay: c.b_relay.destination(),
+        avatar: None,
         secret: inv.secret,
         send_token: c.b_relay.peer_token(&c.alice.profile_key),
     };
     hello.validate().unwrap();
     assert!(hello.matches(&inv));
     same(&hello, &hs["peer_hello_body"]);
-    same(&PeerAccept { send_token: c.a_relay.peer_token(&c.bob.profile_key) }, &hs["peer_accept_body"]);
+    same(&PeerAccept { avatar: None, send_token: c.a_relay.peer_token(&c.bob.profile_key) }, &hs["peer_accept_body"]);
 }
 
 #[test]
@@ -249,10 +250,19 @@ fn profile_update_and_self() {
         bio: None,
         name: Some("Alice".into()),
         relay: Some(c.a_relay.destination()),
+        avatar: None,
         send_token: Some(c.a_relay.peer_token(&c.bob.profile_key)),
     };
     up.validate().unwrap();
     same(&up, &v["profile_update"]["profile_update_body"]);
+    // With a picture: only the first bytes of a JPEG, enough for the format.
+    let with = ProfileUpdate { avatar: Some(h(&v["profile_update"]["avatar"])), ..up.clone() };
+    with.validate().unwrap();
+    same(&with, &v["profile_update"]["profile_update_avatar_body"]);
+    let not_image = ProfileUpdate { avatar: Some(b"GIF89a".to_vec()), ..up.clone() };
+    assert!(not_image.validate().is_err());
+    let too_big = ProfileUpdate { avatar: Some([[0xff, 0xd8, 0xff].as_slice(), &[0; 16_382]].concat()), ..up };
+    assert_eq!(too_big.validate(), Err(Error::TooLarge));
     assert_eq!(
         event::self_conversation_id(&c.alice.profile_key),
         h32(&v["self_conversation"]["alice_self_conversation_id"])
@@ -314,6 +324,7 @@ fn device_sync() {
             name: Some("Alice".into()),
             r#type: SelfRecord::TYPE.into(),
             relay: Some(c.a_relay.destination()),
+            avatar: None,
             updated_at: created_at,
         }),
         SyncRecord::Peer(PeerRecord {
@@ -321,6 +332,7 @@ fn device_sync() {
             name: Some("Bob".into()),
             r#type: PeerRecord::TYPE.into(),
             relay: Some(c.b_relay.destination()),
+            avatar: None,
             blocked: false,
             profile: c.bob.profile_key,
             blocked_at: 0,

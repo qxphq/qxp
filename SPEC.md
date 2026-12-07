@@ -235,6 +235,7 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | `text` body text, `edit` text | 8192 bytes |
 | `reaction` emoji | 64 bytes |
 | `name`, `bio` | 256 bytes each |
+| `avatar` | 16384 bytes |
 | Relay origin | 512 bytes |
 
 A group-state (§5.3) MUST NOT list more than 128 members, a read response
@@ -632,7 +633,7 @@ invitation's relay, using the invitation token:
 
 ```js
 { "secret": h'32 bytes', "relay": relay_destination,
-  "send_token": h'32 bytes', "name": text?, "bio": text? }
+  "send_token": h'32 bytes', "name": text?, "bio": text?, "avatar": bytes? }
 ```
 
 `relay` and `send_token` are the initiator's destination and its `peer_token`
@@ -643,18 +644,19 @@ initiator, so carrying `secret` proves the initiator saw the invitation.
 hello only if its `secret` matches (compared in constant time) an invitation
 that is open, or was consumed by this same initiator. It then marks the
 invitation consumed, stores the initiator (the event's `sender`) as a peer
-with the hello's relay, token, name, and bio, registers its `peer_token` for
-the initiator, and sends `peer-accept` to the initiator's relay with the
-hello's token:
+with the hello's relay, token, name, bio, and avatar, registers its
+`peer_token` for the initiator, and sends `peer-accept` to the initiator's
+relay with the hello's token:
 
 ```js
-{ "send_token": h'32 bytes' }
+{ "send_token": h'32 bytes', "avatar": bytes? }
 ```
 
-`send_token` is the inviter's `peer_token` for the initiator. Any initiator
+`send_token` is the inviter's `peer_token` for the initiator; `avatar` is the
+inviter's, which the invitation leaves out to stay short. Any initiator
 device whose peer record for the accept's `sender` has no `send_token`
-accepts the `peer-accept`, and stores its `send_token` with the accept's
-`created_at` as `updated_at`.
+accepts the `peer-accept`, and stores its `send_token` and `avatar` with the
+accept's `created_at` as `updated_at`. An invalid `avatar` is ignored.
 
 Because tokens are derived, every answer to the same hello is identical, so
 resent hellos, several inviter devices answering, and two people scanning each
@@ -670,11 +672,14 @@ initiator. An invalid `peer-hello` is discarded.
 
 ```js
 { "relay": relay_destination?, "send_token": h'32 bytes'?,
-  "name": text?, "bio": text? }
+  "name": text?, "bio": text?, "avatar": bytes? }
 ```
 
 `send_token` is the sender's `peer_token` for that peer on `relay`; the two are
-both present or both absent. Each update is a full snapshot: an absent
+both present or both absent. `avatar` is the profile's picture: a square JPEG
+or WebP image, recognized by its first bytes (`ff d8 ff`, or `RIFF` and
+`WEBP` at offset 8); clients SHOULD send 128×128 pixels. A body whose avatar
+is neither is invalid. Each update is a full snapshot: an absent
 optional field clears the stored value. Because the token differs per peer, a
 profile-update is sent only to that peer, never as a self-copy; the profile's
 own devices learn the change from a `self` sync record (§5.2).
@@ -785,10 +790,10 @@ Each record is a snapshot of one item:
 
 ```js
 { "type": "self", "relay": relay_destination?, "name": text?, "bio": text?,
-  "updated_at": uint }
+  "avatar": bytes?, "updated_at": uint }
 
 { "type": "peer", "profile": h'profile_key', "relay": relay_destination?,
-  "send_token": h'32 bytes'?, "name": text?, "bio": text?,
+  "send_token": h'32 bytes'?, "name": text?, "bio": text?, "avatar": bytes?,
   "updated_at": uint, "blocked": bool, "blocked_at": uint }
 
 { "type": "invite", "invite": peer_invite, "consumed": bool }
@@ -1034,7 +1039,7 @@ reproducibility; production MUST generate them randomly.
 | `direct_message` | event, signature, and delivery packets for two recipients (§4) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
-| `profile_update` | `profile-update` body (§3.2) |
+| `profile_update` | `profile-update` body, also with an avatar (§3.2) |
 | `message_changes` | `reaction`, `edit`, and `delete` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, and group status (§5.2, §5.3) |

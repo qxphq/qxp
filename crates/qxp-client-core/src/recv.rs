@@ -141,10 +141,11 @@ impl Core {
             p.send_token = Some(hello.send_token);
             p.name = hello.name;
             p.bio = hello.bio;
+            p.avatar = hello.avatar;
             p.updated_at = at;
         }
         let Ok(creds) = self.creds() else { return };
-        let accept = PeerAccept { send_token: creds.peer_token(&k) };
+        let accept = PeerAccept { avatar: self.state.me.avatar.clone(), send_token: creds.peer_token(&k) };
         let to = [(k, hello.relay, hello.send_token)];
         let Ok((_, reqs)) = self.event_to(env, ev.conversation_id, kind::PEER_ACCEPT, &accept, &to) else { return };
         self.enqueue(Request::new(creds.destination(), Op::Register { token: accept.send_token }).then_enqueue(reqs));
@@ -152,8 +153,11 @@ impl Core {
 
     fn on_accept(&mut self, ev: &Event, at: u64) {
         let Ok(accept) = ev.body_as::<PeerAccept>() else { return };
+        // A bad picture does not spoil the handshake.
+        let avatar = accept.validate().ok().and(accept.avatar);
         if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| !p.blocked && p.send_token.is_none()) {
             p.send_token = Some(accept.send_token);
+            p.avatar = avatar;
             p.updated_at = at;
         }
     }
@@ -168,6 +172,7 @@ impl Core {
             p.send_token = up.send_token;
             p.name = up.name;
             p.bio = up.bio;
+            p.avatar = up.avatar;
             p.updated_at = at;
         }
     }
@@ -189,7 +194,7 @@ impl Core {
                 SyncRecord::Profile(r) => {
                     let at = r.updated_at.min(now);
                     if at > self.state.me.updated_at {
-                        self.state.me = SelfProfile { name: r.name, bio: r.bio, updated_at: at };
+                        self.state.me = SelfProfile { name: r.name, bio: r.bio, avatar: r.avatar, updated_at: at };
                         let moved = r.relay.filter(|d| self.state.relay.as_ref().is_none_or(|c| c.origin != d.url));
                         if let Some(d) = moved {
                             self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true });
@@ -204,6 +209,7 @@ impl Core {
                         p.send_token = r.send_token;
                         p.name = r.name;
                         p.bio = r.bio;
+                        p.avatar = r.avatar;
                         p.updated_at = at;
                     }
                     let at = r.blocked_at.min(now);

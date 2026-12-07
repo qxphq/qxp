@@ -15,6 +15,7 @@ import { Client, b64_decode } from '../pkg/qxp_wasm.js';
  * @property {string | null} bio
  * @property {boolean} blocked
  * @property {boolean} pending The handshake has not finished.
+ * @property {string | null} avatar Their picture: JPEG or WebP, base64url.
  * @property {string | null} relay Where they receive: the relay origin
  * @property {string | null} mailbox and their mailbox ID there.
  */
@@ -33,6 +34,7 @@ import { Client, b64_decode } from '../pkg/qxp_wasm.js';
  * @property {string} profile
  * @property {string | null} name
  * @property {string | null} bio
+ * @property {string | null} avatar This profile's picture, base64url.
  * @property {{ origin: string, mailbox: string, ready: boolean } | null} relay
  * @property {Peer[]} peers
  * @property {Group[]} groups
@@ -176,9 +178,16 @@ export class Engine {
     return this.#act((c) => c.provision(record.trim()));
   }
 
-  /** @param {string | null} name @param {string | null} bio */
-  setProfile(name, bio) {
-    return this.#act((c) => c.set_profile(name ?? undefined, bio ?? undefined));
+  /**
+   * Sets name, bio, and picture; null clears one. Without `avatar`, the
+   * current picture stays.
+   * @param {string | null} name
+   * @param {string | null} bio
+   * @param {Uint8Array | null} [avatar] JPEG or WebP, at most 16 KiB
+   */
+  setProfile(name, bio, avatar) {
+    const keep = avatar === undefined ? fromB64url(this.state.avatar) : avatar;
+    return this.#act((c) => c.set_profile(name ?? undefined, bio ?? undefined, keep ?? undefined));
   }
 
   /** The invitation arrives as an `invite_ready` event. */
@@ -399,6 +408,13 @@ export class Engine {
     await this.store.destroy?.();
     for (const k of Object.keys(localStorage)) if (k.startsWith('qxp.')) localStorage.removeItem(k);
   }
+}
+
+/** @param {string | null} s base64url @returns {Uint8Array | null} */
+function fromB64url(s) {
+  if (!s) return null;
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
 /**
