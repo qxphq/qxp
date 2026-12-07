@@ -1,0 +1,19 @@
+# qxp-wasm
+
+WebAssembly bindings that put `qxp-client-core` in the web client.
+
+**In scope:** a `Client` class with the core's actions, the outbox and read
+requests, effects, and a state view. Keys, IDs, invitations, and records
+cross as base64url strings; views and effects as JSON. Time and randomness
+come from the browser (`Date.now`, `crypto.getRandomValues`).
+
+**Out of scope:** storage, HTTP, and UI. The web adapter (`web/`) sends the
+requests, stores `save()` with the effects in one transaction, and renders.
+
+```sh
+scripts/build-wasm.sh   # writes web/pkg/
+scripts/test-web.sh     # gate test under Node against a real relay
+```
+
+Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` at the same
+version as the `wasm-bindgen` crate.
