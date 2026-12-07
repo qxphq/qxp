@@ -364,11 +364,17 @@ impl Core {
 
     /// Creates the mailbox from a provisioning record and registers
     /// `self_token`. A profile that already has a relay moves instead.
+    /// Sets up the mailbox from a provisioning record. Moves the relay if
+    /// one is ready; replaces one whose mailbox was never created (for
+    /// example after the relay refused the record).
     pub fn provision(&mut self, env: &mut Env, record: &[u8]) -> Result<()> {
-        if self.state.relay.is_some() {
+        if self.state.relay.as_ref().is_some_and(|r| r.ready) {
             return self.move_relay(env, record);
         }
         let rec = ProvisioningRecord::decode(record)?;
+        if let Some(old) = self.state.relay.take() {
+            self.state.outbox.retain(|r| r.dest.url != old.origin);
+        }
         let creds = RelayCredentials::derive(&self.state.seed, &rec.origin)?;
         self.state.relay = Some(RelayState { origin: rec.origin.clone(), cursor: 0, ready: false });
         self.state.me.updated_at = env.now;

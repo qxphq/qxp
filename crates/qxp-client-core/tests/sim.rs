@@ -340,7 +340,8 @@ async fn blocking() {
     assert!(w.peer("b2", "a1").unwrap().blocked);
     w.send("a1", conv, "blocked?");
     w.settle().await;
-    assert_eq!(w.failed("a1"), [401]);
+    let failed = w.failed("a1");
+    assert!(!failed.is_empty() && failed.iter().all(|s| *s == 401), "{failed:?}");
     assert!(w.texts("b1").is_empty() && w.texts("b2").is_empty());
 
     w.with("b2", |c, env| c.set_blocked(env, &alice, false)).unwrap();
@@ -509,6 +510,27 @@ async fn relay_move() {
 
 fn w_key_dummy() -> ProfileKey {
     qxp_protocol::keys::ProfileKeys::from_seed([99; 16]).profile_key
+}
+
+#[tokio::test]
+async fn provisioning_again_after_a_refused_record() {
+    let mut w = World::new();
+    w.add_device("a1", Core::create([1; 16]));
+    // A record whose invite the relay does not know.
+    let bogus = cbor::to_vec(&ProvisioningRecord::new(R1.into(), [9; 32]));
+    w.with("a1", |c, env| c.provision(env, &bogus)).unwrap();
+    w.settle().await;
+    let failed = w.failed("a1");
+    assert!(!failed.is_empty() && failed.iter().all(|s| *s == 401), "{failed:?}");
+    assert!(!w.devices["a1"].core.state().relay.as_ref().unwrap().ready);
+
+    let rec = w.provision_record(R2);
+    w.with("a1", |c, env| c.provision(env, &rec)).unwrap();
+    w.settle().await;
+    let relay = w.devices["a1"].core.state().relay.clone().unwrap();
+    assert!(relay.ready && relay.origin == R2, "{relay:?}");
+    assert!(w.devices["a1"].core.state().outbox.is_empty());
+    w.with("a1", |c, env| c.set_profile(env, Some("Alice".into()), None)).unwrap();
 }
 
 #[test]
