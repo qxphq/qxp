@@ -211,6 +211,21 @@ async function run(engine, persisted) {
   });
   window.addEventListener('online', () => engine.kick());
 
+  // iOS keeps the page its full height under the keyboard and scrolls it
+  // to follow the caret, so the whole app moved with every line typed.
+  // The app fills just what is visible, and the page never scrolls.
+  const vv = window.visualViewport;
+  if (vv) {
+    const fit = () => {
+      if (Math.abs(vv.scale - 1) > 0.01) return;
+      document.documentElement.style.setProperty('--app-height', `${Math.round(vv.height)}px`);
+      if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
+    };
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    fit();
+  }
+
   // A page left open across a deploy offers to reload, over any screen.
   // The page's own version is the server's when it started.
   const started = fetchVersion();
