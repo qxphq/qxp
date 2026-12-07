@@ -249,11 +249,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.querySelector('img.media')?.naturalWidth === 64 && m.textContent.includes('red'))`, 15000);
     await alice.until(`document.querySelector('.msg.theirs .file-row')?.textContent.includes('page.html')`, 15000);
     assert.equal(await alice.eval(`document.querySelectorAll('.msg iframe, .msg object, .msg embed').length`), 0);
-    // Scaled to fit 220×260, keeping the shape; without a caption the
-    // picture is the whole bubble.
+    // At least half the chat's width, keeping the shape; portrait cropped
+    // to a square; without a caption the picture is the whole bubble.
     await alice.until(`document.querySelectorAll('.msg.theirs img.media').length === 2`, 15000);
-    const sizes = await alice.eval(`[...document.querySelectorAll('.msg.theirs img.media')].map((i) => { const r = i.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); })`);
-    assert.deepEqual(sizes, ['220x165', '130x260']);
+    const [pane, wide, tall] = await alice.eval(`[document.querySelector('.messages'), ...document.querySelectorAll('.msg.theirs img.media')].map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; })`);
+    assert.ok(wide[0] >= pane[0] / 2 && Math.abs(wide[1] - (wide[0] * 3) / 4) < 1, `wide ${wide} in ${pane}`);
+    assert.ok(tall[0] >= pane[0] / 2 && Math.abs(tall[1] - tall[0]) < 1, `tall ${tall} in ${pane}`);
     const fills = await alice.eval(`(() => { const b = document.querySelector('.bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
     assert.deepEqual(fills, [0, 0]);
     await alice.shot('07d-files');

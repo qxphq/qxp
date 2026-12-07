@@ -85,26 +85,21 @@ async function describe(file) {
   return info;
 }
 
-/** Pictures and videos are scaled to fit this box, as on iOS. */
-const MEDIA_W = 220;
-const MEDIA_H = 260;
-
 /**
- * The shown size of a picture or video of `w`×`hgt` pixels: as large as
- * fits the box, keeping its shape. Unknown sizes fill the box's width.
- * @param {number} [w] @param {number} [hgt]
+ * A picture's or video's element attributes: its pixel size, which sets its
+ * shape (style.css sets its width), and `portrait` when it is taller than
+ * wide, shown cropped to a square.
+ * @param {string} cls @param {number} [w] @param {number} [hgt]
  */
-function fit(w, hgt) {
-  if (!w || !hgt) return { width: MEDIA_W };
-  const s = Math.min(MEDIA_W / w, MEDIA_H / hgt);
-  return { width: Math.round(w * s), height: Math.round(hgt * s) };
+function shape(cls, w, hgt) {
+  return w && hgt ? { width: w, height: hgt, class: hgt > w ? `${cls} portrait` : cls } : { class: cls };
 }
 
-/** Sizes an element to fit once its own pixel size is known. @param {HTMLImageElement | HTMLVideoElement} el @param {number} w @param {number} hgt */
-function refit(el, w, hgt) {
-  const { width, height } = fit(w, hgt);
-  el.setAttribute('width', String(width));
-  if (height) el.setAttribute('height', String(height));
+/** Shapes an element once its own pixel size is known. @param {HTMLElement} el @param {number} w @param {number} hgt */
+function reshape(el, w, hgt) {
+  el.setAttribute('width', String(w));
+  el.setAttribute('height', String(hgt));
+  el.classList.toggle('portrait', hgt > w);
 }
 
 /** Bars in a voice message's wave, and the wave's size in CSS pixels. */
@@ -685,16 +680,16 @@ export function chat(app, id, focus) {
     if (!url && !error) app.engine.loadFile(file).catch(() => {});
     const kind = fileKind(file);
     const stop = (/** @type {Event} */ e) => e.stopPropagation();
-    const size = fit(file.width, file.height);
+    const size = shape('media', file.width, file.height);
     const known = !!(file.width && file.height);
     if (url && kind === 'image') {
-      const img = h('img', { class: 'media', src: url, alt: file.name ?? 'Photo', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) });
-      if (!known) img.addEventListener('load', () => refit(img, img.naturalWidth, img.naturalHeight), { once: true });
+      const img = h('img', { src: url, alt: file.name ?? 'Photo', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) });
+      if (!known) img.addEventListener('load', () => reshape(img, img.naturalWidth, img.naturalHeight), { once: true });
       return img;
     }
     if (url && kind === 'video') {
-      const v = h('video', { class: 'media', src: url, controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop });
-      if (!known) v.addEventListener('loadedmetadata', () => refit(v, v.videoWidth, v.videoHeight), { once: true });
+      const v = h('video', { src: url, controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop });
+      if (!known) v.addEventListener('loadedmetadata', () => reshape(v, v.videoWidth, v.videoHeight), { once: true });
       return v;
     }
     const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, 'Retry');
@@ -704,8 +699,8 @@ export function chat(app, id, focus) {
     if (!url && file.thumb && (kind === 'image' || kind === 'video'))
       return h(
         'div',
-        { class: 'media pending' },
-        h('img', { src: photoUrl(file.thumb), alt: '', ...size }),
+        shape('media pending', file.width, file.height),
+        h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height }),
         h('span', { class: 'media-note' }, error ?? 'Loading…', retry),
       );
     return h(
