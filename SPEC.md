@@ -994,8 +994,9 @@ outside known push services (400). For each accepted packet that is not
 signed for that key, except a device that read the mailbox within the last
 30 seconds (it is open) or was pushed within the last 30 seconds. It forgets
 a device whose push service answers 404 or 410. A device that gets a push
-shows a notification without content ("New message"): browsers require one
-per push.
+shows a notification: browsers require one per push. It MAY read its mailbox
+and show the new texts, decrypted on the device, without processing them
+(the app does that when it runs); else it shows one without content.
 
 QR/link formats, ephemeral events, attachments, calls, backup, and device transfer are outside v0. An extension MAY
 add event kinds or relay endpoints, but MUST NOT change v0 identity,

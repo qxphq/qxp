@@ -290,6 +290,29 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice2.until(`document.body.innerText.includes('Club')`, 20000);
     await alice2.shot('13-recovered');
 
+    // A push while qxp is closed: the service worker decrypts what waits and
+    // shows who wrote what. Subscribing is stubbed (headless Chrome has no
+    // push service); the push itself comes through DevTools.
+    await bob.go('#/settings');
+    await bob.eval(`PushManager.prototype.getSubscription = async () => null;
+      PushManager.prototype.subscribe = async (o) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/bob', options: o, unsubscribe: async () => true })`);
+    await bob.click('label.row', 'Also when qxp is closed');
+    await bob.until(`document.body.innerText.includes('even when qxp is closed')`, 15000);
+    await bob.until(`navigator.serviceWorker.getRegistration().then((r) => !!r?.active)`, 15000);
+    await bob.open(new URL('icon.svg', web.url).href);
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Bob');
+    await alice.type('.main .composer textarea', 'Are you there?');
+    await alice.click('button.send');
+    await alice.until(`document.querySelector('.main .composer textarea').value === ''`);
+    await sleep(1000);
+    await bob.push();
+    const shown = `navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((ns) => ns.map((n) => n.title + ': ' + n.body))`;
+    await bob.until(`${shown}.then((t) => t.length > 0)`, 15000);
+    assert.deepEqual(await bob.eval(shown), ['Alice: Are you there?']);
+    await bob.open(web.url);
+    await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
+
     // Block: Bob blocks Alice; Alice's next message is refused.
     await bob.go('#/contacts');
     await bob.click('a.row .name', 'Alice');

@@ -247,6 +247,14 @@ impl World {
     }
 }
 
+/// `dev`'s previews of what waits in its mailbox.
+async fn peek(w: &World, dev: &str) -> Vec<qxp_client_core::Preview> {
+    let req = w.devices[dev].core.peek_request().unwrap();
+    assert!(!req.url.contains("device="));
+    let (_, body) = w.http(&req).await;
+    w.devices[dev].core.peek(&body)
+}
+
 /// A tiny stand-in JPEG, different per `n`.
 fn jpeg(n: u8) -> Vec<u8> {
     vec![0xff, 0xd8, 0xff, 0xe0, n, 0xff, 0xd9]
@@ -411,6 +419,26 @@ async fn only_text_to_others_is_worth_a_push() {
     w.with("a1", |c, _| c.set_push([5; 32], Some("https://fcm.googleapis.com/x".into()))).unwrap();
     let url = w.devices["a1"].core.read_request(0).unwrap().url;
     assert!(url.ends_with(&format!("&device={}", qxp_protocol::b64::encode(&[5; 32]))), "{url}");
+}
+
+#[tokio::test]
+async fn peek_previews_new_texts_without_changing_state() {
+    let mut w = alice_and_bob().await;
+    let (alice, conv) = (w.key("a1"), w.dm("a1", "b1"));
+    w.with("a1", |c, env| c.send_text(env, conv, TextBody { text: "for the lock screen".into(), reply_to: None })).unwrap();
+    w.with("a1", |c, env| c.react(env, conv, [1; 32], "👍".into())).unwrap();
+    for _ in 0..5 {
+        w.step("a1").await;
+    }
+    let before = w.devices["b1"].core.save();
+    let got = peek(&w, "b1").await;
+    assert_eq!(got.len(), 1, "only the text: {got:?}");
+    assert_eq!((got[0].from.as_deref(), got[0].group.clone(), got[0].text.as_str()), (Some("Alice"), None, "for the lock screen"));
+    assert_eq!((got[0].sender, got[0].conversation), (alice, conv));
+    assert_eq!(w.devices["b1"].core.save(), before, "peek changes nothing");
+    // Once the app has read it, there is nothing new to show.
+    w.settle().await;
+    assert!(peek(&w, "b1").await.is_empty());
 }
 
 #[tokio::test]

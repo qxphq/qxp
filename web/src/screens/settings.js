@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { NOTIFY, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
+import { NOTIFY, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, disclosure, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize, token } from '../ui.js';
 
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
@@ -188,7 +188,7 @@ export function settings(app) {
             try {
               if (want) {
                 if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in the browser settings for this site.');
-                await app.engine.pushOn(await navigator.serviceWorker.register('sw.js'));
+                await app.engine.pushOn(await navigator.serviceWorker.register('sw.js', { type: 'module' }));
                 localStorage.setItem(PUSH, '1');
                 app.toast('You get a notification for new messages, even when qxp is closed.');
               } else {
@@ -201,6 +201,13 @@ export function settings(app) {
             notifications();
           })
         : h('p', { class: 'muted small' }, 'This browser cannot notify you while qxp is closed. On iPhone, add qxp to your home screen first.'),
+      localStorage.getItem(PUSH) === '1' &&
+        switchRow('Show message text', localStorage.getItem(NOTIFY_TEXT) !== '0', async (want) => {
+          // Mirrored for the service worker, which has no localStorage.
+          if (want) localStorage.removeItem(NOTIFY_TEXT);
+          else localStorage.setItem(NOTIFY_TEXT, '0');
+          await app.engine.store.setSetting?.('notify-text', want);
+        }),
     );
   }
   function drawSizes() {

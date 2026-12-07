@@ -136,8 +136,12 @@ export async function launch(chrome) {
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const s = (m, p) => send(m, p, sessionId);
     const logs = [];
+    /** Service worker registration IDs by scope URL. @type {Map<string, string>} */
+    const workers = new Map();
     listeners.push((msg) => {
       if (msg.sessionId !== sessionId) return;
+      if (msg.method === 'ServiceWorker.workerRegistrationUpdated')
+        for (const r of msg.params.registrations) if (!r.isDeleted) workers.set(r.scopeURL, r.registrationId);
       if (msg.method === 'Runtime.consoleAPICalled') logs.push(`[${name}] console.${msg.params.type}: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`);
       if (msg.method === 'Runtime.exceptionThrown') logs.push(`[${name}] EXCEPTION: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
       if (msg.method === 'Log.entryAdded') logs.push(`[${name}] log ${msg.params.entry.level}: ${msg.params.entry.text}`);
@@ -145,12 +149,19 @@ export async function launch(chrome) {
     await s('Runtime.enable');
     await s('Log.enable');
     await s('Page.enable');
+    await s('ServiceWorker.enable');
     await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
     await s('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite', 'notifications'], browserContextId }).catch(() => {});
     await s('Page.navigate', { url });
     const p = {
       name,
       logs,
+      /** Hands the page's service worker an empty push, as a push service would. */
+      async push() {
+        const [scope, registrationId] = [...workers][0] ?? [];
+        if (!scope) throw new Error(`${name}: no service worker`);
+        await s('ServiceWorker.deliverPushMessage', { origin: new URL(scope).origin, registrationId, data: '' });
+      },
       async eval(expr) {
         const r = await s('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error(`${name}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
@@ -187,6 +198,8 @@ export async function launch(chrome) {
       resize: (width, height) => s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: width > 600 ? 1 : 2, mobile: width <= 600 }),
       setDark: (dark) => s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }),
       reload: () => s('Page.reload'),
+      /** Loads `url` in place of the page (closing the app there). */
+      open: (url) => s('Page.navigate', { url }),
     };
     return p;
   }

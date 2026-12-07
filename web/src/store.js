@@ -42,6 +42,8 @@
  *   transaction must start before `commit` returns its promise, so commits
  *   land in call order.
  * @property {() => Promise<void>} [destroy] Deletes everything stored.
+ * @property {(name: string, value: unknown) => Promise<void>} [setSetting]
+ *   Keeps a device setting where the service worker can read it.
  * @property {(conversation: string) => Promise<Message[]>} messages
  *   A conversation's messages, oldest first.
  * @property {() => Promise<Message[]>} allMessages
@@ -194,6 +196,22 @@ export class IdbStore {
   putMessages(messages) {
     const tx = this.db.transaction('messages', 'readwrite');
     for (const m of messages) tx.objectStore('messages').put(m);
+    return complete(tx);
+  }
+
+  /**
+   * A device setting the service worker needs too (it has no
+   * localStorage), kept next to the core state.
+   * @param {string} name
+   */
+  async setting(name) {
+    return result(this.db.transaction('core').objectStore('core').get(`setting:${name}`));
+  }
+
+  /** @param {string} name @param {unknown} value */
+  setSetting(name, value) {
+    const tx = this.db.transaction('core', 'readwrite');
+    tx.objectStore('core').put(value, `setting:${name}`);
     return complete(tx);
   }
 

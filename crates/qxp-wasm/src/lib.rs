@@ -299,6 +299,41 @@ impl Client {
         Some(json(&Request::new(0, &r)))
     }
 
+    /// A mailbox read for `peek`, as JSON like `read_request`: no waiting,
+    /// and not counted as this device reading.
+    pub fn peek_request(&self) -> Option<String> {
+        let r = self.core.peek_request()?;
+        Some(json(&Request::new(0, &r)))
+    }
+
+    /// New texts in a `peek_request` response, for notifications, as JSON
+    /// `[{ conversation, sender, from, group, text }]`; `group` is absent
+    /// for a direct message and `""` for an unnamed group. Changes nothing.
+    pub fn peek(&self, body: &[u8]) -> String {
+        #[derive(Serialize)]
+        struct View {
+            conversation: String,
+            sender: String,
+            from: Option<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            group: Option<String>,
+            text: String,
+        }
+        let views: Vec<View> = self
+            .core
+            .peek(body)
+            .into_iter()
+            .map(|p| View {
+                conversation: b64::encode(&p.conversation),
+                sender: b64::encode(&p.sender),
+                from: p.from,
+                group: p.group.map(Option::unwrap_or_default),
+                text: p.text,
+            })
+            .collect();
+        json(&views)
+    }
+
     /// The relay origin `read_request` goes to.
     pub fn origin(&self) -> Option<String> {
         self.core.state().relay.as_ref().map(|r| r.origin.clone())

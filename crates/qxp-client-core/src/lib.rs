@@ -64,6 +64,18 @@ pub struct Receipt {
     pub read: bool,
 }
 
+/// A new text for a notification, found by `peek`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preview {
+    pub conversation: Id,
+    pub sender: ProfileKey,
+    /// The sender's name, if known.
+    pub from: Option<String>,
+    /// The group's name, for a group message.
+    pub group: Option<Option<String>>,
+    pub text: String,
+}
+
 /// Things the adapter must persist or show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -214,6 +226,46 @@ impl Core {
     pub fn read_request(&self, wait: u64) -> Option<HttpRequest> {
         let relay = self.state.relay.as_ref().filter(|r| r.ready)?;
         Some(net::read(&self.state.seed, &self.creds().ok()?.destination(), relay.cursor, wait, self.state.push_device.as_ref()))
+    }
+
+    /// A read of the current mailbox for `peek`: it does not wait, and does
+    /// not name the device, so it does not count as the device reading.
+    pub fn peek_request(&self) -> Option<HttpRequest> {
+        let relay = self.state.relay.as_ref().filter(|r| r.ready)?;
+        Some(net::read(&self.state.seed, &self.creds().ok()?.destination(), relay.cursor, 0, None))
+    }
+
+    /// The new texts in a `peek_request` response, from contacts and members
+    /// of joined groups, newest last, without changing any state: for a
+    /// notification while the app is closed. The app reads them as usual
+    /// when it next runs.
+    pub fn peek(&self, body: &[u8]) -> Vec<Preview> {
+        let Ok(resp) = cbor::from_slice::<ReadResponse>(body, bounds::READ_BODY) else { return vec![] };
+        let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
+        let me = self.me();
+        let mut out = vec![];
+        for item in resp.items.iter().filter(|i| i.position > cursor) {
+            let Ok(signed) = packet::open(&item.packet, &self.keys) else { continue };
+            let Ok(v) = event::verify(&signed) else { continue };
+            let ev = v.event;
+            if ev.kind != kind::TEXT || ev.sender == me || self.state.seen.contains_key(&(ev.sender, ev.message_id)) {
+                continue;
+            }
+            let Ok(text) = ev.body_as::<TextBody>() else { continue };
+            if text.validate().is_err() {
+                continue;
+            }
+            let group = match self.state.groups.get(&ev.conversation_id) {
+                Some(g) if g.status == GroupStatus::Joined && g.state.member(&ev.sender).is_some() => Some(g.state.name.clone()),
+                Some(_) => continue,
+                None if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender)
+                    && self.state.peers.get(&ev.sender).is_some_and(|p| !p.blocked) => None,
+                None => continue,
+            };
+            let from = self.state.peers.get(&ev.sender).and_then(|p| p.name.clone());
+            out.push(Preview { conversation: ev.conversation_id, sender: ev.sender, from, group, text: text.text });
+        }
+        out
     }
 
     /// The response to `read_request`. `origin` names the relay it went to,

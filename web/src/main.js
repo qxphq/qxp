@@ -230,7 +230,7 @@ async function run(engine, persisted) {
       if (!engine.state.relay?.ready) return;
       off();
       navigator.serviceWorker
-        .register('sw.js')
+        .register('sw.js', { type: 'module' })
         .then((reg) => engine.pushOn(reg))
         .catch((e) => console.warn('push', e));
     });

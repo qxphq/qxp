@@ -95,6 +95,9 @@ export function setTextSize(factor) {
 /** localStorage key: '0' when read receipts are off. */
 export const READ_RECEIPTS = 'qxp.read-receipts';
 
+/** localStorage key: '0' when notifications while closed hide the text. */
+export const NOTIFY_TEXT = 'qxp.notify-text';
+
 /** localStorage key: '1' when pushes are on (notified while closed). */
 export const PUSH = 'qxp.push';
 
