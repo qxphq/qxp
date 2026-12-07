@@ -5,3 +5,11 @@ members = ["crates/qxp-protocol", "crates/qxp-relay", "crates/qxp-client-core", 
 [workspace.package]
 edition = "2024"
 license = "MIT OR Apache-2.0"
+
+# The web client's WASM: small over fast (scripts/build-wasm.sh).
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -89,6 +89,8 @@ async function run(engine, persisted) {
 }
 
 async function main() {
+  // Offline start and background updates (sw.js); qxp works without it.
+  navigator.serviceWorker?.register('sw.js').catch(() => {});
   await init();
   if (!(await holdLock())) {
     fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp is open in another tab'), h('p', null, 'Close it, then reload this one.')));

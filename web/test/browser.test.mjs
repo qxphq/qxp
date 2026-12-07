@@ -1,6 +1,7 @@
 // The web client in headless Chromium against a real relay: Alice, her
 // second device, and Bob go through sign-up, an invitation, direct messages
-// with a reply, a draft, a group, search, recovery, a block, and a reload.
+// with a reply, a draft, a group, search, recovery, a block, a reload, and an
+// offline start from the service worker.
 // Skipped when no Chromium is found (see cdp.mjs). QXP_SHOTS=<dir> saves
 // screenshots.
 
@@ -151,6 +152,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.go('#/');
     await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`);
     await bob.until(`document.body.innerText.includes('Club')`);
+
+    // Offline start: with the web server gone, the app loads from the
+    // service worker's cache and still reaches the relay.
+    await alice.until(`navigator.serviceWorker.controller !== null`);
+    await alice.until(`caches.open('qxp').then((c) => c.keys()).then((k) => k.length >= 22)`);
+    web.close();
+    await alice.reload();
+    await alice.until(`document.querySelector('.bar .title')?.textContent === 'Settings'`);
+    await alice.go('#/');
+    await alice.until(`document.body.innerText.includes('Club')`);
   } catch (e) {
     for (const p of pages) console.log(p.logs.join('\n'));
     throw e;
