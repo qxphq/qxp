@@ -462,11 +462,21 @@ export function menuItem(app, close, label, name, action, opts = {}) {
  */
 export const ACCENTS = /** @type {const} */ ({
   mint: ['#0b8466', '#ffffff', '#08745a', '#3ddbb0'],
+  teal: ['#0f766e', '#ffffff', '#0f766e', '#2dd4bf'],
+  green: ['#15803d', '#ffffff', '#15803d', '#4ade80'],
+  lime: ['#4d7c0f', '#ffffff', '#4d7c0f', '#a3e635'],
+  cyan: ['#0e7490', '#ffffff', '#0e7490', '#22d3ee'],
   blue: ['#2563eb', '#ffffff', '#1d4ed8', '#60a5fa'],
+  indigo: ['#4f46e5', '#ffffff', '#4338ca', '#818cf8'],
   purple: ['#7c3aed', '#ffffff', '#6d28d9', '#a78bfa'],
   pink: ['#db2777', '#ffffff', '#be185d', '#f472b6'],
+  rose: ['#e11d48', '#ffffff', '#be123c', '#fb7185'],
+  red: ['#dc2626', '#ffffff', '#b91c1c', '#f87171'],
   orange: ['#c2410c', '#ffffff', '#c2410c', '#fb923c'],
   gold: ['#a16207', '#ffffff', '#a16207', '#facc15'],
+  brown: ['#8b5a2b', '#ffffff', '#8b5a2b', '#d6a77a'],
+  slate: ['#475569', '#ffffff', '#475569', '#94a3b8'],
+  gray: ['#52525b', '#ffffff', '#52525b', '#a1a1aa'],
 });
 
 /** Remembered here too, so the next start shows it before the core loads. */
