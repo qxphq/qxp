@@ -1,7 +1,7 @@
 // Contacts, invitations, and choosing group members.
 
 import { h, fill } from '../dom.js';
-import { actionButton, avatar, copy, explain, header, linkButton, token } from '../ui.js';
+import { actionButton, avatar, copy, disclosure, explain, field, header, linkButton, token } from '../ui.js';
 
 
 /** @typedef {import('../ui.js').App} App */
@@ -38,7 +38,7 @@ export function contacts(app) {
 
 /** Creates an invitation and shows it once the relay has it. @param {App} app @returns {Screen} */
 export function invite(app) {
-  const body = h('main', { class: 'scroll pad' }, h('p', null, 'Creating an invitation…'));
+  const body = h('main', { class: 'scroll pad flow' }, h('p', null, 'Creating an invitation…'));
   const el = h('div', { class: 'screen' }, header('Invite', { back: '#/' }), body);
   const off = app.engine.on((e) => {
     if (e.type !== 'invite_ready') return;
@@ -47,15 +47,13 @@ export function invite(app) {
     fill(
       body,
       h('p', null, 'Send this invitation to one person over a channel you trust. It works once.'),
-      h('div', { class: 'stack' },
+      h('div', { class: 'flow' },
         h('button', { class: 'button primary wide', onclick: () => copy(app, text) }, 'Copy invitation'),
         'share' in navigator && h('button', { class: 'button wide', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Share'),
       ),
       h('p', { class: 'muted small' }, 'New to qxp? They open the app, create a profile, and paste it. Already on qxp? They tap +, choose "Add from invitation", and paste it. You become contacts when your app is open.'),
-      h(
-        'details',
-        { class: 'section' },
-        h('summary', null, 'Show invitation'),
+      disclosure(
+        'Show invitation',
         h('textarea', { class: 'key', rows: 7, readonly: true, onfocus: (/** @type {Event} */ ev) => /** @type {HTMLTextAreaElement} */ (ev.target).select() }, text),
       ),
     );
@@ -76,9 +74,12 @@ export function add(app) {
     header('Add contact', { back: '#/' }),
     h(
       'main',
-      { class: 'scroll pad' },
-      h('p', null, 'Paste the invitation someone sent you.'),
-      'clipboard' in navigator &&
+      { class: 'scroll pad flow' },
+      h(
+        'section',
+        { class: 'section flow' },
+        h('p', null, 'Paste the invitation someone sent you.'),
+        'clipboard' in navigator &&
         'readText' in navigator.clipboard &&
         h(
           'button',
@@ -103,7 +104,8 @@ export function add(app) {
           app.toast(`Invitation accepted. Waiting for ${app.model.name(key)}.`);
           app.go('#/contacts');
         },
-        { class: 'button primary wide' },
+          { class: 'button primary wide' },
+        ),
       ),
     ),
   );
@@ -149,10 +151,9 @@ export function newGroup(app) {
     header('New group', { back: '#/' }),
     h(
       'main',
-      { class: 'scroll pad' },
-      h('label', null, 'Name', name),
-      h('h3', { class: 'section-title' }, 'Members'),
-      pick.el,
+      { class: 'scroll pad flow' },
+      field('Name', name),
+      h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Members'), pick.el),
       actionButton(
         app,
         'Create',
@@ -177,7 +178,7 @@ export function members(app, id) {
     header('Members', { back: `#/info/${id}` }),
     h(
       'main',
-      { class: 'scroll pad' },
+      { class: 'scroll pad flow' },
       h('p', { class: 'muted small' }, 'New members are asked to join. Removed members stop receiving messages.'),
       pick.el,
       actionButton(

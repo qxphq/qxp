@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { actionButton, copy, header, section, token } from '../ui.js';
+import { actionButton, copy, disclosure, field, header, section, token } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -12,7 +12,7 @@ export function settings(app) {
   const name = h('input', { type: 'text', value: st.name ?? '', maxlength: 64 });
   const bio = h('textarea', { rows: 2, maxlength: 256 }, st.bio ?? '');
   const record = h('textarea', { rows: 3, placeholder: 'Invitation from someone on the new server', autocapitalize: 'none', spellcheck: 'false' });
-  const phrase = h('div');
+  const phrase = h('div', { class: 'flow' });
   const relay = h('div', { class: 'row' });
 
   const el = h(
@@ -21,13 +21,13 @@ export function settings(app) {
     header('Settings', { back: '#/' }),
     h(
       'main',
-      { class: 'scroll pad' },
+      { class: 'scroll pad flow' },
       h(
         'section',
-        { class: 'section' },
+        { class: 'section flow' },
         h('h3', { class: 'section-title' }, 'Profile'),
-        h('label', null, 'Name', name),
-        h('label', null, 'About', bio),
+        field('Name', name),
+        field('About', bio),
         actionButton(
           app,
           'Save',
@@ -40,7 +40,7 @@ export function settings(app) {
       ),
       h(
         'section',
-        { class: 'section' },
+        { class: 'section flow' },
         h('h3', { class: 'section-title' }, 'Recovery phrase'),
         h('p', { class: 'muted small' }, 'It restores your profile on a new device. Anyone who has it can read your messages.'),
         phrase,
@@ -52,7 +52,7 @@ export function settings(app) {
       section('Relay', relay),
       h(
         'section',
-        { class: 'section' },
+        { class: 'section flow' },
         h('h3', { class: 'section-title' }, 'Storage'),
         h(
           'p',
@@ -62,10 +62,8 @@ export function settings(app) {
             : 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it, and keep another device signed in.',
         ),
       ),
-      h(
-        'details',
-        { class: 'section' },
-        h('summary', null, 'Advanced'),
+      disclosure(
+        'Advanced',
         h('h3', { class: 'section-title' }, 'Move to another server'),
         h('p', { class: 'muted small' }, 'Your contacts and groups follow you. Messages still waiting on the old relay are lost.'),
         record,

@@ -301,7 +301,7 @@ const actionRow = (app, label, action, opts = {}) => actionButton(app, label, ac
 /** @param {App} app @param {string} id @returns {Screen} */
 export function info(app, id) {
   const m = app.model;
-  const body = h('main', { class: 'scroll pad' });
+  const body = h('main', { class: 'scroll pad flow' });
   const el = h('div', { class: 'screen' }, header('Info', { back: `#/chat/${id}` }), body);
 
   function update() {
@@ -361,7 +361,7 @@ export function info(app, id) {
         h('div', { class: 'profile' }, avatar(c.title, g.id), h('h2', null, c.title), h('p', { class: 'muted' }, `Owner: ${m.name(g.owner)}`)),
         h(
           'section',
-          { class: 'section' },
+          { class: 'section flow' },
           h('div', { class: 'section-head' }, h('h3', { class: 'section-title' }, `${g.members.length} members`), owner && linkButton(`#/members/${id}`, 'Edit', 'text-button')),
           h(
             'div',

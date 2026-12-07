@@ -41,13 +41,24 @@ export function header(title, opts = {}) {
 /** A link styled as a button. @param {string} href @param {string} label @param {string} [cls] */
 export const linkButton = (href, label, cls = 'button') => h('a', { class: cls, href }, label);
 
+/** A labeled input: the label text above the field. @param {string} label @param {HTMLElement} input */
+export const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
+
+/**
+ * A collapsed section: `summary` opens it.
+ * @param {string} summary
+ * @param {...import('./dom.js').Child} children
+ */
+export const disclosure = (summary, ...children) =>
+  h('details', { class: 'disclosure' }, h('summary', null, summary), h('div', { class: 'flow' }, children));
+
 /**
  * A titled group of rows.
  * @param {string | null} title
  * @param {...import('./dom.js').Child} rows
  */
 export const section = (title, ...rows) =>
-  h('section', { class: 'section' }, title && h('h3', { class: 'section-title' }, title), h('div', { class: 'group' }, rows));
+  h('section', { class: 'section flow' }, title && h('h3', { class: 'section-title' }, title), h('div', { class: 'group' }, rows));
 
 /** An on/off switch row. @param {string} label @param {boolean} on @param {(on: boolean) => void} onchange */
 export function switchRow(label, on, onchange) {

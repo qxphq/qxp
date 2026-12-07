@@ -2,7 +2,7 @@
 
 import { Engine } from '../engine.js';
 import { h, fill } from '../dom.js';
-import { explain, token } from '../ui.js';
+import { explain, field, token } from '../ui.js';
 
 /** @typedef {import('../store.js').Store} Store */
 /** @typedef {import('../engine.js').Options} Options */
@@ -26,11 +26,11 @@ export function onboarding(root, store, opts) {
         root,
         h(
           'main',
-          { class: 'onboarding welcome' },
+          { class: 'onboarding welcome flow' },
           h('div', { class: 'logo', 'aria-hidden': 'true' }),
           h('h1', null, 'qxp'),
           h('p', { class: 'muted' }, 'Private chat for small circles.'),
-          h('div', { class: 'stack' },
+          h('div', { class: 'flow' },
             h('button', { class: 'button primary wide', onclick: create }, 'Create a profile'),
             h('button', { class: 'button wide', onclick: restore }, 'Restore with a recovery phrase'),
           ),
@@ -47,7 +47,7 @@ export function onboarding(root, store, opts) {
         root,
         h(
           'main',
-          { class: 'onboarding' },
+          { class: 'onboarding flow' },
           h('h1', null, 'Your recovery phrase'),
           h(
             'p',
@@ -68,10 +68,10 @@ export function onboarding(root, store, opts) {
         root,
         h(
           'main',
-          { class: 'onboarding' },
+          { class: 'onboarding flow' },
           h('h1', null, 'Restore'),
-          h('label', null, 'Recovery phrase', phrase),
-          h('label', null, 'Relay address', origin),
+          field('Recovery phrase', phrase),
+          field('Relay address', origin),
           h('p', { class: 'muted' }, 'Contacts and groups come back from your other devices while one of them is online.'),
           error,
           h(
@@ -150,11 +150,11 @@ export function provision(root, engine) {
       root,
       h(
         'main',
-        { class: 'onboarding' },
+        { class: 'onboarding flow' },
         h('h1', null, 'Join'),
         h('p', null, 'Paste the invitation someone sent you.'),
         record,
-        h('label', null, 'Your name', name),
+        field('Your name', name),
         status,
         go,
       ),

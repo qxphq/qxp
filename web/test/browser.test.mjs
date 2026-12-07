@@ -10,6 +10,21 @@ import { findChrome, launch, serveWeb, startRelay, sleep } from './cdp.mjs';
 
 const chrome = findChrome();
 
+/** Pairs of visible neighbors in a .flow container closer than 8px, as text. */
+const CRAMPED = `[...document.querySelectorAll('.flow')].flatMap((f) => {
+  const kids = [...f.children].filter((e) => e.getBoundingClientRect().height > 0);
+  return kids.slice(1).flatMap((e, i) => {
+    const gap = e.getBoundingClientRect().top - kids[i].getBoundingClientRect().bottom;
+    return gap < 7.5 ? [kids[i].tagName + '.' + kids[i].className + ' / ' + e.tagName + '.' + e.className + ' ' + gap] : [];
+  });
+})`;
+
+/** Fails if any .flow on the page has cramped neighbors. */
+async function spaced(p) {
+  const bad = await p.eval(CRAMPED);
+  if (bad.length) throw new Error(`${p.name} ${await p.eval('location.hash')}: cramped ${JSON.stringify(bad)}`);
+}
+
 test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_CHROME' }, async () => {
   const web = await serveWeb();
   const relay = await startRelay();
@@ -21,8 +36,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await p.until(`document.querySelectorAll('.phrase li').length === 12`);
     const phrase = await p.eval(`[...document.querySelectorAll('.phrase li')].map(l => l.textContent).join(' ')`);
     await p.shot(`01-phrase-${p.name}`);
+    await spaced(p);
     await p.eval(`document.getElementById('wrote').click()`);
     await p.click('button', 'Continue');
+    await spaced(p);
     await p.type('textarea', record);
     await p.type('input[type=text]', name);
     await p.click('button', 'Join');
@@ -46,7 +63,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('textarea.key')?.value.length > 40`);
     const invite = await alice.eval(`document.querySelector('textarea.key').value`);
     await alice.shot('03-invite');
+    await spaced(alice);
     await bob.go('#/add');
+    await spaced(bob);
+    await bob.shot('03b-add');
     await bob.type('textarea', `here is my invite: ${invite} see you`);
     await bob.click('button', 'Add');
     await bob.until(`location.hash === '#/contacts'`);
@@ -128,6 +148,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`document.querySelector('.main .bar .title').click()`);
     await alice.until(`document.body.textContent.includes('2 members')`);
     await alice.shot('11-group-info');
+    await spaced(alice);
 
     // Search.
     await alice.go('#/search');
@@ -158,6 +179,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button', 'Block');
     await bob.until(`document.body.innerText.includes('Unblock')`);
     await bob.shot('14-blocked');
+    await spaced(bob);
     await sleep(500);
     await alice.go('#/');
     await alice.click('a.row .name', 'Bob');
@@ -171,6 +193,15 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/settings');
     await alice.until(`document.body.innerText.includes('Connected')`);
     await alice.shot('16-settings');
+    await alice.eval(`window.confirm = () => true`);
+    await alice.click('button', 'Show');
+    await alice.until(`document.querySelectorAll('.phrase li').length === 12`);
+    await spaced(alice);
+    await alice.shot('16b-settings-phrase');
+    await alice.click('button', 'Hide');
+    await alice.eval(`document.querySelector('.disclosure').open = true`);
+    await spaced(alice);
+    await alice.shot('16c-settings-advanced');
     await bob.reload();
     await bob.until(`document.querySelector('.main .bar .title')?.textContent === 'Info' && document.body.innerText.includes('Unblock')`);
     await bob.go('#/');

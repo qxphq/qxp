@@ -49,6 +49,18 @@ h1, h2, h3, p { margin: 0; }
 button { font: inherit; color: inherit; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82em; }
 
+/* Spacing. Containers own it with gap; elements have no outer margins
+   (except the inset .notice and .banner, and margin-inline: auto for
+   centering). A container that stacks things has the class .flow, and its
+   kind sets the gap. Every length comes from --s1 … --s6. */
+:root { --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; }
+.flow { display: flex; flex-direction: column; gap: var(--s3); }
+.flow > .button:not(.wide), .flow > .text-button { align-self: flex-start; }
+.pad.flow { gap: var(--s5); }
+.section.flow { gap: var(--s3); }
+.onboarding.flow { gap: var(--s4); }
+.field { display: flex; flex-direction: column; gap: var(--s2); color: var(--muted); font-size: 14px; }
+
 /* Layout: one pane at a time, two from 900px. */
 .layout { display: flex; height: 100%; }
 .pane { position: relative; height: 100%; min-width: 0; }
@@ -66,14 +78,14 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 
 .screen { display: flex; flex-direction: column; height: 100%; }
 .scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.pad { padding: 4px max(16px, calc((100% - 640px) / 2)) 32px; }
-.pad-x { padding: 0 16px 8px; }
+.pad { padding: var(--s1) max(var(--s4), calc((100% - 640px) / 2)) var(--s6); }
+.pad-x { padding: 0 var(--s4) var(--s2); }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
-.error { color: var(--danger); min-height: 1.35em; font-size: 15px; }
-.empty { display: grid; justify-items: center; gap: 16px; padding: 56px 24px; color: var(--muted); text-align: center; }
-.stack { display: grid; gap: 10px; margin: 16px 0; }
+.error { color: var(--danger); font-size: 15px; }
+.error:empty { display: none; }
+.empty { display: grid; justify-items: center; gap: var(--s4); padding: 56px var(--s5); color: var(--muted); text-align: center; }
 
 /* Top bar */
 .bar { display: flex; align-items: center; gap: 2px; min-height: 56px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; }
@@ -105,8 +117,6 @@ button.title { cursor: pointer; }
 .button.wide { width: 100%; }
 .button:disabled { opacity: 0.45; cursor: default; filter: none; }
 .text-button { border: 0; padding: 4px 0; background: none; color: var(--accent-text); font-weight: 600; cursor: pointer; }
-label { display: block; margin: 12px 0; color: var(--muted); font-size: 14px; }
-label > input, label > textarea { margin-top: 6px; }
 input[type='text'], input[type='url'], input[type='search'], textarea {
   display: block; width: 100%; padding: 11px 14px; border: 0; border-radius: 12px;
   background: var(--fill); color: var(--text); font: inherit; resize: none;
@@ -123,7 +133,7 @@ input.switch::after {
 }
 input.switch:checked { background: var(--accent); }
 input.switch:checked::after { transform: translateX(18px); }
-.check { display: flex; align-items: center; gap: 12px; color: var(--text); font-size: 17px; cursor: pointer; }
+.check { display: flex; align-items: center; gap: var(--s3); color: var(--text); font-size: 17px; cursor: pointer; }
 
 /* Lists */
 .row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; }
@@ -142,7 +152,7 @@ a.row:hover, a.row[aria-current] { background: var(--fill); }
 .badge.muted { background: var(--fill-2); color: var(--muted); }
 .row.subtle { justify-content: center; min-height: 48px; color: var(--muted); font-size: 15px; }
 .notice {
-  display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; padding: 8px 8px 8px 12px;
+  display: flex; align-items: center; gap: var(--s2); margin: 0 var(--s4) var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s3);
   border-radius: 12px; background: var(--fill); color: var(--muted); font-size: 14px;
 }
 .avatar {
@@ -169,21 +179,20 @@ a.row:hover, a.row[aria-current] { background: var(--fill); }
 .menu a:hover { background: var(--fill); }
 
 /* Grouped rows (info, settings) */
-.section { margin: 24px 0; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; }
-.section-title { margin: 0 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.section-title { color: var(--muted); font-size: 13px; font-weight: 600; }
 .group .row { min-height: 48px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .group .row:last-child { border-bottom: 0; }
 .group .avatar { width: 36px; height: 36px; font-size: 15px; }
-label.row { margin: 0; color: var(--text); font-size: 17px; cursor: pointer; }
+label.row { color: var(--text); font-size: 17px; cursor: pointer; }
 button.row { width: 100%; border: 0; border-left: 0; background: none; text-align: left; cursor: pointer; }
 .row.danger { color: var(--danger); }
 .key { overflow-wrap: anywhere; }
-details.section summary { list-style: none; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
-details.section summary::-webkit-details-marker { display: none; }
-details.section summary::after { content: ' ›'; }
-details[open].section summary { margin-bottom: 12px; }
-details[open].section summary::after { content: ' ⌄'; }
+.disclosure summary { list-style: none; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+.disclosure summary::-webkit-details-marker { display: none; }
+.disclosure summary::after { content: ' ›'; }
+.disclosure[open] summary::after { content: ' ⌄'; }
+.disclosure > .flow { padding-top: var(--s3); }
 textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .profile { display: grid; justify-items: center; gap: 6px; padding: 24px 0 4px; text-align: center; }
 .profile .avatar { width: 84px; height: 84px; font-size: 34px; }
@@ -191,35 +200,35 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 
 /* Chat */
 .chat { padding: 8px 12px; }
-.messages { display: flex; flex-direction: column; gap: 3px; max-width: 820px; margin: 0 auto; }
-.day { align-self: center; margin: 14px 0 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.msg { display: flex; flex-direction: column; max-width: min(80%, 560px); }
+.messages { display: flex; flex-direction: column; gap: var(--s1); max-width: 820px; margin-inline: auto; }
+.day { align-self: center; padding: var(--s3) 0 var(--s1); color: var(--muted); font-size: 12px; font-weight: 600; }
+.msg { display: flex; flex-direction: column; gap: var(--s1); max-width: min(80%, 560px); }
 .msg.mine { align-self: flex-end; align-items: flex-end; }
 .msg.theirs { align-self: flex-start; }
-.bubble { padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); cursor: pointer; }
+.bubble { display: flex; flex-direction: column; gap: 2px; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); cursor: pointer; }
 .mine .bubble { background: var(--accent); color: var(--on-accent); }
 .msg.focus .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 13px; font-weight: 650; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.meta { margin-top: 1px; color: var(--muted); font-size: 11px; text-align: right; }
+.meta { color: var(--muted); font-size: 11px; text-align: right; }
 .mine .meta { color: rgba(4, 20, 15, 0.6); }
 .quote {
-  display: block; width: 100%; margin: 3px 0 5px; padding: 4px 8px; border: 0; border-left: 3px solid var(--accent-text);
+  display: block; width: 100%; padding: 4px 8px; border: 0; border-left: 3px solid var(--accent-text);
   border-radius: 6px; background: var(--quote); color: inherit; font: inherit; font-size: 14px; text-align: left;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .mine .quote { border-left-color: rgba(4, 20, 15, 0.5); background: rgba(0, 0, 0, 0.08); }
 .quote b { display: block; font-weight: 650; }
-.msg-actions { display: flex; gap: 6px; margin: 4px 2px 6px; }
+.msg-actions { display: flex; gap: var(--s2); padding-bottom: var(--s1); }
 .banner {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 12px 4px; padding: 10px 12px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 var(--s3) var(--s1); padding: 10px var(--s3);
   border-radius: 12px; background: var(--fill); color: var(--muted); font-size: 15px;
 }
 .banner span { flex: 1; }
-.composer { padding: 6px 12px calc(env(safe-area-inset-bottom) + 8px); }
-.reply-bar { display: flex; align-items: center; gap: 8px; max-width: 820px; margin: 0 auto 6px; }
-.reply-bar .quote { margin: 0; cursor: default; }
-.compose-row { display: flex; align-items: flex-end; gap: 8px; max-width: 820px; margin: 0 auto; }
+.composer { display: flex; flex-direction: column; gap: var(--s2); padding: 6px var(--s3) calc(env(safe-area-inset-bottom) + 8px); }
+.reply-bar { display: flex; align-items: center; gap: var(--s2); width: 100%; max-width: 820px; margin-inline: auto; }
+.reply-bar .quote { cursor: default; }
+.compose-row { display: flex; align-items: flex-end; gap: var(--s2); width: 100%; max-width: 820px; margin-inline: auto; }
 .compose-row textarea { max-height: 160px; padding: 9px 16px; border-radius: 20px; overflow-y: hidden; }
 .send {
   display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border: 0; border-radius: 50%;
@@ -229,13 +238,13 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 
 /* Onboarding: a centered column at every width */
 .onboarding {
-  display: flex; flex-direction: column; gap: 14px; min-height: 100%; max-width: 420px; margin: 0 auto;
+  min-height: 100%; max-width: 420px; margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 48px) 24px 32px;
 }
 .onboarding > h1, .onboarding > p { text-align: center; }
 .onboarding h1 { font-size: 28px; font-weight: 700; }
 .onboarding.welcome { justify-content: center; padding-bottom: 15vh; }
-.logo { width: 96px; height: 96px; margin: 0 auto 8px; background: url(icon.svg) center / contain no-repeat; }
+.logo { align-self: center; width: 96px; height: 96px; background: url(icon.svg) center / contain no-repeat; }
 .phrase {
   columns: 2; margin: 0; padding: 14px 14px 14px 40px; border-radius: 14px; background: var(--fill);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; line-height: 1.9;
