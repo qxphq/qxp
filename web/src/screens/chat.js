@@ -107,6 +107,128 @@ function refit(el, w, hgt) {
   if (height) el.setAttribute('height', String(height));
 }
 
+/** Bars in a voice message's wave, and the wave's size in CSS pixels. */
+const BARS = 36;
+const WAVE_W = 144;
+const WAVE_H = 28;
+
+/** Each sound file's wave, by blob ID: bar heights from 0 to 1. @type {Map<string, Promise<number[]>>} */
+const waves = new Map();
+
+/** One player per sound file, by blob ID, kept across redraws. @type {Map<string, HTMLAudioElement>} */
+const players = new Map();
+
+/**
+ * A sound's wave: the loudest sample in each of `BARS` equal slices,
+ * relative to the loudest of all. Flat where the browser cannot decode it.
+ * @param {string} id @param {() => Promise<Blob | undefined>} read the file
+ */
+function wave(id, read) {
+  let w = waves.get(id);
+  if (!w) {
+    w = (async () => {
+      try {
+        const file = await read();
+        if (!file) throw new Error('gone');
+        const data = await file.arrayBuffer();
+        const samples = (await new OfflineAudioContext(1, 1, 44100).decodeAudioData(data)).getChannelData(0);
+        const step = Math.max(1, Math.floor(samples.length / BARS));
+        const peaks = Array.from({ length: BARS }, (_, i) => {
+          let max = 0;
+          for (let j = i * step; j < Math.min(samples.length, (i + 1) * step); j++) max = Math.max(max, Math.abs(samples[j]));
+          return max;
+        });
+        const top = Math.max(...peaks) || 1;
+        return peaks.map((p) => p / top);
+      } catch {
+        return Array(BARS).fill(0.15);
+      }
+    })();
+    waves.set(id, w);
+  }
+  return w;
+}
+
+/**
+ * A sound file as a play button, its wave, and its time. The wave fills
+ * as it plays; a tap on it jumps there. Disabled until the file is here.
+ * @param {FileRef} file @param {string | null} url
+ * @param {() => Promise<Blob | undefined>} read the file's contents
+ * @param {import('../dom.js').Child} note shown under it
+ */
+function voicePlayer(file, url, read, note) {
+  const stop = (/** @type {Event} */ e) => e.stopPropagation();
+  const dpr = devicePixelRatio || 1;
+  const canvas = h('canvas', { class: 'wave', width: WAVE_W * dpr, height: WAVE_H * dpr, onclick: stop });
+  const button = h('button', { class: 'play', 'aria-label': 'Play', disabled: !url }, icon('play'));
+  const time = h('span', { class: 'voice-time' }, clock(file.duration ?? 0));
+  /** @type {number[]} */
+  let peaks = Array(BARS).fill(0.15);
+  let audio = url ? players.get(file.id) : undefined;
+  if (url && !audio) {
+    audio = new Audio(url);
+    audio.preload = 'metadata';
+    players.set(file.id, audio);
+  }
+  /** Seconds: the file's own, else what the sender said (webm often has none). */
+  const total = () => (audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (file.duration ?? 0) / 1000);
+
+  function draw() {
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    const played = audio && total() ? audio.currentTime / total() : 0;
+    const color = getComputedStyle(canvas).color;
+    const bar = (WAVE_W * dpr) / BARS;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = color;
+    peaks.forEach((p, i) => {
+      const height = Math.max(3 * dpr, p * WAVE_H * dpr);
+      g.globalAlpha = (i + 0.5) / BARS <= played ? 1 : 0.4;
+      g.beginPath();
+      g.roundRect(i * bar + bar * 0.2, (WAVE_H * dpr - height) / 2, bar * 0.6, height, bar * 0.3);
+      g.fill();
+    });
+  }
+
+  function show() {
+    if (!audio) return;
+    const playing = !audio.paused && !audio.ended;
+    button.replaceChildren(icon(playing ? 'pause' : 'play'));
+    button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    time.textContent = clock(1000 * (playing || audio.currentTime ? audio.currentTime : total()));
+    draw();
+    if (playing && canvas.isConnected) requestAnimationFrame(show);
+  }
+
+  if (audio) {
+    const a = audio;
+    // Assigned, not added: a redraw takes the player over.
+    a.onplay = a.onpause = a.onended = a.onseeked = show;
+    a.onended = () => {
+      a.currentTime = 0;
+      show();
+    };
+    button.addEventListener('click', (e) => {
+      stop(e);
+      if (a.paused) {
+        for (const other of players.values()) if (other !== a) other.pause();
+        a.play().catch(() => {});
+      } else a.pause();
+    });
+    canvas.addEventListener('click', (e) => {
+      const at = e.offsetX / canvas.getBoundingClientRect().width;
+      if (total()) a.currentTime = Math.max(0, Math.min(1, at)) * total();
+      show();
+    });
+    wave(file.id, read).then((p) => {
+      peaks = p;
+      draw();
+    });
+  }
+  queueMicrotask(audio ? show : draw);
+  return h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note)));
+}
+
 /** `m:ss` for a duration in milliseconds. @param {number} ms */
 const clock = (ms) => {
   const s = Math.round(ms / 1000);
@@ -575,16 +697,10 @@ export function chat(app, id, focus) {
       if (!known) v.addEventListener('loadedmetadata', () => refit(v, v.videoWidth, v.videoHeight), { once: true });
       return v;
     }
-    if (url && kind === 'audio')
-      return h(
-        'div',
-        { class: 'audio' },
-        file.voice ? '🎤' : '🎵',
-        h('audio', { src: url, controls: true, preload: 'metadata', onclick: stop }),
-        file.duration && h('span', { class: 'small' }, clock(file.duration)),
-      );
-    const label = [file.voice ? '🎤 Voice message' : `📄 ${file.name || 'File'}`, file.duration ? clock(file.duration) : bytes(file.size)].join(' · ');
     const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, 'Retry');
+    if (kind === 'audio')
+      return voicePlayer(file, url, () => app.engine.store.getFile(file.id), error ? [error, ' ', retry] : file.voice ? null : file.name);
+    const label = [`📄 ${file.name || 'File'}`, file.duration ? clock(file.duration) : bytes(file.size)].join(' · ');
     if (!url && file.thumb && (kind === 'image' || kind === 'video'))
       return h(
         'div',

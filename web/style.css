@@ -323,8 +323,18 @@ img.media { cursor: zoom-in; }
   position: absolute; inset: auto 8px 8px; display: flex; gap: var(--s2); justify-content: center; padding: 4px 8px;
   border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 0.8125rem;
 }
-.audio { display: flex; align-items: center; gap: var(--s2); }
-.audio audio { width: min(260px, 60vw); height: 36px; }
+/* Voice messages and other sound (chat.js voicePlayer). */
+.voice { display: flex; align-items: center; gap: var(--s3); width: 230px; max-width: 100%; padding-top: 4px; }
+.voice .play {
+  display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); cursor: pointer;
+}
+.mine .voice .play { background: var(--on-accent); color: var(--accent); }
+.voice .play:disabled { opacity: 0.5; cursor: default; }
+.voice .play .svg-icon { width: 18px; height: 18px; fill: currentColor; stroke-width: 2.4; }
+.voice .wave { display: block; width: 144px; max-width: 100%; height: 28px; color: var(--accent-text); cursor: pointer; }
+.mine .voice .wave { color: var(--on-accent); }
+.voice-row { display: flex; gap: var(--s2); font-size: 0.75rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .file-row { display: flex; align-items: center; gap: var(--s3); min-width: 180px; }
 .file-row .small { font-size: 0.75rem; opacity: 0.8; }
 .mine .file-row .text-button, .mine .media-note .text-button { color: inherit; text-decoration: underline; }

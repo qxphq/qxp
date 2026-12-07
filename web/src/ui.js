@@ -19,7 +19,7 @@ import { summary } from './store.js';
  * @property {(path: string) => void} go Navigates to a `#/` path.
  * @property {(message: string) => void} toast
  * @property {boolean} persisted Whether the browser agreed to keep the data.
- * @property {boolean} [updateReady] The server has a newer version than this page.
+ * @property {boolean} [updateReady] The server has a newer version than this page; the user was asked to reload.
  */
 
 /**

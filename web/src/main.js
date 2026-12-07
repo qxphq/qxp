@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, PUSH, closeSheet, fetchVersion, refreshStamps, setTextSize } from './ui.js';
+import { NOTIFY, PUSH, closeSheet, fetchVersion, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -211,14 +211,23 @@ async function run(engine, persisted) {
   });
   window.addEventListener('online', () => engine.kick());
 
-  // A page left open across a deploy offers to reload (chats.js shows it).
+  // A page left open across a deploy offers to reload, over any screen.
   // The page's own version is the server's when it started.
   const started = fetchVersion();
   async function checkVersion() {
     const [mine, now] = await Promise.all([started, fetchVersion()]);
     if (mine && now && now !== mine && !app.updateReady) {
       app.updateReady = true;
-      list.update?.();
+      sheet((close) => [
+        h('h3', { class: 'section-title' }, 'Update'),
+        h('p', null, 'A new version of qxp is available.'),
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'button grow', onclick: close }, 'Later'),
+          h('button', { class: 'button primary grow', onclick: () => location.reload() }, 'Reload'),
+        ),
+      ]);
     }
   }
   setInterval(checkVersion, 30 * 60000);

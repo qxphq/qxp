@@ -262,7 +262,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelector('.recording:not([hidden])')`);
     await sleep(1500);
     await bob.click('button[aria-label="Send voice message"]');
-    await alice.until(`[...document.querySelectorAll('.msg.theirs .audio')].some((a) => a.textContent.includes('🎤') && a.querySelector('audio')?.src)`, 15000);
+    await alice.until(`document.querySelector('.msg.theirs .voice canvas.wave') && !document.querySelector('.msg.theirs .voice .play').disabled`, 15000);
+    // A wave, not a native player or an emoji; playing fills it and shows pause.
+    assert.equal(await alice.eval(`document.querySelectorAll('.msg audio[controls]').length + (document.querySelector('.msg.theirs .voice').textContent.includes('🎤') ? 1 : 0)`), 0);
+    // The fake microphone beeps: the wave has bars of more than one height.
+    await alice.until(`(() => { const c = document.querySelector('.msg.theirs .voice canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const tall = new Set(); for (let x = 0; x < c.width; x++) { let n = 0; for (let y = 0; y < c.height; y++) n += d[(y * c.width + x) * 4 + 3] > 0 ? 1 : 0; if (n) tall.add(n); } return tall.size > 2; })()`);
+    await alice.click('.msg.theirs .voice .play');
+    await alice.until(`document.querySelector('.msg.theirs .voice .play').getAttribute('aria-label') === 'Pause'`);
     await alice.shot('07e-voice');
     // Tapping the reactions shows the details.
     await alice.click('.msg.theirs .reactions');
@@ -454,16 +460,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.shot('19-wide-settings-dark');
     await bob.setDark(false);
 
-    // A page left open across a deploy offers to reload.
+    // A page left open across a deploy offers to reload, in a dialog over
+    // whatever screen is open.
     web.state.version = 'aaaaaa';
     await bob.reload();
     await bob.until(`document.querySelector('.bar .title')`);
-    await bob.go('#/');
+    await bob.go('#/settings');
     web.state.version = 'bbbbbb';
     await bob.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
-    await bob.until(`document.querySelector('.notice')?.innerText.includes('A new version')`);
-    await bob.click('.notice button', 'Reload');
-    await bob.until(`document.querySelector('a.row') && !document.querySelector('.notice')?.innerText.includes('A new version')`, 15000);
+    await bob.until(`document.querySelector('.sheet[role=dialog]')?.innerText.includes('A new version')`);
+    await bob.shot('19b-update');
+    await bob.click('.sheet button', 'Reload');
+    await bob.until(`document.querySelector('.bar .title') && !document.querySelector('.sheet')`, 15000);
     web.state.version = null;
 
     // Export: a readable HTML file through the share sheet (stubbed here).
