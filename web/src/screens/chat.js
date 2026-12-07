@@ -99,6 +99,9 @@ export function chat(app, id, focus) {
       }
     }
   });
+  // Keep focus in the composer: a tap would move it to the button, and on
+  // iOS losing focus closes the keyboard after every message.
+  sendButton.addEventListener('mousedown', (e) => e.preventDefault());
   sendButton.addEventListener('click', send);
   scroller.addEventListener('scroll', () => {
     if (scroller.scrollTop > 40 || start <= 0) return;
