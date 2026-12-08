@@ -101,7 +101,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .layout.detail .main { display: block; }
 .placeholder { display: none; }
 @media (min-width: 900px) {
-  .side { flex: 0 0 340px; border-right: 2px solid var(--line); }
+  .side { flex: 0 0 340px; border-right: 2px solid var(--fill); }
   .layout.detail .side, .main { display: block; }
   .placeholder { display: grid; place-items: center; height: 100%; color: var(--muted); }
   .bar .home { display: none; }
