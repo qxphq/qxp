@@ -507,7 +507,6 @@ export function chat(app, id, focus) {
   giphyKey().then((k) => (gifs = !!k));
   /** What to send, in the keyboard's place. */
   const panel = h('div', { class: 'send-panel', hidden: true });
-  const camera = h('input', { type: 'file', accept: 'image/*,video/*', capture: 'environment', hidden: true });
   const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => togglePanel() }, icon('plus'));
   // Keep the keyboard closed while the panel opens in its place.
   attachButton.addEventListener('mousedown', (e) => e.preventDefault());
@@ -518,7 +517,7 @@ export function chat(app, id, focus) {
   // composer itself never shrinks to measure: on iOS that moved the feed
   // with every key.
   const measure = h('textarea', { rows: 1, class: 'measure', tabindex: -1, 'aria-hidden': 'true' });
-  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker, camera);
+  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker);
   const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar, panel);
   /** Files being uploaded. */
   let uploading = 0;
@@ -533,12 +532,11 @@ export function chat(app, id, focus) {
     attachButton.hidden = !!editing;
   };
   showSend();
-  for (const chooser of [picker, camera])
-    chooser.addEventListener('change', () => {
-      const files = [...(chooser.files ?? [])];
-      chooser.value = '';
-      sendFiles(files);
-    });
+  picker.addEventListener('change', () => {
+    const files = [...(picker.files ?? [])];
+    picker.value = '';
+    sendFiles(files);
+  });
   // Typing, or a tap on the chat, puts the keyboard back.
   input.addEventListener('focus', () => closePanel());
   scroller.addEventListener('click', () => closePanel());
@@ -662,9 +660,8 @@ export function chat(app, id, focus) {
   }
 
   /**
-   * What to send, as WhatsApp lays it out: photos, the camera, the
-   * location, a file, or a GIF search; then the most used emojis; then
-   * the GIFs cached here (`cached`). Fills `box`; `close` closes it.
+   * What to send: photos or files, the location, all emojis, or a GIF
+   * search; then the most used emojis; then the GIFs cached here (`cached`). Fills `box`; `close` closes it.
    * @param {HTMLElement} box @param {() => void} close @param {import('../store.js').Gif[]} cached
    */
   function fillPanel(box, close, cached) {
@@ -710,27 +707,20 @@ export function chat(app, id, focus) {
       h(
         'div',
         { class: 'send-row' },
-        named('Photos', 'image', () => choose('image/*,video/*')),
-        named('Camera', 'camera', () => camera.click()),
+        // Any file: on the iPhone its menu offers photos and files alike.
+        named('Photos', 'image', () => picker.click()),
         named('Location', 'place', shareLocation),
-        named('Files', 'file', () => choose('')),
+        named('Emojis', 'smile', () => allEmoji(sendEmoji)),
         gifs && named('GIFs', 'film', gifPicker),
       ),
       h(
         'div',
         { class: 'send-row' },
         recent().map((e) => button('send-tile bare', `Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
-        button('send-tile', 'All emoji', () => allEmoji(sendEmoji), h('span', { class: 'disc' }, icon('plus'))),
       ),
       // The GIFs this device has, sent or received: no download to show them.
       cached.length > 0 && h('div', { class: 'gif-tiles' }, cached.map(gifTile)),
     );
-  }
-
-  /** Opens the file chooser for `accept` types, or any with ''. @param {string} accept */
-  function choose(accept) {
-    picker.setAttribute('accept', accept);
-    picker.click();
   }
 
   /** Sends one emoji as a message, as a reply if one is pending. @param {string} e */

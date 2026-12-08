@@ -326,12 +326,7 @@ export class IdbStore {
       if (e.oldVersion < 4) /** @type {IDBTransaction} */ (req.transaction).objectStore('gifs').createIndex('used', 'used');
       // Version 5: each cached GIF's first frame, a JPEG's bytes, by GIPHY ID.
       if (e.oldVersion < 5) db.createObjectStore('gif-thumbs');
-      // Version 6: the GIF cache starts empty once; GIPHY has them all.
-      if (e.oldVersion >= 3 && e.oldVersion < 6) {
-        const tx = /** @type {IDBTransaction} */ (req.transaction);
-        tx.objectStore('gifs').clear();
-        tx.objectStore('gif-thumbs').clear();
-      }
+      // Version 6 emptied the GIF cache once, for a test; it changes nothing now.
     };
     return new IdbStore(await result(req), name);
   }

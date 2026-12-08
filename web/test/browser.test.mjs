@@ -234,7 +234,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 51.5074, longitude: -0.1278, accuracy: 12 } })`);
     await alice.click('button.attach');
     // With a mouse, it opens a popover.
-    await alice.until(`document.querySelector('.sheet .send-panel')?.innerText.includes('Camera')`);
+    await alice.until(`document.querySelector('.sheet .send-panel')?.innerText.includes('Emojis')`);
     await alice.click('.sheet .send-panel button', 'Location');
     await alice.until(`document.querySelector('.sheet')?.innerText.includes('Send your location?')`);
     assert.ok(await alice.eval(`document.querySelector('.sheet .coords').textContent.startsWith('51.50740, -0.12780')`));
