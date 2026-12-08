@@ -267,7 +267,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 /* Chat */
 .chat { padding: 8px 12px; }
 /* Messages fade out under the top bar, into the background (light or dark). */
-.chat { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px); mask-image: linear-gradient(to bottom, transparent, #000 24px); }
+.chat { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 56px); mask-image: linear-gradient(to bottom, transparent, #000 56px); }
 .messages { display: flex; flex-direction: column; gap: var(--s1); container-type: inline-size; }
 .day { align-self: center; padding: var(--s3) 0 var(--s1); color: var(--muted); font-size: 0.75rem; font-weight: 600; }
 /* A message is a full-width row: its body (bubble and reactions) on its
