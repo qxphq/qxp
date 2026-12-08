@@ -500,6 +500,14 @@ export function chat(app, id, focus) {
   const banner = h('div', { class: 'banner' });
   const list = h('div', { class: 'messages' });
   const scroller = h('main', { class: 'scroll chat' }, list);
+  const toBottom = () => void (scroller.scrollTop = scroller.scrollHeight);
+  /** The pending reply's message ID, now taken. */
+  const takeReply = () => {
+    const reply = replyTo?.message_id ?? null;
+    replyTo = null;
+    update();
+    return reply;
+  };
   const replyBar = h('div', { class: 'reply-bar' });
   const input = h('textarea', { rows: 1, placeholder: 'Message', 'aria-label': 'Message' });
   const sendButton = h('button', { class: 'send', 'aria-label': 'Send' }, icon('send'));
@@ -729,12 +737,10 @@ export function chat(app, id, focus) {
   async function sendEmoji(e) {
     used(e);
     sentSound();
-    const reply = replyTo?.message_id ?? null;
-    replyTo = null;
-    update();
+    const reply = takeReply();
     try {
       await app.engine.sendText(id, e, reply);
-      scroller.scrollTop = scroller.scrollHeight;
+      toBottom();
     } catch (err) {
       app.toast(explain(err));
     }
@@ -814,12 +820,10 @@ export function chat(app, id, focus) {
   /** @param {{ id: string, width?: number, height?: number }} gif */
   async function sendGif(gif) {
     sentSound();
-    const reply = replyTo?.message_id ?? null;
-    replyTo = null;
-    update();
+    const reply = takeReply();
     try {
       await app.engine.sendGif(id, gif, '', reply);
-      scroller.scrollTop = scroller.scrollHeight;
+      toBottom();
     } catch (e) {
       app.toast(explain(e));
     }
@@ -854,11 +858,9 @@ export function chat(app, id, focus) {
             async () => {
               close();
               sentSound();
-              const reply = replyTo?.message_id ?? null;
-              replyTo = null;
-              update();
+              const reply = takeReply();
               await app.engine.sendLocation(id, place, '', reply);
-              scroller.scrollTop = scroller.scrollHeight;
+              toBottom();
             },
             { class: 'button primary grow' },
           ),
@@ -889,15 +891,13 @@ export function chat(app, id, focus) {
       clearTimeout(draftTimer);
       m.setMeta(id, { draft: '' });
     }
-    let reply = replyTo?.message_id ?? null;
-    replyTo = null;
-    update();
+    let reply = takeReply();
     for (const file of files) {
       uploading++;
       showStatus();
       try {
         await app.engine.sendFile(id, file, await describe(file), caption, reply);
-        scroller.scrollTop = scroller.scrollHeight;
+        toBottom();
       } catch (e) {
         app.toast(explain(e));
       } finally {
@@ -939,14 +939,12 @@ export function chat(app, id, focus) {
         for (const t of stream.getTracks()) t.stop();
         if (!keep || duration < 500) return;
         const blob = new Blob(chunks, { type: rec.mimeType });
-        const reply = replyTo?.message_id ?? null;
-        replyTo = null;
-        update();
+        const reply = takeReply();
         uploading++;
         showStatus();
         app.engine
           .sendFile(id, blob, { type: rec.mimeType.split(';')[0], voice: true, duration }, '', reply)
-          .then(() => (scroller.scrollTop = scroller.scrollHeight))
+          .then(toBottom)
           .catch((e) => app.toast(explain(e)))
           .finally(() => {
             uploading--;
@@ -988,7 +986,7 @@ export function chat(app, id, focus) {
       replyTo = null;
       clearTimeout(draftTimer);
       await m.setMeta(id, { draft: '' });
-      scroller.scrollTop = scroller.scrollHeight;
+      toBottom();
     } catch (e) {
       app.toast(explain(e));
     }
@@ -1641,8 +1639,8 @@ export function chat(app, id, focus) {
       }
       // The first render happens before the screen is on the page, where
       // nothing can scroll yet: place it once it is shown (main.js).
-      queueMicrotask(() => (focus ? scrollTo(focus) : (scroller.scrollTop = scroller.scrollHeight)));
-    } else if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+      queueMicrotask(() => (focus ? scrollTo(focus) : toBottom()));
+    } else if (atBottom) toBottom();
     else scroller.scrollTop = before;
     first = false;
     if (document.visibilityState === 'visible') m.markRead(id);
