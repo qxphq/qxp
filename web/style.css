@@ -146,6 +146,8 @@ button.title { cursor: pointer; }
 .bar .who .status:empty { display: none; }
 .bar .who .status.typing { color: var(--accent-text); }
 .bar .actions { display: flex; }
+/* Header buttons (search, settings) in the grey of the text around them. */
+.bar .actions .icon { color: var(--muted); }
 .icon {
   display: inline-grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
   border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer;
