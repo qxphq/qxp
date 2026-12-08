@@ -432,8 +432,8 @@ export function sentSound() {
     const t = audio.currentTime;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
-    osc.frequency.setValueAtTime(600, t);
-    osc.frequency.exponentialRampToValueAtTime(300, t + 0.06);
+    osc.frequency.setValueAtTime(450, t);
+    osc.frequency.exponentialRampToValueAtTime(225, t + 0.06);
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(0.15, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
