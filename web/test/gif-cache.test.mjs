@@ -39,6 +39,11 @@ test('a GIF shown again outlives one not shown since', async () => {
     await store.putGif('d', gif(40), 100);
     await store.putGif('e', gif(40), 100);
     assert.equal(await store.getGifThumb('a'), undefined, 'dropped with its GIF');
+    // Clearing empties both.
+    await store.putGifThumb('e', gif(1));
+    await store.clearGifs();
+    assert.deepEqual(await store.gifIds(), []);
+    assert.equal(await store.getGifThumb('e'), undefined);
   } finally {
     Date.now = real;
   }

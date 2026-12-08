@@ -418,6 +418,15 @@ export class Engine {
     return still;
   }
 
+  /** Empties this device's GIF cache; GIFs are fetched again when shown. */
+  async clearGifs() {
+    await this.store.clearGifs();
+    for (const url of this.#gifUrls.values()) URL.revokeObjectURL(url);
+    this.#gifUrls.clear();
+    for (const thumb of this.#thumbs.values()) thumb.then((url) => URL.revokeObjectURL(url), () => {});
+    this.#thumbs.clear();
+  }
+
   /** Whether fetching a GIF failed. @param {Gif} gif */
   gifFailed(gif) {
     return this.#gifErrors.has(gif.id);

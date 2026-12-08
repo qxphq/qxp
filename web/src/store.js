@@ -158,6 +158,8 @@ export function summary(m) {
  *   A cached GIF's still first frame, if kept.
  * @property {(id: string, data: Blob) => Promise<void>} putGifThumb
  *   Keeps a cached GIF's first frame; it goes with the GIF.
+ * @property {() => Promise<void>} clearGifs
+ *   Empties the GIF cache, stills included.
  */
 
 /** @param {Message} m */
@@ -254,6 +256,11 @@ export class MemoryStore {
   /** @param {string} id */
   async getGifThumb(id) {
     return this.thumbs.get(id);
+  }
+
+  async clearGifs() {
+    this.gifs.clear();
+    this.thumbs.clear();
   }
 
   /** @param {string} id @param {Blob} data */
@@ -491,6 +498,13 @@ export class IdbStore {
     /** @type {ArrayBuffer | undefined} */
     const bytes = await result(this.db.transaction('gif-thumbs').objectStore('gif-thumbs').get(id));
     return bytes && new Blob([bytes], { type: 'image/gif' });
+  }
+
+  clearGifs() {
+    const tx = this.db.transaction(['gifs', 'gif-thumbs'], 'readwrite');
+    tx.objectStore('gifs').clear();
+    tx.objectStore('gif-thumbs').clear();
+    return complete(tx);
   }
 
   /** Kept only while its GIF is. @param {string} id @param {Blob} data */

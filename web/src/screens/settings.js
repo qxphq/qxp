@@ -141,6 +141,11 @@ export function settings(app) {
           actionButton(app, 'Export all and remove from this device', () => exportHistory(app, allIds(app), true), {
             class: 'row action danger',
           }),
+          // GIFs come back from GIPHY when shown: nothing is lost.
+          actionButton(app, 'Clear GIF cache', async () => (await app.engine.clearGifs(), app.toast('GIF cache cleared.')), {
+            class: 'row action',
+            confirm: 'Clear the GIFs kept on this device? They are fetched from GIPHY again when shown.',
+          }),
         ),
       ),
       card(

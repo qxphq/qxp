@@ -765,6 +765,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       navigator.share = async ({ files }) => { window.exported = { name: files[0].name, html: await files[0].text() }; };
       window.confirm = () => true`);
     await alice.go('#/settings');
+    // The GIF cache can be emptied; GIPHY has them all.
+    const cachedGifs = `new Promise((ok) => { const r = indexedDB.open(${JSON.stringify('qxp')}); r.onsuccess = () => { const c = r.result.transaction('gifs').objectStore('gifs').count(); c.onsuccess = () => ok(c.result); }; })`;
+    assert.ok((await alice.eval(cachedGifs)) > 0);
+    await alice.click('button', 'Clear GIF cache');
+    await alice.until(`document.body.innerText.includes('GIF cache cleared.')`);
+    assert.equal(await alice.eval(cachedGifs), 0);
     await alice.click('button', 'Export all chats');
     await alice.until(`window.exported`);
     const all = await alice.eval(`window.exported`);
