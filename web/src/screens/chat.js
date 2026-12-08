@@ -601,20 +601,76 @@ export function chat(app, id, focus) {
     status.textContent = uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
   }
 
-  /** What to attach: files, or the current location. */
+  /**
+   * What to send: the most used emojis and GIFs at a tap, each with a way
+   * to all of them, then the location, photos and videos, or any file.
+   */
   function attachMenu() {
     sheet(
-      (close) => [
-        h(
+      (close) => {
+        /** @param {string} label @param {() => void} run @param {...import('../dom.js').Child} content */
+        const tile = (label, run, ...content) =>
+          h('button', { class: 'send-tile', 'aria-label': label, title: label, onclick: () => (close(), run()) }, ...content);
+        /** A tile with an icon and its name under it. @param {string} label @param {Parameters<typeof icon>[0]} name @param {() => void} run */
+        const named = (label, name, run) => tile(label, run, icon(name), h('span', null, label));
+        const recentGifs = gifs ? app.engine.recentGifs().slice(0, 4) : [];
+        return h(
           'div',
-          { class: 'group' },
-          menuItem(app, close, 'Photos & files', 'clip', () => picker.click()),
-          gifs && menuItem(app, close, 'GIF', 'film', gifPicker),
-          menuItem(app, close, 'Location', 'place', shareLocation),
-        ),
-      ],
+          { class: 'send-tiles' },
+          h(
+            'div',
+            { class: 'send-row' },
+            recent().map((e) => tile(`Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
+            tile('All emoji', () => allEmoji(sendEmoji), icon('plus')),
+          ),
+          gifs &&
+            h(
+              'div',
+              { class: 'send-row' },
+              recentGifs.map((g) => tile('Send this GIF', () => sendGif(g), stillGif(g))),
+              named('GIFs', 'film', gifPicker),
+            ),
+          h(
+            'div',
+            { class: 'send-row wide' },
+            named('Location', 'place', shareLocation),
+            named('Photos & videos', 'image', () => choose('image/*,video/*')),
+            named('Files', 'file', () => choose('')),
+          ),
+        );
+      },
       { anchor: attachButton },
     );
+  }
+
+  /** Opens the file chooser for `accept` types, or any with ''. @param {string} accept */
+  function choose(accept) {
+    picker.setAttribute('accept', accept);
+    picker.click();
+  }
+
+  /** A GIF's first frame, not playing, from this device's cache. @param {import('../store.js').Gif} g */
+  function stillGif(g) {
+    const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, playsinline: true, preload: 'auto', disablepictureinpicture: true }));
+    v.muted = true;
+    // `#t=` makes iOS draw that frame without playing.
+    app.engine.loadGif(g).then((url) => (v.src = `${url}#t=0.1`)).catch(() => {});
+    return v;
+  }
+
+  /** Sends one emoji as a message, as a reply if one is pending. @param {string} e */
+  async function sendEmoji(e) {
+    used(e);
+    sentSound();
+    const reply = replyTo?.message_id ?? null;
+    replyTo = null;
+    update();
+    try {
+      await app.engine.sendText(id, e, reply);
+      scroller.scrollTop = scroller.scrollHeight;
+    } catch (err) {
+      app.toast(explain(err));
+    }
   }
 
   /**

@@ -76,6 +76,8 @@ const ICONS = {
   eyeOff: ['M2 12s3.5-7 10-7s10 7 10 7s-3.5 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z', 'M4 4l16 16'],
   mic: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M19 11a7 7 0 0 1-14 0', 'M12 18v3'],
   film: ['M4 5h16v14H4z', 'M8 5v14', 'M16 5v14', 'M4 9h4', 'M4 15h4', 'M16 9h4', 'M16 15h4'],
+  image: ['M4 5h16v14H4z', 'M4 16l5-5l4 4l3-3l4 4', 'M15.5 8.5h.01'],
+  file: ['M6 3h8l5 5v13H6z', 'M14 3v5h5'],
 };
 
 /** An inline SVG icon. @param {keyof typeof ICONS} name */
