@@ -85,7 +85,9 @@ code { font-family: var(--mono); font-size: 0.82em; }
 /* Spacing. Containers own it with gap; elements have no outer margins
    (except the inset .notice and .banner, and margin-inline: auto for
    centering). A container that stacks things has the class .flow, and its
-   kind sets the gap. Every length comes from --s1 … --s6. */
+   kind sets the gap. Every gap, margin and region padding comes from
+   --s1 … --s6; a control's own padding (button, field, bubble, pill) sets
+   its size and is its own. */
 :root { --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; }
 .flow { display: flex; flex-direction: column; gap: var(--s3); }
 .flow > .button:not(.wide), .flow > .text-button { align-self: flex-start; }
@@ -122,25 +124,25 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .empty { display: grid; justify-items: center; gap: var(--s4); padding: 56px var(--s5); color: var(--muted); text-align: center; }
 
 /* Top bar */
-.bar { display: flex; align-items: center; gap: 2px; min-height: 56px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; }
+.bar { display: flex; align-items: center; gap: var(--s1); min-height: 56px; padding: calc(env(safe-area-inset-top) + var(--s2)) var(--s2) var(--s2); }
 /* A chat's header: its photo, name, and status line, with more room.
    Before the iOS rules below, which must win over it. */
-.bar:has(.who) { padding-block-start: calc(env(safe-area-inset-top) + 10px); padding-block-end: 10px; }
+.bar:has(.who) { padding-block-start: calc(env(safe-area-inset-top) + var(--s2)); padding-block-end: var(--s2); }
 /* iOS only (the one engine with -webkit-touch-callout): it draws a
    gradient under the status bar that reaches into the bar. */
 @supports (-webkit-touch-callout: none) {
   .bar { padding-top: calc(env(safe-area-inset-top) + 18px); }
   .bar:has(.who) { padding-top: calc(env(safe-area-inset-top) + 22px); }
   /* While typing the keyboard covers the home indicator: no room for it. */
-  .composer:has(textarea:focus) { padding-bottom: 8px; }
+  .composer:has(textarea:focus) { padding-bottom: var(--s2); }
 }
 .bar .title {
-  flex: 1; min-width: 0; padding: 0 8px; border: 0; background: none; text-align: left;
+  flex: 1; min-width: 0; padding: 0 var(--s2); border: 0; background: none; text-align: left;
   font-size: 1.25rem; font-weight: 650;
 }
 button.title { cursor: pointer; }
 .bar .who {
-  display: flex; align-items: center; gap: 12px; min-width: 0;
+  display: flex; align-items: center; gap: var(--s3); min-width: 0;
   /* Room for the name and the status line, shown or not. */
   min-height: max(42px, calc(1.2 * (1.25rem + 0.8125rem)));
 }
@@ -171,7 +173,7 @@ button.title { cursor: pointer; }
 .button.small { min-height: 32px; padding: 0 12px; border-radius: 10px; font-size: 0.9375rem; }
 .button.wide { width: 100%; }
 .button:disabled { opacity: 0.45; cursor: default; filter: none; }
-.text-button { border: 0; padding: 4px 0; background: none; color: var(--accent-text); font-weight: 600; cursor: pointer; }
+.text-button { border: 0; padding: var(--s1) 0; background: none; color: var(--accent-text); font-weight: 600; cursor: pointer; }
 /* After .text-button, which it recolors. */
 .danger { color: var(--danger); }
 input[type='text'], input[type='url'], input[type='search'], textarea {
@@ -193,11 +195,11 @@ input.switch:checked::after { transform: translateX(18px); }
 .check { display: flex; align-items: center; gap: var(--s3); color: var(--text); font-size: 1.0625rem; cursor: pointer; }
 
 /* Lists */
-.row { display: flex; align-items: center; gap: 12px; }
+.row { display: flex; align-items: center; gap: var(--s3); }
 /* Rows in a list (chats, contacts, search) get more room than other rows. */
-.list > .row { min-height: 76px; padding: 12px 16px; }
+.list > .row { min-height: 76px; padding: var(--s3) var(--s4); }
 a.row[aria-current] { background: var(--fill); }
-.line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); }
 .name { font-weight: 600; }
 .preview { color: var(--muted); font-size: 0.9375rem; }
 .preview.typing { color: var(--accent-text); font-style: italic; }
@@ -208,7 +210,7 @@ a.row[aria-current] { background: var(--fill); }
 /* Pin, mute, and the unread count sit in the middle of the two lines. */
 .list > .row .line .flags { align-self: center; }
 .time { color: var(--muted); font-size: 0.8125rem; flex-shrink: 0; }
-.flags { display: flex; gap: 6px; align-items: center; flex-shrink: 0; color: var(--muted); }
+.flags { display: flex; gap: var(--s2); align-items: center; flex-shrink: 0; color: var(--muted); }
 .flags .svg-icon { display: block; width: 15px; height: 15px; }
 .badge {
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
@@ -231,13 +233,13 @@ a.row[aria-current] { background: var(--fill); }
 
 /* New: floating button and its menu */
 .fab {
-  position: absolute; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px);
+  position: absolute; right: var(--s4); bottom: calc(env(safe-area-inset-bottom) + var(--s4));
   width: 56px; height: 56px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 .fab .svg-icon { width: 26px; height: 26px; stroke-width: 2.2; }
 .menu {
-  position: absolute; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 80px); z-index: 2;
-  display: flex; flex-direction: column; min-width: 220px; padding: 6px;
+  position: absolute; right: var(--s4); bottom: calc(env(safe-area-inset-bottom) + 80px); z-index: 2;
+  display: flex; flex-direction: column; min-width: 220px; padding: var(--s1);
   border: 1px solid var(--line); border-radius: 14px; background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 }
 .menu a { padding: 11px 14px; border-radius: 10px; }
@@ -245,7 +247,7 @@ a.row[aria-current] { background: var(--fill); }
 /* Grouped rows (info, settings) */
 .section-head { display: flex; justify-content: space-between; align-items: baseline; }
 .section-title, .disclosure summary { color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
-.group .row { min-height: 48px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.group .row { min-height: 48px; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
 .group .row:last-child { border-bottom: 0; }
 img.avatar { object-fit: cover; }
 .group .avatar { --size: 36px; }
@@ -258,7 +260,7 @@ button.row { width: 100%; border: 0; border-left: 0; background: none; text-alig
 .disclosure[open] summary::after { content: ' ⌄'; }
 .disclosure > .flow { padding-top: var(--s3); }
 textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
-.profile { display: grid; justify-items: center; gap: 6px; padding: 24px 0 4px; text-align: center; }
+.profile { display: grid; justify-items: center; gap: var(--s2); padding: var(--s5) 0 var(--s1); text-align: center; }
 .row.photo { gap: var(--s4); }
 .row.photo .avatar { --size: 72px; }
 .choices { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -274,7 +276,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .profile h2 { font-size: 1.5rem; font-weight: 650; }
 
 /* Chat */
-.chat { padding: 8px 12px; }
+.chat { padding: var(--s2) var(--s3); }
 /* Messages fade out under the top bar, into the background (light or dark). */
 .chat { -webkit-mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 14px, rgb(0 0 0 / 0.45) 28px, rgb(0 0 0 / 0.8) 42px, #000 56px); mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 14px, rgb(0 0 0 / 0.45) 28px, rgb(0 0 0 / 0.8) 42px, #000 56px); }
 .messages { display: flex; flex-direction: column; gap: var(--s1); container-type: inline-size; }
@@ -330,7 +332,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .info-row > .muted { flex: none; }
 .info-row > .value { min-width: 0; text-align: right; }
 .receipt-times { display: flex; flex-direction: column; align-items: flex-end; }
-.forwarded { display: flex; align-items: center; gap: 4px; font-size: 0.8125rem; font-style: italic; opacity: 0.75; }
+.forwarded { display: flex; align-items: center; gap: var(--s1); font-size: 0.8125rem; font-style: italic; opacity: 0.75; }
 .forwarded svg { width: 14px; height: 14px; }
 .bubble.media-only > .forwarded { padding: 6px 12px 0; }
 .forward-preview { --lines: 4; padding: var(--s2) var(--s3); border-radius: 10px; background: var(--quote); white-space: pre-line; }
@@ -344,7 +346,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .reactions .own { font-weight: 700; }
 /* A badge on the bubble's bottom edge, at the left, clear of the time: it
    overlaps the bubble, the one deliberate outer margin. */
-.msg .reactions { position: relative; align-self: flex-start; margin: -12px 0 0 var(--s3); }
+.msg .reactions { position: relative; align-self: flex-start; margin: calc(-1 * var(--s3)) 0 0 var(--s3); }
 
 /* Sheets (ui.js sheet): at the bottom on phones, centered when wide. */
 .sheet-backdrop {
@@ -355,7 +357,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
    the frost would only appear once the fade ends. */
 @keyframes dim { from { background-color: transparent; } }
 @keyframes rise { from { transform: translateY(6px) scale(0.98); } }
-.sheet .group .row.action { gap: 14px; border-bottom: 0; }
+.sheet .group .row.action { gap: var(--s3); border-bottom: 0; }
 .sheet .group .row.action svg { flex: none; }
 .sheet {
   animation: rise 0.12s ease-out; width: 100%; max-width: 440px; max-height: 85vh; overflow-y: auto;
@@ -398,11 +400,11 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
 .emoji-grid button { height: 44px; border: 0; border-radius: 10px; background: none; font-size: 1.625rem; cursor: pointer; }
 .banner {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 var(--s3) var(--s1); padding: 10px var(--s3);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 var(--s3) var(--s2); padding: var(--s2) var(--s3);
   border-radius: 12px; background: var(--fill); color: var(--muted); font-size: 0.9375rem;
 }
 .banner span { flex: 1; }
-.composer { display: flex; flex-direction: column; gap: var(--s2); padding: 6px var(--s3) calc(env(safe-area-inset-bottom) + 8px); }
+.composer { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) var(--s3) calc(env(safe-area-inset-bottom) + var(--s2)); }
 /* On desktop the window's edge is right below it: more room. */
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) { .composer { padding-bottom: var(--s4); } }
 .reply-bar { display: flex; align-items: center; gap: var(--s2); }
@@ -435,7 +437,7 @@ img.media { cursor: zoom-in; }
 .map .pin svg { width: 34px; height: 34px; fill: currentColor; stroke: #fff; }
 .map .attribution { position: absolute; right: 4px; bottom: 2px; font-size: 0.625rem; color: #333; background: rgb(255 255 255 / 0.7); padding: 0 3px; border-radius: 3px; }
 .coords { font-size: 0.8125rem; opacity: 0.75; font-variant-numeric: tabular-nums; }
-.location-preview { width: 100%; margin: 8px 0 12px; border-radius: 14px; overflow: hidden; background: var(--quote); }
+.location-preview { width: 100%; margin: var(--s2) 0 var(--s3); border-radius: 14px; overflow: hidden; background: var(--quote); }
 .location-preview .media.map { width: 100%; }
 .location-preview .coords { padding: 6px 12px; }
 .bubble.media-only { padding: 0; }
@@ -458,11 +460,11 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 }
 .veil-mark .svg-icon { width: 28px; height: 28px; }
 .media-note {
-  position: absolute; inset: auto 8px 8px; display: flex; gap: var(--s2); justify-content: center; padding: 4px 8px;
+  position: absolute; inset: auto var(--s2) var(--s2); display: flex; gap: var(--s2); justify-content: center; padding: var(--s1) var(--s2);
   border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 0.8125rem;
 }
 /* Voice messages and other sound (chat.js voicePlayer). */
-.voice { display: flex; align-items: center; gap: var(--s3); width: 230px; max-width: 100%; padding-top: 4px; }
+.voice { display: flex; align-items: center; gap: var(--s3); width: 230px; max-width: 100%; padding-top: var(--s1); }
 .voice .play { width: 40px; height: 40px; }
 .mine .voice .play { background: var(--on-accent); color: var(--accent); }
 .voice .play:disabled { opacity: 0.5; cursor: default; }
@@ -485,7 +487,7 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 /* Onboarding: a centered column at every width */
 .onboarding {
   min-height: 100%; max-width: 420px; margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 48px) 24px 32px;
+  padding: calc(env(safe-area-inset-top) + 48px) var(--s5) var(--s6);
 }
 .onboarding > h1, .onboarding > p { text-align: center; }
 .onboarding h1 { font-size: 1.75rem; font-weight: 700; }
@@ -499,7 +501,7 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 /* Toasts */
 #toasts {
   position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 88px); z-index: 3;
-  display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: var(--s2); pointer-events: none;
 }
 .toast {
   max-width: min(90%, 420px); padding: 10px 16px; border-radius: 12px;
@@ -514,8 +516,8 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 }
 
 /* GIFs (§5.4): the picker's grid, GIPHY's mark, and the bubble's box. */
-.gif-grid { columns: 3 100px; column-gap: 4px; }
-.gif-grid button { display: block; width: 100%; margin: 0 0 4px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--fill); cursor: pointer; break-inside: avoid; }
+.gif-grid { columns: 3 100px; column-gap: var(--s1); }
+.gif-grid button { display: block; width: 100%; margin: 0 0 var(--s1); padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--fill); cursor: pointer; break-inside: avoid; }
 .gif-grid img, .gif-grid video { display: block; width: 100%; height: auto; }
 .gif-picker .text-button { display: block; margin: var(--s2) auto; }
 .giphy-mark { flex: none; text-align: center; font-size: 0.75rem; color: var(--muted); }
@@ -524,21 +526,21 @@ div.media.gif { position: relative; aspect-ratio: 16 / 9; }
 
 /* The + panel: in the keyboard's place under the message bar. Round
    tiles of one size, names under them; then square GIFs. */
-.send-panel { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: var(--s2) 0; }
+.send-panel { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--s4); padding: var(--s2) 0; }
 /* In the desktop popover: as wide as a phone, scrolling past 60% of the window. */
 .sheet.popover:has(.send-panel) { width: min(420px, calc(100vw - 16px)); }
 .sheet .send-panel { max-height: 60vh; }
 /* Phone-sized on desktop too. */
 .send-panel > * { width: 100%; max-width: 400px; margin: 0 auto; }
-.send-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
-.gif-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: center; }
+.send-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
+.gif-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); align-items: center; }
 .gif-tile { aspect-ratio: 1; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--fill); color: var(--text); cursor: pointer; display: grid; place-items: center; }
 .gif-tile img { width: 100%; height: 100%; object-fit: cover; }
 /* Empty until its first frame is ready. */
 .gif-tile img:not([src]) { visibility: hidden; }
 .gif-tile svg { width: 30px; height: 30px; }
 .send-tile {
-  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; gap: var(--s2); min-width: 0;
   padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer;
 }
 .send-tile .disc {
