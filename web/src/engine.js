@@ -204,11 +204,6 @@ export class Engine {
     return this.client.recovery_phrase();
   }
 
-  /** @param {string} conversation */
-  messages(conversation) {
-    return this.store.messages(conversation);
-  }
-
   // --- actions --------------------------------------------------------------
 
   /**

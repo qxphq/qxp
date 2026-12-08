@@ -49,7 +49,7 @@
  */
 
 /** The most GIFs kept on a device, in bytes; the least recently shown go first. */
-export const GIF_CACHE = 100 * 1024 * 1024;
+const GIF_CACHE = 100 * 1024 * 1024;
 
 /**
  * Which cached GIFs to drop so the rest fit in `cap` bytes: the least

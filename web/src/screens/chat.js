@@ -160,7 +160,7 @@ function voicePlayer(file, url, read, note) {
   const dpr = devicePixelRatio || 1;
   const canvas = h('canvas', { class: 'wave', width: WAVE_W * dpr, height: WAVE_H * dpr, onclick: stop });
   const button = h('button', { class: 'play', 'aria-label': 'Play', disabled: !url }, icon('play'));
-  const time = h('span', { class: 'voice-time' }, clock(file.duration ?? 0));
+  const time = h('span', null, clock(file.duration ?? 0));
   /** @type {number[]} */
   let peaks = Array(BARS).fill(0.15);
   let audio = url ? players.get(file.id) : undefined;

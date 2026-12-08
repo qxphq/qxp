@@ -33,7 +33,7 @@ export function header(title, opts = {}) {
     // A back link to the chat list is hidden where the list is always shown.
     opts.back != null && h('a', { class: opts.back === '#/' ? 'icon home' : 'icon', href: opts.back, 'aria-label': 'Back' }, icon('back')),
     opts.onTitle
-      ? h('button', { class: 'title link', onclick: opts.onTitle }, title)
+      ? h('button', { class: 'title', onclick: opts.onTitle }, title)
       : h('h1', { class: 'title' }, title),
     h('div', { class: 'actions' }, opts.actions ?? []),
   );
@@ -244,7 +244,7 @@ export const time = (ms) => timeFmt.format(ms);
  * clock time. Elements with `data-at` are refreshed by `refreshStamps`.
  * @param {number} ms
  */
-export function stamp(ms) {
+function stamp(ms) {
   const min = Math.floor((Date.now() - ms) / 60000);
   return min < 1 ? 'now' : min < 60 ? `${min} min` : time(ms);
 }
@@ -461,7 +461,7 @@ export function reactionSound() {
  * A short buzz for a menu opened by holding, or where the device cannot
  * vibrate (iOS) a tick instead.
  */
-export function haptic() {
+function haptic() {
   if (navigator.vibrate) navigator.vibrate(10);
   else tone(300, 200, 0.03, 0.16);
 }
