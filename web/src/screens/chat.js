@@ -496,8 +496,7 @@ export function chat(app, id, focus) {
   scroller.addEventListener('scroll', () => {
     // Measured against the content the observer has handled: a scroll event
     // can see content that grew before the observer has kept the bottom.
-    // Past the end while bouncing counts as at the end.
-    if (scroller.clientHeight === height) below = Math.max(0, seen - scroller.scrollTop - scroller.clientHeight);
+    if (scroller.clientHeight === height) below = seen - scroller.scrollTop - scroller.clientHeight;
     if (scroller.scrollTop > 40 || start <= 0) return;
     const fromBottom = scroller.scrollHeight - scroller.scrollTop;
     start = Math.max(0, start - PAGE);

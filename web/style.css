@@ -91,7 +91,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 }
 
 .screen { display: flex; flex-direction: column; height: 100%; }
-.scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+.scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .pad { padding: var(--s1) max(var(--s4), calc((100% - 640px) / 2)) var(--s6); }
 .pad-x { padding: 0 var(--s4) var(--s2); }
 .grow { flex: 1; min-width: 0; }
