@@ -596,3 +596,60 @@ async fn blobs() {
     assert!(h.relay.ban(&alice.id).unwrap());
     assert_eq!(fetch(format!("/v0/blobs/{}", b64::encode(&big_id))).await.0, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn unused_mailboxes_are_deleted() {
+    let h = Harness::new();
+    let mb = h.mailbox(1).await;
+    let path = format!("/v0/mailboxes/{}/expiry", b64::encode(&mb.id));
+    let get = || async {
+        let (s, b) = h.call("GET", &path, Some(&mb.owner), vec![]).await;
+        assert_eq!(s, StatusCode::OK);
+        cbor::from_slice::<ExpiryResponse>(&b, bounds::OBJECT).unwrap()
+    };
+    // Six months unless the owner picks another period, within bounds.
+    assert_eq!(get().await, ExpiryResponse { active_at: T0, inactive_after: INACTIVE_DEFAULT });
+    let set = |ms: u64| cbor::to_vec(&ExpiryRequest { inactive_after: ms });
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), set(INACTIVE_MIN - 1)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), set(INACTIVE_MAX + 1)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.call("PUT", &path, Some(&[0; 32]), set(INACTIVE_MIN)).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), set(INACTIVE_MIN)).await.0, StatusCode::OK);
+    let token = [50; 32];
+    assert_eq!(h.token_op(&mb, "", &mb.owner, &token).await, StatusCode::OK);
+
+    // A read by the owner is activity; others' packets are not.
+    h.advance(INACTIVE_MIN - DAY);
+    assert!(h.read(&mb, "").await.is_ok());
+    assert_eq!(get().await.active_at, T0 + INACTIVE_MIN - DAY);
+    h.advance(INACTIVE_MIN - DAY);
+    assert!(h.submit(&mb, &token, b"hi".to_vec(), DAY).await.is_ok());
+    h.relay.purge_expired().unwrap();
+    assert!(h.read(&mb, "").await.is_ok());
+
+    // Unused past its period: deleted, and it says so from then on.
+    h.advance(INACTIVE_MIN + 1);
+    h.relay.purge_expired().unwrap();
+    assert_eq!(h.submit(&mb, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::GONE));
+    assert_eq!(h.read(&mb, "").await.err(), Some(StatusCode::GONE));
+    assert_eq!(h.call("GET", &path, Some(&mb.owner), vec![]).await.0, StatusCode::GONE);
+    // Its ID is not made again; another mailbox still says 401 to a wrong token.
+    assert_eq!(h.create(&h.invite(9), mb.id, mb.owner).await, StatusCode::GONE);
+    let other = h.mailbox(20).await;
+    assert_eq!(h.submit(&other, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
+}
+
+#[test]
+fn mailboxes_from_before_inactivity_count_as_active_now() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let (id, owner) = ([1u8; 32], [2u8; 32]);
+    conn.execute_batch(
+        "CREATE TABLE mailboxes (id BLOB PRIMARY KEY, owner_hash BLOB NOT NULL, last INTEGER NOT NULL);
+         CREATE TABLE caps (hash BLOB PRIMARY KEY, kind TEXT NOT NULL, mailbox BLOB, active INTEGER NOT NULL);",
+    )
+    .unwrap();
+    conn.execute("INSERT INTO mailboxes VALUES (?1, ?2, 0)", rusqlite::params![id, cap_hash(&owner)]).unwrap();
+    conn.execute("INSERT INTO caps VALUES (?1, 'owner', ?2, 1)", rusqlite::params![cap_hash(&owner), id]).unwrap();
+    let relay = Relay::open(conn, DEFAULT_LIMITS, Arc::new(|| T0)).unwrap();
+    assert_eq!(relay.purge_expired().unwrap(), 0);
+    assert_eq!(relay.expiry(&id, &owner).unwrap(), ExpiryResponse { active_at: T0, inactive_after: INACTIVE_DEFAULT });
+}

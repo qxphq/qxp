@@ -105,7 +105,7 @@ function muteMenu(app, c, anchor) {
 function row(app, c, open) {
   const m = app.model;
   const text = c.last?.deleted ? 'Message deleted' : c.last && summary(c.last);
-  const preview = c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
+  const preview = c.peer?.gone ? 'Deleted account' : c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
   const el = h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page' },
@@ -180,7 +180,9 @@ export function chats(app, archived = false) {
     const storage = !app.persisted && !localStorage.getItem(NOTICE_DISMISSED);
     fill(
       notice,
-      !relay?.ready
+      relay?.gone
+        ? h('span', { class: 'grow' }, 'Your account was deleted after going unused, with its messages. Your contacts can no longer reach it. Create a new profile to use qxp again.')
+        : !relay?.ready
         ? h('span', { class: 'grow' }, 'Connecting to your relay…')
         : storage && [
             h('span', { class: 'grow' }, 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it.'),

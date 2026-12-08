@@ -17,6 +17,7 @@ import { fileKind } from './store.js';
  * @property {string | null} bio
  * @property {boolean} blocked
  * @property {boolean} removed Removed by the user (§5.2): shown nowhere.
+ * @property {boolean} gone Its mailbox was deleted for inactivity (§2.5).
  * @property {boolean} pending The handshake has not finished.
  * @property {string | null} avatar Their picture: JPEG or WebP, base64url.
  * @property {string | null} relay Where they receive: the relay origin
@@ -39,7 +40,9 @@ import { fileKind } from './store.js';
  * @property {string | null} bio
  * @property {string | null} avatar This profile's picture, base64url.
  * @property {Record<string, string>} settings For the user's own devices (§5.2).
- * @property {{ origin: string, mailbox: string, ready: boolean } | null} relay
+ * @property {{ origin: string, mailbox: string, ready: boolean, gone: boolean, inactive_after?: number, active_at?: number } | null} relay
+ *   `gone`: deleted for inactivity (§2.5); `inactive_after` and `active_at`
+ *   once asked with `fetchExpiry`.
  * @property {Peer[]} peers
  * @property {Group[]} groups
  * @property {number} queued Requests not yet accepted by a relay.
@@ -237,6 +240,16 @@ export class Engine {
   /** Sets a setting on all the user's devices; null removes it. @param {string} key @param {string | null} value */
   setSetting(key, value) {
     return this.#act((c) => c.set_setting(key, value));
+  }
+
+  /** Asks the relay how long the mailbox may go unused (§2.5). */
+  fetchExpiry() {
+    return this.#act((c) => c.fetch_expiry());
+  }
+
+  /** Sets how long the mailbox may go unused, in milliseconds (§2.5). @param {number} ms */
+  setExpiry(ms) {
+    return this.#act((c) => c.set_expiry(BigInt(ms)));
   }
 
   /** Removes a contact on all of this profile's devices (§5.2). @param {string} peer */

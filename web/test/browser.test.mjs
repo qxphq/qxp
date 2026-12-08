@@ -149,6 +149,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       Notification.requestPermission = async () => (Notification.permission = 'granted');
     })()`);
     await alice.go('#/settings');
+    // The relay deletes an account unused for 6 months, unless she picks
+    // another period (§2.5).
+    const away = (label) => `document.querySelector('[aria-label="Delete my account if away for"] [aria-pressed=true]')?.textContent === '${label}'`;
+    await alice.until(away('6 months'), 15000);
+    assert.ok(await alice.eval(`document.body.innerText.includes('Last active:')`));
+    await alice.click('[aria-label="Delete my account if away for"] button', '3 months');
+    await alice.until(away('3 months'), 15000);
     await alice.click('label.row', 'Notify me of new messages');
     await alice.until(`localStorage.getItem('qxp.notify') === '1'`);
     await alice.eval(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })`);

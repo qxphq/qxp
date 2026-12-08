@@ -54,6 +54,11 @@ pub struct Peer {
     pub removed: bool,
     #[serde(default)]
     pub removed_at: u64,
+    /// Its mailbox was deleted for inactivity (§2.5): nothing reaches it.
+    #[serde(default)]
+    pub gone: bool,
+    #[serde(default)]
+    pub gone_at: u64,
 }
 
 impl Peer {
@@ -102,4 +107,11 @@ pub struct State {
     /// This device's push ID while it gets pushes (§6). Never synced.
     #[serde(default)]
     pub push_device: Option<[u8; 32]>,
+    /// The mailbox's inactivity period and last activity, as the relay last
+    /// said (§2.5).
+    #[serde(default)]
+    pub expiry: Option<qxp_protocol::types::ExpiryResponse>,
+    /// This profile's mailbox was deleted for inactivity (§2.5).
+    #[serde(default)]
+    pub mailbox_gone: bool,
 }

@@ -203,6 +203,14 @@ struct RelayView {
     /// This profile's mailbox ID there (base64url).
     mailbox: String,
     ready: bool,
+    /// Deleted for inactivity (§2.5): the profile can no longer be reached.
+    gone: bool,
+    /// Milliseconds the mailbox may go unused, and when it was last used,
+    /// as the relay last said (§2.5); absent until asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inactive_after: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_at: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -217,6 +225,8 @@ struct PeerView {
     blocked: bool,
     /// Removed by the user (§5.2): show nowhere.
     removed: bool,
+    /// Its mailbox was deleted for inactivity (§2.5): a deleted account.
+    gone: bool,
     /// The handshake has not finished; messages cannot be sent yet.
     pending: bool,
     /// Where the peer receives: relay origin and mailbox ID (base64url).
@@ -286,6 +296,9 @@ impl Client {
                 origin: r.origin.clone(),
                 mailbox: RelayCredentials::derive(&s.seed, &r.origin).map(|c| key(&c.mailbox_id)).unwrap_or_default(),
                 ready: r.ready,
+                gone: s.mailbox_gone,
+                inactive_after: s.expiry.as_ref().map(|e| e.inactive_after),
+                active_at: s.expiry.as_ref().map(|e| e.active_at),
             }),
             peers: s
                 .peers
@@ -298,6 +311,7 @@ impl Client {
                     avatar: p.avatar.as_ref().map(|a| b64::encode(a)),
                     blocked: p.blocked,
                     removed: p.removed,
+                    gone: p.gone,
                     pending: p.send_token.is_none(),
                     relay: p.relay.as_ref().map(|d| d.url.clone()),
                     mailbox: p.relay.as_ref().map(|d| key(&d.mailbox_id)),
@@ -469,6 +483,16 @@ impl Client {
     pub fn accept_invite(&mut self, invite: &str) -> Result<String, JsError> {
         let inv = decode(invite)?;
         self.run(|c, env| c.accept_invite(env, &inv)).map(|k| b64::encode(&k)).map_err(err)
+    }
+
+    /// Asks the relay for the mailbox's inactivity period (§2.5).
+    pub fn fetch_expiry(&mut self) -> Result<(), JsError> {
+        self.run(|c, _| c.fetch_expiry()).map_err(err)
+    }
+
+    /// Sets, in milliseconds, how long the mailbox may go unused (§2.5).
+    pub fn set_expiry(&mut self, inactive_after: u64) -> Result<(), JsError> {
+        self.run(|c, _| c.set_expiry(inactive_after)).map_err(err)
     }
 
     /// Removes a peer on all of this profile's devices (§5.2).

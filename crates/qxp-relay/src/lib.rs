@@ -52,6 +52,8 @@ pub enum Fail {
     NotFound,
     Conflict,
     TooLarge,
+    /// The mailbox was deleted for inactivity (§2.5).
+    Gone,
     Internal,
 }
 
@@ -69,6 +71,7 @@ impl IntoResponse for Fail {
             Fail::NotFound => StatusCode::NOT_FOUND,
             Fail::Conflict => StatusCode::CONFLICT,
             Fail::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Fail::Gone => StatusCode::GONE,
             Fail::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
         .into_response()
@@ -89,6 +92,13 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   id         BLOB PRIMARY KEY,
   owner_hash BLOB NOT NULL,
   last       INTEGER NOT NULL
+);
+-- Inactivity (§2.5): when the owner last used each mailbox, and how long it
+-- may go unused (NULL: the default). Added to mailboxes by `open`.
+-- Mailboxes deleted for inactivity: their IDs answer 410 from then on.
+CREATE TABLE IF NOT EXISTS gone (
+  id         BLOB PRIMARY KEY,
+  deleted_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS packets (
   mailbox     BLOB NOT NULL,
@@ -227,6 +237,16 @@ impl Relay {
         );
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         conn.execute_batch(SCHEMA)?;
+        // Inactivity columns, for databases from before: their mailboxes
+        // count as active now.
+        let has = conn.prepare("SELECT 1 FROM pragma_table_info('mailboxes') WHERE name = 'active_at'")?.exists([])?;
+        if !has {
+            conn.execute_batch(
+                "ALTER TABLE mailboxes ADD COLUMN active_at INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE mailboxes ADD COLUMN inactive_after INTEGER;",
+            )?;
+            conn.execute("UPDATE mailboxes SET active_at = ?1", [clock()])?;
+        }
         Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default() })
     }
 
@@ -259,7 +279,7 @@ impl Relay {
             return Err(Fail::NotFound);
         }
         let db = self.db();
-        Self::check_owner(&db, mailbox, owner_cap)?;
+        self.check_owner(&db, mailbox, owner_cap)?;
         match (&reg.provider, &reg.token) {
             (None, None) => {
                 db.execute("DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2", params![mailbox, reg.device_id])?;
@@ -333,7 +353,7 @@ impl Relay {
     pub fn add_member_invite(&self, mailbox: &MailboxId, owner_cap: &Capability, hash: &[u8; 32]) -> R<()> {
         let mut db = self.db();
         let tx = db.transaction()?;
-        Self::check_owner(&tx, mailbox, owner_cap)?;
+        self.check_owner(&tx, mailbox, owner_cap)?;
         let kind: Option<String> =
             tx.query_row("SELECT kind FROM caps WHERE hash = ?1", [hash], |r| r.get(0)).optional()?;
         match kind.as_deref() {
@@ -353,6 +373,10 @@ impl Relay {
         let invite = cap_hash(invite_cap);
         let mut db = self.db();
         let tx = db.transaction()?;
+        // A mailbox deleted for inactivity is not made again (§2.5).
+        if let Fail::Gone = Self::refused(&tx, &req.mailbox_id) {
+            return Err(Fail::Gone);
+        }
         let row: Option<(Option<Vec<u8>>, bool)> = tx
             .query_row("SELECT mailbox, active FROM caps WHERE hash = ?1 AND kind = 'invite'", [&invite], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -378,8 +402,8 @@ impl Relay {
                     return Err(Fail::Conflict);
                 }
                 tx.execute(
-                    "INSERT INTO mailboxes (id, owner_hash, last) VALUES (?1, ?2, 0)",
-                    params![req.mailbox_id, req.owner_cap_hash],
+                    "INSERT INTO mailboxes (id, owner_hash, last, active_at) VALUES (?1, ?2, 0, ?3)",
+                    params![req.mailbox_id, req.owner_cap_hash, (self.clock)()],
                 )?;
                 tx.execute(
                     "INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'owner', ?2, 1)",
@@ -447,14 +471,50 @@ impl Relay {
         Ok(true)
     }
 
-    fn check_owner(db: &Connection, mailbox: &MailboxId, owner_cap: &Capability) -> R<()> {
+    /// Checks the owner capability; a request with it is activity (§2.5),
+    /// noted at most hourly.
+    fn check_owner(&self, db: &Connection, mailbox: &MailboxId, owner_cap: &Capability) -> R<()> {
         db.query_row(
             "SELECT 1 FROM caps WHERE hash = ?1 AND kind = 'owner' AND mailbox = ?2",
             params![cap_hash(owner_cap), mailbox],
             |_| Ok(()),
         )
         .optional()?
-        .ok_or(Fail::Unauthorized)
+        .ok_or_else(|| Self::refused(db, mailbox))?;
+        let now = (self.clock)();
+        db.prepare_cached("UPDATE mailboxes SET active_at = ?2 WHERE id = ?1 AND active_at < ?3")?
+            .execute(params![mailbox, now, now.saturating_sub(3_600_000)])?;
+        Ok(())
+    }
+
+    /// Why a capability for `mailbox` fails: 410 once the mailbox was
+    /// deleted for inactivity, else 401 (§2.5).
+    fn refused(db: &Connection, mailbox: &MailboxId) -> Fail {
+        match db.query_row("SELECT 1 FROM gone WHERE id = ?1", [mailbox], |_| Ok(())).optional() {
+            Ok(Some(())) => Fail::Gone,
+            Ok(None) => Fail::Unauthorized,
+            Err(_) => Fail::Internal,
+        }
+    }
+
+    /// `GET .../expiry` (§2.5).
+    pub fn expiry(&self, mailbox: &MailboxId, owner_cap: &Capability) -> R<ExpiryResponse> {
+        let db = self.db();
+        self.check_owner(&db, mailbox, owner_cap)?;
+        let (active_at, after): (u64, Option<u64>) =
+            db.query_row("SELECT active_at, inactive_after FROM mailboxes WHERE id = ?1", [mailbox], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(ExpiryResponse { active_at, inactive_after: after.unwrap_or(INACTIVE_DEFAULT) })
+    }
+
+    /// `PUT .../expiry` (§2.5).
+    pub fn set_expiry(&self, mailbox: &MailboxId, owner_cap: &Capability, req: &ExpiryRequest) -> R<()> {
+        if !(INACTIVE_MIN..=INACTIVE_MAX).contains(&req.inactive_after) {
+            return Err(Fail::BadRequest);
+        }
+        let db = self.db();
+        self.check_owner(&db, mailbox, owner_cap)?;
+        db.execute("UPDATE mailboxes SET inactive_after = ?2 WHERE id = ?1", params![mailbox, req.inactive_after])?;
+        Ok(())
     }
 
     /// `POST .../send-tokens` (§2.2).
@@ -462,7 +522,7 @@ impl Relay {
         let hash = cap_hash(token);
         let mut db = self.db();
         let tx = db.transaction()?;
-        Self::check_owner(&tx, mailbox, owner_cap)?;
+        self.check_owner(&tx, mailbox, owner_cap)?;
         let row: Option<(String, Option<Vec<u8>>)> = tx
             .query_row("SELECT kind, mailbox FROM caps WHERE hash = ?1", [&hash], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
@@ -485,7 +545,7 @@ impl Relay {
     /// `POST .../send-tokens/revoke` (§2.2).
     pub fn revoke(&self, mailbox: &MailboxId, owner_cap: &Capability, token: &Capability) -> R<()> {
         let db = self.db();
-        Self::check_owner(&db, mailbox, owner_cap)?;
+        self.check_owner(&db, mailbox, owner_cap)?;
         db.execute(
             "UPDATE caps SET active = 0 WHERE hash = ?1 AND kind = 'send' AND mailbox = ?2",
             params![cap_hash(token), mailbox],
@@ -496,7 +556,7 @@ impl Relay {
     /// `POST .../send-tokens/revoke-all` (§2.2).
     pub fn revoke_all(&self, mailbox: &MailboxId, owner_cap: &Capability) -> R<()> {
         let db = self.db();
-        Self::check_owner(&db, mailbox, owner_cap)?;
+        self.check_owner(&db, mailbox, owner_cap)?;
         db.execute("UPDATE caps SET active = 0 WHERE kind = 'send' AND mailbox = ?1", [mailbox])?;
         Ok(())
     }
@@ -517,7 +577,7 @@ impl Relay {
             |_| Ok(()),
         )
         .optional()?
-        .ok_or(Fail::Unauthorized)?;
+        .ok_or_else(|| Self::refused(&tx, mailbox))?;
         let last: u64 = tx.query_row("SELECT last FROM mailboxes WHERE id = ?1", [mailbox], |r| r.get(0))?;
         let accepted_at = (self.clock)();
         let out = SubmitResponse {
@@ -542,7 +602,7 @@ impl Relay {
     /// `GET .../packets` without waiting (§2.3).
     pub fn read(&self, mailbox: &MailboxId, owner_cap: &Capability, after: u64) -> R<ReadResponse> {
         let db = self.db();
-        Self::check_owner(&db, mailbox, owner_cap)?;
+        self.check_owner(&db, mailbox, owner_cap)?;
         let last: u64 = db.query_row("SELECT last FROM mailboxes WHERE id = ?1", [mailbox], |r| r.get(0))?;
         let mut stmt = db.prepare_cached(
             "SELECT position, packet, accepted_at, expires_at FROM packets
@@ -582,7 +642,7 @@ impl Relay {
         // Reading while this runs; dropped with it if the client goes away.
         let _reading = match device {
             Some(d) => {
-                Self::check_owner(&self.db(), mailbox, owner_cap)?;
+                self.check_owner(&self.db(), mailbox, owner_cap)?;
                 Some(self.start_reading(mailbox, d))
             }
             None => None,
@@ -613,7 +673,7 @@ impl Relay {
             return Err(Fail::BadRequest);
         }
         let db = self.db();
-        Self::check_owner(&db, mailbox, owner_cap)?;
+        self.check_owner(&db, mailbox, owner_cap)?;
         let expires_at = (self.clock)() + self.limits.max_ttl;
         // The ID is the data's hash, so a stored blob already has these bytes.
         db.execute(
@@ -632,12 +692,28 @@ impl Relay {
             .ok_or(Fail::NotFound)
     }
 
-    /// Deletes expired packets and blobs. Reads already skip them.
+    /// Deletes expired packets and blobs, and mailboxes unused for longer
+    /// than their period (§2.5). Reads already skip expired items.
     pub fn purge_expired(&self) -> R<usize> {
-        let db = self.db();
+        let mut db = self.db();
         let now = (self.clock)();
-        Ok(db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])?
-            + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?)
+        let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])?
+            + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
+        let unused: Vec<Vec<u8>> = db
+            .prepare("SELECT id FROM mailboxes WHERE active_at + COALESCE(inactive_after, ?2) <= ?1")?
+            .query_map(params![now, INACTIVE_DEFAULT], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        for id in &unused {
+            let tx = db.transaction()?;
+            for table in ["packets", "blobs", "push"] {
+                tx.execute(&format!("DELETE FROM {table} WHERE mailbox = ?1"), [id])?;
+            }
+            tx.execute("DELETE FROM caps WHERE mailbox = ?1 AND kind IN ('owner', 'send')", [id])?;
+            tx.execute("DELETE FROM mailboxes WHERE id = ?1", [id])?;
+            tx.execute("INSERT OR REPLACE INTO gone (id, deleted_at) VALUES (?1, ?2)", params![id, now])?;
+            tx.commit()?;
+        }
+        Ok(n + unused.len())
     }
 }
 
@@ -652,6 +728,7 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route("/v0/mailboxes/{id}/send-tokens/revoke-all", post(revoke_all))
         .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
         .route("/v0/mailboxes/{id}/push", put(set_push))
+        .route("/v0/mailboxes/{id}/expiry", put(set_expiry).get(get_expiry))
         .route("/v0/push-key", get(push_key))
         .route("/v0/mailboxes/{id}/blobs/{blob}", put(put_blob).layer(DefaultBodyLimit::max(bounds::BLOB)))
         .route("/v0/blobs/{blob}", get(get_blob))
@@ -782,6 +859,18 @@ async fn set_push(State(relay): State<Arc<Relay>>, Path(id): Path<String>, heade
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let req: PushRegistration = body(&b, bounds::OBJECT)?;
     relay.set_push(&mb, &cap, &req)?;
+    Ok(ok(&Empty {}))
+}
+
+async fn get_expiry(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap) -> R<Response> {
+    let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
+    Ok(ok(&relay.expiry(&mb, &cap)?))
+}
+
+async fn set_expiry(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {
+    let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
+    let req: ExpiryRequest = body(&b, bounds::OBJECT)?;
+    relay.set_expiry(&mb, &cap, &req)?;
     Ok(ok(&Empty {}))
 }
 

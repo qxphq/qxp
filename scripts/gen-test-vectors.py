@@ -556,6 +556,7 @@ def main():
             for status in ("pending", "joined", "left")
         },
         "peer_removed_record": hx(cbor(dict(records[1], removed=True, removed_at=created_at + 1))),
+        "peer_gone_record": hx(cbor(dict(records[1], gone=True, gone_at=created_at + 1))),
     }
 
     # Profile update (§3.2) and self conversation (§5.2). The avatar is only

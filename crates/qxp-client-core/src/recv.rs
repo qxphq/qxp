@@ -201,6 +201,11 @@ impl Core {
             return;
         }
         if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| at >= p.updated_at) {
+            // Heard from since its mailbox went: it lives on elsewhere.
+            if p.gone && at > p.gone_at {
+                p.gone = false;
+                p.gone_at = at;
+            }
             p.relay = up.relay;
             p.send_token = up.send_token;
             p.name = up.name;
@@ -260,6 +265,11 @@ impl Core {
                     if at > p.removed_at {
                         p.removed = r.removed;
                         p.removed_at = at;
+                    }
+                    let at = r.gone_at.min(now);
+                    if at > p.gone_at {
+                        p.gone = r.gone;
+                        p.gone_at = at;
                     }
                 }
                 SyncRecord::Invite(r) => {

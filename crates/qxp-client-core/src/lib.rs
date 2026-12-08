@@ -203,12 +203,18 @@ impl Core {
             Outcome::Retry => return,
             Outcome::Rejected(status) => {
                 let request = self.state.outbox.remove(i);
+                if status == 410 {
+                    self.on_gone(env, &request.dest);
+                }
                 self.effects.push(Effect::RequestFailed { request, status });
                 return;
             }
             Outcome::Ok(body) => body,
         };
         let req = self.state.outbox.remove(i);
+        if let Op::GetExpiry = req.op {
+            self.state.expiry = cbor::from_slice(&body, bounds::OBJECT).ok();
+        }
         if let Op::CreateMailbox { .. } = req.op {
             if let Ok(r) = cbor::from_slice::<CreateMailboxResponse>(&body, bounds::OBJECT) {
                 self.state.limits.insert(req.dest.url.clone(), r.limits);
@@ -279,6 +285,9 @@ impl Core {
     /// The response to `read_request`. `origin` names the relay it went to,
     /// so a response that crosses a relay switch is ignored.
     pub fn on_read(&mut self, env: &mut Env, origin: &str, outcome: Outcome) {
+        if let (Outcome::Rejected(410), Ok(c)) = (&outcome, self.creds()) {
+            self.on_gone(env, &c.destination());
+        }
         let Outcome::Ok(body) = outcome else { return };
         if self.state.relay.as_ref().is_none_or(|r| r.origin != origin) {
             return;
@@ -302,6 +311,45 @@ impl Core {
                 reqs.into_iter().for_each(|r| self.enqueue(r));
             }
         }
+    }
+
+    /// A relay said a mailbox was deleted for inactivity (§2.5): this
+    /// profile's own, or a peer's, which every device then shows as gone.
+    fn on_gone(&mut self, env: &mut Env, dest: &Destination) {
+        if self.creds().is_ok_and(|c| c.destination() == *dest) {
+            self.state.mailbox_gone = true;
+            return;
+        }
+        let gone: Vec<ProfileKey> =
+            self.state.peers.iter().filter(|(_, p)| !p.gone && p.relay.as_ref() == Some(dest)).map(|(k, _)| *k).collect();
+        for k in gone {
+            let p = self.state.peers.get_mut(&k).expect("listed");
+            p.gone = true;
+            p.gone_at = env.now;
+            if let Some(record) = self.peer_record(&k) {
+                let _ = self.sync_now(env, vec![record]);
+            }
+        }
+    }
+
+    /// Asks the relay for the mailbox's inactivity period (§2.5); the answer
+    /// lands in `State::expiry`.
+    pub fn fetch_expiry(&mut self) -> Result<()> {
+        let dest = self.ready_creds()?.destination();
+        self.enqueue(Request::new(dest, Op::GetExpiry));
+        Ok(())
+    }
+
+    /// Sets how long the mailbox may go unused before the relay deletes it
+    /// (§2.5), then asks again.
+    pub fn set_expiry(&mut self, inactive_after: u64) -> Result<()> {
+        if !(INACTIVE_MIN..=INACTIVE_MAX).contains(&inactive_after) {
+            return Err(ActionError::Invalid("inactivity period"));
+        }
+        let dest = self.ready_creds()?.destination();
+        self.enqueue(Request::new(dest.clone(), Op::SetExpiry { inactive_after }));
+        self.enqueue(Request::new(dest, Op::GetExpiry));
+        Ok(())
     }
 
     fn set_cursor(&mut self, origin: &str, cursor: u64) {
@@ -347,7 +395,7 @@ impl Core {
 
     /// A peer we may send to: known, not blocked, with relay and token.
     fn peer_recipient(&self, key: &ProfileKey) -> Option<Recipient> {
-        let p = self.state.peers.get(key).filter(|p| p.is_active())?;
+        let p = self.state.peers.get(key).filter(|p| p.is_active() && !p.gone)?;
         Some((*key, p.relay.clone()?, p.send_token?))
     }
 
@@ -408,11 +456,13 @@ impl Core {
         let p = self.state.peers.get(key)?;
         Some(SyncRecord::Peer(PeerRecord {
             bio: p.bio.clone(),
+            gone: p.gone,
             name: p.name.clone(),
             r#type: PeerRecord::TYPE.into(),
             relay: p.relay.clone(),
             avatar: p.avatar.clone(),
             blocked: p.blocked,
+            gone_at: p.gone_at,
             profile: *key,
             removed: p.removed,
             blocked_at: p.blocked_at,

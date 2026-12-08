@@ -340,6 +340,7 @@ function blockedReason(c) {
     return null;
   }
   if (c.peer?.blocked) return 'You blocked this contact.';
+  if (c.peer?.gone) return 'This account was deleted.';
   if (c.peer?.pending) return 'Waiting for them to accept your invitation.';
   return null;
 }
@@ -1082,7 +1083,7 @@ export function chat(app, id, focus) {
       shown = who;
       title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
     }
-    typingLine.textContent = m.typing(id);
+    typingLine.textContent = m.typing(id) || (c.peer?.gone ? 'Deleted account' : '');
     const reason = blockedReason(c);
     fill(
       banner,

@@ -33,6 +33,15 @@ async function shrink(file) {
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
 
+const DAY = 86_400_000;
+/** The inactivity periods to choose from (§2.5); the relay's default is 6 months. */
+const AWAY = /** @type {[string, number][]} */ ([
+  ['1 month', 30 * DAY],
+  ['3 months', 90 * DAY],
+  ['6 months', 180 * DAY],
+  ['12 months', 365 * DAY],
+]);
+
 /** @param {App} app @returns {Screen} */
 export function settings(app) {
   const st = app.model.state;
@@ -42,6 +51,8 @@ export function settings(app) {
   const relay = h('div', { class: 'row' });
   const notifyGroup = h('div', { class: 'group' });
   const sizes = h('div', { class: 'choices', role: 'group', 'aria-label': 'Text size' });
+  const away = h('div', { class: 'choices', role: 'group', 'aria-label': 'Delete my account if away for' });
+  const lastActive = h('p', { class: 'muted small' });
   const accents = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' });
   const photo = h('div', { class: 'row photo' });
   const picker = h('input', { type: 'file', accept: 'image/*', hidden: true });
@@ -123,6 +134,18 @@ export function settings(app) {
         switchRow('Send read receipts and typing', localStorage.getItem(READ_RECEIPTS) !== '0', (on) =>
           on ? localStorage.removeItem(READ_RECEIPTS) : localStorage.setItem(READ_RECEIPTS, '0'),
         ),
+      ),
+      h(
+        'section',
+        { class: 'section flow' },
+        h('h3', { class: 'section-title' }, 'Delete my account if away for'),
+        away,
+        h(
+          'p',
+          { class: 'muted small' },
+          'If you open qxp on none of your devices for this long, your relay deletes your account: its messages and files, and your contacts can no longer reach you. Your contacts see a deleted account.',
+        ),
+        lastActive,
       ),
       h(
         'section',
@@ -226,7 +249,31 @@ export function settings(app) {
   }
   hidden();
 
+  /** The relay's inactivity period (§2.5), once it answered. */
+  function drawAway() {
+    const r = app.model.state.relay;
+    const after = r?.inactive_after;
+    fill(
+      away,
+      AWAY.map(([label, ms]) =>
+        h(
+          'button',
+          {
+            class: ms === after ? 'button small primary' : 'button small',
+            'aria-pressed': String(ms === after),
+            disabled: after === undefined,
+            onclick: () => app.engine.setExpiry(ms).catch((e) => app.toast(String(e))),
+          },
+          label,
+        ),
+      ),
+    );
+    lastActive.textContent = r?.active_at ? `Last active: ${new Date(r.active_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}` : '';
+  }
+  app.engine.fetchExpiry().catch(() => {});
+
   function update() {
+    drawAway();
     const s = app.model.state;
     // Synced to the user's other devices (§5.2).
     const current = s.settings?.accent && s.settings.accent in ACCENTS ? s.settings.accent : 'mint';

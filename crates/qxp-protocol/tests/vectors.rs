@@ -352,6 +352,8 @@ fn device_sync() {
             relay: Some(c.b_relay.destination()),
             avatar: None,
             blocked: false,
+            gone: false,
+            gone_at: 0,
             profile: c.bob.profile_key,
             removed: false,
             blocked_at: 0,
@@ -374,6 +376,7 @@ fn device_sync() {
     }
     let SyncRecord::Peer(bob) = &records[1] else { unreachable!() };
     same(&PeerRecord { removed: true, removed_at: created_at + 1, ..bob.clone() }, &d["peer_removed_record"]);
+    same(&PeerRecord { gone: true, gone_at: created_at + 1, ..bob.clone() }, &d["peer_gone_record"]);
 }
 
 #[test]

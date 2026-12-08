@@ -609,6 +609,34 @@ async fn removing_a_peer_and_adding_it_again() {
 }
 
 #[tokio::test]
+async fn a_mailbox_unused_for_months_is_gone_for_everyone() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    // Bob stops using qxp; Alice goes on, so only his mailbox goes.
+    for d in ["b1", "b2"] {
+        w.devices.get_mut(d).unwrap().online = false;
+    }
+    for _ in 0..7 {
+        w.advance(30 * 86_400_000);
+        w.settle().await;
+        w.relays[R1].relay.purge_expired().unwrap();
+    }
+    w.send("a1", conv, "are you there?");
+    w.settle().await;
+    assert!(w.failed("a1").contains(&410));
+    for d in ["a1", "a2"] {
+        assert!(w.peer(d, "b1").unwrap().gone, "{d}");
+    }
+    let body = TextBody { file: None, text: "no".into(), reply_to: None, forwarded: false };
+    assert_eq!(w.with("a1", |c, env| c.send_text(env, conv, body)), Err(ActionError::Unreachable));
+    // Bob's app, back, learns its mailbox is gone.
+    w.devices.get_mut("b1").unwrap().online = true;
+    w.settle().await;
+    assert!(w.devices["b1"].core.state().mailbox_gone);
+    assert!(!w.devices["a1"].core.state().mailbox_gone);
+}
+
+#[tokio::test]
 async fn stale_device_sync_reply_does_not_overwrite_newer_data() {
     let mut w = alice_and_bob().await;
     let bob = w.key("b1");

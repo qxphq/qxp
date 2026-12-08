@@ -352,6 +352,7 @@ shown. Failures have no defined body and use these statuses:
 | 401 | Missing capability, or a capability that is unknown, revoked, or not valid for the named mailbox. Also returned when the named mailbox does not exist, so callers cannot probe for mailboxes. | Do not retry; a send token that gets 401 is unusable (§7). |
 | 404 | Blob not held (§2.4), or no pushes at this relay (§6). | Do not retry unchanged. |
 | 409 | Idempotency conflict, or capability hash already in use. | Do not retry unchanged. |
+| 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry; the mailbox is gone for good. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
 | 429 | Rate limited; MAY carry `Retry-After`. | Retry later. |
 | 5xx | Transient relay failure. | MAY retry. |
@@ -657,6 +658,33 @@ plus 16 (§5.4), then decrypts it; a failed decryption means the blob is
 invalid. Blobs expire like packets, so receivers SHOULD fetch a blob soon
 after its event arrives and keep the file locally.
 
+### 2.5 Inactivity
+
+A relay deletes a mailbox its owner has not used for a while, so accounts
+nobody uses do not linger. Any request with the mailbox's `owner_cap` counts
+as use; the relay MAY note it coarsely, such as at most hourly. The owner
+reads and sets how long the mailbox may go unused:
+
+```text
+GET /v0/mailboxes/{mailbox_id}/expiry
+Authorization: qxp <owner_cap>
+
+{ "active_at": uint, "inactive_after": uint }
+
+PUT /v0/mailboxes/{mailbox_id}/expiry
+Authorization: qxp <owner_cap>
+
+{ "inactive_after": uint }
+```
+
+`inactive_after` is in milliseconds, from 30 days (2592000000) through 365
+days (31536000000), else 400; it is 180 days (15552000000) until the owner
+sets it. `active_at` is when the owner last used the mailbox. A mailbox
+whose `active_at` plus `inactive_after` has passed is deleted with its
+packets, blobs, send tokens, and push registrations. From then on, every
+request naming it, including one creating it again, gets 410. Clients show
+the choice as 1, 3, 6, or 12 months.
+
 ## 3. Peer trust
 
 This section is the “add contact” flow. An invitation gives two people a
@@ -859,7 +887,7 @@ Each record is a snapshot of one item:
 { "type": "peer", "profile": h'profile_key', "relay": relay_destination?,
   "send_token": h'32 bytes'?, "name": text?, "bio": text?, "avatar": bytes?,
   "updated_at": uint, "blocked": bool, "blocked_at": uint,
-  "removed": bool?, "removed_at": uint? }
+  "removed": bool?, "removed_at": uint?, "gone": bool?, "gone_at": uint? }
 
 { "type": "invite", "invite": peer_invite, "consumed": bool }
 
@@ -876,8 +904,8 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
 - `peer`, keyed by profile key: `relay`, `send_token`, `name`, and `bio` are
   the profile data, dated by `updated_at`, the `created_at` they came with
   (§3.1, §3.2). `blocked` is dated by `blocked_at`, when the user last
-  changed it (0 if never), and `removed` by `removed_at` (both absent means
-  false and 0).
+  changed it (0 if never), `removed` by `removed_at`, and `gone` by
+  `gone_at` (absent means false and 0).
 - `invite`, keyed by `secret`: the invitation never changes, and once
   `consumed` is true it stays true.
 - `group`: the device verifies the owner's original event and applies it
@@ -894,6 +922,11 @@ Removing a peer revokes the send token issued to it, as blocking does
 (§2.2), and every device then treats it as no peer: it shows it nowhere
 and ignores its direct messages. It stays a member of shared groups. A new
 handshake with it (§3.1) adds it again, setting `removed` to false.
+
+A device that gets 410 when sending to a peer marks it `gone`: its mailbox
+was deleted (§2.5), so it is shown as a deleted account and sent nothing
+more. A `profile-update` from the peer dated after `gone_at` (§3.2) means it
+lives on elsewhere and sets `gone` to false.
 
 Records of an unknown `type` are ignored. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.
@@ -1152,6 +1185,14 @@ chat. qxp offers no deniability.
 **Blocking is observable.** A blocked sender's submissions get 401, so the
 sender can tell that its token stopped working (though not why).
 
+**Deletion is observable.** A mailbox deleted for inactivity answers 410 to
+anyone who names it (§2.5), so whoever knows its ID, normally only its
+owner's contacts, learns that it is gone and roughly when.
+
+**Inactivity loses everything.** A profile unused on all its devices for
+its chosen period loses its mailbox for good; its contacts mark it gone
+(§5.2). The recovery phrase restores its keys, not its contacts.
+
 **Silent loss.** Packets expire after their TTL whether or not a device read
 them, so a device offline longer than the TTL misses events without notice. It
 SHOULD send `device-sync-request` when it has been offline longer than the
@@ -1196,7 +1237,7 @@ reproducibility; production MUST generate them randomly.
 | `blob` | blob encryption and ID, its upload path and response, and `text` bodies with a `file`, one of them forwarded (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, and `typing` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
-| `device_sync` | `device-sync` records of each type, group status, and a removed peer (§5.2, §5.3) |
+| `device_sync` | `device-sync` records of each type, group status, and a removed and a gone peer (§5.2, §5.3) |
 | `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), and a `peer-hello` with the wrong secret (§3.1) |
 
 The file is generated by `scripts/gen-test-vectors.py`, which first checks its

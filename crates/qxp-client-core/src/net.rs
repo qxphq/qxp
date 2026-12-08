@@ -2,7 +2,7 @@
 //! HTTP form of each lane's head and reports the status back.
 
 use qxp_protocol::relay::RelayCredentials;
-use qxp_protocol::types::{CreateMailbox, Destination, InviteBody, PushRegistration, SendTokenBody, SubmitPacket};
+use qxp_protocol::types::{CreateMailbox, Destination, ExpiryRequest, InviteBody, PushRegistration, SendTokenBody, SubmitPacket};
 use qxp_protocol::{b64, cbor, relay::cap_hash};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +48,11 @@ pub enum Op {
         device_id: [u8; 32],
         endpoint: Option<String>,
     },
+    /// Asks how long the mailbox may go unused, and when it was last used
+    /// (§2.5).
+    GetExpiry,
+    /// Sets how long the mailbox may go unused (§2.5).
+    SetExpiry { inactive_after: u64 },
 }
 
 /// What happens after a request succeeds.
@@ -156,6 +161,13 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
                 provider: endpoint.as_ref().map(|_| "webpush".into()),
                 device_id: *device_id,
             })),
+        },
+        Op::GetExpiry => HttpRequest { method: "GET", url: mailbox_url(&req.dest, "/expiry"), authorization: auth(&owner()), body: None },
+        Op::SetExpiry { inactive_after } => HttpRequest {
+            method: "PUT",
+            url: mailbox_url(&req.dest, "/expiry"),
+            authorization: auth(&owner()),
+            body: Some(cbor::to_vec(&ExpiryRequest { inactive_after: *inactive_after })),
         },
     }
 }

@@ -133,6 +133,27 @@ pub struct SubmitPacket {
     pub packet: Vec<u8>,
 }
 
+/// A day in milliseconds; inactivity periods are whole days (§2.5).
+pub const DAY_MS: u64 = 86_400_000;
+/// A mailbox unused this long is deleted, unless its owner chose another
+/// period between `INACTIVE_MIN` and `INACTIVE_MAX` (§2.5).
+pub const INACTIVE_DEFAULT: u64 = 180 * DAY_MS;
+pub const INACTIVE_MIN: u64 = 30 * DAY_MS;
+pub const INACTIVE_MAX: u64 = 365 * DAY_MS;
+
+/// `PUT .../expiry` (§2.5): how long the mailbox may go unused.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ExpiryRequest {
+    pub inactive_after: u64,
+}
+
+/// `GET .../expiry` (§2.5): the period, and when the owner was last active.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ExpiryResponse {
+    pub active_at: u64,
+    pub inactive_after: u64,
+}
+
 /// `PUT .../push` (§6): registers a device for pushes, or with neither
 /// `token` nor `provider`, removes it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -549,6 +570,9 @@ fn is_zero(n: &u64) -> bool {
 pub struct PeerRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bio: Option<String>,
+    /// Its mailbox was deleted for inactivity (§2.5, §5.2); absent means false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub gone: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub r#type: String,
@@ -558,6 +582,9 @@ pub struct PeerRecord {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
     pub blocked: bool,
+    /// When `gone` last changed; absent means 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gone_at: u64,
     #[serde(with = "serde_bytes")]
     pub profile: ProfileKey,
     /// Removed by the user (§5.2); absent means false.
