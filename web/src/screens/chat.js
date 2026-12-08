@@ -1326,7 +1326,22 @@ export function chat(app, id, focus) {
       // Muted, or iOS will not play it by itself.
       const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, loop: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...size }));
       v.muted = true;
-      return lazyVideo(v, url, true);
+      // TEMPORARY diagnostic for GIFs not showing after a restart on iOS:
+      // what the video reports, under it. Remove once understood.
+      const dbg = h('div', { class: 'small' });
+      dbg.style.cssText = 'font: 10px/1.2 monospace; opacity: .8; padding: 2px 4px; word-break: break-all';
+      let last = 'new';
+      const note = (/** @type {string} */ what) => {
+        last = what;
+        dbg.textContent = `${what} · src ${v.getAttribute('src') ? 'yes' : 'no'} · ready ${v.readyState} · net ${v.networkState} · err ${v.error?.code ?? '-'} · paused ${v.paused} · ${v.videoWidth}x${v.videoHeight}`;
+      };
+      for (const ev of ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'pause', 'stalled', 'suspend', 'emptied', 'error', 'waiting'])
+        v.addEventListener(ev, () => note(ev));
+      const play = v.play.bind(v);
+      v.play = () => play().catch((e) => (note(`play refused: ${e.name}`), Promise.reject(e)));
+      setTimeout(() => note(`${last} (3s)`), 3000);
+      note('new');
+      return [lazyVideo(v, url, true), dbg];
     }
     const retry =
       failed && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (e.stopPropagation(), app.engine.loadGif(gif).catch(() => {})) }, 'Retry');
