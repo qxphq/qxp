@@ -615,8 +615,9 @@ export function chat(app, id, focus) {
   }
 
   /**
-   * Searches GIPHY, trending ones while the search is empty, and sends
-   * the GIF tapped, as a reply if one is pending (§5.4).
+   * The GIFs the user sent lately while the search is empty (trending
+   * ones until there are any), else GIPHY's results; sends the GIF tapped,
+   * as a reply if one is pending (§5.4).
    */
   function gifPicker() {
     sheet((close) => {
@@ -626,11 +627,24 @@ export function chat(app, id, focus) {
       let query = '';
       let offset = 0;
       let run = 0;
+      /** A recent GIF, playing from this device's cache. @param {import('../store.js').Gif} g */
+      const recentTile = (g) => {
+        const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, autoplay: true, loop: true, playsinline: true, width: g.width, height: g.height }));
+        v.muted = true;
+        app.engine.loadGif(g).then((url) => (v.src = url)).catch(() => {});
+        return h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) }, v);
+      };
       /** @param {boolean} next whether to add to the shown ones */
       const load = async (next) => {
         const mine = ++run;
         if (!next) offset = 0;
         more.hidden = true;
+        const recent = app.engine.recentGifs();
+        if (!query && recent.length) {
+          grid.replaceChildren(...recent.map(recentTile));
+          scroll.scrollTop = 0;
+          return;
+        }
         try {
           const hits = await searchGifs(query, offset);
           if (mine !== run) return;
@@ -670,7 +684,7 @@ export function chat(app, id, focus) {
     });
   }
 
-  /** @param {{ id: string, width: number, height: number }} gif */
+  /** @param {{ id: string, width?: number, height?: number }} gif */
   async function sendGif(gif) {
     sentSound();
     const reply = replyTo?.message_id ?? null;

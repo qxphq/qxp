@@ -268,7 +268,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.gif-grid button');
     await bob.until(`document.querySelector('.msg.theirs video.media.gif')`, 15000);
     assert.ok(await bob.eval(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/200.mp4')`));
-    assert.ok(await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000) ?? true);
+    await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
+    // Opened again, the empty search shows the GIF just sent, from the
+    // synced recent ones (§5.2), without asking GIPHY for trending ones.
+    const searches = await alice.eval(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/')).length`);
+    await alice.click('button.attach');
+    await alice.click('.sheet button', 'GIF');
+    await alice.until(`document.querySelectorAll('.gif-grid button video').length === 1`);
+    assert.equal(await alice.eval(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/')).length`), searches);
+    await alice.eval(`document.querySelector('.sheet-backdrop').click()`);
+    await alice.until(`!document.querySelector('.sheet')`);
     // Its menu also opens it on openstreetmap.org.
     await bob.eval(`document.querySelector('.msg.theirs a.map').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await bob.until(`document.querySelector('.sheet')?.innerText.includes('Open in OpenStreetMap')`);

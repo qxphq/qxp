@@ -512,7 +512,7 @@ img.media { cursor: zoom-in; }
 /* GIFs (§5.4): the picker's grid, GIPHY's mark, and the bubble's box. */
 .gif-grid { columns: 3 100px; column-gap: 4px; }
 .gif-grid button { display: block; width: 100%; margin: 0 0 4px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--fill); cursor: pointer; break-inside: avoid; }
-.gif-grid img { display: block; width: 100%; height: auto; }
+.gif-grid img, .gif-grid video { display: block; width: 100%; height: auto; }
 .gif-picker .text-button { display: block; margin: var(--s2) auto; }
 .giphy-mark { flex: none; text-align: center; font-size: 0.75rem; color: var(--muted); }
 .media.gif { object-fit: cover; background: var(--quote); }

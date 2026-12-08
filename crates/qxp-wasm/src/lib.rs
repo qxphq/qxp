@@ -762,6 +762,15 @@ pub fn blob_url(origin: &str, id: &str) -> String {
     format!("{origin}/v0/blobs/{id}")
 }
 
+/// Where to fetch a GIPHY animation by its ID (§5.4); an error for an ID
+/// a text body would not accept.
+#[wasm_bindgen]
+pub fn gif_url(id: String) -> Result<String, JsError> {
+    let g = Gif { id, width: None, height: None };
+    g.validate().map_err(err)?;
+    Ok(g.url())
+}
+
 /// Decodes unpadded base64url (request bodies from `pending()`).
 #[wasm_bindgen]
 pub fn b64_decode(s: &str) -> Result<Vec<u8>, JsError> {

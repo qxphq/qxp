@@ -2,7 +2,7 @@
 // long-polls the mailbox, and stores every change through a Store.
 // The WASM module must be initialized before an Engine is created.
 
-import { Client, b64_decode, blob_url, open_blob, push_key, seal_blob } from '../pkg/qxp_wasm.js';
+import { Client, b64_decode, blob_url, gif_url, open_blob, push_key, seal_blob } from '../pkg/qxp_wasm.js';
 import { fileKind } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
@@ -100,6 +100,8 @@ const BLOB_LIFE = 7 * 24 * 3600 * 1000;
 const GONE = 'This file is no longer on the relay.';
 /** The largest GIF fetched and cached, in bytes; a 200-pixel MP4 is far smaller. */
 const MAX_GIF = 16 * 1024 * 1024;
+/** How many recent GIFs the picker offers, synced in the settings (§5.2). */
+const RECENT_GIFS = 24;
 
 /** The largest file: a 64 MiB blob less its 16-byte tag (§0.2, §2.4). */
 export const MAX_FILE = 64 * 1024 * 1024 - 16;
@@ -333,10 +335,33 @@ export class Engine {
    * @param {{ id: string, width?: number, height?: number }} gif
    * @param {string} [caption] @param {string | null} [replyTo] @param {boolean} [forwarded]
    */
-  sendGif(conversation, gif, caption = '', replyTo = null, forwarded = false) {
+  async sendGif(conversation, gif, caption = '', replyTo = null, forwarded = false) {
     /** @param {number | undefined} n */
     const px = (n) => (n && n > 0 ? Math.round(n) : undefined);
-    return this.#act((c) => c.send_gif(conversation, caption, replyTo ?? undefined, gif.id, px(gif.width), px(gif.height), forwarded));
+    const sent = await this.#act((c) => c.send_gif(conversation, caption, replyTo ?? undefined, gif.id, px(gif.width), px(gif.height), forwarded));
+    // First in the recent ones on all the user's devices (§5.2).
+    const rest = this.recentGifs().filter((g) => g.id !== gif.id);
+    const list = [{ ...gif, width: px(gif.width), height: px(gif.height) }, ...rest].slice(0, RECENT_GIFS);
+    await this.setSetting('gifs', list.map((g) => [g.id, g.width ?? 0, g.height ?? 0].join(':')).join(' ')).catch(() => {});
+    return sent;
+  }
+
+  /**
+   * The GIFs the user sent lately, the latest first, from the synced
+   * `gifs` setting: `id:width:height` separated by spaces.
+   * @returns {Gif[]}
+   */
+  recentGifs() {
+    const text = this.state.settings?.gifs;
+    if (typeof text !== 'string') return [];
+    return text.split(' ').flatMap((entry) => {
+      const [id, w, hgt] = entry.split(':');
+      try {
+        return [{ id, url: gif_url(id), width: Number(w) || undefined, height: Number(hgt) || undefined }];
+      } catch {
+        return [];
+      }
+    });
   }
 
   /** An object URL for a GIF shown before, or null. @param {Gif} gif */
