@@ -28,6 +28,8 @@ test('a GIF shown again outlives one not shown since', async () => {
     await store.putGif('c', gif(40), 100);
     assert.ok(await store.getGif('a'));
     assert.equal(await store.getGif('b'), undefined);
+    // Listed the most recently used first.
+    assert.deepEqual(await store.gifIds(), ['a', 'c']);
     assert.ok(await store.getGif('c'));
   } finally {
     Date.now = real;

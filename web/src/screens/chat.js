@@ -622,13 +622,15 @@ export function chat(app, id, focus) {
   let panelObserver = null;
 
   /** Shows the panel where the keyboard was, or the keyboard again. */
-  function togglePanel() {
+  async function togglePanel() {
+    // Read first, so a popover is placed at its full size. Just their IDs.
+    const cached = gifs && panel.hidden ? await app.engine.cachedGifs().catch(() => []) : [];
     // Without a touch screen, no on-screen keyboard: a popover over the +.
     if (!matchMedia('(pointer: coarse)').matches) {
       sheet(
         (close) => {
           const box = h('div', { class: 'send-panel' });
-          fillPanel(box, close);
+          fillPanel(box, close, cached);
           return [box];
         },
         { anchor: attachButton },
@@ -643,7 +645,7 @@ export function chat(app, id, focus) {
     noteKeyboard();
     const kb = Number(localStorage.getItem(KEYBOARD)) || 300;
     panel.style.height = `${Math.min(kb, Math.round(window.innerHeight * 0.5))}px`;
-    fillPanel(panel, closePanel);
+    fillPanel(panel, closePanel, cached);
     panel.hidden = false;
     fill(attachButton, icon('keyboard'));
     attachButton.setAttribute('aria-label', 'Keyboard');
@@ -661,11 +663,11 @@ export function chat(app, id, focus) {
 
   /**
    * What to send, as WhatsApp lays it out: photos, the camera, the
-   * location, or a file; then the most used emojis and the recent GIFs,
-   * each with a plus for all of them. Fills `box`; `close` closes it.
-   * @param {HTMLElement} box @param {() => void} close
+   * location, a file, or a GIF search; then the most used emojis; then
+   * the GIFs cached here (`cached`). Fills `box`; `close` closes it.
+   * @param {HTMLElement} box @param {() => void} close @param {import('../store.js').Gif[]} cached
    */
-  function fillPanel(box, close) {
+  function fillPanel(box, close, cached) {
     /** @param {string} cls @param {string} label @param {() => void} run @param {...import('../dom.js').Child} content */
     const button = (cls, label, run, ...content) =>
       h('button', { class: cls, 'aria-label': label, title: label, onclick: () => (close(), run()) }, ...content);
@@ -690,17 +692,26 @@ export function chat(app, id, focus) {
       panelObserver?.observe(v);
       return v;
     };
-    /** @param {import('../store.js').Gif} g */
-    const gifTile = (g) => button('gif-tile', 'Send this GIF', () => sendGif(g), still(g));
+    /**
+     * Sends it sized as shown, if its size was not known.
+     * @param {import('../store.js').Gif} g
+     */
+    const gifTile = (g) => {
+      const v = still(g);
+      const send = () => sendGif(g.width && g.height ? g : { ...g, width: v.videoWidth || undefined, height: v.videoHeight || undefined });
+      return button('gif-tile', 'Send this GIF', send, v);
+    };
+
     fill(
       box,
       h(
         'div',
-        { class: 'send-row four' },
+        { class: 'send-row' },
         named('Photos', 'image', () => choose('image/*,video/*')),
         named('Camera', 'camera', () => camera.click()),
         named('Location', 'place', shareLocation),
         named('Files', 'file', () => choose('')),
+        gifs && named('GIFs', 'film', gifPicker),
       ),
       h(
         'div',
@@ -708,17 +719,8 @@ export function chat(app, id, focus) {
         recent().map((e) => button('send-tile bare', `Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
         button('send-tile', 'All emoji', () => allEmoji(sendEmoji), h('span', { class: 'disc' }, icon('plus'))),
       ),
-      gifs &&
-        h(
-          'div',
-          { class: 'gif-tiles' },
-          // Like the emojis: four, then a plus for all of them.
-          ...((recents) => [
-            recents.slice(0, 4).map(gifTile),
-            button('send-tile', 'All GIFs', gifPicker, h('span', { class: 'disc' }, icon('plus'))),
-            recents.slice(4).map(gifTile),
-          ])(app.engine.recentGifs()),
-        ),
+      // The GIFs this device has, sent or received: no download to show them.
+      cached.length > 0 && h('div', { class: 'gif-tiles' }, cached.map(gifTile)),
     );
   }
 

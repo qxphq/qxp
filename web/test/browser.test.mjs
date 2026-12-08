@@ -266,7 +266,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(fakeGiphy);
     await bob.eval(fakeGiphy);
     await alice.click('button.attach');
-    await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="All GIFs"]').click()`);
+    await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="GIFs"]').click()`);
     await alice.until(`document.querySelector('.gif-grid button img')`);
     assert.ok(await alice.eval(`window.giphyAsked.some((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?'))`));
     assert.ok(await alice.eval(`document.querySelector('.sheet .giphy-mark')?.textContent === 'Powered by GIPHY'`));
@@ -301,7 +301,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.shot('06e-send-popover-desktop');
     // Opened again, the empty search shows the GIF just sent first, from
     // the synced recent ones (§5.2), then trending ones not already shown.
-    await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="All GIFs"]').click()`);
+    await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="GIFs"]').click()`);
     await alice.until(`document.querySelector('.gif-grid > button:first-child video')`);
     await alice.until(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?')).length === 2`);
     assert.equal(await alice.eval(`document.querySelectorAll('.gif-grid > button').length`), 1, 'the trending one is the recent one: shown once');

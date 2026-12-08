@@ -152,6 +152,8 @@ export function summary(m) {
  *   A GIF's MP4, by GIPHY ID, if cached; marks it as just used.
  * @property {(id: string, data: Blob, cap?: number) => Promise<void>} putGif
  *   Caches a GIF, dropping the least recently used beyond `cap` bytes.
+ * @property {() => Promise<string[]>} gifIds
+ *   The cached GIFs' IDs, the most recently used first.
  */
 
 /** @param {Message} m */
@@ -239,6 +241,10 @@ export class MemoryStore {
     const entries = [...this.gifs].map(([id, g]) => ({ id, size: g.size, used: g.used }));
     for (const drop of gifsToDrop(entries, cap)) this.gifs.delete(drop);
   }
+
+  async gifIds() {
+    return [...this.gifs].sort((a, b) => b[1].used - a[1].used).map(([id]) => id);
+  }
 }
 
 /**
@@ -283,7 +289,7 @@ export class IdbStore {
 
   /** @param {string} name */
   static async open(name = 'qxp') {
-    const req = indexedDB.open(name, 3);
+    const req = indexedDB.open(name, 4);
     req.onupgradeneeded = (e) => {
       const db = req.result;
       if (e.oldVersion < 1) {
@@ -297,6 +303,8 @@ export class IdbStore {
       // Version 3: GIFs by GIPHY ID, `{ data, size, used }` (§5.4); `data`
       // is the MP4's bytes (a Blob in the first ones kept).
       if (e.oldVersion < 3) db.createObjectStore('gifs');
+      // Version 4: GIFs by when last used, to list them without their bytes.
+      if (e.oldVersion < 4) /** @type {IDBTransaction} */ (req.transaction).objectStore('gifs').createIndex('used', 'used');
     };
     return new IdbStore(await result(req), name);
   }
@@ -446,5 +454,10 @@ export class IdbStore {
       for (const drop of gifsToDrop(entries, cap)) store.delete(drop);
     };
     return complete(tx);
+  }
+
+  async gifIds() {
+    const keys = await result(this.db.transaction('gifs').objectStore('gifs').index('used').getAllKeys());
+    return keys.map(String).reverse();
   }
 }

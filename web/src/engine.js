@@ -364,6 +364,21 @@ export class Engine {
     });
   }
 
+  /**
+   * The GIFs cached on this device, the most recently used first, sized
+   * where the recent ones say. @returns {Promise<Gif[]>}
+   */
+  async cachedGifs() {
+    const sizes = new Map(this.recentGifs().map((g) => [g.id, g]));
+    return (await this.store.gifIds()).flatMap((id) => {
+      try {
+        return [sizes.get(id) ?? { id, url: gif_url(id) }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
   /** An object URL for a GIF shown before, or null. @param {Gif} gif */
   gifUrl(gif) {
     return this.#gifUrls.get(gif.id) ?? null;
