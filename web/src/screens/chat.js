@@ -639,28 +639,29 @@ export function chat(app, id, focus) {
         const mine = ++run;
         if (!next) offset = 0;
         more.hidden = true;
-        const recent = app.engine.recentGifs();
-        if (!query && recent.length) {
+        // An empty search: the recent ones first, then trending ones.
+        const recent = query ? [] : app.engine.recentGifs();
+        if (!next) {
           grid.replaceChildren(...recent.map(recentTile));
           scroll.scrollTop = 0;
-          return;
         }
         try {
           const hits = await searchGifs(query, offset);
           if (mine !== run) return;
           offset += hits.length;
-          const items = hits.map((g) =>
-            h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) },
-              h('img', { src: g.preview, alt: '', loading: 'lazy', width: g.width, height: g.height })),
-          );
-          if (next) grid.append(...items);
-          else {
-            grid.replaceChildren(...(items.length ? items : [h('p', { class: 'muted' }, 'No GIFs found.')]));
-            scroll.scrollTop = 0;
-          }
+          const shown = new Set(recent.map((g) => g.id));
+          const items = hits
+            .filter((g) => !shown.has(g.id))
+            .map((g) =>
+              h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) },
+                h('img', { src: g.preview, alt: '', loading: 'lazy', width: g.width, height: g.height })),
+            );
+          grid.append(...items);
+          if (!grid.childElementCount) grid.append(h('p', { class: 'muted' }, 'No GIFs found.'));
           more.hidden = hits.length < 24;
         } catch (e) {
-          if (mine === run) grid.replaceChildren(h('p', { class: 'muted' }, explain(e)));
+          // Without GIPHY, the recent ones still show.
+          if (mine === run && !grid.childElementCount) grid.append(h('p', { class: 'muted' }, explain(e)));
         }
       };
       more.onclick = () => load(true);

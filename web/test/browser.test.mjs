@@ -274,13 +274,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.go(bobAt);
     assert.ok(await bob.eval(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/200.mp4')`));
     await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
-    // Opened again, the empty search shows the GIF just sent, from the
-    // synced recent ones (§5.2), without asking GIPHY for trending ones.
-    const searches = await alice.eval(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/')).length`);
+    // Opened again, the empty search shows the GIF just sent first, from
+    // the synced recent ones (§5.2), then trending ones not already shown.
     await alice.click('button.attach');
     await alice.click('.sheet button', 'GIF');
-    await alice.until(`document.querySelectorAll('.gif-grid button video').length === 1`);
-    assert.equal(await alice.eval(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/')).length`), searches);
+    await alice.until(`document.querySelector('.gif-grid > button:first-child video')`);
+    await alice.until(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?')).length === 2`);
+    assert.equal(await alice.eval(`document.querySelectorAll('.gif-grid > button').length`), 1, 'the trending one is the recent one: shown once');
     await alice.eval(`document.querySelector('.sheet-backdrop').click()`);
     await alice.until(`!document.querySelector('.sheet')`);
     // Its menu also opens it on openstreetmap.org.
