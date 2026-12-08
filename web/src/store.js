@@ -294,7 +294,8 @@ export class IdbStore {
       }
       // Version 2: file contents by blob ID (§2.4).
       if (e.oldVersion < 2) db.createObjectStore('files');
-      // Version 3: GIFs by GIPHY ID, `{ data, size, used }` (§5.4).
+      // Version 3: GIFs by GIPHY ID, `{ data, size, used }` (§5.4); `data`
+      // is the MP4's bytes (a Blob in the first ones kept).
       if (e.oldVersion < 3) db.createObjectStore('gifs');
     };
     return new IdbStore(await result(req), name);
@@ -418,21 +419,26 @@ export class IdbStore {
     const tx = this.db.transaction('gifs', 'readwrite');
     const store = tx.objectStore('gifs');
     const get = store.get(id);
-    /** @type {{ data: Blob, size: number, used: number } | undefined} */
+    /** @type {{ data: ArrayBuffer | Blob, size: number, used: number } | undefined} */
     let g;
     get.onsuccess = () => {
       g = get.result;
       if (g) store.put({ ...g, used: Date.now() }, id);
     };
     await complete(tx);
-    return g?.data;
+    if (!g) return undefined;
+    // iOS does not play a video from a Blob read back from IndexedDB, but
+    // does from one made in memory: so the bytes are kept, not the Blob.
+    const bytes = g.data instanceof Blob ? await g.data.arrayBuffer() : g.data;
+    return new Blob([bytes], { type: 'video/mp4' });
   }
 
   /** @param {string} id @param {Blob} data @param {number} [cap] */
-  putGif(id, data, cap = GIF_CACHE) {
+  async putGif(id, data, cap = GIF_CACHE) {
+    const bytes = await data.arrayBuffer();
     const tx = this.db.transaction('gifs', 'readwrite');
     const store = tx.objectStore('gifs');
-    store.put({ data, size: data.size, used: Date.now() }, id);
+    store.put({ data: bytes, size: data.size, used: Date.now() }, id);
     const keys = store.getAllKeys();
     const values = store.getAll();
     values.onsuccess = () => {
