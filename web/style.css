@@ -186,6 +186,8 @@ a.row:hover, a.row[aria-current] { background: var(--fill); }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
 .list > .row .line:has(.preview) { align-items: flex-start; }
+/* Pin, mute, and the unread count sit in the middle of the two lines. */
+.list > .row .line .flags { align-self: center; }
 .time { color: var(--muted); font-size: 0.8125rem; flex-shrink: 0; }
 .flags { display: flex; gap: 6px; align-items: center; flex-shrink: 0; color: var(--muted); }
 .flags .svg-icon { display: block; width: 15px; height: 15px; }
