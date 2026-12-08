@@ -2,7 +2,7 @@
 // appearance, notifications, privacy, storage, account, this device.
 
 import { h, fill } from '../dom.js';
-import { ACCENTS, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, switchRow, textSize } from '../ui.js';
+import { ACCENTS, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -137,13 +137,10 @@ export function settings(app) {
         h(
           'div',
           { class: 'group' },
-          actionButton(app, 'Export all chats', () => exportHistory(app, allIds(app), false), { class: 'row action' }),
-          actionButton(app, 'Export all and remove from this device', () => exportHistory(app, allIds(app), true), {
-            class: 'row action danger',
-          }),
+          actionRow(app, 'Export all chats', () => exportHistory(app, allIds(app), false)),
+          actionRow(app, 'Export all and remove from this device', () => exportHistory(app, allIds(app), true), { danger: true }),
           // GIFs come back from GIPHY when shown: nothing is lost.
-          actionButton(app, 'Clear GIF cache', async () => (await app.engine.clearGifs(), app.toast('GIF cache cleared.')), {
-            class: 'row action',
+          actionRow(app, 'Clear GIF cache', async () => (await app.engine.clearGifs(), app.toast('GIF cache cleared.')), {
             confirm: 'Clear the GIFs kept on this device? They are fetched from GIPHY again when shown.',
           }),
         ),

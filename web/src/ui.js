@@ -523,22 +523,17 @@ export function onHold(el, run) {
   });
 }
 
+/** A full-width row that runs an action. @param {App} app @param {string} label @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts] */
+export const actionRow = (app, label, action, opts = {}) => actionButton(app, label, action, { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm });
+
 /**
  * A menu row with an icon that closes its menu and then acts.
  * @param {App} app @param {() => void} close the menu
  * @param {string} label @param {Parameters<typeof icon>[0]} name its icon
  * @param {() => unknown} action @param {{ danger?: boolean, confirm?: string }} [opts]
  */
-export function menuItem(app, close, label, name, action, opts = {}) {
-  const b = actionButton(
-    app,
-    label,
-    async () => {
-      close();
-      await action();
-    },
-    { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm },
-  );
+export function menuItem(app, close, label, name, action, opts) {
+  const b = actionRow(app, label, async () => (close(), await action()), opts);
   b.prepend(icon(name));
   return b;
 }
