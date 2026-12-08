@@ -446,6 +446,13 @@ img.media { cursor: zoom-in; }
 .bubble.media-only .meta .ticks { color: inherit; }
 .media.pending { position: relative; }
 .media.pending img { display: block; width: 100%; height: auto; object-fit: cover; filter: blur(6px); }
+.media.veiled { position: relative; overflow: hidden; }
+.media.veiled img { display: block; width: 100%; height: auto; object-fit: cover; filter: blur(28px); transform: scale(1.2); }
+.veil-mark {
+  position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: grid; place-items: center;
+  width: 52px; height: 52px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); color: #fff;
+}
+.veil-mark .svg-icon { width: 28px; height: 28px; }
 .media-note {
   position: absolute; inset: auto 8px 8px; display: flex; gap: var(--s2); justify-content: center; padding: 4px 8px;
   border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 0.8125rem;
@@ -464,6 +471,8 @@ img.media { cursor: zoom-in; }
 .mine .file-row .text-button, .mine .media-note .text-button { color: inherit; text-decoration: underline; }
 .viewer {
   position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--s3);
+  /* One cell the size of the window, so max-height: 100% means it. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: rgba(0, 0, 0, 0.9); cursor: zoom-out; animation: fade 0.12s ease-out;
   touch-action: none; user-select: none; -webkit-user-select: none;
 }

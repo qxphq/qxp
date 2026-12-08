@@ -363,6 +363,16 @@ const recent = () => {
   } catch {}
   return [...new Set([...used, ...REACTIONS])].slice(0, REACTIONS.length);
 };
+/** Pictures hidden on this device, by message key. */
+const VEILED = 'qxp.hidden-pictures';
+const veiled = () => {
+  /** @type {string[]} */
+  let keys = [];
+  try {
+    keys = JSON.parse(localStorage.getItem(VEILED) ?? '[]');
+  } catch {}
+  return keys;
+};
 /** @param {string} e */
 const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent().filter((x) => x !== e)]));
 
@@ -996,6 +1006,8 @@ export function chat(app, id, focus) {
           live && peer && !peer.pending && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
           live && item('Forward', 'forward', () => forward(msg, anchor)),
           live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
+          live && msg.file && fileKind(msg.file) === 'image' &&
+            (veiled().includes(msgKey(msg)) ? item('Show picture', 'eye', () => veil(msg, false)) : item('Hide picture', 'eyeOff', () => veil(msg, true))),
           live && msg.file && item('Save file', 'download', () => save(/** @type {FileRef} */ (msg.file))),
           live && msg.location && item('Open in OpenStreetMap', 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
           canSend && mine && item('Edit', 'edit', () => startEdit(msg)),
@@ -1016,6 +1028,16 @@ export function chat(app, id, focus) {
     }, { anchor });
   }
 
+  /** Hides a picture behind frost on this device, or shows it. @param {Message} msg @param {boolean} on */
+  function veil(msg, on) {
+    const key = msgKey(msg);
+    const keys = veiled().filter((k) => k !== key);
+    if (on) keys.push(key);
+    if (keys.length) localStorage.setItem(VEILED, JSON.stringify(keys));
+    else localStorage.removeItem(VEILED);
+    redraw(key);
+  }
+
   /** Saves a file to the device. @param {FileRef} file */
   async function save(file) {
     try {
@@ -1028,9 +1050,10 @@ export function chat(app, id, focus) {
 
   /**
    * A file in a bubble: pictures, videos, and sound inline once fetched,
-   * other files as a row to save. @param {FileRef} file
+   * other files as a row to save; a hidden picture behind frost.
+   * @param {FileRef} file @param {boolean} hidden
    */
-  function fileView(file) {
+  function fileView(file, hidden) {
     const url = app.engine.fileUrl(file);
     const error = url ? null : app.engine.fileError(file);
     if (!url && !error) app.engine.loadFile(file).catch(() => {});
@@ -1038,6 +1061,13 @@ export function chat(app, id, focus) {
     const stop = (/** @type {Event} */ e) => e.stopPropagation();
     const size = shape('media', file.width, file.height);
     const known = !!(file.width && file.height);
+    if (hidden && kind === 'image' && (url || file.thumb))
+      return h(
+        'div',
+        shape('media veiled', file.width, file.height),
+        h('img', { src: url ?? photoUrl(/** @type {string} */ (file.thumb)), alt: '', width: file.width, height: file.height, draggable: false }),
+        h('span', { class: 'veil-mark', 'aria-label': 'Hidden picture' }, icon('eyeOff')),
+      );
     if (url && kind === 'image') {
       const img = h('img', { src: url, alt: file.name ?? 'Photo', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) });
       if (!known) img.addEventListener('load', () => reshape(img, img.naturalWidth, img.naturalHeight), { once: true });
@@ -1127,7 +1157,7 @@ export function chat(app, id, focus) {
               },
               quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
             ),
-          !msg.deleted && msg.file && fileView(msg.file),
+          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key)),
           !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
