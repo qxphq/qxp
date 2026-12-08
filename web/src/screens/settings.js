@@ -3,6 +3,9 @@
 import { h, fill } from '../dom.js';
 import { ACCENTS, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize } from '../ui.js';
 
+/** @typedef {import('../ui.js').App} App */
+/** @typedef {import('../ui.js').Screen} Screen */
+
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
 
@@ -29,9 +32,6 @@ async function shrink(file) {
   }
   throw new Error('That picture could not be made small enough.');
 }
-
-/** @typedef {import('../ui.js').App} App */
-/** @typedef {import('../ui.js').Screen} Screen */
 
 const DAY = 86_400_000;
 /** The inactivity periods to choose from (§2.5); the relay's default is 6 months. */
@@ -65,7 +65,7 @@ export function settings(app) {
       await app.engine.setProfile(s.name, s.bio, await shrink(file));
       app.toast('Photo updated. Your contacts get it.');
     } catch (e) {
-      app.toast(e instanceof Error && e.message.startsWith('That picture') ? e.message : explain(e));
+      app.toast(explain(e));
     }
   });
   const version = h('p', { class: 'muted small' });
@@ -156,7 +156,7 @@ export function settings(app) {
         'Notification' in window
           ? [
               notifyGroup,
-              h('p', { class: 'muted small' }, 'While qxp is open in the background, a notification shows who wrote what. When it is closed, the relay can only wake this device, so the notification says just "New message".'),
+              h('p', { class: 'muted small' }, 'A notification shows who wrote what. When qxp is closed, it says just "New message" if the text is turned off or the messages could not be read in time.'),
             ]
           : h('p', { class: 'muted small' }, 'This browser cannot show notifications from qxp yet.'),
       ),
@@ -264,7 +264,7 @@ export function settings(app) {
             class: ms === after ? 'button small primary' : 'button small',
             'aria-pressed': String(ms === after),
             disabled: after === undefined,
-            onclick: () => app.engine.setExpiry(ms).catch((e) => app.toast(String(e))),
+            onclick: () => app.engine.setExpiry(ms).catch((e) => app.toast(explain(e))),
           },
           label,
         ),

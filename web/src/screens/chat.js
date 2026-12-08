@@ -351,7 +351,6 @@ const msgKey = (m) => `${m.sender}.${m.message_id}`;
 /** Messages rendered at first, and added per scroll to the top. */
 const PAGE = 100;
 
-/** The reactions the message menu offers. */
 /** Reactions offered before any were used. */
 const REACTIONS = ['👍', '❤️', '😂', '😮'];
 /** The last reactions used, latest first. */
@@ -445,7 +444,7 @@ function osmUrl(place) {
   return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
 }
 
-/** A place's coordinates, and how far off they may be. @param {{ lat: number, lon: number, accuracy?: number }} place */
+/** A place's coordinates, and how far off they may be. @param {Place} place */
 const coords = (place) =>
   h('div', { class: 'coords' }, `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}${place.accuracy ? ` · ±${Math.round(place.accuracy)} m` : ''}`);
 
@@ -465,18 +464,15 @@ export function chat(app, id, focus) {
   const m = app.model;
   /** @type {Message | null} */
   let replyTo = null;
-  /** The own message being edited, and the draft to restore afterwards. */
-  /** @type {Message | null} */
+  /** The own message being edited, and the draft to restore afterwards. @type {Message | null} */
   let editing = null;
   let draftBefore = '';
   let first = true;
   /** Index in `m.messages(id)` of the first rendered message, or -1. */
   let start = -1;
-  /** Keys of the rendered messages, in order. */
-  /** @type {string[]} */
+  /** Keys of the rendered messages, in order. @type {string[]} */
   let rendered = [];
-  /** Each rendered message's `rev`, to redraw it when it changes. */
-  /** @type {Map<string, number>} */
+  /** Each rendered message's `rev`, to redraw it when it changes. @type {Map<string, number>} */
   const revs = new Map();
   /** @type {string | null} */
   let lastDay = null;
@@ -504,6 +500,8 @@ export function chat(app, id, focus) {
   const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar);
   /** Files being uploaded. */
   let uploading = 0;
+  /** Ends a recording in progress, sending it or not. @type {((keep: boolean) => void) | null} */
+  let stopRecording = null;
 
   input.value = m.meta(id).draft ?? '';
   const showSend = () => {
@@ -703,6 +701,7 @@ export function chat(app, id, focus) {
     const tick = setInterval(() => (elapsed.textContent = `● ${clock(Date.now() - started)}`), 500);
     /** @param {boolean} keep */
     const stop = (keep) => {
+      stopRecording = null;
       clearInterval(tick);
       recordBar.hidden = true;
       composeRow.hidden = false;
@@ -735,6 +734,7 @@ export function chat(app, id, focus) {
     );
     composeRow.hidden = true;
     recordBar.hidden = false;
+    stopRecording = stop;
     rec.start(1000);
   }
 
@@ -1081,13 +1081,13 @@ export function chat(app, id, focus) {
     // A new sender's run of messages starts with more room above.
     const all = m.messages(id);
     const prev = all[all.indexOf(msg) - 1];
-    const first = !prev || prev.sender !== msg.sender;
+    const opensRun = !prev || prev.sender !== msg.sender;
     /** @param {string} label @param {'smile' | 'reply' | 'forward'} name @param {(anchor: Element) => void} run */
     const quick = (label, name, run) =>
       h('button', { class: 'icon small', 'aria-label': label, title: label, onclick: (/** @type {Event} */ e) => run(/** @type {Element} */ (e.currentTarget)) }, icon(name));
     const node = h(
       'div',
-      { class: `msg ${mine ? 'mine' : 'theirs'}${first ? ' first' : ''}${focus === key ? ' focus' : ''}`, 'data-key': key },
+      { class: `msg ${mine ? 'mine' : 'theirs'}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}`, 'data-key': key },
       h(
         'div',
         { class: 'msg-body' },
@@ -1292,6 +1292,8 @@ export function chat(app, id, focus) {
     el,
     update,
     dispose: () => {
+      // Leaving the chat drops a recording and frees the microphone.
+      stopRecording?.(false);
       clearTimeout(draftTimer);
       const draft = editing ? draftBefore : input.value;
       if (draft !== (m.meta(id).draft ?? '')) m.setMeta(id, { draft });

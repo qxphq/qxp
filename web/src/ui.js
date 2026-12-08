@@ -221,7 +221,7 @@ export function explain(e) {
   if (s.includes('own invitation')) return "That's your own invitation.";
   if (s.includes('NotOwner')) return 'Only the group owner can do that.';
   if (s.includes('AlreadyProvisioned')) return 'Already on that relay.';
-  if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid') || s.includes('InvalidOrigin'))
+  if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid'))
     return "That doesn't look right. Check that you pasted all of it.";
   return s;
 }
@@ -273,9 +273,9 @@ export function day(ms) {
 export function seen(p) {
   if (!p) return '';
   if (p.online && Date.now() - p.at < 5 * 60000) return 'online';
-  const day = new Date(p.at).toDateString();
-  const yesterday = new Date(Date.now() - 86400000).toDateString();
-  const on = day === new Date().toDateString() ? 'today' : day === yesterday ? 'yesterday' : dateFmt.format(p.at);
+  const d = new Date(p.at).toDateString();
+  const yesterday = new Date(Date.now() - 86_400_000).toDateString();
+  const on = d === new Date().toDateString() ? 'today' : d === yesterday ? 'yesterday' : dateFmt.format(p.at);
   return `last seen ${on} at ${time(p.at)}`;
 }
 
@@ -324,13 +324,15 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>':
  */
 function historyHtml(m, chats) {
   const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  // With the year: an export can span several.
+  const dayFull = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
   const body = chats.map(({ title, messages }) => {
     /** @type {string[]} */
     const out = [`<h2>${esc(title)}</h2>`];
     let lastDay = '';
     for (const msg of messages) {
       const d = new Date(msg.created_at).toDateString();
-      if (d !== lastDay) out.push(`<h3>${esc(dayFmt.format(msg.created_at))}</h3>`);
+      if (d !== lastDay) out.push(`<h3>${esc(dayFull.format(msg.created_at))}</h3>`);
       lastDay = d;
       const reply = msg.reply_to && m.replied(msg.conversation, msg.reply_to);
       const reactions = m.reactions(msg).map((r) => `${r.emoji} ${r.from.map((k) => esc(m.name(k))).join(', ')}`);

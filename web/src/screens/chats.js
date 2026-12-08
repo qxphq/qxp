@@ -105,6 +105,7 @@ function muteMenu(app, c, anchor) {
 function row(app, c, open) {
   const m = app.model;
   const text = c.last?.deleted ? 'Message deleted' : c.last && summary(c.last);
+  const typing = m.typing(c.id);
   const preview = c.peer?.gone ? 'Deleted account' : c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
   const el = h(
     'a',
@@ -117,7 +118,7 @@ function row(app, c, open) {
       h(
         'div',
         { class: 'line' },
-        m.typing(c.id) ? h('span', { class: 'preview typing' }, m.typing(c.id)) : h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : preview),
+        typing ? h('span', { class: 'preview typing' }, typing) : h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : preview),
         h(
           'span',
           { class: 'flags' },

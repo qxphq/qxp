@@ -3,7 +3,6 @@
 import { h, fill } from '../dom.js';
 import { actionButton, avatar, copy, disclosure, explain, field, header, linkButton, token } from '../ui.js';
 
-
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
 
@@ -80,30 +79,30 @@ export function add(app) {
         { class: 'section flow' },
         h('p', null, 'Paste the invitation someone sent you.'),
         'clipboard' in navigator &&
-        'readText' in navigator.clipboard &&
-        h(
-          'button',
-          {
-            class: 'button wide',
-            onclick: async () => {
-              try {
-                input.value = await navigator.clipboard.readText();
-              } catch {
-                app.toast("Couldn't read the clipboard; paste into the box instead.");
-              }
+          'readText' in navigator.clipboard &&
+          h(
+            'button',
+            {
+              class: 'button wide',
+              onclick: async () => {
+                try {
+                  input.value = await navigator.clipboard.readText();
+                } catch {
+                  app.toast("Couldn't read the clipboard; paste into the box instead.");
+                }
+              },
             },
+            'Paste',
+          ),
+        input,
+        actionButton(
+          app,
+          'Add contact',
+          async () => {
+            const key = await app.engine.acceptInvite(token(input.value));
+            app.toast(`Invitation accepted. Waiting for ${app.model.name(key)}.`);
+            app.go('#/contacts');
           },
-          'Paste',
-        ),
-      input,
-      actionButton(
-        app,
-        'Add contact',
-        async () => {
-          const key = await app.engine.acceptInvite(token(input.value));
-          app.toast(`Invitation accepted. Waiting for ${app.model.name(key)}.`);
-          app.go('#/contacts');
-        },
           { class: 'button primary wide' },
         ),
       ),

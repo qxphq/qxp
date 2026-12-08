@@ -126,6 +126,12 @@ export class Engine {
   /** @type {Map<number, { delay: number, at: number }>} */
   #retry = new Map();
   #closed = false;
+  /** Set by `remove`. */
+  #removed = false;
+  /** Not reading while the app is in the background, so the relay pushes. */
+  #away = false;
+  /** Ends the wait for coming back. @type {(() => void) | null} */
+  #back = null;
   /** @type {AbortController | null} */
   #read = null;
   /** @type {string | null} */
@@ -237,7 +243,6 @@ export class Engine {
     return this.#act((c) => c.accept_invite(invite.trim()));
   }
 
-  /** @param {string} peer @param {boolean} blocked */
   /** Sets a setting on all the user's devices; null removes it. @param {string} key @param {string | null} value */
   setSetting(key, value) {
     return this.#act((c) => c.set_setting(key, value));
@@ -429,7 +434,6 @@ export class Engine {
     await this.store.deleteFiles(ids);
   }
 
-  /** Reacts to a message; an empty emoji removes the reaction. @param {string} conversation @param {string} target @param {string} emoji */
   /** Tells every contact this device came to the foreground or left it (§5.4). @param {boolean} online */
   presence(online) {
     return this.#act((c) => c.presence(online));
@@ -440,7 +444,7 @@ export class Engine {
     return this.#act((c) => c.typing(conversation));
   }
 
-  /** @param {string} conversation @param {string} target @param {string} emoji */
+  /** Reacts to a message; an empty emoji removes the reaction. @param {string} conversation @param {string} target @param {string} emoji */
   react(conversation, target, emoji) {
     return this.#act((c) => c.react(conversation, target, emoji));
   }
@@ -660,11 +664,6 @@ export class Engine {
     }
   }
 
-  /** Not reading while the app is in the background, so the relay pushes. */
-  #away = false;
-  /** Ends the wait for coming back. @type {(() => void) | null} */
-  #back = null;
-
   /**
    * Stops reading until `back`: the relay pushes a device only while it has
    * no read in progress (§6), and the app in the background cannot show
@@ -691,9 +690,6 @@ export class Engine {
     this.#pump();
   }
 
-  /** Set by `remove`. */
-  #removed = false;
-
   close() {
     this.#closed = true;
     this.#read?.abort();
@@ -718,8 +714,7 @@ function pushDevice() {
   const KEY = 'qxp.push-device';
   let id = localStorage.getItem(KEY);
   if (!id) {
-    const b = crypto.getRandomValues(new Uint8Array(32));
-    id = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    id = toB64url(crypto.getRandomValues(new Uint8Array(32)));
     localStorage.setItem(KEY, id);
   }
   return id;

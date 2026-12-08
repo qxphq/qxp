@@ -2,6 +2,7 @@
 // conversation settings, cached in memory and kept current from engine events.
 
 import { isMuted } from './store.js';
+import { READ_RECEIPTS } from './ui.js';
 
 /** How long "typing…" shows after the last typing event, and how often one is sent (§5.4). */
 const TYPING_SHOWN = 6000;
@@ -27,9 +28,6 @@ const RECEIPT_LOG = 300;
  * @property {number} unread
  * @property {Meta} meta
  */
-
-/** localStorage key: '0' when read receipts are off (ui.js READ_RECEIPTS). */
-const READ_RECEIPTS = 'qxp.read-receipts';
 
 /** @param {Message} m */
 const key = (m) => `${m.sender}/${m.message_id}`;

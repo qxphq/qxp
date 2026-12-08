@@ -28,6 +28,9 @@ function toast(message) {
   setTimeout(() => t.remove(), 4000);
 }
 
+/** Errors shown in the last minute. @type {Set<string>} */
+const reported = new Set();
+
 /**
  * Shows an unexpected error on screen, where it can be photographed on a
  * phone without developer tools. The same text shows at most once a minute.
@@ -44,8 +47,6 @@ function report(e) {
   toasts.append(t);
   setTimeout(() => t.remove(), 15000);
 }
-/** @type {Set<string>} */
-const reported = new Set();
 setTextSize();
 applyAccent();
 window.addEventListener('error', (e) => report(e.error ?? e.message));
@@ -223,6 +224,7 @@ async function run(engine, persisted) {
       refreshStamps();
       list.update?.();
       screen?.update?.();
+      checkVersion();
     }
   });
   window.addEventListener('online', () => engine.kick());
@@ -262,7 +264,6 @@ async function run(engine, persisted) {
     }
   }
   setInterval(checkVersion, 30 * 60000);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkVersion());
   // Relative message times ("5 min") move on, and "online" turns into
   // "last seen".
   setInterval(() => {
