@@ -154,6 +154,10 @@ export function summary(m) {
  *   Caches a GIF, dropping the least recently used beyond `cap` bytes.
  * @property {() => Promise<string[]>} gifIds
  *   The cached GIFs' IDs, the most recently used first.
+ * @property {(id: string) => Promise<Blob | undefined>} getGifThumb
+ *   A cached GIF's first frame, a JPEG, if made.
+ * @property {(id: string, data: Blob) => Promise<void>} putGifThumb
+ *   Keeps a cached GIF's first frame; it goes with the GIF.
  */
 
 /** @param {Message} m */
@@ -171,6 +175,8 @@ export class MemoryStore {
   files = new Map();
   /** @type {Map<string, { data: Blob, size: number, used: number }>} */
   gifs = new Map();
+  /** @type {Map<string, Blob>} */
+  thumbs = new Map();
 
   async load() {
     return this.state;
@@ -239,7 +245,20 @@ export class MemoryStore {
   async putGif(id, data, cap = GIF_CACHE) {
     this.gifs.set(id, { data, size: data.size, used: Date.now() });
     const entries = [...this.gifs].map(([id, g]) => ({ id, size: g.size, used: g.used }));
-    for (const drop of gifsToDrop(entries, cap)) this.gifs.delete(drop);
+    for (const drop of gifsToDrop(entries, cap)) {
+      this.gifs.delete(drop);
+      this.thumbs.delete(drop);
+    }
+  }
+
+  /** @param {string} id */
+  async getGifThumb(id) {
+    return this.thumbs.get(id);
+  }
+
+  /** @param {string} id @param {Blob} data */
+  async putGifThumb(id, data) {
+    if (this.gifs.has(id)) this.thumbs.set(id, data);
   }
 
   async gifIds() {
@@ -289,7 +308,7 @@ export class IdbStore {
 
   /** @param {string} name */
   static async open(name = 'qxp') {
-    const req = indexedDB.open(name, 4);
+    const req = indexedDB.open(name, 5);
     req.onupgradeneeded = (e) => {
       const db = req.result;
       if (e.oldVersion < 1) {
@@ -305,6 +324,8 @@ export class IdbStore {
       if (e.oldVersion < 3) db.createObjectStore('gifs');
       // Version 4: GIFs by when last used, to list them without their bytes.
       if (e.oldVersion < 4) /** @type {IDBTransaction} */ (req.transaction).objectStore('gifs').createIndex('used', 'used');
+      // Version 5: each cached GIF's first frame, a JPEG's bytes, by GIPHY ID.
+      if (e.oldVersion < 5) db.createObjectStore('gif-thumbs');
     };
     return new IdbStore(await result(req), name);
   }
@@ -444,14 +465,17 @@ export class IdbStore {
   /** @param {string} id @param {Blob} data @param {number} [cap] */
   async putGif(id, data, cap = GIF_CACHE) {
     const bytes = await data.arrayBuffer();
-    const tx = this.db.transaction('gifs', 'readwrite');
+    const tx = this.db.transaction(['gifs', 'gif-thumbs'], 'readwrite');
     const store = tx.objectStore('gifs');
     store.put({ data: bytes, size: data.size, used: Date.now() }, id);
     const keys = store.getAllKeys();
     const values = store.getAll();
     values.onsuccess = () => {
       const entries = values.result.map((g, i) => ({ id: String(keys.result[i]), size: g.size, used: g.used }));
-      for (const drop of gifsToDrop(entries, cap)) store.delete(drop);
+      for (const drop of gifsToDrop(entries, cap)) {
+        store.delete(drop);
+        tx.objectStore('gif-thumbs').delete(drop);
+      }
     };
     return complete(tx);
   }
@@ -459,5 +483,23 @@ export class IdbStore {
   async gifIds() {
     const keys = await result(this.db.transaction('gifs').objectStore('gifs').index('used').getAllKeys());
     return keys.map(String).reverse();
+  }
+
+  /** @param {string} id @returns {Promise<Blob | undefined>} */
+  async getGifThumb(id) {
+    /** @type {ArrayBuffer | undefined} */
+    const bytes = await result(this.db.transaction('gif-thumbs').objectStore('gif-thumbs').get(id));
+    return bytes && new Blob([bytes], { type: 'image/jpeg' });
+  }
+
+  /** Kept only while its GIF is. @param {string} id @param {Blob} data */
+  async putGifThumb(id, data) {
+    const bytes = await data.arrayBuffer();
+    const tx = this.db.transaction(['gifs', 'gif-thumbs'], 'readwrite');
+    const has = tx.objectStore('gifs').getKey(id);
+    has.onsuccess = () => {
+      if (has.result !== undefined) tx.objectStore('gif-thumbs').put(bytes, id);
+    };
+    return complete(tx);
   }
 }

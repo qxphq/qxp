@@ -30,7 +30,15 @@ test('a GIF shown again outlives one not shown since', async () => {
     assert.equal(await store.getGif('b'), undefined);
     // Listed the most recently used first.
     assert.deepEqual(await store.gifIds(), ['a', 'c']);
+    // A first frame is kept while its GIF is, and goes with it.
+    await store.putGifThumb('a', gif(1));
+    await store.putGifThumb('b', gif(1));
+    assert.ok(await store.getGifThumb('a'));
+    assert.equal(await store.getGifThumb('b'), undefined, 'not kept: its GIF is gone');
     assert.ok(await store.getGif('c'));
+    await store.putGif('d', gif(40), 100);
+    await store.putGif('e', gif(40), 100);
+    assert.equal(await store.getGifThumb('a'), undefined, 'dropped with its GIF');
   } finally {
     Date.now = real;
   }

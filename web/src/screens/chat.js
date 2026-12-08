@@ -679,18 +679,21 @@ export function chat(app, id, focus) {
         for (const e of entries) {
           if (!e.isIntersecting) continue;
           panelObserver?.unobserve(e.target);
-          const v = /** @type {HTMLVideoElement} */ (e.target);
-          app.engine.loadGif(JSON.parse(v.dataset.gif ?? '{}')).then((url) => (v.src = `${url}#t=0.1`)).catch(() => {});
+          const img = /** @type {HTMLImageElement} */ (e.target);
+          app.engine.gifThumb(JSON.parse(img.dataset.gif ?? '{}')).then((url) => (img.src = url)).catch(() => {});
         }
       },
       { root: box, rootMargin: '200px 0px' },
     );
-    /** A GIF's first frame, read from the cache once near view. @param {import('../store.js').Gif} g */
+    /**
+     * A GIF's first frame, a picture made once and kept: a panel of
+     * videos froze the iPhone. Read once near view.
+     * @param {import('../store.js').Gif} g
+     */
     const still = (g) => {
-      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, playsinline: true, preload: 'auto', disablepictureinpicture: true, 'data-gif': JSON.stringify(g) }));
-      v.muted = true;
-      panelObserver?.observe(v);
-      return v;
+      const img = /** @type {HTMLImageElement} */ (h('img', { alt: '', 'data-gif': JSON.stringify(g) }));
+      panelObserver?.observe(img);
+      return img;
     };
     /**
      * Sends it sized as shown, if its size was not known.
@@ -698,7 +701,7 @@ export function chat(app, id, focus) {
      */
     const gifTile = (g) => {
       const v = still(g);
-      const send = () => sendGif(g.width && g.height ? g : { ...g, width: v.videoWidth || undefined, height: v.videoHeight || undefined });
+      const send = () => sendGif(g.width && g.height ? g : { ...g, width: v.naturalWidth || undefined, height: v.naturalHeight || undefined });
       return button('gif-tile', 'Send this GIF', send, v);
     };
 

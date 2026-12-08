@@ -287,7 +287,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.touchScreen(true);
     assert.ok(await alice.eval(`matchMedia('(pointer: coarse)').matches`));
     await alice.click('button.attach');
-    await alice.until(`!document.querySelector('.composer .send-panel').hidden && document.querySelector('.composer .send-panel .gif-tile video')`);
+    await alice.until(`!document.querySelector('.composer .send-panel').hidden && document.querySelector('.composer .send-panel .gif-tile img')`);
+    // Its GIFs are pictures of their first frame, never videos.
+    assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel video').length`), 0);
     assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .send-tile .emoji').length`), 4);
     assert.equal(await alice.eval(`document.querySelector('button.attach').getAttribute('aria-label')`), 'Keyboard');
     await alice.shot('06d-send-panel');
@@ -297,7 +299,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // On a desktop, a popover of a phone's width.
     await alice.resize(1280, 800);
     await alice.click('button.attach');
-    await alice.until(`document.querySelector('.sheet .send-panel .gif-tile video')`);
+    await alice.until(`document.querySelector('.sheet .send-panel .gif-tile img')`);
     await alice.shot('06e-send-popover-desktop');
     // Opened again, the empty search shows the GIF just sent first, from
     // the synced recent ones (§5.2), then trending ones not already shown.

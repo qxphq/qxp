@@ -156,6 +156,10 @@ export class Engine {
   #gifLoads = new Map();
   /** GIFs that could not be fetched, by GIPHY ID. @type {Set<string>} */
   #gifErrors = new Set();
+  /** First frames of GIFs, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
+  #thumbs = new Map();
+  /** Thumbnails are made one at a time: each decodes a video. */
+  #thumbQueue = Promise.resolve();
 
   /** @param {Client} client @param {Store} store @param {Options} opts */
   constructor(client, store, opts) {
@@ -382,6 +386,30 @@ export class Engine {
   /** An object URL for a GIF shown before, or null. @param {Gif} gif */
   gifUrl(gif) {
     return this.#gifUrls.get(gif.id) ?? null;
+  }
+
+  /**
+   * An object URL for a GIF's first frame: a JPEG made once from the
+   * cached video and kept, so showing it later decodes no video.
+   * @param {Gif} gif @returns {Promise<string>}
+   */
+  gifThumb(gif) {
+    let thumb = this.#thumbs.get(gif.id);
+    if (!thumb) {
+      thumb = (async () => {
+        let jpeg = await this.store.getGifThumb(gif.id).catch(() => undefined);
+        if (!jpeg) {
+          const made = this.#thumbQueue.then(async () => firstFrame(await this.loadGif(gif)));
+          this.#thumbQueue = made.then(() => {}, () => {});
+          jpeg = await made;
+          await this.store.putGifThumb(gif.id, jpeg).catch(() => {});
+        }
+        return URL.createObjectURL(jpeg);
+      })();
+      thumb.catch(() => this.#thumbs.delete(gif.id));
+      this.#thumbs.set(gif.id, thumb);
+    }
+    return thumb;
   }
 
   /** Whether fetching a GIF failed. @param {Gif} gif */
@@ -888,4 +916,32 @@ export function holdLock(name = 'qxp') {
 export async function persistStorage() {
   if (!navigator.storage?.persist) return false;
   return (await navigator.storage.persisted()) || navigator.storage.persist();
+}
+
+/**
+ * A video's first frame as a JPEG, its size the video's. The video is
+ * released right after: iOS allows few at once.
+ * @param {string} url @returns {Promise<Blob>}
+ */
+async function firstFrame(url) {
+  const v = document.createElement('video');
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = 'auto';
+  try {
+    await new Promise((ok, fail) => {
+      v.addEventListener('loadeddata', ok, { once: true });
+      v.addEventListener('error', () => fail(new Error("Couldn't read the GIF.")), { once: true });
+      setTimeout(() => fail(new Error('Reading the GIF took too long.')), 10000);
+      v.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = v.videoWidth;
+    canvas.height = v.videoHeight;
+    canvas.getContext('2d')?.drawImage(v, 0, 0);
+    return await new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("Couldn't draw the GIF."))), 'image/jpeg', 0.8));
+  } finally {
+    v.removeAttribute('src');
+    v.load();
+  }
 }
