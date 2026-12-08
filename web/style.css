@@ -403,8 +403,8 @@ img.media { cursor: zoom-in; }
 .map .pin svg { width: 34px; height: 34px; fill: currentColor; stroke: #fff; }
 .map .attribution { position: absolute; right: 4px; bottom: 2px; font-size: 0.625rem; color: #333; background: rgb(255 255 255 / 0.7); padding: 0 3px; border-radius: 3px; }
 .coords { font-size: 0.8125rem; opacity: 0.75; font-variant-numeric: tabular-nums; }
-.location-preview { width: 100%; max-width: 360px; margin: 0 auto; border-radius: 14px; }
-.location-preview .media.map { width: 100%; margin: 0; }
+.location-preview { width: 100%; margin: 8px 0 12px; border-radius: 14px; overflow: hidden; background: var(--quote); }
+.location-preview .media.map { width: 100%; }
 .location-preview .coords { padding: 6px 12px; }
 .bubble.media-only { padding: 0; }
 .bubble.media-only > .media, .bubble.media-only > .media:first-child { margin: 0; }

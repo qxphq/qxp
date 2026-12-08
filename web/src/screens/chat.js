@@ -608,7 +608,7 @@ export function chat(app, id, focus) {
     sheet(
       (close) => [
         h('h3', { class: 'section-title' }, 'Send your location?'),
-        h('div', { class: 'bubble has-media location-preview' }, mapView(place), coords(place)),
+        h('div', { class: 'location-preview' }, mapView(place), coords(place)),
         h(
           'div',
           { class: 'row' },
