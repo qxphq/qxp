@@ -192,7 +192,8 @@ input.switch:checked::after { transform: translateX(18px); }
 .list > .row { min-height: 76px; padding: 12px var(--s2); border-radius: 18px; }
 /* Hovered and open rows: a rounded fill, like a bubble from the other
    side, inset in the list; the inset comes out of the row's padding. */
-.list { padding-inline: var(--s2); }
+/* Apart, so the open chat's fill and a hovered neighbor's do not touch. */
+.list { display: flex; flex-direction: column; gap: var(--s1); padding-inline: var(--s2); }
 a.row[aria-current] { background: var(--fill); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .name { font-weight: 600; }
