@@ -505,7 +505,12 @@ export function chat(app, id, focus) {
   // GIFs only where the deployment has a GIPHY key.
   let gifs = false;
   giphyKey().then((k) => (gifs = !!k));
-  const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => attachMenu() }, icon('plus'));
+  /** What to send, in the keyboard's place. */
+  const panel = h('div', { class: 'send-panel', hidden: true });
+  const camera = h('input', { type: 'file', accept: 'image/*,video/*', capture: 'environment', hidden: true });
+  const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => togglePanel() }, icon('plus'));
+  // Keep the keyboard closed while the panel opens in its place.
+  attachButton.addEventListener('mousedown', (e) => e.preventDefault());
   const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => record() }, icon('mic'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
@@ -513,8 +518,8 @@ export function chat(app, id, focus) {
   // composer itself never shrinks to measure: on iOS that moved the feed
   // with every key.
   const measure = h('textarea', { rows: 1, class: 'measure', tabindex: -1, 'aria-hidden': 'true' });
-  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker);
-  const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar);
+  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker, camera);
+  const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar, panel);
   /** Files being uploaded. */
   let uploading = 0;
   /** Ends a recording in progress, sending it or not. @type {((keep: boolean) => void) | null} */
@@ -528,11 +533,15 @@ export function chat(app, id, focus) {
     attachButton.hidden = !!editing;
   };
   showSend();
-  picker.addEventListener('change', () => {
-    const files = [...(picker.files ?? [])];
-    picker.value = '';
-    sendFiles(files);
-  });
+  for (const chooser of [picker, camera])
+    chooser.addEventListener('change', () => {
+      const files = [...(chooser.files ?? [])];
+      chooser.value = '';
+      sendFiles(files);
+    });
+  // Typing, or a tap on the chat, puts the keyboard back.
+  input.addEventListener('focus', () => closePanel());
+  scroller.addEventListener('click', () => closePanel());
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let draftTimer;
   input.addEventListener('input', () => {
@@ -601,50 +610,95 @@ export function chat(app, id, focus) {
     status.textContent = uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
   }
 
+  /** How tall the keyboard was last, for the panel to take its place. */
+  const KEYBOARD = 'qxp.keyboard-height';
+  const vv = window.visualViewport;
+  const noteKeyboard = () => {
+    const kb = vv ? window.innerHeight - vv.height : 0;
+    if (document.activeElement === input && kb > 150) localStorage.setItem(KEYBOARD, String(Math.round(kb)));
+  };
+  vv?.addEventListener('resize', noteKeyboard);
+  /** @type {IntersectionObserver | null} */
+  let panelObserver = null;
+
+  /** Shows the panel where the keyboard was, or the keyboard again. */
+  function togglePanel() {
+    if (!panel.hidden) {
+      closePanel();
+      input.focus();
+      return;
+    }
+    noteKeyboard();
+    const kb = Number(localStorage.getItem(KEYBOARD)) || 300;
+    panel.style.height = `${Math.min(kb, Math.round(window.innerHeight * 0.5))}px`;
+    fillPanel();
+    panel.hidden = false;
+    fill(attachButton, icon('keyboard'));
+    attachButton.setAttribute('aria-label', 'Keyboard');
+    input.blur();
+  }
+
+  function closePanel() {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    panelObserver?.disconnect();
+    panel.replaceChildren();
+    fill(attachButton, icon('plus'));
+    attachButton.setAttribute('aria-label', 'Attach');
+  }
+
   /**
-   * What to send: the most used emojis and GIFs at a tap, each with a way
-   * to all of them, then the location, photos and videos, or any file.
+   * What to send, as WhatsApp lays it out: photos, the camera, the
+   * location, or a file; then the most used emojis; then the recent GIFs
+   * behind a search for all of them.
    */
-  function attachMenu() {
-    sheet(
-      (close) => {
-        /** A round tile. @param {string} label @param {() => void} run @param {import('../dom.js').Child} content @param {boolean} [shown] its name under it */
-        const tile = (label, run, content, shown = false) =>
-          h(
-            'button',
-            { class: 'send-tile', 'aria-label': label, title: label, onclick: () => (close(), run()) },
-            h('span', { class: 'disc' }, content),
-            shown && h('span', { class: 'label' }, label),
-          );
-        /** A tile with an icon and its name under it. @param {string} label @param {Parameters<typeof icon>[0]} name @param {() => void} run */
-        const named = (label, name, run) => tile(label, run, icon(name), true);
-        const recentGifs = gifs ? app.engine.recentGifs().slice(0, 4) : [];
-        return h(
-          'div',
-          { class: 'send-tiles' },
-          h(
-            'div',
-            { class: 'send-row' },
-            recent().map((e) => h('button', { class: 'send-tile bare', 'aria-label': `Send ${e}`, title: `Send ${e}`, onclick: () => (close(), sendEmoji(e)) }, h('span', { class: 'emoji' }, e))),
-            tile('All emoji', () => allEmoji(sendEmoji), icon('plus')),
-          ),
-          gifs &&
-            h(
-              'div',
-              { class: 'send-row' },
-              recentGifs.map((g) => tile('Send this GIF', () => sendGif(g), stillGif(g))),
-              tile('All GIFs', gifPicker, icon('plus')),
-            ),
-          h(
-            'div',
-            { class: 'send-row' },
-            named('Location', 'place', shareLocation),
-            named('Photos & videos', 'image', () => choose('image/*,video/*')),
-            named('Files', 'file', () => choose('')),
-          ),
-        );
+  function fillPanel() {
+    /** @param {string} cls @param {string} label @param {() => void} run @param {...import('../dom.js').Child} content */
+    const button = (cls, label, run, ...content) =>
+      h('button', { class: cls, 'aria-label': label, title: label, onclick: () => (closePanel(), run()) }, ...content);
+    /** @param {string} label @param {Parameters<typeof icon>[0]} name @param {() => void} run */
+    const named = (label, name, run) => button('send-tile', label, run, h('span', { class: 'disc' }, icon(name)), h('span', { class: 'label' }, label));
+    panelObserver = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          panelObserver?.unobserve(e.target);
+          const v = /** @type {HTMLVideoElement} */ (e.target);
+          app.engine.loadGif(JSON.parse(v.dataset.gif ?? '{}')).then((url) => (v.src = `${url}#t=0.1`)).catch(() => {});
+        }
       },
-      { anchor: attachButton },
+      { root: panel, rootMargin: '200px 0px' },
+    );
+    /** A GIF's first frame, read from the cache once near view. @param {import('../store.js').Gif} g */
+    const still = (g) => {
+      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, playsinline: true, preload: 'auto', disablepictureinpicture: true, 'data-gif': JSON.stringify(g) }));
+      v.muted = true;
+      panelObserver?.observe(v);
+      return v;
+    };
+    fill(
+      panel,
+      h(
+        'div',
+        { class: 'send-row four' },
+        named('Photos', 'image', () => choose('image/*,video/*')),
+        named('Camera', 'camera', () => camera.click()),
+        named('Location', 'place', shareLocation),
+        named('Files', 'file', () => choose('')),
+      ),
+      h(
+        'div',
+        { class: 'send-row' },
+        recent().map((e) => button('send-tile bare', `Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
+        button('send-tile', 'All emoji', () => allEmoji(sendEmoji), h('span', { class: 'disc' }, icon('plus'))),
+      ),
+      gifs &&
+        h(
+          'div',
+          { class: 'gif-tiles' },
+          button('gif-tile search', 'Search GIFs', gifPicker, icon('search')),
+          app.engine.recentGifs().map((g) => button('gif-tile', 'Send this GIF', () => sendGif(g), still(g))),
+        ),
     );
   }
 
@@ -652,15 +706,6 @@ export function chat(app, id, focus) {
   function choose(accept) {
     picker.setAttribute('accept', accept);
     picker.click();
-  }
-
-  /** A GIF's first frame, not playing, from this device's cache. @param {import('../store.js').Gif} g */
-  function stillGif(g) {
-    const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, playsinline: true, preload: 'auto', disablepictureinpicture: true }));
-    v.muted = true;
-    // `#t=` makes iOS draw that frame without playing.
-    app.engine.loadGif(g).then((url) => (v.src = `${url}#t=0.1`)).catch(() => {});
-    return v;
   }
 
   /** Sends one emoji as a message, as a reply if one is pending. @param {string} e */
@@ -1580,6 +1625,7 @@ export function chat(app, id, focus) {
       // Leaving the chat drops a recording and frees the microphone, and
       // its pictures, videos, and GIFs leave memory.
       stopRecording?.(false);
+      closePanel();
       mediaObserver?.disconnect();
       app.engine.releaseMedia();
       clearTimeout(draftTimer);
