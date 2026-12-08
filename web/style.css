@@ -55,7 +55,9 @@ input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -web
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); }
-body { overscroll-behavior: none; }
+/* On the root, not body: only the root's value reaches the page itself.
+   A page that bounces moves the whole app (main.js then scrolls it back). */
+html { overscroll-behavior: none; }
 /* main.js sets --app-height to what the keyboard leaves visible. */
 #app { height: var(--app-height, 100dvh); }
 [hidden] { display: none !important; }
@@ -267,7 +269,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 /* Chat */
 .chat { padding: 8px 12px; }
 /* Messages fade out under the top bar, into the background (light or dark). */
-.chat { -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.55) 16px, rgb(0 0 0 / 0.8) 34px, #000 56px); mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.55) 16px, rgb(0 0 0 / 0.8) 34px, #000 56px); }
+.chat { -webkit-mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 14px, rgb(0 0 0 / 0.45) 28px, rgb(0 0 0 / 0.8) 42px, #000 56px); mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 14px, rgb(0 0 0 / 0.45) 28px, rgb(0 0 0 / 0.8) 42px, #000 56px); }
 .messages { display: flex; flex-direction: column; gap: var(--s1); container-type: inline-size; }
 .day { align-self: center; padding: var(--s3) 0 var(--s1); color: var(--muted); font-size: 0.75rem; font-weight: 600; }
 /* A message is a full-width row: its body (bubble and reactions) on its
