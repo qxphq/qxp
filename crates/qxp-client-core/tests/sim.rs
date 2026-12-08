@@ -515,6 +515,7 @@ async fn peek_previews_new_texts_without_changing_state() {
     assert_eq!(got.len(), 1, "only the text: {got:?}");
     assert_eq!((got[0].from.as_deref(), got[0].group.clone(), got[0].text.as_str()), (Some("Alice"), None, "for the lock screen"));
     assert_eq!((got[0].sender, got[0].conversation), (alice, conv));
+    assert!(got[0].position > 0, "positioned in the mailbox");
     assert_eq!(w.devices["b1"].core.save(), before, "peek changes nothing");
     // Once the app has read it, there is nothing new to show.
     w.settle().await;

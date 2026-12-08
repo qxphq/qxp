@@ -436,11 +436,13 @@ impl Client {
     }
 
     /// New texts in a `peek_request` response, for notifications, as JSON
-    /// `[{ conversation, sender, from, group, text, file? }]`; `group` is absent
+    /// `[{ position, conversation, sender, from, group, text, file?, location? }]`;
+    /// `position` orders them in the mailbox; `group` is absent
     /// for a direct message and `""` for an unnamed group. Changes nothing.
     pub fn peek(&self, body: &[u8]) -> String {
         #[derive(Serialize)]
         struct View {
+            position: u64,
             conversation: String,
             sender: String,
             from: Option<String>,
@@ -457,6 +459,7 @@ impl Client {
             .peek(body)
             .into_iter()
             .map(|p| View {
+                position: p.position,
                 conversation: b64::encode(&p.conversation),
                 sender: b64::encode(&p.sender),
                 from: p.from,

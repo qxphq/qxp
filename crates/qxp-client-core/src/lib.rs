@@ -69,6 +69,8 @@ pub struct Receipt {
 /// A new text for a notification, found by `peek`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preview {
+    /// The packet's position in the mailbox: a later text has a higher one.
+    pub position: u64,
     pub conversation: Id,
     pub sender: ProfileKey,
     /// The sender's name, if known.
@@ -283,6 +285,7 @@ impl Core {
             };
             let from = self.state.peers.get(&ev.sender).and_then(|p| p.name.clone());
             out.push(Preview {
+                position: item.position,
                 conversation: ev.conversation_id,
                 sender: ev.sender,
                 from,
