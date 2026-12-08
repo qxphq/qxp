@@ -1073,7 +1073,9 @@ is invalid.
 empty. `id` is GIPHY's ID for it, 1 to 64 characters from `A`–`Z`, `a`–`z`,
 and `0`–`9`; `width` and `height` are pixels, hints for laying it out. The
 receiver fetches it from exactly
-`https://media.giphy.com/media/{id}/200.mp4`, never from an address the
+`https://media.giphy.com/media/{id}/200.mp4`, and a still picture of its
+first frame, if wanted, from exactly
+`https://media.giphy.com/media/{id}/100_s.gif`; never from an address the
 sender chose (§7). A body with `gif` and `file` or `location`, or a bad `id`,
 is invalid.
 

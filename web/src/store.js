@@ -155,7 +155,7 @@ export function summary(m) {
  * @property {() => Promise<string[]>} gifIds
  *   The cached GIFs' IDs, the most recently used first.
  * @property {(id: string) => Promise<Blob | undefined>} getGifThumb
- *   A cached GIF's first frame, a JPEG, if made.
+ *   A cached GIF's still first frame, if kept.
  * @property {(id: string, data: Blob) => Promise<void>} putGifThumb
  *   Keeps a cached GIF's first frame; it goes with the GIF.
  */
@@ -324,7 +324,7 @@ export class IdbStore {
       if (e.oldVersion < 3) db.createObjectStore('gifs');
       // Version 4: GIFs by when last used, to list them without their bytes.
       if (e.oldVersion < 4) /** @type {IDBTransaction} */ (req.transaction).objectStore('gifs').createIndex('used', 'used');
-      // Version 5: each cached GIF's first frame, a JPEG's bytes, by GIPHY ID.
+      // Version 5: each cached GIF's still first frame, its bytes, by GIPHY ID.
       if (e.oldVersion < 5) db.createObjectStore('gif-thumbs');
       // Version 6 emptied the GIF cache once, for a test; it changes nothing now.
     };
@@ -490,7 +490,7 @@ export class IdbStore {
   async getGifThumb(id) {
     /** @type {ArrayBuffer | undefined} */
     const bytes = await result(this.db.transaction('gif-thumbs').objectStore('gif-thumbs').get(id));
-    return bytes && new Blob([bytes], { type: 'image/jpeg' });
+    return bytes && new Blob([bytes], { type: 'image/gif' });
   }
 
   /** Kept only while its GIF is. @param {string} id @param {Blob} data */

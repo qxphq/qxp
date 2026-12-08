@@ -258,6 +258,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
         }
         if (s.startsWith('https://media.giphy.com/')) {
           window.giphyAsked.push(s);
+          if (s.endsWith('/100_s.gif')) return Promise.resolve(new Response(Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (c) => c.charCodeAt(0)), { headers: { 'content-type': 'image/gif' } }));
           return Promise.resolve(new Response(new Uint8Array(64), { headers: { 'content-type': 'video/mp4' } }));
         }
         return real(u, o);
@@ -280,16 +281,23 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`[...document.querySelectorAll('.list .row .preview')].some((p) => p.textContent === '🎞️ GIF')`);
     await bob.go(bobAt);
     assert.ok(await bob.eval(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/200.mp4')`));
+    // With it, its still first frame, from its fixed address (§5.4).
+    await bob.until(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/100_s.gif')`);
     await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
     // The + sheet now offers it as a still tile, after four emoji tiles.
     // On a touch screen, + opens a panel in the keyboard's place, its
     // button now a keyboard that closes it again.
     await alice.touchScreen(true);
     assert.ok(await alice.eval(`matchMedia('(pointer: coarse)').matches`));
+    const videosAsked = `window.giphyAsked.filter((u) => u.endsWith('.mp4')).length`;
+    const before = await alice.eval(videosAsked);
     await alice.click('button.attach');
     await alice.until(`!document.querySelector('.composer .send-panel').hidden && document.querySelector('.composer .send-panel .gif-tile img')`);
-    // Its GIFs are pictures of their first frame, never videos.
+    // Its GIFs are pictures of their first frame, never videos, and
+    // showing them fetches no video.
     assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel video').length`), 0);
+    await alice.until(`document.querySelector('.composer .send-panel .gif-tile img')?.naturalWidth > 0`);
+    assert.equal(await alice.eval(videosAsked), before);
     assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .send-tile .emoji').length`), 4);
     assert.equal(await alice.eval(`document.querySelector('button.attach').getAttribute('aria-label')`), 'Keyboard');
     await alice.shot('06d-send-panel');

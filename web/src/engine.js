@@ -156,10 +156,8 @@ export class Engine {
   #gifLoads = new Map();
   /** GIFs that could not be fetched, by GIPHY ID. @type {Set<string>} */
   #gifErrors = new Set();
-  /** First frames of GIFs, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
+  /** GIFs' still first frames, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
   #thumbs = new Map();
-  /** Thumbnails are made one at a time: each decodes a video. */
-  #thumbQueue = Promise.resolve();
 
   /** @param {Client} client @param {Store} store @param {Options} opts */
   constructor(client, store, opts) {
@@ -389,27 +387,35 @@ export class Engine {
   }
 
   /**
-   * An object URL for a GIF's first frame: a JPEG made once from the
-   * cached video and kept, so showing it later decodes no video.
+   * An object URL for a GIF's still first frame: kept with the cached GIF,
+   * else fetched from GIPHY on its own. Never reads or plays the video.
    * @param {Gif} gif @returns {Promise<string>}
    */
   gifThumb(gif) {
     let thumb = this.#thumbs.get(gif.id);
     if (!thumb) {
       thumb = (async () => {
-        let jpeg = await this.store.getGifThumb(gif.id).catch(() => undefined);
-        if (!jpeg) {
-          const made = this.#thumbQueue.then(async () => firstFrame(await this.loadGif(gif)));
-          this.#thumbQueue = made.then(() => {}, () => {});
-          jpeg = await made;
-          await this.store.putGifThumb(gif.id, jpeg).catch(() => {});
-        }
-        return URL.createObjectURL(jpeg);
+        const still = (await this.store.getGifThumb(gif.id).catch(() => undefined)) ?? (await this.#fetchStill(gif));
+        return URL.createObjectURL(still);
       })();
       thumb.catch(() => this.#thumbs.delete(gif.id));
       this.#thumbs.set(gif.id, thumb);
     }
     return thumb;
+  }
+
+  /**
+   * Fetches a GIF's still first frame from GIPHY's fixed address for it
+   * (§5.4) and keeps it with the GIF, if cached. @param {Gif} gif
+   */
+  async #fetchStill(gif) {
+    // From `url`, which the core built from the ID alone.
+    const res = await fetch(gif.url.replace(/\/200\.mp4$/, '/100_s.gif'));
+    if (!res.ok) throw new Error(`GIPHY answered ${res.status}.`);
+    const still = new Blob([await res.arrayBuffer()], { type: 'image/gif' });
+    if (still.size > MAX_GIF) throw new Error('Still too large.');
+    await this.store.putGifThumb(gif.id, still).catch(() => {});
+    return still;
   }
 
   /** Whether fetching a GIF failed. @param {Gif} gif */
@@ -441,6 +447,8 @@ export class Engine {
         data = new Blob([await res.arrayBuffer()], { type: 'video/mp4' });
         if (data.size > MAX_GIF) throw new Error('GIF too large.');
         await this.store.putGif(gif.id, data);
+        // Its still, for the + panel, which shows no videos.
+        this.#fetchStill(gif).catch(() => {});
       }
       const url = URL.createObjectURL(data);
       this.#gifUrls.set(gif.id, url);
@@ -916,32 +924,4 @@ export function holdLock(name = 'qxp') {
 export async function persistStorage() {
   if (!navigator.storage?.persist) return false;
   return (await navigator.storage.persisted()) || navigator.storage.persist();
-}
-
-/**
- * A video's first frame as a JPEG, its size the video's. The video is
- * released right after: iOS allows few at once.
- * @param {string} url @returns {Promise<Blob>}
- */
-async function firstFrame(url) {
-  const v = document.createElement('video');
-  v.muted = true;
-  v.playsInline = true;
-  v.preload = 'auto';
-  try {
-    await new Promise((ok, fail) => {
-      v.addEventListener('loadeddata', ok, { once: true });
-      v.addEventListener('error', () => fail(new Error("Couldn't read the GIF.")), { once: true });
-      setTimeout(() => fail(new Error('Reading the GIF took too long.')), 10000);
-      v.src = url;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = v.videoWidth;
-    canvas.height = v.videoHeight;
-    canvas.getContext('2d')?.drawImage(v, 0, 0);
-    return await new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("Couldn't draw the GIF."))), 'image/jpeg', 0.8));
-  } finally {
-    v.removeAttribute('src');
-    v.load();
-  }
 }

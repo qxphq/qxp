@@ -683,8 +683,8 @@ export function chat(app, id, focus) {
       { root: box, rootMargin: '200px 0px' },
     );
     /**
-     * A GIF's first frame, a picture made once and kept: a panel of
-     * videos froze the iPhone. Read once near view.
+     * A GIF's still first frame, never its video: a panel of videos froze
+     * the iPhone. Read once near view.
      * @param {import('../store.js').Gif} g
      */
     const still = (g) => {
