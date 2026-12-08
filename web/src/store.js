@@ -13,6 +13,8 @@
  * @property {string | null} reply_to
  * @property {boolean} [forwarded] Passed on from another chat (§5.4).
  * @property {FileRef} [file] An attached file (§2.4); `text` is its caption.
+ * @property {{ lat: number, lon: number, accuracy?: number }} [location] A
+ *   place, in degrees and meters (§5.4); `text` is its caption.
  * @property {number} [edited_at] `created_at` of the latest edit applied.
  * @property {boolean} [deleted] Deleted by its sender for everyone.
  * @property {Record<string, { emoji: string, at: number }>} [reactions]
@@ -55,9 +57,10 @@ export const isMuted = (meta) => meta?.muted === true || (typeof meta?.muted ===
 
 /**
  * A message in one line, for lists and notifications.
- * @param {{ text: string, file?: FileRef }} m
+ * @param {{ text: string, file?: FileRef, location?: object }} m
  */
 export function summary(m) {
+  if (m.location) return m.text ? `📍 Location: ${m.text}` : '📍 Location';
   if (!m.file) return m.text;
   const kind = fileKind(m.file);
   const label = m.file.voice

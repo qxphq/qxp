@@ -399,7 +399,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         }
         "send" => {
             let conv = app.conversation(arg(0)?)?;
-            let text = TextBody { file: None, text: args[1..].join(" "), reply_to: None, forwarded: false };
+            let text = TextBody { file: None, text: args[1..].join(" "), reply_to: None, forwarded: false, location: None };
             app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
         }
         "send-file" => {
@@ -419,7 +419,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
                 }
             }
             let file = app.upload(&data, r#type, name, voice)?;
-            let text = TextBody { file: Some(file), text: caption.join(" "), reply_to: None, forwarded: false };
+            let text = TextBody { file: Some(file), text: caption.join(" "), reply_to: None, forwarded: false, location: None };
             app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
         }
         "save-file" => {
@@ -494,6 +494,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
                             text: r.get(4)?,
                             reply_to: None,
                             forwarded: false,
+                            location: None,
                         },
                     })
                 })

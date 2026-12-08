@@ -384,6 +384,60 @@ const EMOJI = [
   ['Flags', '🏁 chequered flag;🚩 triangular flag;🎌 crossed flags;🏴 black flag;🏳️ white flag;🏳️‍🌈 rainbow flag;🏳️‍⚧️ transgender flag;🏴‍☠️ pirate flag;🇦🇨 ascension island;🇦🇩 andorra;🇦🇪 united arab emirates;🇦🇫 afghanistan;🇦🇬 antigua & barbuda;🇦🇮 anguilla;🇦🇱 albania;🇦🇲 armenia;🇦🇴 angola;🇦🇶 antarctica;🇦🇷 argentina;🇦🇸 american samoa;🇦🇹 austria;🇦🇺 australia;🇦🇼 aruba;🇦🇽 åland islands;🇦🇿 azerbaijan;🇧🇦 bosnia & herzegovina;🇧🇧 barbados;🇧🇩 bangladesh;🇧🇪 belgium;🇧🇫 burkina faso;🇧🇬 bulgaria;🇧🇭 bahrain;🇧🇮 burundi;🇧🇯 benin;🇧🇱 st. barthélemy;🇧🇲 bermuda;🇧🇳 brunei;🇧🇴 bolivia;🇧🇶 caribbean netherlands;🇧🇷 brazil;🇧🇸 bahamas;🇧🇹 bhutan;🇧🇻 bouvet island;🇧🇼 botswana;🇧🇾 belarus;🇧🇿 belize;🇨🇦 canada;🇨🇨 cocos (keeling) islands;🇨🇩 congo - kinshasa;🇨🇫 central african republic;🇨🇬 congo - brazzaville;🇨🇭 switzerland;🇨🇮 côte d’ivoire;🇨🇰 cook islands;🇨🇱 chile;🇨🇲 cameroon;🇨🇳 china;🇨🇴 colombia;🇨🇵 clipperton island;🇨🇷 costa rica;🇨🇺 cuba;🇨🇻 cape verde;🇨🇼 curaçao;🇨🇽 christmas island;🇨🇾 cyprus;🇨🇿 czechia;🇩🇪 germany;🇩🇬 diego garcia;🇩🇯 djibouti;🇩🇰 denmark;🇩🇲 dominica;🇩🇴 dominican republic;🇩🇿 algeria;🇪🇦 ceuta & melilla;🇪🇨 ecuador;🇪🇪 estonia;🇪🇬 egypt;🇪🇭 western sahara;🇪🇷 eritrea;🇪🇸 spain;🇪🇹 ethiopia;🇪🇺 european union;🇫🇮 finland;🇫🇯 fiji;🇫🇰 falkland islands;🇫🇲 micronesia;🇫🇴 faroe islands;🇫🇷 france;🇬🇦 gabon;🇬🇧 united kingdom;🇬🇩 grenada;🇬🇪 georgia;🇬🇫 french guiana;🇬🇬 guernsey;🇬🇭 ghana;🇬🇮 gibraltar;🇬🇱 greenland;🇬🇲 gambia;🇬🇳 guinea;🇬🇵 guadeloupe;🇬🇶 equatorial guinea;🇬🇷 greece;🇬🇸 south georgia & south sandwich islands;🇬🇹 guatemala;🇬🇺 guam;🇬🇼 guinea-bissau;🇬🇾 guyana;🇭🇰 hong kong sar china;🇭🇲 heard & mcdonald islands;🇭🇳 honduras;🇭🇷 croatia;🇭🇹 haiti;🇭🇺 hungary;🇮🇨 canary islands;🇮🇩 indonesia;🇮🇪 ireland;🇮🇱 israel;🇮🇲 isle of man;🇮🇳 india;🇮🇴 british indian ocean territory;🇮🇶 iraq;🇮🇷 iran;🇮🇸 iceland;🇮🇹 italy;🇯🇪 jersey;🇯🇲 jamaica;🇯🇴 jordan;🇯🇵 japan;🇰🇪 kenya;🇰🇬 kyrgyzstan;🇰🇭 cambodia;🇰🇮 kiribati;🇰🇲 comoros;🇰🇳 st. kitts & nevis;🇰🇵 north korea;🇰🇷 south korea;🇰🇼 kuwait;🇰🇾 cayman islands;🇰🇿 kazakhstan;🇱🇦 laos;🇱🇧 lebanon;🇱🇨 st. lucia;🇱🇮 liechtenstein;🇱🇰 sri lanka;🇱🇷 liberia;🇱🇸 lesotho;🇱🇹 lithuania;🇱🇺 luxembourg;🇱🇻 latvia;🇱🇾 libya;🇲🇦 morocco;🇲🇨 monaco;🇲🇩 moldova;🇲🇪 montenegro;🇲🇫 st. martin;🇲🇬 madagascar;🇲🇭 marshall islands;🇲🇰 north macedonia;🇲🇱 mali;🇲🇲 myanmar (burma);🇲🇳 mongolia;🇲🇴 macao sar china;🇲🇵 northern mariana islands;🇲🇶 martinique;🇲🇷 mauritania;🇲🇸 montserrat;🇲🇹 malta;🇲🇺 mauritius;🇲🇻 maldives;🇲🇼 malawi;🇲🇽 mexico;🇲🇾 malaysia;🇲🇿 mozambique;🇳🇦 namibia;🇳🇨 new caledonia;🇳🇪 niger;🇳🇫 norfolk island;🇳🇬 nigeria;🇳🇮 nicaragua;🇳🇱 netherlands;🇳🇴 norway;🇳🇵 nepal;🇳🇷 nauru;🇳🇺 niue;🇳🇿 new zealand;🇴🇲 oman;🇵🇦 panama;🇵🇪 peru;🇵🇫 french polynesia;🇵🇬 papua new guinea;🇵🇭 philippines;🇵🇰 pakistan;🇵🇱 poland;🇵🇲 st. pierre & miquelon;🇵🇳 pitcairn islands;🇵🇷 puerto rico;🇵🇸 palestinian territories;🇵🇹 portugal;🇵🇼 palau;🇵🇾 paraguay;🇶🇦 qatar;🇷🇪 réunion;🇷🇴 romania;🇷🇸 serbia;🇷🇺 russia;🇷🇼 rwanda;🇸🇦 saudi arabia;🇸🇧 solomon islands;🇸🇨 seychelles;🇸🇩 sudan;🇸🇪 sweden;🇸🇬 singapore;🇸🇭 st. helena;🇸🇮 slovenia;🇸🇯 svalbard & jan mayen;🇸🇰 slovakia;🇸🇱 sierra leone;🇸🇲 san marino;🇸🇳 senegal;🇸🇴 somalia;🇸🇷 suriname;🇸🇸 south sudan;🇸🇹 são tomé & príncipe;🇸🇻 el salvador;🇸🇽 sint maarten;🇸🇾 syria;🇸🇿 eswatini;🇹🇦 tristan da cunha;🇹🇨 turks & caicos islands;🇹🇩 chad;🇹🇫 french southern territories;🇹🇬 togo;🇹🇭 thailand;🇹🇯 tajikistan;🇹🇰 tokelau;🇹🇱 timor-leste;🇹🇲 turkmenistan;🇹🇳 tunisia;🇹🇴 tonga;🇹🇷 türkiye;🇹🇹 trinidad & tobago;🇹🇻 tuvalu;🇹🇼 taiwan;🇹🇿 tanzania;🇺🇦 ukraine;🇺🇬 uganda;🇺🇲 u.s. outlying islands;🇺🇳 united nations;🇺🇸 united states;🇺🇾 uruguay;🇺🇿 uzbekistan;🇻🇦 vatican city;🇻🇨 st. vincent & grenadines;🇻🇪 venezuela;🇻🇬 british virgin islands;🇻🇮 u.s. virgin islands;🇻🇳 vietnam;🇻🇺 vanuatu;🇼🇫 wallis & futuna;🇼🇸 samoa;🇽🇰 kosovo;🇾🇪 yemen;🇾🇹 mayotte;🇿🇦 south africa;🇿🇲 zambia;🇿🇼 zimbabwe;🏴󠁧󠁢󠁥󠁮󠁧󠁿 england;🏴󠁧󠁢󠁳󠁣󠁴󠁿 scotland;🏴󠁧󠁢󠁷󠁬󠁳󠁿 wales'],
 ];
 
+/** Map tiles: their size in pixels, and the zoom shown (streets). */
+const TILE = 256;
+const ZOOM = 16;
+
+/**
+ * A place as a small map from OpenStreetMap tiles with a pin in the middle,
+ * linking to it on openstreetmap.org (§5.4).
+ * @param {{ lat: number, lon: number }} place
+ */
+function mapView(place) {
+  const n = 2 ** ZOOM;
+  // Web Mercator, in pixels of the whole world at this zoom.
+  const x = ((place.lon + 180) / 360) * n * TILE;
+  const r = (place.lat * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n * TILE;
+  // Enough tiles for the widest map, with the place in the middle.
+  const [w, hgt] = [3 * TILE, 2 * TILE];
+  const [left, top] = [x - w / 2, y - hgt / 2];
+  const tiles = [];
+  for (let tx = Math.floor(left / TILE); tx * TILE < left + w; tx++) {
+    for (let ty = Math.max(0, Math.floor(top / TILE)); ty * TILE < top + hgt && ty < n; ty++) {
+      const img = h('img', {
+        alt: '',
+        draggable: 'false',
+        // The tile servers want to know which site asks (their usage policy).
+        referrerpolicy: 'origin',
+        src: `https://tile.openstreetmap.org/${ZOOM}/${((tx % n) + n) % n}/${ty}.png`,
+      });
+      img.style.left = `${tx * TILE - left}px`;
+      img.style.top = `${ty * TILE - top}px`;
+      tiles.push(img);
+    }
+  }
+  const [lat, lon] = [place.lat.toFixed(5), place.lon.toFixed(5)];
+  return h(
+    'a',
+    {
+      class: 'media map',
+      href: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      'aria-label': 'Open in OpenStreetMap',
+      onclick: (/** @type {Event} */ e) => e.stopPropagation(),
+    },
+    h('div', { class: 'tiles' }, tiles),
+    h('div', { class: 'pin' }, icon('place')),
+    h('span', { class: 'attribution' }, '© OpenStreetMap'),
+  );
+}
+
+/** A place's coordinates, and how far off they may be. @param {{ lat: number, lon: number, accuracy?: number }} place */
+const coords = (place) =>
+  h('div', { class: 'coords' }, `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}${place.accuracy ? ` · ±${Math.round(place.accuracy)} m` : ''}`);
+
 /** Date and time, to the second. @param {number} ms */
 const full = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
@@ -427,7 +481,7 @@ export function chat(app, id, focus) {
   const input = h('textarea', { rows: 1, placeholder: 'Message', 'aria-label': 'Message' });
   const sendButton = h('button', { class: 'send', 'aria-label': 'Send' }, icon('send'));
   const picker = h('input', { type: 'file', multiple: true, hidden: true });
-  const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach files', onclick: () => picker.click() }, icon('clip'));
+  const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => attachMenu() }, icon('plus'));
   const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => record() }, icon('mic'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
@@ -519,6 +573,63 @@ export function chat(app, id, focus) {
   function showStatus() {
     status.hidden = !uploading;
     status.textContent = uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
+  }
+
+  /** What to attach: files, or the current location. */
+  function attachMenu() {
+    sheet(
+      (close) => [
+        h(
+          'div',
+          { class: 'group' },
+          menuItem(app, close, 'Photos & files', 'clip', () => picker.click()),
+          menuItem(app, close, 'Location', 'place', shareLocation),
+        ),
+      ],
+      { anchor: attachButton },
+    );
+  }
+
+  /** Asks the browser where the user is, then whether to send it. */
+  function shareLocation() {
+    if (!navigator.geolocation) {
+      app.toast('This browser cannot tell your location.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => confirmLocation({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+      (e) => app.toast(e.code === e.PERMISSION_DENIED ? 'qxp may not use your location. Allow it in your settings.' : 'Your location could not be found.'),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 },
+    );
+  }
+
+  /** @param {{ lat: number, lon: number, accuracy?: number }} place */
+  function confirmLocation(place) {
+    sheet(
+      (close) => [
+        h('h3', { class: 'section-title' }, 'Send your location?'),
+        h('div', { class: 'bubble has-media location-preview' }, mapView(place), coords(place)),
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+          actionButton(
+            app,
+            'Send',
+            async () => {
+              close();
+              const reply = replyTo?.message_id ?? null;
+              replyTo = null;
+              update();
+              await app.engine.sendLocation(id, place, '', reply);
+              scroller.scrollTop = scroller.scrollHeight;
+            },
+            { class: 'button primary grow' },
+          ),
+        ),
+      ],
+      { center: true },
+    );
   }
 
   /**
@@ -941,11 +1052,16 @@ export function chat(app, id, focus) {
     const mine = msg.sender === m.me;
     const key = msgKey(msg);
     const quoted = msg.reply_to && !msg.deleted ? m.replied(id, msg.reply_to) : null;
-    const emoji = msg.deleted || msg.file ? 0 : emojiOnly(msg.text);
+    const emoji = msg.deleted || msg.file || msg.location ? 0 : emojiOnly(msg.text);
     // Pictures and videos reach the bubble's edges; a picture without a
     // caption is the whole bubble, with the time over it.
     const kind = msg.deleted || !msg.file ? null : fileKind(msg.file);
-    const kindClass = kind === 'image' || kind === 'video' ? (msg.text || msg.reply_to || kind === 'video' ? ' has-media' : ' has-media media-only') : '';
+    const kindClass =
+      kind === 'image' || kind === 'video' || (msg.location && !msg.deleted)
+        ? msg.text || msg.reply_to || kind === 'video' || msg.location
+          ? ' has-media'
+          : ' has-media media-only'
+        : '';
     const reactions = m.reactions(msg);
     revs.set(key, msg.rev ?? 0);
     const canSend = !msg.deleted && !blockedReason(c);
@@ -989,9 +1105,10 @@ export function chat(app, id, focus) {
               quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
             ),
           !msg.deleted && msg.file && fileView(msg.file),
+          !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
-            : (msg.text || !msg.file) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
+            : (msg.text || !(msg.file || msg.location)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
           h(
             'div',
             { class: 'meta' },

@@ -12,7 +12,7 @@ use qxp_client_core::{ChangeKind, Core, Effect, Env};
 use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_protocol::types::{FileRef, GroupStatus, TextBody};
+use qxp_protocol::types::{FileRef, GroupStatus, Location, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -115,6 +115,21 @@ impl FileView {
     }
 }
 
+/// A place in degrees, as the UI shows it (§5.4).
+#[derive(Serialize)]
+struct LocationView {
+    lat: f64,
+    lon: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accuracy: Option<u64>,
+}
+
+impl From<Location> for LocationView {
+    fn from(l: Location) -> Self {
+        LocationView { lat: l.lat as f64 / 1e6 - 90.0, lon: l.lon as f64 / 1e6 - 180.0, accuracy: l.accuracy }
+    }
+}
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -130,6 +145,8 @@ enum EffectView {
         file: Option<FileView>,
         /// Passed on from another chat (§5.4).
         forwarded: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        location: Option<LocationView>,
     },
     /// A change to `sender`'s message `target` (edit, delete) or to anyone's
     /// (reaction); the latest `created_at` per sender wins.
@@ -354,6 +371,7 @@ impl Client {
                     reply_to: m.text.reply_to.map(|r| b64::encode(&r)),
                     file: m.text.file.map(FileView::from),
                     forwarded: m.text.forwarded,
+                    location: m.text.location.map(LocationView::from),
                 },
                 Effect::Change(c) => {
                     let (conversation, sender, target, created_at) =
@@ -431,6 +449,8 @@ impl Client {
             text: String,
             #[serde(skip_serializing_if = "Option::is_none")]
             file: Option<FileView>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            location: Option<LocationView>,
         }
         let views: Vec<View> = self
             .core
@@ -443,6 +463,7 @@ impl Client {
                 group: p.group.map(Option::unwrap_or_default),
                 text: p.text,
                 file: p.file.map(FileView::from),
+                location: p.location.map(LocationView::from),
             })
             .collect();
         json(&views)
@@ -518,7 +539,7 @@ impl Client {
     pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>, forwarded: bool) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded })).map(|id| b64::encode(&id)).map_err(err)
+        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded, location: None })).map(|id| b64::encode(&id)).map_err(err)
     }
 
     /// The upload of a sealed blob (`seal_blob`) to this profile's relay, as
@@ -543,7 +564,7 @@ impl Client {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let file: FileView = serde_json::from_str(file).map_err(err)?;
-        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded };
+        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded, location: None };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 
@@ -556,6 +577,25 @@ impl Client {
     pub fn typing(&mut self, conversation: &str) -> Result<(), JsError> {
         let conv: Id = decode32(conversation)?;
         self.run(|c, env| c.typing(env, conv)).map_err(err)
+    }
+
+    /// Sends a place, `lat` and `lon` in degrees and `accuracy` in meters,
+    /// with `text` as its caption (§5.4). Returns the message ID.
+    pub fn send_location(
+        &mut self,
+        conversation: &str,
+        text: String,
+        reply_to: Option<String>,
+        lat: f64,
+        lon: f64,
+        accuracy: Option<u32>,
+    ) -> Result<String, JsError> {
+        let conv: Id = decode32(conversation)?;
+        let reply_to = reply_to.as_deref().map(decode32).transpose()?;
+        let micro = |deg: f64, off: f64| ((deg + off) * 1e6).round().max(0.0) as u64;
+        let location = Location { lat: micro(lat, 90.0), lon: micro(lon, 180.0), accuracy: accuracy.map(u64::from) };
+        let body = TextBody { file: None, text, reply_to, forwarded: false, location: Some(location) };
+        self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 
     /// Reacts to a message; an empty `emoji` removes the reaction.

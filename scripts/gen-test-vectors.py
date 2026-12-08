@@ -610,6 +610,7 @@ def main():
         "text_photo_body": hx(cbor({"text": "the view", "file": photo})),
         "text_voice_body": hx(cbor({"text": "", "file": voice})),
         "text_forwarded_photo_body": hx(cbor({"text": "the view", "file": photo, "forwarded": True})),
+        "text_location_body": hx(cbor({"text": "", "location": {"lat": 141507400, "lon": 179872200, "accuracy": 12}})),
     }
     tampered_blob = bytearray(blob_ct)
     tampered_blob[0] ^= 1

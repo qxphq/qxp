@@ -78,6 +78,8 @@ pub struct Preview {
     pub text: String,
     /// An attached file (§2.4).
     pub file: Option<FileRef>,
+    /// A shared place (§5.4).
+    pub location: Option<Location>,
 }
 
 /// Things the adapter must persist or show.
@@ -280,7 +282,15 @@ impl Core {
                 None => continue,
             };
             let from = self.state.peers.get(&ev.sender).and_then(|p| p.name.clone());
-            out.push(Preview { conversation: ev.conversation_id, sender: ev.sender, from, group, text: text.text, file: text.file });
+            out.push(Preview {
+                conversation: ev.conversation_id,
+                sender: ev.sender,
+                from,
+                group,
+                text: text.text,
+                file: text.file,
+                location: text.location,
+            });
         }
         out
     }

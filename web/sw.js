@@ -22,7 +22,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/** @typedef {{ conversation: string, sender: string, from: string | null, group?: string, text: string, file?: import('./src/store.js').FileRef }} Preview */
+/** @typedef {{ conversation: string, sender: string, from: string | null, group?: string, text: string, file?: import('./src/store.js').FileRef, location?: object }} Preview */
 
 /** The new texts waiting for this device, from unmuted chats. @returns {Promise<Preview[]>} */
 async function previews() {

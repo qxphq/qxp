@@ -134,7 +134,7 @@ fn direct_message() {
         h32(&d["message_id"]),
         d["created_at"].as_u64().unwrap(),
         kind::TEXT,
-        &TextBody { file: None, text: "hello qxp".into(), reply_to: None, forwarded: false },
+        &TextBody { file: None, text: "hello qxp".into(), reply_to: None, forwarded: false, location: None },
     );
     assert_eq!(hex(&cbor::to_vec(&ev)), hex(&h(&d["event_bytes"])));
     assert_eq!(event::signature_transcript(&h(&d["event_bytes"])), h(&d["signature_transcript"]));
@@ -411,11 +411,19 @@ fn blobs() {
         height: Some(1200),
         duration: None,
     };
-    let photo = TextBody { file: Some(file.clone()), text: "the view".into(), reply_to: None, forwarded: false };
+    let photo = TextBody { file: Some(file.clone()), text: "the view".into(), reply_to: None, forwarded: false, location: None };
     photo.validate().unwrap();
     same(&photo, &b["text_photo_body"]);
     let forwarded = TextBody { forwarded: true, ..photo.clone() };
     same(&forwarded, &b["text_forwarded_photo_body"]);
+    // London: 51.5074 N, 0.1278 W.
+    let place = Location { lat: 141_507_400, lon: 179_872_200, accuracy: Some(12) };
+    let here = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: Some(place.clone()) };
+    here.validate().unwrap();
+    same(&here, &b["text_location_body"]);
+    let far = TextBody { location: Some(Location { lat: 180_000_001, ..place.clone() }), ..here.clone() };
+    assert!(far.validate().is_err());
+    assert!(TextBody { file: Some(file.clone()), ..here }.validate().is_err());
     let voice = FileRef {
         name: None,
         r#type: "audio/webm".into(),
@@ -426,11 +434,11 @@ fn blobs() {
         duration: Some(4200),
         ..file.clone()
     };
-    let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None, forwarded: false };
+    let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None, forwarded: false, location: None };
     voice.validate().unwrap();
     same(&voice, &b["text_voice_body"]);
     // Bounds and formats (§0.2, §5.4).
-    let bad = |f: FileRef| TextBody { file: Some(f), text: String::new(), reply_to: None, forwarded: false }.validate().is_err();
+    let bad = |f: FileRef| TextBody { file: Some(f), text: String::new(), reply_to: None, forwarded: false, location: None }.validate().is_err();
     assert!(bad(FileRef { url: "http://relay.example".into(), ..file.clone() }));
     assert!(bad(FileRef { size: blob::MAX_PLAINTEXT as u64 + 1, ..file.clone() }));
     assert!(bad(FileRef { r#type: "x".repeat(257), ..file.clone() }));

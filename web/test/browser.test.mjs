@@ -224,6 +224,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.eval(visible('hidden'));
     await bob.eval(visible('visible'));
     await alice.until(`document.querySelector('.bar .who .status')?.textContent === 'online'`, 15000);
+    // The + offers files and the location; a location asks before going,
+    // and shows as a map that opens OpenStreetMap (§5.4).
+    await alice.eval(`navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 51.5074, longitude: -0.1278, accuracy: 12 } })`);
+    await alice.click('button.attach');
+    await alice.until(`document.querySelector('.sheet')?.innerText.includes('Photos & files')`);
+    await alice.click('.sheet button', 'Location');
+    await alice.until(`document.querySelector('.sheet')?.innerText.includes('Send your location?')`);
+    assert.ok(await alice.eval(`document.querySelector('.sheet .coords').textContent.startsWith('51.50740, -0.12780')`));
+    await alice.click('.sheet button', 'Send');
+    await bob.until(`document.querySelector('.msg.theirs a.map')?.href.includes('openstreetmap.org/?mlat=51.50740&mlon=-0.12780')`, 15000);
+    assert.ok(await bob.eval(`[...document.querySelectorAll('.msg.theirs a.map .tiles img')].every((i) => i.src.startsWith('https://tile.openstreetmap.org/16/'))`));
+    await bob.shot('06b-location');
     await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
     // A quote of a long message stays inside the screen, cut short.
     const quoted = await bob.eval(`[document.documentElement.clientWidth, ...[...document.querySelectorAll('.msg .bubble')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })]`);

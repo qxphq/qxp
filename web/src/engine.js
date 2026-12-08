@@ -303,6 +303,16 @@ export class Engine {
   }
 
   /**
+   * Sends a place, in degrees and meters, with `caption` (§5.4).
+   * @param {string} conversation @param {{ lat: number, lon: number, accuracy?: number }} place
+   * @param {string} [caption] @param {string | null} [replyTo]
+   */
+  sendLocation(conversation, place, caption = '', replyTo = null) {
+    const accuracy = place.accuracy === undefined ? undefined : Math.min(Math.round(place.accuracy), 20_000_000);
+    return this.#act((c) => c.send_location(conversation, caption, replyTo ?? undefined, place.lat, place.lon, accuracy));
+  }
+
+  /**
    * Forwards a file with `caption`. Uploaded again from this device's copy,
    * as the original blob expires (§2.4); without a copy, its `file` value
    * is reused, which works until then.

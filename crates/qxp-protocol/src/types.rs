@@ -391,6 +391,9 @@ pub struct TextBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileRef>,
     pub text: String,
+    /// A place on Earth; `text` is then its caption (§5.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub reply_to: Option<B32>,
     /// Passed on from another chat; absent means false (§5.4).
@@ -402,10 +405,26 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+/// §5.4: latitude plus 90 and longitude plus 180, in millionths of a
+/// degree (CBOR here has no negative numbers, §0.1), and how far off it may
+/// be, in meters.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    pub lat: u64,
+    pub lon: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accuracy: Option<u64>,
+}
+
 impl TextBody {
     pub fn validate(&self) -> Result<()> {
         if self.text.len() > bounds::TEXT {
             return Err(Error::TooLarge);
+        }
+        if let Some(l) = &self.location
+            && (self.file.is_some() || l.lat > 180_000_000 || l.lon > 360_000_000 || l.accuracy.is_some_and(|a| a > 20_000_000))
+        {
+            return Err(Error::Invalid("location"));
         }
         self.file.as_ref().map_or(Ok(()), FileRef::validate)
     }
