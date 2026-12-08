@@ -373,6 +373,10 @@ impl Relay {
         let invite = cap_hash(invite_cap);
         let mut db = self.db();
         let tx = db.transaction()?;
+        // A mailbox the operator removed is not made again (§2.1).
+        if tx.query_row("SELECT 1 FROM members WHERE mailbox = ?1 AND banned = 1", [&req.mailbox_id], |_| Ok(())).optional()?.is_some() {
+            return Err(Fail::Conflict);
+        }
         // A mailbox deleted for inactivity is not made again (§2.5).
         if let Fail::Gone = Self::refused(&tx, &req.mailbox_id) {
             return Err(Fail::Gone);
@@ -700,7 +704,11 @@ impl Relay {
         let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])?
             + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
         let unused: Vec<Vec<u8>> = db
-            .prepare("SELECT id FROM mailboxes WHERE active_at + COALESCE(inactive_after, ?2) <= ?1")?
+            // A removed mailbox stays removed (401, 409), not gone (410).
+            .prepare(
+                "SELECT id FROM mailboxes WHERE active_at + COALESCE(inactive_after, ?2) <= ?1
+                 AND id NOT IN (SELECT mailbox FROM members WHERE banned = 1)",
+            )?
             .query_map(params![now, INACTIVE_DEFAULT], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         for id in &unused {

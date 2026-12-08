@@ -220,12 +220,19 @@ impl App {
         let url = self.url(&req.url);
         let res = match (req.method, &req.body) {
             ("GET", _) => self.http.get(&url).header("authorization", &req.authorization).call(),
+            ("PUT", Some(body)) => self
+                .http
+                .put(&url)
+                .header("authorization", &req.authorization)
+                .header("content-type", "application/cbor")
+                .send(&body[..]),
             (_, Some(body)) => self
                 .http
                 .post(&url)
                 .header("authorization", &req.authorization)
                 .header("content-type", "application/cbor")
                 .send(&body[..]),
+            ("PUT", None) => self.http.put(&url).header("authorization", &req.authorization).send_empty(),
             (_, None) => self.http.post(&url).header("authorization", &req.authorization).send_empty(),
         };
         let Ok(mut res) = res else { return Outcome::Retry };

@@ -217,6 +217,8 @@ async fn ban() {
     assert_eq!(h.create(&[31; 32], [35; 32], [36; 32]).await, StatusCode::UNAUTHORIZED);
     let again = h.invite(50);
     assert_eq!(h.create(&again, bob.id, bob.owner).await, StatusCode::CONFLICT);
+    // Not even as a retry with the invite that created it.
+    assert_eq!(h.create(&[20; 32], bob.id, bob.owner).await, StatusCode::CONFLICT);
     // Carol, whom Bob brought in, stays.
     assert!(h.read(&carol, "").await.is_ok());
 }

@@ -196,6 +196,16 @@ pub struct ReadResponse {
     pub items: Vec<ReadItem>,
 }
 
+impl ReadResponse {
+    /// §0.2: at most 256 items.
+    pub fn validate(&self) -> Result<()> {
+        if self.items.len() > bounds::READ_ITEMS {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+}
+
 /// The empty map `{}`, a success body or request body with no fields.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Empty {}

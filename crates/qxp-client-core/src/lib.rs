@@ -261,7 +261,7 @@ impl Core {
     /// notification while the app is closed. The app reads them as usual
     /// when it next runs.
     pub fn peek(&self, body: &[u8]) -> Vec<Preview> {
-        let Ok(resp) = cbor::from_slice::<ReadResponse>(body, bounds::READ_BODY) else { return vec![] };
+        let Some(resp) = cbor::from_slice::<ReadResponse>(body, bounds::READ_BODY).ok().filter(|r| r.validate().is_ok()) else { return vec![] };
         let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
         let me = self.me();
         let mut out = vec![];
@@ -308,7 +308,7 @@ impl Core {
         if self.state.relay.as_ref().is_none_or(|r| r.origin != origin) {
             return;
         }
-        let Ok(resp) = cbor::from_slice::<ReadResponse>(&body, bounds::READ_BODY) else { return };
+        let Some(resp) = cbor::from_slice::<ReadResponse>(&body, bounds::READ_BODY).ok().filter(|r| r.validate().is_ok()) else { return };
         let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
         if resp.last < cursor {
             // The relay lost part of its log (§2.3); repeats are ignored.
@@ -376,7 +376,7 @@ impl Core {
 
     fn prune_seen(&mut self, now: u64) {
         let keep = self.state.limits.values().map(|l| l.max_ttl).max().unwrap_or(net::PACKET_TTL).max(net::PACKET_TTL);
-        let cutoff = now.saturating_sub(keep + SEEN_MARGIN);
+        let cutoff = now.saturating_sub(keep.saturating_add(SEEN_MARGIN));
         self.state.seen.retain(|_, at| *at >= cutoff);
     }
 
@@ -412,6 +412,13 @@ impl Core {
     /// A peer we may send to: known, not blocked, with relay and token.
     fn peer_recipient(&self, key: &ProfileKey) -> Option<Recipient> {
         let p = self.state.peers.get(key).filter(|p| p.is_active() && !p.gone)?;
+        Some((*key, p.relay.clone()?, p.send_token?))
+    }
+
+    /// A group member to send a group-state to: blocked or removed peers
+    /// stay members (§5.2, §5.3), but a gone one is sent nothing.
+    fn member_recipient(&self, key: &ProfileKey) -> Option<Recipient> {
+        let p = self.state.peers.get(key).filter(|p| !p.gone)?;
         Some((*key, p.relay.clone()?, p.send_token?))
     }
 
@@ -555,6 +562,7 @@ impl Core {
         }
         let creds = RelayCredentials::derive(&self.state.seed, &origin)?;
         self.state.relay = Some(RelayState { origin, cursor: 0, ready: false });
+        (self.state.mailbox_gone, self.state.expiry) = (false, None);
         self.state.me.updated_at = env.now;
         self.enqueue(Request::new(creds.destination(), Op::CreateMailbox { invite_cap }));
         self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.self_token() }));
@@ -598,6 +606,7 @@ impl Core {
     fn switch_relay(&mut self, env: &mut Env, origin: String) {
         let Ok(old) = self.self_recipient() else { return };
         self.state.relay = Some(RelayState { origin, cursor: 0, ready: true });
+        (self.state.mailbox_gone, self.state.expiry) = (false, None);
         self.state.me.updated_at = env.now;
         let _ = self.announce(env, Some(old), true);
     }
@@ -749,7 +758,10 @@ impl Core {
                 p.relay = Some(inv.relay.clone());
             }
             Some(p) if p.send_token.is_some() => return Err(ActionError::AlreadyPeer),
-            Some(_) => {}
+            // Not answered yet: a newer invitation has the inviter's current data.
+            Some(p) => {
+                (p.relay, p.name, p.bio, p.updated_at) = (Some(inv.relay.clone()), inv.name.clone(), inv.bio.clone(), env.now);
+            }
             None => {
                 let p = Peer { relay: Some(inv.relay.clone()), name: inv.name.clone(), bio: inv.bio.clone(), ..Peer::default() };
                 self.state.peers.insert(k, p);
@@ -796,7 +808,14 @@ impl Core {
         let op = if blocked { Op::Revoke { token } } else { Op::Register { token } };
         self.enqueue(Request::new(creds.destination(), op));
         let record = self.peer_record(peer).expect("known");
-        self.sync_now(env, vec![record])
+        self.sync_now(env, vec![record])?;
+        // While blocked it heard no profile-update, so it may not know the current relay.
+        if let Some(to) = self.peer_recipient(peer).filter(|_| !blocked) {
+            let body = self.profile_update_for(peer)?;
+            let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), peer), kind::PROFILE_UPDATE, &body, &[to])?;
+            reqs.into_iter().for_each(|r| self.enqueue(r));
+        }
+        Ok(())
     }
 
     // --- messages (§5.4) -----------------------------------------------------
@@ -998,7 +1017,7 @@ impl Core {
         keys.sort();
         keys.dedup();
         let mut to = vec![self.self_recipient()?];
-        to.extend(keys.iter().filter(|k| **k != self.me()).filter_map(|k| self.peer_recipient(k)));
+        to.extend(keys.iter().filter(|k| **k != self.me()).filter_map(|k| self.member_recipient(k)));
         let (ev, signed) = self.sign(env, gid, kind::GROUP_STATE, &st)?;
         let status_at = self.state.groups.get(&gid).map_or(env.now, |g| g.status_at);
         self.state.groups.insert(

@@ -605,6 +605,43 @@ async fn blocking() {
 }
 
 #[tokio::test]
+async fn unblocking_tells_the_peer_a_relay_moved_meanwhile() {
+    let mut w = alice_and_bob().await;
+    let alice = w.key("a1");
+    w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
+    w.settle().await;
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    w.with("b1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+    assert_ne!(w.peer("a1", "b1").unwrap().relay.unwrap().url, R2);
+    w.with("b1", |c, env| c.set_blocked(env, &alice, false)).unwrap();
+    w.settle().await;
+    assert_eq!(w.peer("a1", "b1").unwrap().relay.unwrap().url, R2);
+    let conv = w.dm("a1", "b1");
+    w.send("a1", conv, "found you");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["found you"]);
+}
+
+#[tokio::test]
+async fn a_blocked_member_still_gets_group_states() {
+    let mut w = alice_and_bob().await;
+    let alice = w.key("a1");
+    let gid = w.with("b1", |c, env| c.create_group(env, None, &[alice])).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.set_group_members(env, &gid, &[])).unwrap();
+    w.settle().await;
+    let g = &w.devices["a1"].core.state().groups[&gid];
+    assert!(g.state.member(&alice).is_none());
+    assert_eq!(g.status, GroupStatus::Pending);
+}
+
+#[tokio::test]
 async fn removing_a_peer_and_adding_it_again() {
     let mut w = alice_and_bob().await;
     let conv = w.dm("a1", "b1");

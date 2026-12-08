@@ -48,18 +48,18 @@ impl Core {
         } else if ev.kind == kind::GROUP_STATE {
             self.accept_group_state(env, &signed, &ev, at, false);
         } else if self.state.groups.contains_key(&ev.conversation_id) {
-            self.on_group_content(env, &ev);
+            self.on_group_content(env, &ev, at);
         } else if ev.sender == me {
             // Self-copy of direct-message content.
             if is_content(&ev.kind) && self.dm_peer(&ev.conversation_id).is_some() {
-                self.emit_content(&ev);
+                self.emit_content(&ev, at);
             }
         } else if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) {
             match ev.kind.as_str() {
                 kind::PEER_HELLO => self.on_hello(env, &ev, at),
                 kind::PEER_ACCEPT => self.on_accept(&ev, at),
                 _ if self.state.peers.get(&ev.sender).is_none_or(|p| !p.is_active()) => {}
-                k if is_content(k) => self.emit_content(&ev),
+                k if is_content(k) => self.emit_content(&ev, at),
                 kind::PROFILE_UPDATE => self.on_profile_update(&ev, at),
                 _ => {}
             }
@@ -94,10 +94,11 @@ impl Core {
         }
     }
 
-    /// Hands text, or a change to it, to the adapter (§5.4).
-    fn emit_content(&mut self, ev: &Event) {
+    /// Hands text, or a change to it, to the adapter (§5.4), dated `at`:
+    /// `created_at` capped at this device's clock (§0.4).
+    fn emit_content(&mut self, ev: &Event, at: u64) {
         let change = |target, kind| {
-            Effect::Change(Change { conversation: ev.conversation_id, sender: ev.sender, target, created_at: ev.created_at, kind })
+            Effect::Change(Change { conversation: ev.conversation_id, sender: ev.sender, target, created_at: at, kind })
         };
         let effect = match ev.kind.as_str() {
             kind::TEXT => {
@@ -109,7 +110,7 @@ impl Core {
                     conversation: ev.conversation_id,
                     sender: ev.sender,
                     message_id: ev.message_id,
-                    created_at: ev.created_at,
+                    created_at: at,
                     text,
                 })
             }
@@ -133,7 +134,7 @@ impl Core {
             }
             kind::RECEIPT => {
                 let Ok(b) = ev.body_as::<ReceiptBody>() else { return };
-                Effect::Receipt(Receipt { conversation: ev.conversation_id, sender: ev.sender, target: b.message, read: b.read, created_at: ev.created_at })
+                Effect::Receipt(Receipt { conversation: ev.conversation_id, sender: ev.sender, target: b.message, read: b.read, created_at: at })
             }
             _ => return,
         };
@@ -180,6 +181,11 @@ impl Core {
             p.removed = false;
             p.removed_at = at;
         }
+        // Heard from since its mailbox went: it lives on elsewhere.
+        if p.gone && at > p.gone_at {
+            p.gone = false;
+            p.gone_at = at;
+        }
         if at >= p.updated_at {
             p.relay = Some(hello.relay.clone());
             p.send_token = Some(hello.send_token);
@@ -200,12 +206,18 @@ impl Core {
 
     fn on_accept(&mut self, ev: &Event, at: u64) {
         let Ok(accept) = ev.body_as::<PeerAccept>() else { return };
-        // A bad picture does not spoil the handshake.
-        let avatar = accept.validate().ok().and(accept.avatar);
+        // A bad picture is ignored; it does not spoil the handshake.
+        let valid = accept.validate().is_ok();
         if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| !p.blocked && p.send_token.is_none()) {
             p.send_token = Some(accept.send_token);
-            p.avatar = avatar;
+            if valid {
+                p.avatar = accept.avatar;
+            }
             p.updated_at = at;
+            if p.gone && at > p.gone_at {
+                p.gone = false;
+                p.gone_at = at;
+            }
         }
     }
 
@@ -256,6 +268,8 @@ impl Core {
                         let moved = r.relay.filter(|d| self.state.relay.as_ref().is_none_or(|c| c.origin != d.url));
                         if let Some(d) = moved {
                             self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true });
+                            self.state.mailbox_gone = false;
+                            self.state.expiry = None;
                         }
                     }
                 }
@@ -329,7 +343,7 @@ impl Core {
         let gid = st.group_id;
         let (status, status_at) = match self.state.groups.get(&gid) {
             None => {
-                let owner_ok = st.owner == me || self.state.peers.get(&st.owner).is_some_and(|p| !p.blocked);
+                let owner_ok = st.owner == me || self.state.peers.get(&st.owner).is_some_and(Peer::is_active);
                 if !owner_ok || st.member(&me).is_none() {
                     return;
                 }
@@ -360,7 +374,12 @@ impl Core {
                     g.status_at = at;
                 }
             }
-            (Some(_), GroupStatus::Pending) => self.effects.push(Effect::GroupInvite(gid)),
+            // Blocking or removing the owner stops the asking (§5.3).
+            (Some(_), GroupStatus::Pending) => {
+                if self.state.peers.get(&g.state.owner).is_some_and(Peer::is_active) {
+                    self.effects.push(Effect::GroupInvite(gid));
+                }
+            }
             (Some(m), GroupStatus::Joined) => join = !from_sync && self.my_member(&gid).is_ok_and(|me| me != m),
             (Some(_), GroupStatus::Left) => {}
         }
@@ -371,14 +390,14 @@ impl Core {
             }
     }
 
-    fn on_group_content(&mut self, env: &mut Env, ev: &Event) {
+    fn on_group_content(&mut self, env: &mut Env, ev: &Event, at: u64) {
         let me = self.me();
         let g = &self.state.groups[&ev.conversation_id];
         if g.state.member(&ev.sender).is_none() {
             return;
         }
         match ev.kind.as_str() {
-            k if is_content(k) && g.status == GroupStatus::Joined => self.emit_content(ev),
+            k if is_content(k) && g.status == GroupStatus::Joined => self.emit_content(ev, at),
             kind::GROUP_JOIN if g.state.owner == me && ev.sender != me => {
                 let Ok(join) = ev.body_as::<GroupJoin>() else { return };
                 if join.validate().is_err() {
