@@ -267,6 +267,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.shot('06c-gif-picker');
     await alice.click('.gif-grid button');
     await bob.until(`document.querySelector('.msg.theirs video.media.gif')`, 15000);
+    // In the chat list, the GIF is the latest message (§5.4).
+    const bobAt = await bob.eval(`location.hash`);
+    await bob.go('#/');
+    await bob.until(`[...document.querySelectorAll('.list .row .preview')].some((p) => p.textContent === '🎞️ GIF')`);
+    await bob.go(bobAt);
     assert.ok(await bob.eval(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/200.mp4')`));
     await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
     // Opened again, the empty search shows the GIF just sent, from the
