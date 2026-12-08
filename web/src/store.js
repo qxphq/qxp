@@ -307,6 +307,24 @@ export class IdbStore {
     return complete(tx);
   }
 
+  /**
+   * Raises a number setting to `value` in one transaction and returns what
+   * it was before: two callers at once never both get the same old value.
+   * @param {string} name @param {number} value @returns {Promise<number>}
+   */
+  raiseSetting(name, value) {
+    const tx = this.db.transaction('core', 'readwrite');
+    const store = tx.objectStore('core');
+    const key = `setting:${name}`;
+    const get = store.get(key);
+    let old = 0;
+    get.onsuccess = () => {
+      old = Number(get.result ?? 0);
+      if (value > old) store.put(value, key);
+    };
+    return complete(tx).then(() => old);
+  }
+
   async metas() {
     const tx = this.db.transaction('meta');
     const [keys, values] = await Promise.all([

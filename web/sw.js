@@ -3,8 +3,11 @@
 // mailbox, decrypts it on this device, and shows who wrote what, without
 // changing anything stored: the app reads the messages as usual when it
 // next runs. Each text is notified once: the mailbox keeps them until the
-// app reads them, so every push finds the earlier ones again. If there is no
-// new text, reading fails, or text is turned off, it shows "New message".
+// app reads them, so every push finds the earlier ones again. A run claims
+// what it shows in one transaction, and each notification is tagged with its
+// message: iOS can hand one push to two overlapping runs, and the second then
+// replaces the first's notification instead of adding one. If reading fails
+// or finds no text, it shows "New message"; with text turned off, too.
 // Safari drops the subscription of a site that gets a push and shows
 // nothing, so every push shows a notification; the relay does not push a
 // device while it has qxp open.
@@ -51,9 +54,7 @@ async function previews() {
   const all = found.filter((p) => !isMuted(metas.get(p.conversation)));
   // Positions count per mailbox, so the mark is kept per relay.
   const mark = `notified:${JSON.parse(client.state()).relay?.origin}`;
-  const done = Number((await store.setting(mark)) ?? 0);
-  const last = Math.max(done, ...found.map((p) => p.position));
-  if (last > done) await store.setSetting(mark, last);
+  const done = await store.raiseSetting(mark, Math.max(0, ...found.map((p) => p.position)));
   return { all, fresh: all.filter((p) => p.position > done) };
 }
 
@@ -79,16 +80,23 @@ self.addEventListener('push', (event) => {
       const store = await IdbStore.open().catch(() => null);
       const unread = Number((await store?.setting('unread')) ?? 0);
       await self.navigator.setAppBadge?.(unread + Math.max(found.all.length, 1)).catch(() => {});
-      if (!found.fresh.length || (await store?.setting('notify-text')) === false) {
-        await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png' });
+      // Nothing fresh but texts waiting: another run claimed them. Show the
+      // newest again under its tag, which replaces rather than adds.
+      const shown = found.fresh.length ? found.fresh : found.all.slice(-1);
+      /** @param {Preview} p */
+      const tag = (p) => `${p.conversation}:${p.position}`;
+      if (!shown.length || (await store?.setting('notify-text')) === false) {
+        const p = shown.at(-1);
+        await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
         return;
       }
       // The latest text per chat.
-      const latest = new Map(found.fresh.map((p) => [p.conversation, p]));
+      const latest = new Map(shown.map((p) => [p.conversation, p]));
       for (const p of latest.values()) {
         await self.registration.showNotification(title(p), {
           body: summary(p).slice(0, 200),
           icon: 'icons/icon-192.png',
+          tag: tag(p),
           data: { conversation: p.conversation },
         });
       }
