@@ -262,17 +262,22 @@ async function run(engine, persisted) {
   // A page left open across a deploy offers to reload, over any screen.
   // The page's own version is the server's when it started.
   const started = fetchVersion();
+  // Asked again at the next check unless the user chose Later: moving to
+  // another screen closes the dialog too.
+  let later = false;
+  /** @type {HTMLElement | null} */
+  let asking = null;
   async function checkVersion() {
     const [mine, now] = await Promise.all([started, fetchVersion()]);
-    if (mine && now && now !== mine && !app.updateReady) {
-      app.updateReady = true;
+    if (mine && now && now !== mine && !later && !asking?.isConnected) {
+      asking = h('h3', { class: 'section-title' }, 'Update');
       sheet((close) => [
-        h('h3', { class: 'section-title' }, 'Update'),
+        asking,
         h('p', null, 'A new version of qxp is available.'),
         h(
           'div',
           { class: 'row' },
-          h('button', { class: 'button grow', onclick: close }, 'Later'),
+          h('button', { class: 'button grow', onclick: () => ((later = true), close()) }, 'Later'),
           h('button', { class: 'button primary grow', onclick: () => location.reload() }, 'Reload'),
         ),
       ], { center: true });

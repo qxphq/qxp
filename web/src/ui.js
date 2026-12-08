@@ -19,7 +19,6 @@ import { summary } from './store.js';
  * @property {(path: string) => void} go Navigates to a `#/` path.
  * @property {(message: string) => void} toast
  * @property {boolean} persisted Whether the browser agreed to keep the data.
- * @property {boolean} [updateReady] The server has a newer version than this page; the user was asked to reload.
  */
 
 /**
@@ -465,7 +464,7 @@ export function reactionSound() {
  */
 export function haptic() {
   if (navigator.vibrate) navigator.vibrate(10);
-  else tone(300, 200, 0.03, 0.08);
+  else tone(300, 200, 0.03, 0.16);
 }
 
 // A hold opens its menu from a timer, not a tap, so the first tap readies

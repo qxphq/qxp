@@ -377,7 +377,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .react-pick { display: flex; justify-content: space-between; }
 /* A dialog in the middle of the screen, also on phones. */
 .sheet-backdrop.center { align-items: center; padding: var(--s4); }
-.sheet-backdrop.center .sheet { border-radius: 18px; }
+.sheet-backdrop.center .sheet { border-radius: 18px; padding-bottom: var(--s4); }
 /* A popover next to what was tapped (ui.js place sets top and left). */
 .sheet-backdrop.clear { display: block; background: transparent; }
 .sheet.popover {
