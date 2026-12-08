@@ -1043,7 +1043,9 @@ export function chat(app, id, focus) {
     const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, 'Retry');
     if (kind === 'audio')
       return voicePlayer(file, url, () => app.engine.store.getFile(file.id), error ? [error, ' ', retry] : file.voice ? null : file.name);
-    const label = [`📄 ${file.name || 'File'}`, file.duration ? clock(file.duration) : bytes(file.size)].join(' · ');
+    // The name, and under it the size and how fetching goes: never empty.
+    const amount = file.duration ? clock(file.duration) : bytes(file.size);
+    const note = error ?? (url ? amount : `${amount} · Loading…`);
     if (!url && file.thumb && (kind === 'image' || kind === 'video'))
       return h(
         'div',
@@ -1054,7 +1056,7 @@ export function chat(app, id, focus) {
     return h(
       'div',
       { class: 'file-row' },
-      h('span', { class: 'grow' }, label, h('div', { class: 'small' }, error ?? (url ? '' : 'Loading…'))),
+      h('span', { class: 'grow' }, `📄 ${file.name || 'File'}`, h('div', { class: 'small' }, note)),
       url && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), save(file)) }, 'Save'),
       retry,
     );
