@@ -3,7 +3,7 @@
 import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, isMuted, summary } from '../store.js';
-import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
+import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -911,7 +911,10 @@ export function chat(app, id, focus) {
     /** @param {string} e */
     const react = async (e) => {
       close();
-      if (e !== own) used(e);
+      if (e !== own) {
+        used(e);
+        reactionSound();
+      }
       await app.engine.react(id, msg.message_id, e === own ? '' : e);
     };
     const shown = recent();

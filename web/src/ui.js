@@ -424,12 +424,13 @@ let audio = null;
  * A short falling tone, made on the spot: no sound file. iOS plays sound
  * only from a context a tap started; the phone's silent switch mutes it.
  * @param {number} from @param {number} to pitch, Hz @param {number} length seconds @param {number} volume 0 to 1
+ * @param {number} [after] seconds from now
  */
-function tone(from, to, length, volume) {
+function tone(from, to, length, volume, after = 0) {
   try {
     audio ??= new AudioContext();
     audio.resume().catch(() => {});
-    const t = audio.currentTime;
+    const t = audio.currentTime + after;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
     osc.frequency.setValueAtTime(from, t);
@@ -447,6 +448,12 @@ function tone(from, to, length, volume) {
 
 /** A soft click for a sent message. Call it in the tap itself. */
 export const sentSound = () => tone(450, 225, 0.08, 0.15);
+
+/** Two bright notes, rising (C, then G), for a reaction given or received. */
+export function reactionSound() {
+  tone(523, 523, 0.09, 0.1);
+  tone(784, 784, 0.16, 0.1, 0.07);
+}
 
 /**
  * A short buzz for a menu opened by holding, or where the device cannot

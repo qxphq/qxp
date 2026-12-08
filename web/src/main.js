@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, isMuted, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, PUSH, applyAccent, sharesPresence, closeSheet, fetchVersion, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, PUSH, applyAccent, sharesPresence, closeSheet, fetchVersion, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -124,6 +124,20 @@ function notify(app, m) {
   }
 }
 
+/**
+ * Sounds when someone reacts to one of the user's messages while qxp is in
+ * view: not for removed reactions, muted chats, or the backlog of a
+ * device catching up.
+ * @param {App} app @param {import('./engine.js').Change} c
+ */
+function reacted(app, c) {
+  const m = app.model;
+  if (c.kind !== 'reaction' || !c.emoji || c.sender === m.me || document.visibilityState !== 'visible') return;
+  if (Date.now() - c.created_at > 60000 || m.replied(c.conversation, c.target)?.sender !== m.me) return;
+  const conv = m.conversation(c.conversation);
+  if (conv && !isMuted(conv.meta)) reactionSound();
+}
+
 /** The main pane's screen, or null for none. @param {App} app @param {string[]} parts @returns {Screen | null} */
 function route(app, parts) {
   const [page, id, extra] = parts;
@@ -202,6 +216,7 @@ async function run(engine, persisted) {
   });
   engine.on((e) => {
     if (e.type === 'message') notify(app, e.message);
+    if (e.type === 'change') reacted(app, e.change);
     if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
   });
   document.addEventListener('visibilitychange', () => {
