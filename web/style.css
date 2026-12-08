@@ -118,6 +118,9 @@ button.title { cursor: pointer; }
 .bar .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .bar .who .avatar { flex: none; width: 34px; height: 34px; font-size: 0.875rem; }
 .bar .who .name { overflow: hidden; text-overflow: ellipsis; }
+.bar .who .names { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.bar .who .status { font-size: 0.8125rem; font-weight: 400; color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .who .status:empty { display: none; }
 .bar .actions { display: flex; }
 .icon {
   display: inline-grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
@@ -168,6 +171,7 @@ a.row:hover, a.row[aria-current] { background: var(--fill); }
 .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview { color: var(--muted); font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview.wrap { white-space: normal; }
+.preview.typing { color: var(--accent-text); font-style: italic; }
 /* In the chat list, up to two lines of the last message. */
 a.row .preview {
   flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere;

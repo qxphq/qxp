@@ -37,6 +37,9 @@ pub enum Op {
         /// Not worth a push (§6).
         #[serde(default)]
         quiet: bool,
+        /// A shorter life than `PACKET_TTL`, for `typing` (§5.4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl: Option<u64>,
     },
     /// Registers this device for pushes at `endpoint`, or with none,
     /// removes it (§6).
@@ -138,11 +141,11 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
             authorization: auth(&owner()),
             body: Some(cbor::to_vec(&InviteBody { invite_cap_hash: *cap_hash })),
         },
-        Op::Submit { token, packet, quiet } => HttpRequest {
+        Op::Submit { token, packet, quiet, ttl } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/packets"),
             authorization: auth(token),
-            body: Some(cbor::to_vec(&SubmitPacket { ttl: PACKET_TTL, quiet: *quiet, packet: packet.clone() })),
+            body: Some(cbor::to_vec(&SubmitPacket { ttl: ttl.unwrap_or(PACKET_TTL), quiet: *quiet, packet: packet.clone() })),
         },
         Op::SetPush { device_id, endpoint } => HttpRequest {
             method: "PUT",

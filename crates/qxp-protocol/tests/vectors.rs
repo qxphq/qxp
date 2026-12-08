@@ -250,6 +250,7 @@ fn message_changes() {
     same(&DeleteBody { message }, &mc["delete_body"]);
     same(&ReceiptBody { message, read: false }, &mc["receipt_delivered_body"]);
     same(&ReceiptBody { message, read: true }, &mc["receipt_read_body"]);
+    same(&TypingBody {}, &mc["typing_body"]);
     assert_eq!(ReactionBody { message, emoji: "x".repeat(65) }.validate(), Err(Error::TooLarge));
 }
 

@@ -3,6 +3,10 @@
 
 import { isMuted } from './store.js';
 
+/** How long "typing…" shows after the last typing event, and how often one is sent (§5.4). */
+const TYPING_SHOWN = 6000;
+const TYPING_EVERY = 5000;
+
 /** Receipts remembered per reader, for the times in a message's info. */
 const RECEIPT_LOG = 300;
 
@@ -44,6 +48,10 @@ export class Model {
   #listeners = new Set();
   /** Conversations with new messages to confirm as delivered. @type {Set<string>} */
   #toConfirm = new Set();
+  /** Who is typing, per conversation: profile → until when. Never stored. @type {Map<string, Map<string, number>>} */
+  #typing = new Map();
+  /** When this profile last said it was typing, per conversation. @type {Map<string, number>} */
+  #typedAt = new Map();
 
   /** @param {Engine} engine */
   constructor(engine) {
@@ -51,11 +59,13 @@ export class Model {
     this.store = engine.store;
     engine.on((e) => {
       if (e.type === 'message') {
+        this.#typing.get(e.message.conversation)?.delete(e.message.sender);
         this.#add(e.message);
         if (e.message.sender !== this.me) this.#confirmSoon(e.message.conversation);
       } else if (e.type === 'change') this.#apply(e.change);
       else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'file') this.#fileReady(e.id);
+      else if (e.type === 'typing') this.#typingSeen(e.conversation, e.sender);
       else if (e.type === 'changed') this.#changed();
     });
   }
@@ -353,6 +363,48 @@ export class Model {
     await this.store.deleteMessages(messages);
     this.#dropUnused(messages.map((m) => m.file?.id));
     this.#changed();
+  }
+
+  /** @param {string} conversation @param {string} sender */
+  #typingSeen(conversation, sender) {
+    const now = Date.now();
+    const who = this.#typing.get(conversation) ?? new Map();
+    who.set(sender, now + TYPING_SHOWN);
+    this.#typing.set(conversation, who);
+    this.#changed();
+    // Gone again unless another arrives.
+    setTimeout(() => {
+      if ((who.get(sender) ?? 0) <= Date.now()) {
+        who.delete(sender);
+        this.#changed();
+      }
+    }, TYPING_SHOWN + 50);
+  }
+
+  /**
+   * Who is typing in a chat now, as a short line, or '' for nobody.
+   * @param {string} conversation
+   */
+  typing(conversation) {
+    const now = Date.now();
+    const who = [...(this.#typing.get(conversation) ?? new Map())].filter(([, until]) => until > now).map(([k]) => k);
+    if (!who.length) return '';
+    if (!this.group(conversation)) return 'typing…';
+    if (who.length === 1) return `${this.name(who[0])} is typing…`;
+    if (who.length === 2) return `${this.name(who[0])} and ${this.name(who[1])} are typing…`;
+    return 'Several people are typing…';
+  }
+
+  /**
+   * Says this profile is typing in a chat, at most every few seconds; not
+   * when read receipts are off (§5.4). @param {string} conversation
+   */
+  sendTyping(conversation) {
+    if (localStorage.getItem(READ_RECEIPTS) === '0') return;
+    const now = Date.now();
+    if (now - (this.#typedAt.get(conversation) ?? 0) < TYPING_EVERY) return;
+    this.#typedAt.set(conversation, now);
+    this.engine.typing(conversation).catch(() => {});
   }
 
   /** Messages containing `query`, newest first. @param {string} query */

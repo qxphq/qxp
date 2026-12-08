@@ -19,6 +19,7 @@ pub mod kind {
     pub const GROUP_JOIN: &str = "group-join";
     pub const DEVICE_SYNC: &str = "device-sync";
     pub const DEVICE_SYNC_REQUEST: &str = "device-sync-request";
+    pub const TYPING: &str = "typing";
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

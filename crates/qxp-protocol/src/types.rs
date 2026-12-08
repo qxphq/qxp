@@ -484,6 +484,14 @@ pub struct ReceiptBody {
     pub message: B32,
 }
 
+/// §5.4: the sender is typing in the conversation; an empty map.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypingBody {}
+
+/// How long a `typing` event lives on the relay, and how old one may be
+/// when received, in milliseconds (§5.4).
+pub const TYPING_TTL: u64 = 30_000;
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct DeleteBody {
     #[serde(with = "serde_bytes")]

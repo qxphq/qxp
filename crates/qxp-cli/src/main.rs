@@ -154,8 +154,8 @@ impl App {
         for e in effects {
             match e {
                 // The CLI shows messages as received; it ignores reactions,
-                // edits, deletes, and receipts, and sends no receipts.
-                Effect::Message(_) | Effect::Change(_) | Effect::Receipt(_) => {}
+                // edits, deletes, receipts, and typing, and sends no receipts.
+                Effect::Message(_) | Effect::Change(_) | Effect::Receipt(_) | Effect::Typing { .. } => {}
                 Effect::InviteReady(inv) => println!("invite {}", b64::encode(&inv)),
                 Effect::GroupInvite(gid) => eprintln!("group invitation: {} ({})", b64::encode(&gid), self.group_name(&gid)),
                 Effect::RequestFailed { request, status } => {

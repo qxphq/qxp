@@ -112,7 +112,7 @@ function row(app, c, open) {
       h(
         'div',
         { class: 'line' },
-        h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : preview),
+        m.typing(c.id) ? h('span', { class: 'preview typing' }, m.typing(c.id)) : h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : preview),
         h(
           'span',
           { class: 'flags' },

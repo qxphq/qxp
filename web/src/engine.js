@@ -71,6 +71,7 @@ import { fileKind } from './store.js';
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
  *   | { type: 'request_failed', url: string, status: number }
+ *   | { type: 'typing', conversation: string, sender: string }
  *   | { type: 'file', id: string }} EngineEvent
  */
 
@@ -399,6 +400,12 @@ export class Engine {
   }
 
   /** Reacts to a message; an empty emoji removes the reaction. @param {string} conversation @param {string} target @param {string} emoji */
+  /** Tells the chat's other members this profile is typing (§5.4). @param {string} conversation */
+  typing(conversation) {
+    return this.#act((c) => c.typing(conversation));
+  }
+
+  /** @param {string} conversation @param {string} target @param {string} emoji */
   react(conversation, target, emoji) {
     return this.#act((c) => c.react(conversation, target, emoji));
   }

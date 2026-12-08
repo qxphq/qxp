@@ -97,6 +97,8 @@ pub enum Effect {
     GroupInvite(Id),
     /// A request the relay refused; it and its follow-ups were dropped.
     RequestFailed { request: Request, status: u16 },
+    /// `sender` is typing in `conversation` now (§5.4); never stored.
+    Typing { conversation: Id, sender: ProfileKey },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -363,7 +365,7 @@ impl Core {
             .map(|(key, dest, token)| {
                 let packet = packet::seal(signed, key, (env.random)())?;
                 let quiet = kind != kind::TEXT || *key == self.me();
-                Ok(Request::new(dest.clone(), Op::Submit { token: *token, packet, quiet }))
+                Ok(Request::new(dest.clone(), Op::Submit { token: *token, packet, quiet, ttl: None }))
             })
             .collect()
     }
@@ -796,20 +798,36 @@ impl Core {
     /// Sends conversation content (§5.4) to its members and to self.
     fn send_content<B: Serialize>(&mut self, env: &mut Env, conversation: Id, kind: &str, body: &B) -> Result<Event> {
         let mut to = vec![self.self_recipient()?];
+        to.extend(self.others(conversation)?);
+        let (ev, reqs) = self.event_to(env, conversation, kind, body, &to)?;
+        reqs.into_iter().for_each(|r| self.enqueue(r));
+        Ok(ev)
+    }
+
+    /// A conversation's other members: the peer, or the group's.
+    fn others(&self, conversation: Id) -> Result<Vec<Recipient>> {
         if let Some(g) = self.state.groups.get(&conversation) {
             if g.status != GroupStatus::Joined {
                 return Err(ActionError::Unreachable);
             }
-            to.extend(g.state.members.iter().filter(|m| m.profile != self.me()).filter_map(|m| {
-                Some((m.profile, m.relay.clone()?, m.send_token?))
-            }));
+            Ok(g.state.members.iter().filter(|m| m.profile != self.me()).filter_map(|m| Some((m.profile, m.relay.clone()?, m.send_token?))).collect())
         } else {
             let peer = self.dm_peer(&conversation).ok_or(ActionError::UnknownPeer)?;
-            to.push(self.peer_recipient(&peer).ok_or(ActionError::Unreachable)?);
+            Ok(vec![self.peer_recipient(&peer).ok_or(ActionError::Unreachable)?])
         }
-        let (ev, reqs) = self.event_to(env, conversation, kind, body, &to)?;
-        reqs.into_iter().for_each(|r| self.enqueue(r));
-        Ok(ev)
+    }
+
+    /// Tells the conversation's other members this profile is typing
+    /// (§5.4): quiet, short-lived, and not kept as seen.
+    pub fn typing(&mut self, env: &mut Env, conversation: Id) -> Result<()> {
+        let to = self.others(conversation)?;
+        let ev = Event::new(self.me(), conversation, (env.random)(), env.now, kind::TYPING, &TypingBody {});
+        let signed = event::sign(&self.keys, &ev)?;
+        for (key, dest, token) in to {
+            let packet = packet::seal(&signed, &key, (env.random)())?;
+            self.enqueue(Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(TYPING_TTL) }));
+        }
+        Ok(())
     }
 
     /// The peer whose direct conversation this is.

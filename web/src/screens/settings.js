@@ -120,7 +120,7 @@ export function settings(app) {
       h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Text size'), sizes),
       section(
         'Privacy',
-        switchRow('Send read receipts', localStorage.getItem(READ_RECEIPTS) !== '0', (on) =>
+        switchRow('Send read receipts and typing', localStorage.getItem(READ_RECEIPTS) !== '0', (on) =>
           on ? localStorage.removeItem(READ_RECEIPTS) : localStorage.setItem(READ_RECEIPTS, '0'),
         ),
       ),

@@ -174,6 +174,11 @@ enum EffectView {
         url: String,
         status: u16,
     },
+    /// `sender` is typing in `conversation` now (§5.4).
+    Typing {
+        conversation: String,
+        sender: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -346,6 +351,9 @@ impl Client {
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
                 Effect::RequestFailed { request, status } => EffectView::RequestFailed { url: request.dest.url, status },
+                Effect::Typing { conversation, sender } => {
+                    EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) }
+                }
             })
             .collect();
         json(&views)
@@ -497,6 +505,12 @@ impl Client {
         let file: FileView = serde_json::from_str(file).map_err(err)?;
         let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// Tells the conversation's other members this profile is typing.
+    pub fn typing(&mut self, conversation: &str) -> Result<(), JsError> {
+        let conv: Id = decode32(conversation)?;
+        self.run(|c, env| c.typing(env, conv)).map_err(err)
     }
 
     /// Reacts to a message; an empty `emoji` removes the reaction.

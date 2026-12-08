@@ -417,6 +417,7 @@ export function chat(app, id, focus) {
 
   // The header shows who the chat is with: their photo (or initial) and name.
   const title = h('span', { class: 'who' });
+  const typingLine = h('span', { class: 'status' });
   let shown = '';
   const banner = h('div', { class: 'banner' });
   const list = h('div', { class: 'messages' });
@@ -458,6 +459,7 @@ export function chat(app, id, focus) {
     showSend();
     clearTimeout(draftTimer);
     if (!editing) draftTimer = setTimeout(() => m.setMeta(id, { draft: input.value }), 400);
+    if (!editing && input.value.trim()) m.sendTyping(id);
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) {
@@ -1078,8 +1080,9 @@ export function chat(app, id, focus) {
     const who = JSON.stringify([c.title, c.peer?.avatar]);
     if (who !== shown) {
       shown = who;
-      title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), h('span', { class: 'name' }, c.title));
+      title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
     }
+    typingLine.textContent = m.typing(id);
     const reason = blockedReason(c);
     fill(
       banner,

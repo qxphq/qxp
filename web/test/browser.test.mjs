@@ -185,7 +185,17 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.bubble', 'Hi Bob');
     await bob.click('.sheet button', 'Reply');
     await bob.type('.composer textarea', 'Hey Alice');
+    // Alice sees Bob typing, in the chat's header and in her chat list.
+    await alice.until(`document.querySelector('.bar .who .status')?.textContent === 'typing…'`, 15000);
+    await alice.shot('05b-typing-header');
+    const aliceChat = await alice.eval(`location.hash`);
+    await alice.go('#/');
+    await alice.until(`[...document.querySelectorAll('a.row')].some((r) => r.textContent.includes('Bob') && r.querySelector('.preview.typing')?.textContent === 'typing…')`);
+    await alice.shot('05c-typing-list');
+    await alice.go(aliceChat);
     await bob.click('button.send');
+    // His message ends it.
+    await alice.until(`document.querySelectorAll('.msg.theirs').length === 1 && !document.querySelector('.bar .who .status')?.textContent`, 15000);
     await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
     // A quote of a long message stays inside the screen, cut short.
     const quoted = await bob.eval(`[document.documentElement.clientWidth, ...[...document.querySelectorAll('.msg .bubble')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })]`);

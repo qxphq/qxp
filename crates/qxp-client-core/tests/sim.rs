@@ -209,6 +209,18 @@ impl World {
             .collect()
     }
 
+    /// Who `dev` saw typing, and where.
+    fn typing(&self, dev: &str) -> Vec<(ProfileKey, [u8; 32])> {
+        self.devices[dev]
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Typing { conversation, sender } => Some((*sender, *conversation)),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn texts(&self, dev: &str) -> Vec<String> {
         self.devices[dev].messages.iter().map(|m| m.text.text.clone()).collect()
     }
@@ -374,6 +386,24 @@ async fn reactions_edits_and_deletes() {
     w.with("b2", |c, env| c.react(env, gid, gm, "❤️".into())).unwrap();
     w.settle().await;
     assert!(w.changes("a2").contains(&(bob, gm, ChangeKind::React("❤️".into()))));
+}
+
+#[tokio::test]
+async fn typing_reaches_the_others_while_fresh() {
+    let mut w = alice_and_bob().await;
+    let alice = w.key("a1");
+    let conv = w.dm("a1", "b1");
+    w.with("a1", |c, env| c.typing(env, conv)).unwrap();
+    w.settle().await;
+    // Bob's devices, not Alice's other one.
+    assert_eq!(w.typing("b1"), vec![(alice, conv)]);
+    assert_eq!(w.typing("b2"), vec![(alice, conv)]);
+    assert!(w.typing("a2").is_empty());
+    // Sent but read too late: ignored.
+    w.with("a1", |c, env| c.typing(env, conv)).unwrap();
+    w.advance(31_000);
+    w.settle().await;
+    assert_eq!(w.typing("b1").len(), 1);
 }
 
 #[tokio::test]

@@ -22,6 +22,9 @@ impl Core {
         let Ok(signed) = packet::open(packet, &self.keys) else { return };
         let Ok(v) = event::verify(&signed) else { return };
         let ev = v.event;
+        if ev.kind == kind::TYPING {
+            return self.on_typing(env, &ev);
+        }
         if self.state.seen.insert((ev.sender, ev.message_id), env.now).is_some() {
             return;
         }
@@ -57,6 +60,23 @@ impl Core {
                 kind::PROFILE_UPDATE => self.on_profile_update(&ev, at),
                 _ => {}
             }
+        }
+    }
+
+    /// Shows that a member is typing, if it is recent (§5.4). A repeat
+    /// does no harm, so it is not kept as seen.
+    fn on_typing(&mut self, env: &Env, ev: &Event) {
+        let me = self.me();
+        if ev.sender == me || ev.created_at.saturating_add(TYPING_TTL) < env.now {
+            return;
+        }
+        let conv = ev.conversation_id;
+        let member = match self.state.groups.get(&conv) {
+            Some(g) => g.status == GroupStatus::Joined && g.state.member(&ev.sender).is_some(),
+            None => conv == event::dm_conversation_id(&me, &ev.sender) && self.state.peers.get(&ev.sender).is_some_and(|p| !p.blocked),
+        };
+        if member {
+            self.effects.push(Effect::Typing { conversation: conv, sender: ev.sender });
         }
     }
 
