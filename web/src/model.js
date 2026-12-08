@@ -27,12 +27,17 @@ const RECEIPT_LOG = 300;
 /** localStorage key: '0' when read receipts are off (ui.js READ_RECEIPTS). */
 const READ_RECEIPTS = 'qxp.read-receipts';
 
+/** @param {Message} m */
+const key = (m) => `${m.sender}/${m.message_id}`;
+
 /** A short, stable label for a key nobody named. @param {string} key */
 export const short = (key) => key.slice(0, 8);
 
 export class Model {
   /** @type {Map<string, Message[]>} messages per conversation, by `created_at` */
   #messages = new Map();
+  /** Every message held, by `sender/message_id`. @type {Set<string>} */
+  #keys = new Set();
   /** @type {Map<string, Meta>} */
   #meta = new Map();
   /** @type {Set<() => void>} */
@@ -58,7 +63,15 @@ export class Model {
   /** @param {Engine} engine */
   static async load(engine) {
     const m = new Model(engine);
-    for (const msg of await m.store.allMessages()) m.#add(msg);
+    // At once, then sorted: one by one costs a scan per message.
+    for (const msg of await m.store.allMessages()) {
+      if (m.#keys.has(key(msg))) continue;
+      m.#keys.add(key(msg));
+      const list = m.#messages.get(msg.conversation);
+      if (list) list.push(msg);
+      else m.#messages.set(msg.conversation, [msg]);
+    }
+    for (const list of m.#messages.values()) list.sort((a, b) => a.created_at - b.created_at);
     m.#meta = await m.store.metas();
     return m;
   }
@@ -75,8 +88,9 @@ export class Model {
 
   /** @param {Message} m */
   #add(m) {
+    if (this.#keys.has(key(m))) return;
+    this.#keys.add(key(m));
     const list = this.#messages.get(m.conversation) ?? [];
-    if (list.some((x) => x.sender === m.sender && x.message_id === m.message_id)) return;
     let i = list.length;
     while (i > 0 && list[i - 1].created_at > m.created_at) i--;
     list.splice(i, 0, m);
@@ -334,6 +348,7 @@ export class Model {
   /** Deletes messages on this device only. @param {string} conversation @param {Message[]} messages */
   async deleteMessages(conversation, messages) {
     const gone = new Set(messages);
+    for (const m of messages) this.#keys.delete(key(m));
     this.#messages.set(conversation, this.messages(conversation).filter((m) => !gone.has(m)));
     await this.store.deleteMessages(messages);
     this.#dropUnused(messages.map((m) => m.file?.id));
