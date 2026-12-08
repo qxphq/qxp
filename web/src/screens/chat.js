@@ -480,15 +480,24 @@ export function chat(app, id, focus) {
   sendButton.addEventListener('click', send);
   // When the feed itself gets shorter or taller (the keyboard opens, the
   // composer grows a line, the window resizes), what is at its bottom
-  // stays in place instead of what is at its top.
+  // stays in place instead of what is at its top. At the bottom, it stays
+  // there while its content grows, such as a picture or video loading.
   let below = 0;
   let height = 0;
-  new ResizeObserver(() => {
-    if (scroller.clientHeight !== height) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
+  /** The content's height as the observer last saw it. */
+  let seen = 0;
+  const keep = new ResizeObserver(() => {
+    if (scroller.clientHeight !== height || below < 2) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
     height = scroller.clientHeight;
-  }).observe(scroller);
+    seen = scroller.scrollHeight;
+  });
+  keep.observe(scroller);
+  keep.observe(list);
   scroller.addEventListener('scroll', () => {
-    if (scroller.clientHeight === height) below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    // Measured against the content the observer has handled: a scroll event
+    // can see content that grew before the observer has kept the bottom.
+    // Past the end while bouncing counts as at the end.
+    if (scroller.clientHeight === height) below = Math.max(0, seen - scroller.scrollTop - scroller.clientHeight);
     if (scroller.scrollTop > 40 || start <= 0) return;
     const fromBottom = scroller.scrollHeight - scroller.scrollTop;
     start = Math.max(0, start - PAGE);
@@ -741,11 +750,25 @@ export function chat(app, id, focus) {
   /** Who has read, and who only has, an own message. @param {Message} msg */
   function receiptRows(msg) {
     const r = m.receipts(msg);
-    const only = r.delivered.filter((k) => !r.read.includes(k));
-    return [
-      r.read.length > 0 && [h('h3', { class: 'section-title' }, 'Read by'), h('div', { class: 'group' }, r.read.map((k) => infoRow(m.name(k), '✓✓')))],
-      only.length > 0 && [h('h3', { class: 'section-title' }, 'Delivered to'), h('div', { class: 'group' }, only.map((k) => infoRow(m.name(k), '✓')))],
-    ];
+    const got = r.readers.filter((k) => r.delivered.includes(k));
+    /** @param {number | undefined} at */
+    const when = (at) => (at ? ` ${full(at)}` : '');
+    return (
+      got.length > 0 && [
+        h('h3', { class: 'section-title' }, 'Delivered and read'),
+        h(
+          'div',
+          { class: 'group' },
+          got.map((k) => {
+            const t = m.receiptTimes(msg, k);
+            return infoRow(
+              m.name(k),
+              h('span', { class: 'receipt-times' }, h('span', null, `✓${when(t.delivered)}`), r.read.includes(k) && h('span', null, `✓✓${when(t.read)}`)),
+            );
+          }),
+        ),
+      ]
+    );
   }
 
   /**
@@ -842,6 +865,7 @@ export function chat(app, id, focus) {
           live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
           live && msg.file && item('Save file', 'download', () => save(/** @type {FileRef} */ (msg.file))),
           canSend && mine && item('Edit', 'edit', () => startEdit(msg)),
+          item('Info', 'info', () => details(msg, anchor)),
         ),
         h(
           'div',

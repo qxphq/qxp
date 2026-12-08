@@ -161,6 +161,8 @@ enum EffectView {
         sender: String,
         target: String,
         read: bool,
+        /// When it was delivered or read (the receipt's `created_at`).
+        created_at: u64,
     },
     InviteReady {
         invite: String,
@@ -339,6 +341,7 @@ impl Client {
                     sender: b64::encode(&r.sender),
                     target: b64::encode(&r.target),
                     read: r.read,
+                    created_at: r.created_at,
                 },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },

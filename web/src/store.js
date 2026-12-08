@@ -80,7 +80,9 @@ export function summary(m) {
  * @property {boolean} [archived]
  * @property {string} [draft]
  * @property {number} [last_read] `received_at` of the last message seen.
- * @property {Record<string, { delivered: number, read: number }>} [receipts]
+ * @property {Record<string, { delivered: number, read: number, log?: [number, number, number][] }>} [receipts]
+ *   Per reader: how far it has the user's messages, and has read them, and
+ *   when each advanced: [up to `created_at`, 0 delivered or 1 read, at].
  *   Per member: `created_at` of this profile's latest message they have, and
  *   have read (§5.4).
  * @property {Record<string, { at: number, read: boolean }>} [acked]

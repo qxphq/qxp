@@ -91,7 +91,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 }
 
 .screen { display: flex; flex-direction: column; height: 100%; }
-.scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
 .pad { padding: var(--s1) max(var(--s4), calc((100% - 640px) / 2)) var(--s6); }
 .pad-x { padding: 0 var(--s4) var(--s2); }
 .grow { flex: 1; min-width: 0; }
@@ -287,6 +287,7 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 }
 /* The quote must not widen a bubble that sizes to its picture. */
 .bubble.has-media > .quote { contain: inline-size; }
+.receipt-times { display: flex; flex-direction: column; align-items: flex-end; }
 .forwarded { display: flex; align-items: center; gap: 4px; font-size: 0.8125rem; font-style: italic; opacity: 0.75; }
 .forwarded svg { width: 14px; height: 14px; }
 .bubble.media-only > .forwarded { padding: 6px 12px 0; }

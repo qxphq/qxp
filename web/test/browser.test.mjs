@@ -215,7 +215,15 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet .react-pick')`);
     await sleep(200);
     assert.ok(await alice.eval(`!!document.querySelector('.sheet .react-pick')`));
-    assert.ok(!(await alice.eval(`document.querySelector('.sheet').innerText.includes('Info')`)));
+    assert.ok(await alice.eval(`document.querySelector('.sheet').innerText.includes('Info')`));
+    await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await alice.until(`!document.querySelector('.sheet')`);
+    // Info on her own message says when Bob got it and read it.
+    await alice.click('.msg.mine .bubble', 'Hi Bob');
+    await alice.click('.sheet button', 'Info');
+    await alice.until(`(() => { const t = document.querySelector('.sheet')?.innerText ?? ''; return t.includes('Delivered and read') && /✓✓ .*[0-9]/.test(t); })()`);
+    await sleep(200);
+    await alice.shot('07g-receipt-times');
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await alice.until(`!document.querySelector('.sheet')`);
 
@@ -301,6 +309,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await sleep(100);
     await alice.type('.composer textarea', 'one\ntwo\nthree\nfour');
     await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 2000);
+    // At the bottom, it stays there when something grows late, such as a
+    // picture or video whose size was not known.
+    await alice.eval(`document.querySelector('.messages').append(Object.assign(document.createElement('div'), { id: 'late', style: 'height: 300px' }))`);
+    await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 2000);
+    await alice.eval(`document.getElementById('late').remove()`);
     // Typing on, the feed does not move at all.
     await sleep(100);
     const feedTop = `document.querySelector('.scroll.chat').scrollTop`;

@@ -62,6 +62,8 @@ pub struct Receipt {
     pub sender: ProfileKey,
     pub target: Id,
     pub read: bool,
+    /// The receipt's own `created_at`: when it was delivered or read.
+    pub created_at: u64,
 }
 
 /// A new text for a notification, found by `peek`.
@@ -767,7 +769,7 @@ impl Core {
         }
         let (ev, reqs) = self.event_to(env, conversation, kind::RECEIPT, &ReceiptBody { read, message: target }, &to)?;
         reqs.into_iter().for_each(|r| self.enqueue(r));
-        self.effects.push(Effect::Receipt(Receipt { conversation, sender: ev.sender, target, read }));
+        self.effects.push(Effect::Receipt(Receipt { conversation, sender: ev.sender, target, read, created_at: ev.created_at }));
         Ok(())
     }
 

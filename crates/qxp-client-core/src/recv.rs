@@ -99,7 +99,7 @@ impl Core {
             }
             kind::RECEIPT => {
                 let Ok(b) = ev.body_as::<ReceiptBody>() else { return };
-                Effect::Receipt(Receipt { conversation: ev.conversation_id, sender: ev.sender, target: b.message, read: b.read })
+                Effect::Receipt(Receipt { conversation: ev.conversation_id, sender: ev.sender, target: b.message, read: b.read, created_at: ev.created_at })
             }
             _ => return,
         };

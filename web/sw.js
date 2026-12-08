@@ -27,7 +27,6 @@ self.addEventListener('activate', (event) => {
 /** The new texts waiting for this device, from unmuted chats. @returns {Promise<Preview[]>} */
 async function previews() {
   const store = await IdbStore.open();
-  if ((await store.setting('notify-text')) === false) return [];
   const state = await store.load();
   if (!state) return [];
   await init();
@@ -62,7 +61,12 @@ self.addEventListener('push', (event) => {
       } catch (e) {
         console.warn('push preview', e);
       }
-      if (!found.length) {
+      // The app icon's count: what was unread when qxp was last open, plus
+      // what waits now (main.js saves the first).
+      const store = await IdbStore.open().catch(() => null);
+      const unread = Number((await store?.setting('unread')) ?? 0);
+      await self.navigator.setAppBadge?.(unread + Math.max(found.length, 1)).catch(() => {});
+      if (!found.length || (await store?.setting('notify-text')) === false) {
         await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png' });
         return;
       }

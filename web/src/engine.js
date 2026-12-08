@@ -67,7 +67,7 @@ import { fileKind } from './store.js';
  * @typedef {{ type: 'changed' }
  *   | { type: 'message', message: Message }
  *   | { type: 'change', change: Change }
- *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean }
+ *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean, created_at: number }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
  *   | { type: 'request_failed', url: string, status: number }

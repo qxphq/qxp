@@ -3,6 +3,9 @@
 
 import { isMuted } from './store.js';
 
+/** Receipts remembered per reader, for the times in a message's info. */
+const RECEIPT_LOG = 300;
+
 /** @typedef {import('./engine.js').Engine} Engine */
 /** @typedef {import('./engine.js').Peer} Peer */
 /** @typedef {import('./engine.js').Group} Group */
@@ -126,7 +129,7 @@ export class Model {
    * Stores a receipt (§5.4). From a member: how far they have this
    * profile's messages, never moving back. From this profile's other
    * device: what it read there.
-   * @param {{ conversation: string, sender: string, target: string, read: boolean }} r
+   * @param {{ conversation: string, sender: string, target: string, read: boolean, created_at: number }} r
    */
   #receipt(r) {
     const meta = this.meta(r.conversation);
@@ -140,8 +143,10 @@ export class Model {
     const t = this.message(r.conversation, this.me, r.target);
     if (!t) return;
     const prev = meta.receipts?.[r.sender] ?? { delivered: 0, read: 0 };
-    const next = { delivered: Math.max(prev.delivered, t.created_at), read: r.read ? Math.max(prev.read, t.created_at) : prev.read };
+    const next = { delivered: Math.max(prev.delivered, t.created_at), read: r.read ? Math.max(prev.read, t.created_at) : prev.read, log: prev.log ?? [] };
     if (next.delivered === prev.delivered && next.read === prev.read) return;
+    // When it got this far, for the message info; the latest few hundred.
+    next.log = [...next.log, /** @type {[number, number, number]} */ ([t.created_at, r.read ? 1 : 0, r.created_at])].slice(-RECEIPT_LOG);
     // Redraw own messages whose ticks may change.
     for (const x of this.messages(r.conversation)) if (x.sender === this.me && x.created_at > prev.read && x.created_at <= next.delivered) x.rev = (x.rev ?? 0) + 1;
     this.setMeta(r.conversation, { receipts: { ...meta.receipts, [r.sender]: next } });
@@ -162,6 +167,17 @@ export class Model {
       delivered: readers.filter((k) => (got[k]?.delivered ?? 0) >= msg.created_at),
       read: readers.filter((k) => (got[k]?.read ?? 0) >= msg.created_at),
     };
+  }
+
+  /**
+   * When `reader` got an own message, and read it, if known: the first
+   * receipt that reached it (older ones fall out of the log).
+   * @param {Message} msg @param {string} reader
+   */
+  receiptTimes(msg, reader) {
+    const log = this.meta(msg.conversation).receipts?.[reader]?.log ?? [];
+    const first = (/** @type {boolean} */ read) => log.find(([upTo, r]) => upTo >= msg.created_at && (!read || r === 1))?.[2];
+    return { delivered: first(false), read: first(true) };
   }
 
   /** Confirms new messages as delivered, once per burst. @param {string} conversation */

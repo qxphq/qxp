@@ -181,11 +181,14 @@ async function run(engine, persisted) {
   }
   window.addEventListener('hashchange', show);
   // Title, favicon dot and app icon badge: once at start, then on every change.
+  let savedUnread = -1;
   function syncUnread() {
     const unread = model.totalUnread();
     document.title = unread ? `(${unread}) qxp` : 'qxp';
     favicon(unread > 0);
     if ('setAppBadge' in navigator) navigator.setAppBadge(unread).catch(() => {});
+    // For the service worker, which adds what arrives while qxp is closed.
+    if (unread !== savedUnread) engine.store.setSetting?.('unread', (savedUnread = unread));
   }
   // The accent the user picked on any of its devices (§5.2).
   // No accent set means the default, not the one remembered here.
