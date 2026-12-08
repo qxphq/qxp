@@ -55,13 +55,16 @@ fn push_worker(relay: Arc<Relay>, subject: String, mut jobs: tokio::sync::mpsc::
     while let Some(job) = jobs.blocking_recv() {
         let auth = vapid_header(&key, &subject, &job.endpoint, (system_clock())());
         let res = http.post(&job.endpoint).header("authorization", &auth).header("ttl", "86400").header("urgency", "high").send_empty();
+        // One line per push, with the push service's host and answer: no
+        // message content, mailbox, or endpoint path.
+        let host = job.endpoint.split('/').nth(2).unwrap_or("?");
         match res.map(|r| r.status().as_u16()) {
-            Ok(404 | 410) => {
+            Ok(s @ (404 | 410)) => {
+                eprintln!("push to {host}: {s}, subscription dropped");
                 let _ = relay.drop_push(&job);
             }
-            Ok(s) if s >= 300 => eprintln!("push to {} failed: {s}", job.endpoint.split('/').nth(2).unwrap_or("?")),
-            Ok(_) => {}
-            Err(e) => eprintln!("push failed: {e}"),
+            Ok(s) => eprintln!("push to {host}: {s}"),
+            Err(e) => eprintln!("push to {host} failed: {e}"),
         }
     }
 }
