@@ -520,7 +520,17 @@ export class Engine {
     return url;
   }
 
-  /** Forgets files no message uses any more. @param {string[]} ids */
+  /**
+   * Frees the files and GIFs shown so far (a chat was left): they are
+   * read from this device's store again when shown.
+   */
+  releaseMedia() {
+    for (const url of [...this.#fileUrls.values(), ...this.#gifUrls.values()]) URL.revokeObjectURL(url);
+    this.#fileUrls.clear();
+    this.#gifUrls.clear();
+  }
+
+    /** Forgets files no message uses any more. @param {string[]} ids */
   async dropFiles(ids) {
     for (const id of ids) {
       const url = this.#fileUrls.get(id);

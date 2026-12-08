@@ -266,7 +266,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(await alice.eval(`document.querySelector('.sheet .giphy-mark')?.textContent === 'Powered by GIPHY'`));
     await alice.shot('06c-gif-picker');
     await alice.click('.gif-grid button');
-    await bob.until(`document.querySelector('.msg.theirs video.media.gif')`, 15000);
+    // On screen, it gets its cached file (GIFs off screen wait).
+    await bob.until(`document.querySelector('.msg.theirs video.media.gif')?.getAttribute('src')?.startsWith('blob:')`, 15000);
     // In the chat list, the GIF is the latest message (§5.4).
     const bobAt = await bob.eval(`location.hash`);
     await bob.go('#/');

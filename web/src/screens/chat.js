@@ -103,6 +103,9 @@ function reshape(el, w, hgt) {
   el.classList.toggle('portrait', hgt > w);
 }
 
+/** An empty picture, for a photo unloaded far from the screen. */
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 /** Bars in a voice message's wave, and the wave's size in CSS pixels. */
 const BARS = 36;
 const WAVE_W = 144;
@@ -1139,29 +1142,77 @@ export function chat(app, id, focus) {
     }
   }
 
+  // Media loads only near the screen and unloads far from it: a chat of
+  // pictures, videos, and GIFs all decoding at once freezes a phone.
+  /** @type {WeakMap<Element, { near: () => void, far?: () => void }>} */
+  const mediaActions = new WeakMap();
+  /** @type {IntersectionObserver | null} */
+  let mediaObserver = null;
+  /**
+   * Runs `near` when `el` comes within reach of the screen, and `far` when
+   * it leaves it. @template {Element} E
+   * @param {E} el @param {() => void} near @param {() => void} [far] @returns {E}
+   */
+  function watch(el, near, far) {
+    mediaActions.set(el, { near, far });
+    mediaObserver ??= new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.target.isConnected) mediaObserver?.unobserve(e.target);
+          else if (e.isIntersecting) mediaActions.get(e.target)?.near();
+          else mediaActions.get(e.target)?.far?.();
+        }
+      },
+      { root: scroller, rootMargin: '1000px 0px' },
+    );
+    mediaObserver.observe(el);
+    return el;
+  }
+  /** A picture showing `url` only near the screen. @param {HTMLImageElement} img @param {string} url */
+  const lazyImg = (img, url) =>
+    watch(
+      img,
+      () => img.getAttribute('src') !== url && img.setAttribute('src', url),
+      () => img.setAttribute('src', BLANK),
+    );
+  /** A video loading `url` only near the screen, playing there if `play`. @param {HTMLVideoElement} v @param {string} url @param {boolean} play */
+  const lazyVideo = (v, url, play) =>
+    watch(
+      v,
+      () => {
+        if (v.getAttribute('src') !== url) v.src = url;
+        if (play) v.play().catch(() => {});
+      },
+      () => {
+        if (!v.getAttribute('src')) return;
+        v.pause();
+        // Without a source, the browser frees its decoder and frames.
+        v.removeAttribute('src');
+        v.load();
+      },
+    );
+
   /**
    * A GIF in a bubble: a silent looping video once cached, else a box of
-   * its size saying how fetching goes.
+   * its size saying how fetching goes; fetched only near the screen.
    * @param {import('../store.js').Gif} gif
    */
   function gifView(gif) {
     const url = app.engine.gifUrl(gif);
     const failed = !url && app.engine.gifFailed(gif);
-    if (!url && !failed) app.engine.loadGif(gif).catch(() => {});
     const size = shape('media gif', gif.width, gif.height);
     if (url) {
-      // Muted before it loads, or iOS will not play it by itself.
-      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, autoplay: true, loop: true, playsinline: true, disablepictureinpicture: true, ...size }));
+      // Muted, or iOS will not play it by itself.
+      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, loop: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...size }));
       v.muted = true;
-      v.src = url;
-      return v;
+      return lazyVideo(v, url, true);
     }
     const retry =
       failed && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (e.stopPropagation(), app.engine.loadGif(gif).catch(() => {})) }, 'Retry');
     const box = h('div', { class: size.class }, h('span', { class: 'media-note' }, failed ? 'GIF unavailable' : 'Loading GIF…', retry));
     // A div ignores width and height attributes: its shape comes from here.
     if (gif.width && gif.height) box.style.aspectRatio = `${gif.width} / ${gif.height}`;
-    return box;
+    return failed ? box : watch(box, () => app.engine.loadGif(gif).catch(() => {}));
   }
 
   /**
@@ -1172,8 +1223,13 @@ export function chat(app, id, focus) {
   function fileView(file, hidden) {
     const url = app.engine.fileUrl(file);
     const error = url ? null : app.engine.fileError(file);
-    if (!url && !error) app.engine.loadFile(file).catch(() => {});
     const kind = fileKind(file);
+    const load = () => app.engine.loadFile(file).catch(() => {});
+    // Pictures and videos are read only near the screen; other files at once.
+    const visual = kind === 'image' || kind === 'video';
+    if (!url && !error && !visual) load();
+    /** A placeholder that reads the file once near the screen. @param {Element} el */
+    const pending = (el) => (!url && !error && visual ? watch(el, load) : el);
     const stop = (/** @type {Event} */ e) => e.stopPropagation();
     const size = shape('media', file.width, file.height);
     const known = !!(file.width && file.height);
@@ -1181,18 +1237,23 @@ export function chat(app, id, focus) {
       return h(
         'div',
         shape('media veiled', file.width, file.height),
-        h('img', { src: url ?? photoUrl(/** @type {string} */ (file.thumb)), alt: '', width: file.width, height: file.height, draggable: false }),
+        url
+          ? lazyImg(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', width: file.width, height: file.height, draggable: false })), url)
+          : pending(h('img', { src: photoUrl(/** @type {string} */ (file.thumb)), alt: '', width: file.width, height: file.height, draggable: false })),
         h('span', { class: 'veil-mark', 'aria-label': 'Hidden picture' }, icon('eyeOff')),
       );
     if (url && kind === 'image') {
-      const img = h('img', { src: url, alt: file.name ?? 'Photo', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) });
-      if (!known) img.addEventListener('load', () => reshape(img, img.naturalWidth, img.naturalHeight), { once: true });
-      return img;
+      const img = /** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) }));
+      if (!known) {
+        const fit = () => img.getAttribute('src') === url && (reshape(img, img.naturalWidth, img.naturalHeight), img.removeEventListener('load', fit));
+        img.addEventListener('load', fit);
+      }
+      return lazyImg(img, url);
     }
     if (url && kind === 'video') {
-      const v = h('video', { src: url, controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop });
+      const v = /** @type {HTMLVideoElement} */ (h('video', { controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop }));
       if (!known) v.addEventListener('loadedmetadata', () => reshape(v, v.videoWidth, v.videoHeight), { once: true });
-      return v;
+      return lazyVideo(v, url, false);
     }
     const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, 'Retry');
     if (kind === 'audio')
@@ -1201,18 +1262,22 @@ export function chat(app, id, focus) {
     const amount = file.duration ? clock(file.duration) : bytes(file.size);
     const note = error ?? (url ? amount : `${amount} · Loading…`);
     if (!url && file.thumb && (kind === 'image' || kind === 'video'))
-      return h(
-        'div',
-        shape('media pending', file.width, file.height),
-        h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height }),
-        h('span', { class: 'media-note' }, error ?? 'Loading…', retry),
+      return pending(
+        h(
+          'div',
+          shape('media pending', file.width, file.height),
+          h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height }),
+          h('span', { class: 'media-note' }, error ?? 'Loading…', retry),
+        ),
       );
-    return h(
-      'div',
-      { class: 'file-row' },
-      h('span', { class: 'grow' }, `📄 ${file.name || 'File'}`, h('div', { class: 'small' }, note)),
-      url && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), save(file)) }, 'Save'),
-      retry,
+    return pending(
+      h(
+        'div',
+        { class: 'file-row' },
+        h('span', { class: 'grow' }, `📄 ${file.name || 'File'}`, h('div', { class: 'small' }, note)),
+        url && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), save(file)) }, 'Save'),
+        retry,
+      ),
     );
   }
 
@@ -1337,6 +1402,7 @@ export function chat(app, id, focus) {
     rendered = [];
     revs.clear();
     lastDay = null;
+    mediaObserver?.disconnect();
     list.replaceChildren();
     for (const msg of all.slice(start)) append(msg, c);
     if (!all.length) list.append(h('p', { class: 'empty' }, 'No messages yet.'));
@@ -1450,8 +1516,11 @@ export function chat(app, id, focus) {
     el,
     update,
     dispose: () => {
-      // Leaving the chat drops a recording and frees the microphone.
+      // Leaving the chat drops a recording and frees the microphone, and
+      // its pictures, videos, and GIFs leave memory.
       stopRecording?.(false);
+      mediaObserver?.disconnect();
+      app.engine.releaseMedia();
       clearTimeout(draftTimer);
       const draft = editing ? draftBefore : input.value;
       if (draft !== (m.meta(id).draft ?? '')) m.setMeta(id, { draft });
