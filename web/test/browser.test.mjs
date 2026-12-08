@@ -233,11 +233,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // and shows as a map that opens OpenStreetMap (§5.4).
     await alice.eval(`navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 51.5074, longitude: -0.1278, accuracy: 12 } })`);
     await alice.click('button.attach');
-    // It opens a panel in the keyboard's place, its button now the keyboard.
-    await alice.until(`!document.querySelector('.send-panel').hidden && document.querySelector('.send-panel').innerText.includes('Camera')`);
-    assert.equal(await alice.eval(`document.querySelector('button.attach').getAttribute('aria-label')`), 'Keyboard');
-    await alice.click('.send-panel button', 'Location');
-    assert.ok(await alice.eval(`document.querySelector('.send-panel').hidden`));
+    // With a mouse, it opens a popover.
+    await alice.until(`document.querySelector('.sheet .send-panel')?.innerText.includes('Camera')`);
+    await alice.click('.sheet .send-panel button', 'Location');
     await alice.until(`document.querySelector('.sheet')?.innerText.includes('Send your location?')`);
     assert.ok(await alice.eval(`document.querySelector('.sheet .coords').textContent.startsWith('51.50740, -0.12780')`));
     await alice.click('.sheet button', 'Send');
@@ -268,7 +266,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(fakeGiphy);
     await bob.eval(fakeGiphy);
     await alice.click('button.attach');
-    await alice.eval(`document.querySelector('.send-panel button[aria-label="Search GIFs"]').click()`);
+    await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="All GIFs"]').click()`);
     await alice.until(`document.querySelector('.gif-grid button img')`);
     assert.ok(await alice.eval(`window.giphyAsked.some((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?'))`));
     assert.ok(await alice.eval(`document.querySelector('.sheet .giphy-mark')?.textContent === 'Powered by GIPHY'`));
@@ -284,21 +282,35 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(await bob.eval(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/200.mp4')`));
     await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
     // The + sheet now offers it as a still tile, after four emoji tiles.
+    // On a touch screen, + opens a panel in the keyboard's place, its
+    // button now a keyboard that closes it again.
+    await alice.touchScreen(true);
+    assert.ok(await alice.eval(`matchMedia('(pointer: coarse)').matches`));
     await alice.click('button.attach');
-    await alice.until(`document.querySelector('.send-panel .gif-tile video')`);
-    assert.equal(await alice.eval(`document.querySelectorAll('.send-panel .send-tile .emoji').length`), 4);
-    await alice.shot('06d-send-sheet');
+    await alice.until(`!document.querySelector('.composer .send-panel').hidden && document.querySelector('.composer .send-panel .gif-tile video')`);
+    assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .send-tile .emoji').length`), 4);
+    assert.equal(await alice.eval(`document.querySelector('button.attach').getAttribute('aria-label')`), 'Keyboard');
+    await alice.shot('06d-send-panel');
+    await alice.click('button.attach');
+    await alice.until(`document.querySelector('.composer .send-panel').hidden && document.querySelector('button.attach').getAttribute('aria-label') === 'Attach'`);
+    await alice.touchScreen(false);
+    // On a desktop, a popover of a phone's width.
+    await alice.resize(1280, 800);
+    await alice.click('button.attach');
+    await alice.until(`document.querySelector('.sheet .send-panel .gif-tile video')`);
+    await alice.shot('06e-send-popover-desktop');
     // Opened again, the empty search shows the GIF just sent first, from
     // the synced recent ones (§5.2), then trending ones not already shown.
-    await alice.eval(`document.querySelector('.send-panel button[aria-label="Search GIFs"]').click()`);
+    await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="All GIFs"]').click()`);
     await alice.until(`document.querySelector('.gif-grid > button:first-child video')`);
     await alice.until(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?')).length === 2`);
     assert.equal(await alice.eval(`document.querySelectorAll('.gif-grid > button').length`), 1, 'the trending one is the recent one: shown once');
     await alice.eval(`document.querySelector('.sheet-backdrop').click()`);
     await alice.until(`!document.querySelector('.sheet')`);
+    await alice.resize(390, 844);
     // An emoji tile sends that emoji as a message of its own.
     await alice.click('button.attach');
-    const tapped = await alice.eval(`(() => { const t = document.querySelector('.send-panel .send-tile .emoji'); const e = t.textContent; t.closest('button').click(); return e; })()`);
+    const tapped = await alice.eval(`(() => { const t = document.querySelector('.sheet .send-panel .send-tile .emoji'); const e = t.textContent; t.closest('button').click(); return e; })()`);
     await bob.until(`[...document.querySelectorAll('.msg.theirs .text.emoji')].some((t) => t.textContent === ${JSON.stringify(tapped)})`, 15000);
     // Its menu also opens it on openstreetmap.org.
     await bob.eval(`document.querySelector('.msg.theirs a.map').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);

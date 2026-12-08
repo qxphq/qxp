@@ -623,6 +623,18 @@ export function chat(app, id, focus) {
 
   /** Shows the panel where the keyboard was, or the keyboard again. */
   function togglePanel() {
+    // Without a touch screen, no on-screen keyboard: a popover over the +.
+    if (!matchMedia('(pointer: coarse)').matches) {
+      sheet(
+        (close) => {
+          const box = h('div', { class: 'send-panel' });
+          fillPanel(box, close);
+          return [box];
+        },
+        { anchor: attachButton },
+      );
+      return;
+    }
     if (!panel.hidden) {
       closePanel();
       input.focus();
@@ -631,7 +643,7 @@ export function chat(app, id, focus) {
     noteKeyboard();
     const kb = Number(localStorage.getItem(KEYBOARD)) || 300;
     panel.style.height = `${Math.min(kb, Math.round(window.innerHeight * 0.5))}px`;
-    fillPanel();
+    fillPanel(panel, closePanel);
     panel.hidden = false;
     fill(attachButton, icon('keyboard'));
     attachButton.setAttribute('aria-label', 'Keyboard');
@@ -649,15 +661,17 @@ export function chat(app, id, focus) {
 
   /**
    * What to send, as WhatsApp lays it out: photos, the camera, the
-   * location, or a file; then the most used emojis; then the recent GIFs
-   * behind a search for all of them.
+   * location, or a file; then the most used emojis and the recent GIFs,
+   * each with a plus for all of them. Fills `box`; `close` closes it.
+   * @param {HTMLElement} box @param {() => void} close
    */
-  function fillPanel() {
+  function fillPanel(box, close) {
     /** @param {string} cls @param {string} label @param {() => void} run @param {...import('../dom.js').Child} content */
     const button = (cls, label, run, ...content) =>
-      h('button', { class: cls, 'aria-label': label, title: label, onclick: () => (closePanel(), run()) }, ...content);
+      h('button', { class: cls, 'aria-label': label, title: label, onclick: () => (close(), run()) }, ...content);
     /** @param {string} label @param {Parameters<typeof icon>[0]} name @param {() => void} run */
     const named = (label, name, run) => button('send-tile', label, run, h('span', { class: 'disc' }, icon(name)), h('span', { class: 'label' }, label));
+    panelObserver?.disconnect();
     panelObserver = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -667,7 +681,7 @@ export function chat(app, id, focus) {
           app.engine.loadGif(JSON.parse(v.dataset.gif ?? '{}')).then((url) => (v.src = `${url}#t=0.1`)).catch(() => {});
         }
       },
-      { root: panel, rootMargin: '200px 0px' },
+      { root: box, rootMargin: '200px 0px' },
     );
     /** A GIF's first frame, read from the cache once near view. @param {import('../store.js').Gif} g */
     const still = (g) => {
@@ -676,8 +690,10 @@ export function chat(app, id, focus) {
       panelObserver?.observe(v);
       return v;
     };
+    /** @param {import('../store.js').Gif} g */
+    const gifTile = (g) => button('gif-tile', 'Send this GIF', () => sendGif(g), still(g));
     fill(
-      panel,
+      box,
       h(
         'div',
         { class: 'send-row four' },
@@ -696,8 +712,12 @@ export function chat(app, id, focus) {
         h(
           'div',
           { class: 'gif-tiles' },
-          button('gif-tile search', 'Search GIFs', gifPicker, icon('search')),
-          app.engine.recentGifs().map((g) => button('gif-tile', 'Send this GIF', () => sendGif(g), still(g))),
+          // Like the emojis: four, then a plus for all of them.
+          ...((recents) => [
+            recents.slice(0, 4).map(gifTile),
+            button('send-tile', 'All GIFs', gifPicker, h('span', { class: 'disc' }, icon('plus'))),
+            recents.slice(4).map(gifTile),
+          ])(app.engine.recentGifs()),
         ),
     );
   }

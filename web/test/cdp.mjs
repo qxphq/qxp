@@ -215,6 +215,8 @@ export async function launch(chrome) {
       go: (hash) => p.eval(`location.hash = ${JSON.stringify(hash)}`),
       /** Resizes the viewport; wide ones are desktop-like. */
       resize: (width, height) => s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: width > 600 ? 1 : 2, mobile: width <= 600 }),
+      /** Emulates a touch screen, (pointer: coarse), or not. */
+      touchScreen: (on) => s('Emulation.setTouchEmulationEnabled', { enabled: on, maxTouchPoints: on ? 5 : 1 }),
       setDark: (dark) => s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }),
       reload: () => s('Page.reload'),
       /** Loads `url` in place of the page (closing the app there). */
