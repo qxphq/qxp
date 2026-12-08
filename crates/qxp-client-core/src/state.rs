@@ -49,6 +49,18 @@ pub struct Peer {
     pub updated_at: u64,
     pub blocked: bool,
     pub blocked_at: u64,
+    /// Removed by the user (§5.2): hidden, and treated as no peer.
+    #[serde(default)]
+    pub removed: bool,
+    #[serde(default)]
+    pub removed_at: u64,
+}
+
+impl Peer {
+    /// Neither blocked nor removed.
+    pub fn is_active(&self) -> bool {
+        !self.blocked && !self.removed
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

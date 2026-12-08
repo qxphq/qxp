@@ -66,7 +66,10 @@ export class Model {
       else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'file') this.#fileReady(e.id);
       else if (e.type === 'typing') this.#typingSeen(e.conversation, e.sender);
-      else if (e.type === 'changed') this.#changed();
+      else if (e.type === 'changed') {
+        this.#dropRemoved();
+        this.#changed();
+      }
     });
   }
 
@@ -83,6 +86,7 @@ export class Model {
     }
     for (const list of m.#messages.values()) list.sort((a, b) => a.created_at - b.created_at);
     m.#meta = await m.store.metas();
+    m.#dropRemoved();
     return m;
   }
 
@@ -280,7 +284,7 @@ export class Model {
   /** @param {string} id */
   conversation(id) {
     const group = this.group(id);
-    const peer = group ? null : (this.state.peers.find((p) => p.conversation === id) ?? null);
+    const peer = group ? null : (this.state.peers.find((p) => p.conversation === id && !p.removed) ?? null);
     if (!group && !peer) return null;
     const meta = this.meta(id);
     const messages = this.messages(id);
@@ -299,7 +303,7 @@ export class Model {
   /** Chats for the list: pinned first, then by latest activity. */
   conversations() {
     const ids = [
-      ...this.state.peers.filter((p) => !p.pending || this.messages(p.conversation).length).map((p) => p.conversation),
+      ...this.state.peers.filter((p) => !p.removed && (!p.pending || this.messages(p.conversation).length)).map((p) => p.conversation),
       ...this.state.groups.filter((g) => g.status === 'joined' || this.messages(g.id).length).map((g) => g.id),
     ];
     const list = /** @type {Conversation[]} */ (ids.map((id) => this.conversation(id)).filter(Boolean));
@@ -405,6 +409,14 @@ export class Model {
     if (now - (this.#typedAt.get(conversation) ?? 0) < TYPING_EVERY) return;
     this.#typedAt.set(conversation, now);
     this.engine.typing(conversation).catch(() => {});
+  }
+
+  /** Deletes the direct chats of removed contacts on this device, also when removed on another (§5.2). */
+  #dropRemoved() {
+    for (const p of this.state.peers) {
+      const gone = p.removed ? this.messages(p.conversation) : [];
+      if (gone.length) this.deleteMessages(p.conversation, [...gone]).catch(() => {});
+    }
   }
 
   /** Messages containing `query`, newest first. @param {string} query */

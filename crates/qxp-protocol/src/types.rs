@@ -560,7 +560,13 @@ pub struct PeerRecord {
     pub blocked: bool,
     #[serde(with = "serde_bytes")]
     pub profile: ProfileKey,
+    /// Removed by the user (§5.2); absent means false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub removed: bool,
     pub blocked_at: u64,
+    /// When `removed` last changed; absent means 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub removed_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub send_token: Option<B32>,
     pub updated_at: u64,

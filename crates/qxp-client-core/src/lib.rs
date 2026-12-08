@@ -267,7 +267,7 @@ impl Core {
                 Some(g) if g.status == GroupStatus::Joined && g.state.member(&ev.sender).is_some() => Some(g.state.name.clone()),
                 Some(_) => continue,
                 None if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender)
-                    && self.state.peers.get(&ev.sender).is_some_and(|p| !p.blocked) => None,
+                    && self.state.peers.get(&ev.sender).is_some_and(Peer::is_active) => None,
                 None => continue,
             };
             let from = self.state.peers.get(&ev.sender).and_then(|p| p.name.clone());
@@ -347,7 +347,7 @@ impl Core {
 
     /// A peer we may send to: known, not blocked, with relay and token.
     fn peer_recipient(&self, key: &ProfileKey) -> Option<Recipient> {
-        let p = self.state.peers.get(key).filter(|p| !p.blocked)?;
+        let p = self.state.peers.get(key).filter(|p| p.is_active())?;
         Some((*key, p.relay.clone()?, p.send_token?))
     }
 
@@ -414,7 +414,9 @@ impl Core {
             avatar: p.avatar.clone(),
             blocked: p.blocked,
             profile: *key,
+            removed: p.removed,
             blocked_at: p.blocked_at,
+            removed_at: p.removed_at,
             send_token: p.send_token,
             updated_at: p.updated_at,
         }))
@@ -516,7 +518,7 @@ impl Core {
         let new = RelayCredentials::derive(&self.state.seed, &origin)?;
         let dest = new.destination();
         let mut tokens = vec![new.self_token()];
-        tokens.extend(self.state.peers.iter().filter(|(_, p)| !p.blocked).map(|(k, _)| new.peer_token(k)));
+        tokens.extend(self.state.peers.iter().filter(|(_, p)| p.is_active()).map(|(k, _)| new.peer_token(k)));
         tokens.extend(
             self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| new.group_token(id)),
         );
@@ -671,8 +673,15 @@ impl Core {
         if k == self.me() {
             return Err(ActionError::Invalid("own invitation"));
         }
-        match self.state.peers.get(&k) {
+        match self.state.peers.get_mut(&k) {
             Some(p) if p.blocked => return Err(ActionError::Unreachable),
+            // Removed: added again, through this new handshake.
+            Some(p) if p.removed => {
+                p.removed = false;
+                p.removed_at = env.now;
+                p.send_token = None;
+                p.relay = Some(inv.relay.clone());
+            }
             Some(p) if p.send_token.is_some() => return Err(ActionError::AlreadyPeer),
             Some(_) => {}
             None => {
@@ -695,6 +704,21 @@ impl Core {
         let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello, &to)?;
         self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.peer_token(&k) }).then_enqueue(reqs));
         Ok(k)
+    }
+
+    /// Removes a peer on all of this profile's devices (§5.2): it may no
+    /// longer send here, and it counts as no peer until a new handshake.
+    pub fn remove_peer(&mut self, env: &mut Env, peer: &ProfileKey) -> Result<()> {
+        let creds = self.ready_creds()?;
+        let p = self.state.peers.get_mut(peer).ok_or(ActionError::UnknownPeer)?;
+        if !p.blocked {
+            self.enqueue(Request::new(creds.destination(), Op::Revoke { token: creds.peer_token(peer) }));
+        }
+        let p = self.state.peers.get_mut(peer).expect("known");
+        p.removed = true;
+        p.removed_at = env.now;
+        let record = self.peer_record(peer).expect("known");
+        self.sync_now(env, vec![record])
     }
 
     pub fn set_blocked(&mut self, env: &mut Env, peer: &ProfileKey, blocked: bool) -> Result<()> {
@@ -872,7 +896,7 @@ impl Core {
     fn member_list(&self, gid: &Id, old: &[Member], keys: &[ProfileKey]) -> Result<Vec<Member>> {
         let mut out = vec![self.my_member(gid)?];
         for k in keys.iter().filter(|k| **k != self.me()) {
-            if self.state.peers.get(k).is_none_or(|p| p.blocked) {
+            if self.state.peers.get(k).is_none_or(|p| !p.is_active()) {
                 return Err(ActionError::UnknownPeer);
             }
             let m = old.iter().find(|m| m.profile == *k).cloned();

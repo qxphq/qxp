@@ -215,6 +215,8 @@ struct PeerView {
     /// JPEG or WebP bytes (base64url).
     avatar: Option<String>,
     blocked: bool,
+    /// Removed by the user (§5.2): show nowhere.
+    removed: bool,
     /// The handshake has not finished; messages cannot be sent yet.
     pending: bool,
     /// Where the peer receives: relay origin and mailbox ID (base64url).
@@ -295,6 +297,7 @@ impl Client {
                     bio: p.bio.clone(),
                     avatar: p.avatar.as_ref().map(|a| b64::encode(a)),
                     blocked: p.blocked,
+                    removed: p.removed,
                     pending: p.send_token.is_none(),
                     relay: p.relay.as_ref().map(|d| d.url.clone()),
                     mailbox: p.relay.as_ref().map(|d| key(&d.mailbox_id)),
@@ -466,6 +469,12 @@ impl Client {
     pub fn accept_invite(&mut self, invite: &str) -> Result<String, JsError> {
         let inv = decode(invite)?;
         self.run(|c, env| c.accept_invite(env, &inv)).map(|k| b64::encode(&k)).map_err(err)
+    }
+
+    /// Removes a peer on all of this profile's devices (§5.2).
+    pub fn remove_peer(&mut self, peer: &str) -> Result<(), JsError> {
+        let k = decode32(peer)?;
+        self.run(|c, env| c.remove_peer(env, &k)).map_err(err)
     }
 
     pub fn set_blocked(&mut self, peer: &str, blocked: bool) -> Result<(), JsError> {

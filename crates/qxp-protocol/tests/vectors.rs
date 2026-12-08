@@ -353,7 +353,9 @@ fn device_sync() {
             avatar: None,
             blocked: false,
             profile: c.bob.profile_key,
+            removed: false,
             blocked_at: 0,
+            removed_at: 0,
             send_token: Some(c.b_relay.peer_token(&c.alice.profile_key)),
             updated_at: created_at,
         }),
@@ -370,6 +372,8 @@ fn device_sync() {
     for (name, status) in [("pending", GroupStatus::Pending), ("joined", GroupStatus::Joined), ("left", GroupStatus::Left)] {
         same(&group(status), &d["group_records"][name]);
     }
+    let SyncRecord::Peer(bob) = &records[1] else { unreachable!() };
+    same(&PeerRecord { removed: true, removed_at: created_at + 1, ..bob.clone() }, &d["peer_removed_record"]);
 }
 
 #[test]

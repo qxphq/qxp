@@ -70,6 +70,11 @@ function chatMenu(app, c, anchor) {
                 danger: true,
                 confirm: `Block ${c.title}? They will no longer be able to send you anything.`,
               })),
+        p &&
+          item('Remove contact', 'trash', () => app.engine.removePeer(p.profile), {
+            danger: true,
+            confirm: `Remove ${c.title}? They disappear from your contacts and chats on all your devices, and can no longer send you anything. You can add them again with a new invitation.`,
+          }),
         g &&
           g.owner !== m.me &&
           g.status === 'joined' &&

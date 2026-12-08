@@ -463,7 +463,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
             println!("avatar {}", s.me.avatar.as_ref().map_or("-".into(), |a| format!("{} bytes", a.len())));
         }
         "peers" => {
-            for (k, p) in &app.core.state().peers {
+            for (k, p) in app.core.state().peers.iter().filter(|(_, p)| !p.removed) {
                 let flag = if p.blocked { " blocked" } else if p.send_token.is_none() { " pending" } else { "" };
                 let avatar = p.avatar.as_ref().map(|a| format!(" (avatar {} bytes)", a.len())).unwrap_or_default();
                 println!("{} {}{flag}{avatar}", b64::encode(k), p.name.as_deref().unwrap_or("-"));

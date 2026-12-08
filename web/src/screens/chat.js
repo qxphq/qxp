@@ -1228,6 +1228,10 @@ export function info(app, id) {
                 danger: true,
                 confirm: `Block ${c.title}? They will no longer be able to send you anything.`,
               }),
+          actionRow(app, 'Remove contact', () => app.engine.removePeer(p.profile), {
+            danger: true,
+            confirm: `Remove ${c.title}? They disappear from your contacts and chats on all your devices, and can no longer send you anything. You can add them again with a new invitation.`,
+          }),
           clear,
         ),
       );

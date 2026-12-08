@@ -648,6 +648,19 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('a.row .name', 'Carol');
     await alice.until(`document.querySelector('.main .composer') && !document.querySelector('.main .msg')`);
 
+    // Removing Carol: from contact info, after a confirmation. She is gone
+    // from the chats and the contacts.
+    await alice.eval(`window.confirm = (q) => (window.asked = q, true)`);
+    await alice.eval(`document.querySelector('.main .bar .title').click()`);
+    await alice.click('button', 'Remove contact');
+    await alice.until(`location.hash === '#/'`);
+    assert.match(await alice.eval(`window.asked`), /^Remove Carol\?/);
+    await alice.until(`![...document.querySelectorAll('a.row .name')].some((n) => n.textContent === 'Carol')`);
+    await alice.go('#/contacts');
+    await alice.until(`document.body.innerText.includes('Bob')`);
+    assert.ok(!(await alice.eval(`document.querySelector('.main').innerText.includes('Carol')`)));
+    await alice.go('#/');
+
     // No offline caching: pushes are off again, so after a reload no
     // service worker, and no caches.
     await alice.reload();

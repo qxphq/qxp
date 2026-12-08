@@ -55,7 +55,7 @@ impl Core {
             match ev.kind.as_str() {
                 kind::PEER_HELLO => self.on_hello(env, &ev, at),
                 kind::PEER_ACCEPT => self.on_accept(&ev, at),
-                _ if self.state.peers.get(&ev.sender).is_none_or(|p| p.blocked) => {}
+                _ if self.state.peers.get(&ev.sender).is_none_or(|p| !p.is_active()) => {}
                 k if is_content(k) => self.emit_content(&ev),
                 kind::PROFILE_UPDATE => self.on_profile_update(&ev, at),
                 _ => {}
@@ -73,7 +73,7 @@ impl Core {
         let conv = ev.conversation_id;
         let member = match self.state.groups.get(&conv) {
             Some(g) => g.status == GroupStatus::Joined && g.state.member(&ev.sender).is_some(),
-            None => conv == event::dm_conversation_id(&me, &ev.sender) && self.state.peers.get(&ev.sender).is_some_and(|p| !p.blocked),
+            None => conv == event::dm_conversation_id(&me, &ev.sender) && self.state.peers.get(&ev.sender).is_some_and(Peer::is_active),
         };
         if member {
             self.effects.push(Effect::Typing { conversation: conv, sender: ev.sender });
@@ -160,6 +160,12 @@ impl Core {
         inv.consumed = true;
         inv.consumed_by = Some(k);
         let p = self.state.peers.entry(k).or_default();
+        // Removed earlier: this handshake adds it again, on every device.
+        let readded = p.removed;
+        if readded {
+            p.removed = false;
+            p.removed_at = at;
+        }
         if at >= p.updated_at {
             p.relay = Some(hello.relay.clone());
             p.send_token = Some(hello.send_token);
@@ -173,6 +179,9 @@ impl Core {
         let to = [(k, hello.relay, hello.send_token)];
         let Ok((_, reqs)) = self.event_to(env, ev.conversation_id, kind::PEER_ACCEPT, &accept, &to) else { return };
         self.enqueue(Request::new(creds.destination(), Op::Register { token: accept.send_token }).then_enqueue(reqs));
+        if readded && let Some(record) = self.peer_record(&k) && let Ok(reqs) = self.sync(env, vec![record]) {
+            reqs.into_iter().for_each(|r| self.enqueue(r));
+        }
     }
 
     fn on_accept(&mut self, ev: &Event, at: u64) {
@@ -246,6 +255,11 @@ impl Core {
                     if at > p.blocked_at {
                         p.blocked = r.blocked;
                         p.blocked_at = at;
+                    }
+                    let at = r.removed_at.min(now);
+                    if at > p.removed_at {
+                        p.removed = r.removed;
+                        p.removed_at = at;
                     }
                 }
                 SyncRecord::Invite(r) => {

@@ -13,7 +13,7 @@ export function contacts(app) {
   const el = h('div', { class: 'screen' }, header('Contacts', { back: '#/' }), h('main', { class: 'scroll' }, list));
   function update() {
     const m = app.model;
-    const peers = [...m.state.peers].sort((a, b) => m.name(a.profile).localeCompare(m.name(b.profile)));
+    const peers = m.state.peers.filter((p) => !p.removed).sort((a, b) => m.name(a.profile).localeCompare(m.name(b.profile)));
     fill(
       list,
       peers.map((p) =>
@@ -121,7 +121,7 @@ export function add(app) {
 function picker(app, current) {
   const m = app.model;
   const keys = new Set([
-    ...m.state.peers.filter((p) => !p.pending && !p.blocked).map((p) => p.profile),
+    ...m.state.peers.filter((p) => !p.pending && !p.blocked && !p.removed).map((p) => p.profile),
     ...current.filter((k) => k !== m.me),
   ]);
   /** @type {Map<string, HTMLInputElement>} */

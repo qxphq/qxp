@@ -16,6 +16,7 @@ import { fileKind } from './store.js';
  * @property {string | null} name
  * @property {string | null} bio
  * @property {boolean} blocked
+ * @property {boolean} removed Removed by the user (§5.2): shown nowhere.
  * @property {boolean} pending The handshake has not finished.
  * @property {string | null} avatar Their picture: JPEG or WebP, base64url.
  * @property {string | null} relay Where they receive: the relay origin
@@ -236,6 +237,11 @@ export class Engine {
   /** Sets a setting on all the user's devices; null removes it. @param {string} key @param {string | null} value */
   setSetting(key, value) {
     return this.#act((c) => c.set_setting(key, value));
+  }
+
+  /** Removes a contact on all of this profile's devices (§5.2). @param {string} peer */
+  removePeer(peer) {
+    return this.#act((c) => c.remove_peer(peer));
   }
 
   /** @param {string} peer @param {boolean} blocked */

@@ -569,6 +569,46 @@ async fn blocking() {
 }
 
 #[tokio::test]
+async fn removing_a_peer_and_adding_it_again() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    let alice = w.key("a1");
+    w.with("b1", |c, env| c.remove_peer(env, &alice)).unwrap();
+    w.settle().await;
+    // Gone on Bob's other device too, and Alice can no longer send.
+    assert!(w.peer("b2", "a1").unwrap().removed);
+    w.send("a1", conv, "still there?");
+    w.settle().await;
+    assert!(w.failed("a1").contains(&401));
+    assert!(w.texts("b1").is_empty() && w.texts("b2").is_empty());
+    let body = TextBody { file: None, text: "no".into(), reply_to: None, forwarded: false };
+    assert_eq!(w.with("b1", |c, env| c.send_text(env, conv, body)), Err(ActionError::Unreachable));
+
+    // A new invitation adds Alice again, on both of Bob's devices.
+    w.handshake("a1", "b1").await;
+    for d in ["b1", "b2"] {
+        let p = w.peer(d, "a1").unwrap();
+        assert!(!p.removed && p.send_token.is_some(), "{d}");
+    }
+    w.send("a1", conv, "back");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["back"]);
+
+    // Or one from Bob, after Alice removed him.
+    let bob = w.key("b1");
+    w.with("a2", |c, env| c.remove_peer(env, &bob)).unwrap();
+    w.settle().await;
+    assert!(w.peer("a1", "b1").unwrap().removed);
+    w.handshake("b1", "a1").await;
+    for d in ["a1", "a2"] {
+        assert!(!w.peer(d, "b1").unwrap().removed, "{d}");
+    }
+    w.send("b1", conv, "hi again");
+    w.settle().await;
+    assert!(w.texts("a2").contains(&"hi again".to_string()));
+}
+
+#[tokio::test]
 async fn stale_device_sync_reply_does_not_overwrite_newer_data() {
     let mut w = alice_and_bob().await;
     let bob = w.key("b1");
