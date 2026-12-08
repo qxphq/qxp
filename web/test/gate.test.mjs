@@ -246,6 +246,14 @@ test('background loops deliver without explicit syncs', async () => {
   await a.engine.sendText(conv, 'live');
   await until(async () => (await b.texts(conv)).at(-1)?.endsWith(': live'));
   assert.ok(Date.now() - sent < 5000);
+  // In the background with pushes on, Bob stops reading, so his relay
+  // pushes him (§6); back again, he reads what came meanwhile.
+  b.engine.away();
+  await a.engine.sendText(conv, 'while away');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!(await b.texts(conv)).at(-1).endsWith(': while away'));
+  b.engine.back();
+  await until(async () => (await b.texts(conv)).at(-1)?.endsWith(': while away'));
   a.engine.close();
   b.engine.close();
 });

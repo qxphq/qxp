@@ -582,7 +582,8 @@ Authorization: qxp <owner_cap>
 
 `after` is a position (absent means 0); the relay returns packets with a
 higher position. A device registered for pushes adds `&device=` and its
-`device_id` (§6) in base64url, so the relay does not push it while it reads. `wait` is a whole number of seconds from 0 through 25
+`device_id` (§6) in base64url, so the relay does not push it while this
+read is in progress (§6). `wait` is a whole number of seconds from 0 through 25
 (absent means 0). The relay answers as soon as at least one such packet
 exists, or with an empty list once `wait` has elapsed:
 
@@ -1092,12 +1093,17 @@ Registering again with the same `device_id` replaces that device's endpoint;
 a body with only `device_id` removes it. The relay MAY refuse endpoints
 outside known push services (400). For each accepted packet that is not
 `quiet`, the relay sends each registered device an empty Web Push (RFC 8030)
-signed for that key, except a device that read the mailbox within the last
-30 seconds (it is open) or was pushed within the last 30 seconds. It forgets
-a device whose push service answers 404 or 410. A device that gets a push
-shows a notification: browsers require one per push. It MAY read its mailbox
-and show the new texts, decrypted on the device, without processing them
-(the app does that when it runs); else it shows one without content.
+signed for that key, except a device that is open or was pushed within the
+last 30 seconds. A device is open while it has a read with its `device_id`
+in progress (§2.3), and for 5 seconds after one ends, the moment between
+long polls; a read ends when it is answered or its connection closes. A
+device that goes to the background, where it cannot show what it reads,
+SHOULD end its read and not start another until it is back, so it is
+pushed at once. The relay forgets a device whose push service answers 404
+or 410. A device that gets a push shows a notification: browsers require
+one per push. It MAY read its mailbox and show the new texts, decrypted on
+the device, without processing them (the app does that when it runs); else
+it shows one without content.
 
 QR/link formats, calls, backup, and device transfer are outside v0. An extension MAY
 add event kinds or relay endpoints, but MUST NOT change v0 identity,

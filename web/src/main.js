@@ -204,6 +204,9 @@ async function run(engine, persisted) {
     if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
   });
   document.addEventListener('visibilitychange', () => {
+    // In the background, pushes notify (sw.js); without them, this page
+    // reads on and notifies itself.
+    if (document.visibilityState === 'hidden' && localStorage.getItem(PUSH) === '1') engine.away();
     if (document.visibilityState === 'visible') {
       // Open now: the push notifications have done their job.
       navigator.serviceWorker
@@ -211,6 +214,7 @@ async function run(engine, persisted) {
         .then((r) => r?.getNotifications())
         .then((ns) => ns?.forEach((n) => n.close()))
         .catch(() => {});
+      engine.back();
       engine.kick();
       refreshStamps();
       list.update?.();

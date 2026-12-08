@@ -608,6 +608,10 @@ export class Engine {
     this.#pump();
     let delay = MIN_DELAY;
     while (!this.#closed) {
+      if (this.#away) {
+        await new Promise((resolve) => (this.#back = () => resolve(undefined)));
+        continue;
+      }
       const ok = await this.#readOnce(WAIT);
       if (this.#closed) break;
       if (ok === null) {
@@ -619,6 +623,28 @@ export class Engine {
         delay = Math.min(delay * 2, MAX_DELAY);
       }
     }
+  }
+
+  /** Not reading while the app is in the background, so the relay pushes. */
+  #away = false;
+  /** Ends the wait for coming back. @type {(() => void) | null} */
+  #back = null;
+
+  /**
+   * Stops reading until `back`: the relay pushes a device only while it has
+   * no read in progress (§6), and the app in the background cannot show
+   * what it reads. Ending the read is what tells the relay.
+   */
+  away() {
+    this.#away = true;
+    this.#read?.abort();
+  }
+
+  /** Reads again after `away`. */
+  back() {
+    this.#away = false;
+    this.#back?.();
+    this.#back = null;
   }
 
   /** Retries now, e.g. when the page becomes visible or the network returns. */

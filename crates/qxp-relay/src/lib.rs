@@ -14,6 +14,7 @@ use qxp_protocol::blob::{self, BlobId};
 use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
@@ -35,8 +36,9 @@ const READ_OVERHEAD: usize = 32;
 /// Upper bound on an item's encoding beyond its packet bytes.
 const ITEM_OVERHEAD: usize = 80;
 pub const MAX_WAIT_SECS: u64 = 25;
-/// A device that read within this long gets no push: it is open (§6).
-pub const PUSH_ACTIVE_MS: u64 = 30_000;
+/// A device with a read in progress, or that ended one within this long,
+/// gets no push: it is open (§6). Covers the moment between long polls.
+pub const PUSH_GRACE_MS: u64 = 5_000;
 /// At most one push per device this often.
 pub const PUSH_EVERY_MS: u64 = 30_000;
 /// Push services the relay sends to (§6); others are refused.
@@ -112,13 +114,12 @@ CREATE TABLE IF NOT EXISTS invites_issued (
   hash   BLOB PRIMARY KEY,
   issuer BLOB NOT NULL
 );
--- Push (§6): each device's push endpoint, when it last read, and when it
--- was last pushed.
+-- Push (§6): each device's push endpoint, and when it was last pushed.
+-- (Databases from before keep an unused last_read column.)
 CREATE TABLE IF NOT EXISTS push (
   mailbox   BLOB NOT NULL,
   device_id BLOB NOT NULL,
   endpoint  TEXT NOT NULL,
-  last_read INTEGER NOT NULL DEFAULT 0,
   last_push INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (mailbox, device_id)
 );
@@ -151,6 +152,32 @@ pub struct Relay {
     /// Wakes long-polling readers after every accepted packet.
     appended: Notify,
     push: Option<Push>,
+    /// Devices reading now: open reads, and when the last one ended. In
+    /// memory only: a restart ends every read.
+    reading: Mutex<HashMap<(MailboxId, [u8; 32]), Reading>>,
+}
+
+#[derive(Default)]
+struct Reading {
+    open: u32,
+    ended: u64,
+}
+
+/// A read in progress for its device, until dropped: when the read answers,
+/// or its client goes away.
+struct ReadGuard<'a> {
+    relay: &'a Relay,
+    key: (MailboxId, [u8; 32]),
+}
+
+impl Drop for ReadGuard<'_> {
+    fn drop(&mut self) {
+        let now = (self.relay.clock)();
+        let mut reading = self.relay.reading.lock().unwrap();
+        let r = reading.entry(self.key).or_default();
+        r.open = r.open.saturating_sub(1);
+        r.ended = now;
+    }
 }
 
 /// A push to send: the device, and its endpoint.
@@ -200,7 +227,7 @@ impl Relay {
         );
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         conn.execute_batch(SCHEMA)?;
-        Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None })
+        Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default() })
     }
 
     /// Turns on pushes (§6), with the VAPID key kept in the database (made
@@ -263,20 +290,29 @@ impl Relay {
     fn push_mailbox(&self, db: &Connection, mailbox: &MailboxId) -> R<()> {
         let Some(push) = &self.push else { return Ok(()) };
         let now = (self.clock)();
-        let mut stmt = db.prepare_cached(
-            "UPDATE push SET last_push = ?2 WHERE mailbox = ?1 AND last_read <= ?3 AND last_push <= ?4
-             RETURNING device_id, endpoint",
-        )?;
-        let rows = stmt.query_map(
-            params![mailbox, now, now.saturating_sub(PUSH_ACTIVE_MS), now.saturating_sub(PUSH_EVERY_MS)],
-            |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
-        )?;
-        for row in rows {
-            let (id, endpoint) = row?;
-            let Ok(device_id) = id.try_into() else { continue };
+        let due: Vec<(Vec<u8>, String)> = db
+            .prepare_cached("SELECT device_id, endpoint FROM push WHERE mailbox = ?1 AND last_push <= ?2")?
+            .query_map(params![mailbox, now.saturating_sub(PUSH_EVERY_MS)], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        for (id, endpoint) in due {
+            let Ok(device_id) = <[u8; 32]>::try_from(id) else { continue };
+            if self.is_reading(mailbox, &device_id, now) {
+                continue;
+            }
+            db.prepare_cached("UPDATE push SET last_push = ?3 WHERE mailbox = ?1 AND device_id = ?2")?
+                .execute(params![mailbox, device_id, now])?;
             let _ = push.jobs.send(PushJob { mailbox: *mailbox, device_id, endpoint });
         }
         Ok(())
+    }
+
+    /// Whether `device` is open: a read in progress, or one just ended (§6).
+    fn is_reading(&self, mailbox: &MailboxId, device: &[u8; 32], now: u64) -> bool {
+        self.reading
+            .lock()
+            .unwrap()
+            .get(&(*mailbox, *device))
+            .is_some_and(|r| r.open > 0 || now.saturating_sub(r.ended) < PUSH_GRACE_MS)
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -525,13 +561,12 @@ impl Relay {
         Ok(ReadResponse { last, items })
     }
 
-    /// Notes that `device` is reading, so it gets no push now (§2.3, §6).
-    fn note_read(&self, mailbox: &MailboxId, device: &[u8; 32]) -> R<()> {
-        self.db().execute(
-            "UPDATE push SET last_read = ?3 WHERE mailbox = ?1 AND device_id = ?2",
-            params![mailbox, device, (self.clock)()],
-        )?;
-        Ok(())
+    /// Counts `device` as reading until the guard drops, so it gets no
+    /// push meanwhile (§2.3, §6).
+    fn start_reading(&self, mailbox: &MailboxId, device: [u8; 32]) -> ReadGuard<'_> {
+        let key = (*mailbox, device);
+        self.reading.lock().unwrap().entry(key).or_default().open += 1;
+        ReadGuard { relay: self, key }
     }
 
     /// `GET .../packets`, long-polling up to `wait`. `device` is the reader's
@@ -544,16 +579,15 @@ impl Relay {
         wait: Duration,
         device: Option<[u8; 32]>,
     ) -> R<ReadResponse> {
-        // Before and after: a device stays "reading" across its long polls.
-        if let Some(d) = device {
-            Self::check_owner(&self.db(), mailbox, owner_cap)?;
-            self.note_read(mailbox, &d)?;
-        }
-        let res = self.read_wait_inner(mailbox, owner_cap, after, wait).await?;
-        if let Some(d) = device {
-            self.note_read(mailbox, &d)?;
-        }
-        Ok(res)
+        // Reading while this runs; dropped with it if the client goes away.
+        let _reading = match device {
+            Some(d) => {
+                Self::check_owner(&self.db(), mailbox, owner_cap)?;
+                Some(self.start_reading(mailbox, d))
+            }
+            None => None,
+        };
+        self.read_wait_inner(mailbox, owner_cap, after, wait).await
     }
 
     async fn read_wait_inner(&self, mailbox: &MailboxId, owner_cap: &Capability, after: u64, wait: Duration) -> R<ReadResponse> {

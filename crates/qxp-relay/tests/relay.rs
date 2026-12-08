@@ -7,7 +7,7 @@ use http_body_util::BodyExt;
 use qxp_protocol::relay::cap_hash;
 use qxp_protocol::types::*;
 use qxp_protocol::{b64, bounds, cbor};
-use qxp_relay::{DEFAULT_LIMITS, PUSH_ACTIVE_MS, PUSH_EVERY_MS, PushJob, Relay, is_push_endpoint, router, vapid_header};
+use qxp_relay::{DEFAULT_LIMITS, PUSH_EVERY_MS, PUSH_GRACE_MS, PushJob, Relay, is_push_endpoint, router, vapid_header};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -468,18 +468,52 @@ async fn push() {
     assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
     assert!(jobs.try_recv().is_err());
     h.advance(PUSH_EVERY_MS);
-    // A device that is reading gets no push.
+    // A device with a read in progress gets no push: it is open.
     let device = format!("?device={}", b64::encode(&[9; 32]));
-    assert!(h.read(&mb, &device).await.is_ok());
+    let last = h.read(&mb, "").await.unwrap().0.last;
+    let q = format!("{device}&after={last}&wait=5");
+    let poll = h.read(&mb, &q);
+    let submit = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        h.submit_raw(&mb, &token, quiet(false)).await.0
+    };
+    let (polled, submitted) = tokio::join!(poll, submit);
+    assert_eq!((polled.unwrap().0.items.len(), submitted), (1, StatusCode::OK));
+    assert!(jobs.try_recv().is_err());
+    // Nor just after one ended, between long polls.
     assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
     assert!(jobs.try_recv().is_err());
-    h.advance(PUSH_ACTIVE_MS + 1);
+    h.advance(PUSH_GRACE_MS);
     assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
     assert!(jobs.try_recv().is_ok());
+    // A read whose client goes away, as an app going to the background
+    // does, ends at once: over a real connection, closed mid-poll.
+    h.advance(PUSH_EVERY_MS);
+    let last = h.read(&mb, "").await.unwrap().0.last;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(axum::serve(listener, router(h.relay.clone())).into_future());
+    let mut conn = std::net::TcpStream::connect(addr).unwrap();
+    let get = format!(
+        "GET /v0/mailboxes/{}/packets{device}&after={last}&wait=25 HTTP/1.1\r\nHost: x\r\nAuthorization: qxp {}\r\n\r\n",
+        b64::encode(&mb.id),
+        b64::encode(&mb.owner)
+    );
+    std::io::Write::write_all(&mut conn, get.as_bytes()).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.advance(PUSH_GRACE_MS);
+    assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
+    assert!(jobs.try_recv().is_err(), "pushed while a read was open");
+    h.advance(PUSH_EVERY_MS);
+    drop(conn);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.advance(PUSH_GRACE_MS);
+    assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
+    assert!(jobs.try_recv().is_ok(), "no push after the client went away");
     assert_eq!(h.read(&mb, "?device=x").await.err(), Some(StatusCode::BAD_REQUEST));
     // Removed: no more pushes.
     assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg(None)).await.0, StatusCode::OK);
-    h.advance(PUSH_EVERY_MS + PUSH_ACTIVE_MS);
+    h.advance(PUSH_EVERY_MS);
     assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
     assert!(jobs.try_recv().is_err());
 
