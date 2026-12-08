@@ -421,29 +421,46 @@ export async function exportHistory(app, ids, remove) {
 let audio = null;
 
 /**
- * A short, soft click for a sent message, made on the spot: no sound file.
- * Call it in the tap itself, as iOS plays only sound a tap started. The
- * phone's silent switch mutes it.
+ * A short falling tone, made on the spot: no sound file. iOS plays sound
+ * only from a context a tap started; the phone's silent switch mutes it.
+ * @param {number} from @param {number} to pitch, Hz @param {number} length seconds @param {number} volume 0 to 1
  */
-export function sentSound() {
+function tone(from, to, length, volume) {
   try {
     audio ??= new AudioContext();
     audio.resume().catch(() => {});
     const t = audio.currentTime;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
-    osc.frequency.setValueAtTime(450, t);
-    osc.frequency.exponentialRampToValueAtTime(225, t + 0.06);
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + length * 0.75);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.15, t + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    gain.gain.exponentialRampToValueAtTime(volume, t + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
     osc.connect(gain).connect(audio.destination);
     osc.start(t);
-    osc.stop(t + 0.09);
+    osc.stop(t + length + 0.01);
   } catch {
     // No sound where audio is unavailable.
   }
 }
+
+/** A soft click for a sent message. Call it in the tap itself. */
+export const sentSound = () => tone(450, 225, 0.08, 0.15);
+
+/**
+ * A short buzz for a menu opened by holding, or where the device cannot
+ * vibrate (iOS) a tick instead.
+ */
+export function haptic() {
+  if (navigator.vibrate) navigator.vibrate(10);
+  else tone(300, 200, 0.03, 0.08);
+}
+
+// A hold opens its menu from a timer, not a tap, so the first tap readies
+// the sound for it.
+if (typeof document !== 'undefined' && !navigator.vibrate)
+  document.addEventListener('touchend', () => (audio ??= new AudioContext()).resume().catch(() => {}), { once: true, capture: true });
 
 /** Copies text and confirms with a toast. @param {App} app @param {string} text */
 export async function copy(app, text) {
@@ -477,7 +494,7 @@ export function onHold(el, run) {
     y = e.clientY;
     timer = setTimeout(() => {
       held = true;
-      navigator.vibrate?.(10);
+      haptic();
       run();
     }, 450);
   });
