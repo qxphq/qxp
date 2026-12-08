@@ -105,6 +105,9 @@ export const PUSH = 'qxp.push';
 /** localStorage key: notifications are on. */
 export const NOTIFY = 'qxp.notify';
 
+/** localStorage key: '0' when sounds are off. */
+export const SOUNDS = 'qxp.sounds';
+
 /** A labeled input: the label text above the field. @param {string} label @param {HTMLElement} input */
 export const field = (label, input) => h('label', { class: 'field' }, h('span', null, label), input);
 
@@ -427,6 +430,7 @@ let audio = null;
  * @param {number} [after] seconds from now
  */
 function tone(from, to, length, volume, after = 0) {
+  if (localStorage.getItem(SOUNDS) === '0') return;
   try {
     audio ??= new AudioContext();
     audio.resume().catch(() => {});

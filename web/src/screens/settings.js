@@ -1,7 +1,8 @@
-// Profile, relay, recovery phrase, and storage status.
+// Settings, in cards ordered by how often they are needed: profile,
+// appearance, notifications, privacy, storage, account, this device.
 
 import { h, fill } from '../dom.js';
-import { ACCENTS, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize } from '../ui.js';
+import { ACCENTS, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -70,6 +71,12 @@ export function settings(app) {
   });
   const version = h('p', { class: 'muted small' });
 
+  /** A setting with its name above it. @param {string} label @param {import('../dom.js').Child} what */
+  const labeled = (label, what) => h('div', { class: 'field' }, h('span', null, label), what);
+  /** A titled card; sections are ordered by how often they are needed. @param {string} title @param {...import('../dom.js').Child} children */
+  const card = (title, ...children) =>
+    h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, title), h('div', { class: 'card flow' }, children));
+
   const el = h(
     'div',
     { class: 'screen' },
@@ -77,10 +84,8 @@ export function settings(app) {
     h(
       'main',
       { class: 'scroll pad flow' },
-      h(
-        'section',
-        { class: 'section flow' },
-        h('h3', { class: 'section-title' }, 'Profile'),
+      card(
+        'Profile',
         photo,
         picker,
         field('Name', name),
@@ -95,22 +100,33 @@ export function settings(app) {
           { class: 'button primary' },
         ),
       ),
-      h(
-        'section',
-        { class: 'section flow' },
-        h('h3', { class: 'section-title' }, 'Recovery phrase'),
-        h('p', { class: 'muted small' }, 'It restores your profile on a new device. Anyone who has it can read your messages.'),
-        phrase,
+      card('Appearance', labeled('Color', accents), labeled('Text size', sizes)),
+      card(
+        'Notifications and sounds',
+        'Notification' in window
+          ? notifyGroup
+          : h('p', { class: 'muted small' }, 'This browser cannot show notifications from qxp yet.'),
+        h(
+          'div',
+          { class: 'group' },
+          switchRow('Sounds', localStorage.getItem(SOUNDS) !== '0', (on) => (on ? localStorage.removeItem(SOUNDS) : localStorage.setItem(SOUNDS, '0'))),
+        ),
+        h('p', { class: 'muted small' }, 'A notification shows who wrote what. When qxp is closed, it says just "New message" if the text is turned off or the messages could not be read in time. Sounds play when you send a message and for reactions.'),
       ),
-      section(
-        'Profile key',
-        h('div', { class: 'row' }, h('code', { class: 'grow key' }, st.profile), h('button', { class: 'text-button', onclick: () => copy(app, st.profile) }, 'Copy')),
+      card(
+        'Privacy',
+        h(
+          'div',
+          { class: 'group' },
+          switchRow('Send read receipts and typing', localStorage.getItem(READ_RECEIPTS) !== '0', (on) =>
+            on ? localStorage.removeItem(READ_RECEIPTS) : localStorage.setItem(READ_RECEIPTS, '0'),
+          ),
+          // Synced to all devices, so none shares after it is turned off.
+          switchRow("Share when I'm online", sharesPresence(app.model.state), (on) => app.engine.setSetting('presence', on ? null : 'off')),
+        ),
       ),
-      section('Relay', relay),
-      h(
-        'section',
-        { class: 'section flow' },
-        h('h3', { class: 'section-title' }, 'Storage'),
+      card(
+        'Chats and storage',
         h(
           'p',
           { class: 'muted small' },
@@ -127,43 +143,29 @@ export function settings(app) {
           }),
         ),
       ),
-      h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Color'), accents),
-      h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, 'Text size'), sizes),
-      section(
-        'Privacy',
-        switchRow('Send read receipts and typing', localStorage.getItem(READ_RECEIPTS) !== '0', (on) =>
-          on ? localStorage.removeItem(READ_RECEIPTS) : localStorage.setItem(READ_RECEIPTS, '0'),
+      card(
+        'Account',
+        labeled('Recovery phrase', [h('p', { class: 'muted small' }, 'It restores your profile on a new device. Anyone who has it can read your messages.'), phrase]),
+        labeled(
+          'Profile key',
+          h('div', { class: 'row' }, h('code', { class: 'grow key' }, st.profile), h('button', { class: 'text-button', onclick: () => copy(app, st.profile) }, 'Copy')),
         ),
-        // Synced to all devices, so none shares after it is turned off.
-        switchRow("Share when I'm online", sharesPresence(app.model.state), (on) => app.engine.setSetting('presence', on ? null : 'off')),
-      ),
-      h(
-        'section',
-        { class: 'section flow' },
-        h('h3', { class: 'section-title' }, 'Delete my account if away for'),
-        away,
-        h(
-          'p',
-          { class: 'muted small' },
-          'If you open qxp on none of your devices for this long, your relay deletes your account: its messages and files, and your contacts can no longer reach you. Your contacts see a deleted account.',
+        labeled('Relay', relay),
+        labeled(
+          'Delete my account if away for',
+          [
+            away,
+            h(
+              'p',
+              { class: 'muted small' },
+              'If you open qxp on none of your devices for this long, your relay deletes your account: its messages and files, and your contacts can no longer reach you. Your contacts see a deleted account.',
+            ),
+            lastActive,
+          ],
         ),
-        lastActive,
       ),
-      h(
-        'section',
-        { class: 'section flow' },
-        h('h3', { class: 'section-title' }, 'Notifications'),
-        'Notification' in window
-          ? [
-              notifyGroup,
-              h('p', { class: 'muted small' }, 'A notification shows who wrote what. When qxp is closed, it says just "New message" if the text is turned off or the messages could not be read in time.'),
-            ]
-          : h('p', { class: 'muted small' }, 'This browser cannot show notifications from qxp yet.'),
-      ),
-      h(
-        'section',
-        { class: 'section flow' },
-        h('h3', { class: 'section-title' }, 'This device'),
+      card(
+        'This device',
         h('p', { class: 'muted small' }, 'Removes your profile, contacts, and chats from this browser. Your other devices keep them. To use the profile here again, you need your recovery phrase.'),
         actionButton(
           app,

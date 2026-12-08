@@ -92,7 +92,8 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .pad.flow { gap: var(--s5); }
 .section.flow { gap: var(--s3); }
 .onboarding.flow { gap: var(--s4); }
-.field { display: flex; flex-direction: column; gap: var(--s2); color: var(--muted); font-size: 0.875rem; }
+.field { display: flex; flex-direction: column; gap: var(--s2); }
+.field > span:first-child { color: var(--muted); font-size: 0.875rem; }
 
 /* Layout: one pane at a time, two from 900px. */
 .layout { display: flex; height: 100%; }
@@ -261,6 +262,11 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .row.photo { gap: var(--s4); }
 .row.photo .avatar { --size: 72px; }
 .choices { display: flex; flex-wrap: wrap; gap: var(--s2); }
+/* Settings: each section a card on the fill, its fields on the page color. */
+.card { padding: var(--s4); border-radius: 16px; background: var(--fill); }
+.card :is(input[type='text'], textarea, .phrase, .button:not(.primary, .danger)) { background: var(--bg); }
+.card .button.danger { background: var(--bg); }
+.card .group .row { border-bottom-color: color-mix(in srgb, var(--muted) 25%, transparent); }
 .swatches { display: flex; flex-wrap: wrap; gap: var(--s3); }
 .swatch { width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer; }
 .swatch.on { outline: 3px solid var(--text); outline-offset: 3px; }
