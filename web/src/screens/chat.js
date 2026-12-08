@@ -1317,11 +1317,13 @@ export function chat(app, id, focus) {
 
   /**
    * Hidden media behind frost, its shape kept, with a mark.
+   * Tapped, it shows again.
    * @param {number | undefined} width @param {number | undefined} height @param {string} what
+   * @param {() => void} unhide
    * @param {import('../dom.js').Child} content a picture to blur, if any
    */
-  function veiledBox(width, height, what, content) {
-    const box = h('div', shape('media veiled', width, height), content, h('span', { class: 'veil-mark', 'aria-label': `Hidden ${what}` }, icon('eyeOff')));
+  function veiledBox(width, height, what, unhide, content) {
+    const box = h('div', { ...shape('media veiled', width, height), role: 'button', title: `Show ${what}`, onclick: (/** @type {Event} */ e) => (e.stopPropagation(), unhide()) }, content, h('span', { class: 'veil-mark', 'aria-label': `Hidden ${what}` }, icon('eyeOff')));
     // A div ignores width and height attributes: its shape comes from here.
     if (width && height) box.style.aspectRatio = `${width} / ${height}`;
     return box;
@@ -1330,13 +1332,13 @@ export function chat(app, id, focus) {
   /**
    * A GIF in a bubble: a silent looping video once cached, else a box of
    * its size saying how fetching goes; fetched only near the screen.
-   * @param {import('../store.js').Gif} gif
+   * @param {import('../store.js').Gif} gif @param {(() => void) | null} [unhide] set if hidden: shows it again
    */
-  function gifView(gif, hidden = false) {
+  function gifView(gif, unhide = null) {
     // Hidden: its still behind frost, never the video.
-    if (hidden) {
+    if (unhide) {
       const img = /** @type {HTMLImageElement} */ (h('img', { alt: '', width: gif.width, height: gif.height, draggable: false }));
-      return veiledBox(gif.width, gif.height, 'GIF', watch(img, () => app.engine.gifThumb(gif).then((u) => (img.src = u)).catch(() => {})));
+      return veiledBox(gif.width, gif.height, 'GIF', unhide, watch(img, () => app.engine.gifThumb(gif).then((u) => (img.src = u)).catch(() => {})));
     }
     const url = app.engine.gifUrl(gif);
     const failed = !url && app.engine.gifFailed(gif);
@@ -1358,9 +1360,9 @@ export function chat(app, id, focus) {
   /**
    * A file in a bubble: pictures, videos, and sound inline once fetched,
    * other files as a row to save; a hidden picture behind frost.
-   * @param {FileRef} file @param {boolean} hidden
+   * @param {FileRef} file @param {(() => void) | null} unhide set if hidden: shows it again
    */
-  function fileView(file, hidden) {
+  function fileView(file, unhide) {
     const url = app.engine.fileUrl(file);
     const error = url ? null : app.engine.fileError(file);
     const kind = fileKind(file);
@@ -1373,21 +1375,23 @@ export function chat(app, id, focus) {
     const stop = (/** @type {Event} */ e) => e.stopPropagation();
     const size = shape('media', file.width, file.height);
     const known = !!(file.width && file.height);
-    if (hidden && kind === 'image' && (url || file.thumb))
+    if (unhide && kind === 'image' && (url || file.thumb))
       return veiledBox(
         file.width,
         file.height,
         'picture',
+        unhide,
         url
           ? lazyImg(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', width: file.width, height: file.height, draggable: false })), url)
           : pending(h('img', { src: photoUrl(/** @type {string} */ (file.thumb)), alt: '', width: file.width, height: file.height, draggable: false })),
       );
     // A hidden video is never loaded: its preview, if any, behind frost.
-    if (hidden && kind === 'video')
+    if (unhide && kind === 'video')
       return veiledBox(
         file.width,
         file.height,
         'video',
+        unhide,
         file.thumb && h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height, draggable: false }),
       );
     if (url && kind === 'image') {
@@ -1486,9 +1490,9 @@ export function chat(app, id, focus) {
               },
               quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
             ),
-          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key)),
+          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null),
           !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
-          !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key)),
+          !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key) ? () => veil(msg, false) : null),
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
             : (msg.text || !(msg.file || msg.location || msg.gif)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
