@@ -452,7 +452,7 @@ const coords = (place) =>
 const full = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
 /** A label and a value on one row. @param {string} label @param {import('../dom.js').Child} value */
-const infoRow = (label, value) => h('div', { class: 'row' }, h('span', { class: 'grow muted' }, label), h('span', null, value));
+const infoRow = (label, value) => h('div', { class: 'row info-row' }, h('span', { class: 'muted' }, label), h('span', { class: 'value' }, value));
 
 /**
  * @param {App} app

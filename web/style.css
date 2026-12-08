@@ -319,6 +319,10 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .bubble .quote .quoted { --lines: 3; white-space: pre-line; overflow-wrap: anywhere; }
 /* The quote must not widen a bubble that sizes to its picture. */
 .bubble.has-media > .quote { contain: inline-size; }
+/* Message info: the label keeps its width; a long value wraps instead. */
+.info-row { justify-content: space-between; }
+.info-row > .muted { flex: none; }
+.info-row > .value { min-width: 0; text-align: right; }
 .receipt-times { display: flex; flex-direction: column; align-items: flex-end; }
 .forwarded { display: flex; align-items: center; gap: 4px; font-size: 0.8125rem; font-style: italic; opacity: 0.75; }
 .forwarded svg { width: 14px; height: 14px; }
