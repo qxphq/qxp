@@ -639,6 +639,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelectorAll('.phrase li').length === 12`);
     await spaced(alice);
     await alice.shot('16b-settings-phrase');
+    await alice.eval(`navigator.clipboard.writeText = (t) => ((window.copied = t), Promise.resolve())`);
+    await alice.click('button', 'Copy');
+    await alice.until(`window.copied === [...document.querySelectorAll('.phrase li')].map((l) => l.textContent).join(' ')`);
     await alice.click('button', 'Hide');
     // No moving to another relay from the settings any more.
     assert.ok(!(await alice.eval(`document.body.innerText.includes('Move to another')`)));

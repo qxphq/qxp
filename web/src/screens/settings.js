@@ -249,7 +249,13 @@ export function settings(app) {
   const hidden = () => fill(phrase, h('button', { class: 'button', onclick: show }, 'Show'));
   function show() {
     if (!confirm('Show your recovery phrase? Make sure nobody can see your screen.')) return;
-    fill(phrase, h('ol', { class: 'phrase' }, app.engine.recoveryPhrase().split(' ').map((w) => h('li', null, w))), h('button', { class: 'button', onclick: hidden }, 'Hide'));
+    const words = app.engine.recoveryPhrase();
+    fill(
+      phrase,
+      h('ol', { class: 'phrase' }, words.split(' ').map((w) => h('li', null, w))),
+      h('button', { class: 'button', onclick: () => copy(app, words) }, 'Copy'),
+      h('button', { class: 'button', onclick: hidden }, 'Hide'),
+    );
   }
   hidden();
 
