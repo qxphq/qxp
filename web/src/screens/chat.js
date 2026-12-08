@@ -3,6 +3,7 @@
 import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, isMuted, summary } from '../store.js';
+import { giphyKey, searchGifs } from '../giphy.js';
 import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -498,6 +499,9 @@ export function chat(app, id, focus) {
   const input = h('textarea', { rows: 1, placeholder: 'Message', 'aria-label': 'Message' });
   const sendButton = h('button', { class: 'send', 'aria-label': 'Send' }, icon('send'));
   const picker = h('input', { type: 'file', multiple: true, hidden: true });
+  // GIFs only where the deployment has a GIPHY key.
+  let gifs = false;
+  giphyKey().then((k) => (gifs = !!k));
   const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => attachMenu() }, icon('plus'));
   const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => record() }, icon('mic'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
@@ -602,11 +606,82 @@ export function chat(app, id, focus) {
           'div',
           { class: 'group' },
           menuItem(app, close, 'Photos & files', 'clip', () => picker.click()),
+          gifs && menuItem(app, close, 'GIF', 'film', gifPicker),
           menuItem(app, close, 'Location', 'place', shareLocation),
         ),
       ],
       { anchor: attachButton },
     );
+  }
+
+  /**
+   * Searches GIPHY, trending ones while the search is empty, and sends
+   * the GIF tapped, as a reply if one is pending (§5.4).
+   */
+  function gifPicker() {
+    sheet((close) => {
+      const grid = h('div', { class: 'gif-grid' });
+      const scroll = h('div', { class: 'emoji-scroll' }, grid);
+      const more = h('button', { class: 'text-button', hidden: true }, 'More');
+      let query = '';
+      let offset = 0;
+      let run = 0;
+      /** @param {boolean} next whether to add to the shown ones */
+      const load = async (next) => {
+        const mine = ++run;
+        if (!next) offset = 0;
+        more.hidden = true;
+        try {
+          const hits = await searchGifs(query, offset);
+          if (mine !== run) return;
+          offset += hits.length;
+          const items = hits.map((g) =>
+            h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) },
+              h('img', { src: g.preview, alt: '', loading: 'lazy', width: g.width, height: g.height })),
+          );
+          if (next) grid.append(...items);
+          else {
+            grid.replaceChildren(...(items.length ? items : [h('p', { class: 'muted' }, 'No GIFs found.')]));
+            scroll.scrollTop = 0;
+          }
+          more.hidden = hits.length < 24;
+        } catch (e) {
+          if (mine === run) grid.replaceChildren(h('p', { class: 'muted' }, explain(e)));
+        }
+      };
+      more.onclick = () => load(true);
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      const search = h('input', {
+        type: 'search',
+        placeholder: 'Search GIPHY',
+        'aria-label': 'Search GIFs',
+        oninput: () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            query = search.value.trim();
+            load(false);
+          }, 300);
+        },
+      });
+      scroll.append(more);
+      load(false);
+      return h('div', { class: 'emoji-picker gif-picker' }, search, scroll, h('div', { class: 'giphy-mark' }, 'Powered by GIPHY'));
+    });
+  }
+
+  /** @param {{ id: string, width: number, height: number }} gif */
+  async function sendGif(gif) {
+    sentSound();
+    const reply = replyTo?.message_id ?? null;
+    replyTo = null;
+    update();
+    try {
+      await app.engine.sendGif(id, gif, '', reply);
+      scroller.scrollTop = scroller.scrollHeight;
+    } catch (e) {
+      app.toast(explain(e));
+    }
   }
 
   /** Asks the browser where the user is, then whether to send it. */
@@ -848,6 +923,7 @@ export function chat(app, id, focus) {
             sentSound();
             if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text);
             else if (msg.location) await app.engine.sendLocation(to.id, msg.location, msg.text, null, true);
+            else if (msg.gif) await app.engine.sendGif(to.id, msg.gif, msg.text, null, true);
             else await app.engine.sendText(to.id, msg.text, null, true);
             app.toast(`Forwarded to ${to.title}.`);
           },
@@ -1049,6 +1125,31 @@ export function chat(app, id, focus) {
   }
 
   /**
+   * A GIF in a bubble: a silent looping video once cached, else a box of
+   * its size saying how fetching goes.
+   * @param {import('../store.js').Gif} gif
+   */
+  function gifView(gif) {
+    const url = app.engine.gifUrl(gif);
+    const failed = !url && app.engine.gifFailed(gif);
+    if (!url && !failed) app.engine.loadGif(gif).catch(() => {});
+    const size = shape('media gif', gif.width, gif.height);
+    if (url) {
+      // Muted before it loads, or iOS will not play it by itself.
+      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, autoplay: true, loop: true, playsinline: true, disablepictureinpicture: true, ...size }));
+      v.muted = true;
+      v.src = url;
+      return v;
+    }
+    const retry =
+      failed && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (e.stopPropagation(), app.engine.loadGif(gif).catch(() => {})) }, 'Retry');
+    const box = h('div', { class: size.class }, h('span', { class: 'media-note' }, failed ? 'GIF unavailable' : 'Loading GIF…', retry));
+    // A div ignores width and height attributes: its shape comes from here.
+    if (gif.width && gif.height) box.style.aspectRatio = `${gif.width} / ${gif.height}`;
+    return box;
+  }
+
+  /**
    * A file in a bubble: pictures, videos, and sound inline once fetched,
    * other files as a row to save; a hidden picture behind frost.
    * @param {FileRef} file @param {boolean} hidden
@@ -1105,12 +1206,12 @@ export function chat(app, id, focus) {
     const mine = msg.sender === m.me;
     const key = msgKey(msg);
     const quoted = msg.reply_to && !msg.deleted ? m.replied(id, msg.reply_to) : null;
-    const emoji = msg.deleted || msg.file || msg.location ? 0 : emojiOnly(msg.text);
+    const emoji = msg.deleted || msg.file || msg.location || msg.gif ? 0 : emojiOnly(msg.text);
     // Pictures and videos reach the bubble's edges; a picture without a
     // caption is the whole bubble, with the time over it.
     const kind = msg.deleted || !msg.file ? null : fileKind(msg.file);
     const kindClass =
-      kind === 'image' || kind === 'video' || (msg.location && !msg.deleted)
+      kind === 'image' || kind === 'video' || ((msg.location || msg.gif) && !msg.deleted)
         ? msg.text || msg.reply_to || kind === 'video' || msg.location
           ? ' has-media'
           : ' has-media media-only'
@@ -1159,9 +1260,10 @@ export function chat(app, id, focus) {
             ),
           !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key)),
           !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
+          !msg.deleted && msg.gif && gifView(msg.gif),
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
-            : (msg.text || !(msg.file || msg.location)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
+            : (msg.text || !(msg.file || msg.location || msg.gif)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
           h(
             'div',
             { class: 'meta' },

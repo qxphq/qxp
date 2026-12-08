@@ -611,6 +611,7 @@ def main():
         "text_voice_body": hx(cbor({"text": "", "file": voice})),
         "text_forwarded_photo_body": hx(cbor({"text": "the view", "file": photo, "forwarded": True})),
         "text_location_body": hx(cbor({"text": "", "location": {"lat": 141507400, "lon": 179872200, "accuracy": 12}})),
+        "text_gif_body": hx(cbor({"text": "", "gif": {"id": "qxpTestGif0", "width": 356, "height": 200}})),
     }
     tampered_blob = bytearray(blob_ct)
     tampered_blob[0] ^= 1

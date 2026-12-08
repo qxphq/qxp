@@ -82,6 +82,8 @@ pub struct Preview {
     pub file: Option<FileRef>,
     /// A shared place (§5.4).
     pub location: Option<Location>,
+    /// A GIPHY animation (§5.4).
+    pub gif: Option<Gif>,
 }
 
 /// Things the adapter must persist or show.
@@ -292,6 +294,7 @@ impl Core {
                 text: text.text,
                 file: text.file,
                 location: text.location,
+                gif: text.gif,
             });
         }
         out

@@ -1035,13 +1035,15 @@ All of these kinds are required except `typing` and `presence`. The `text` body 
 
 ```js
 { "text": text, "reply_to": h'message_id'?, "file": file?, "forwarded": bool?,
-  "location": location? }
+  "location": location?, "gif": gif? }
 
 file = { "url": text, "id": h'blob_id', "key": h'blob_key', "size": uint,
          "type": text, "name": text?, "width": uint?, "height": uint?,
          "duration": uint?, "voice": bool?, "thumb": bytes? }
 
 location = { "lat": int, "lon": int, "accuracy": uint? }
+
+gif = { "id": text, "width": uint?, "height": uint? }
 ```
 
 `file` attaches one blob (§2.4); `text` is then its caption and may be
@@ -1065,6 +1067,14 @@ An `edit` replaces only the caption.
 in millionths of a degree, so neither is negative (§0.1): at most 180000000
 and 360000000. `accuracy` is how far off it may be, in meters, at most
 20000000. A body with both `file` and `location`, or a value out of range,
+is invalid.
+
+`gif` shares an animation from GIPHY; `text` is then its caption and may be
+empty. `id` is GIPHY's ID for it, 1 to 64 characters from `A`–`Z`, `a`–`z`,
+and `0`–`9`; `width` and `height` are pixels, hints for laying it out. The
+receiver fetches it from exactly
+`https://media.giphy.com/media/{id}/200.mp4`, never from an address the
+sender chose (§7). A body with `gif` and `file` or `location`, or a bad `id`,
 is invalid.
 
 `forwarded: true` marks a message passed on from another chat; absent means
@@ -1240,6 +1250,11 @@ sender: a client shows a file inline only as an image, video, or audio type
 it decodes safely, and MUST NOT open a received file as a web page, script,
 or other active content in its own context.
 
+**GIFs.** Showing a `gif` (§5.4) fetches it from GIPHY, which sees the
+viewer's IP address and when it looked; searching sends GIPHY what the user
+types. Because the receiver builds the address from the ID alone, a sender
+cannot make it fetch anything else.
+
 **Groups trust the owner.** The owner decides membership and sees every
 member's group token. A removed member still knows the other members' group
 tokens and can still add packets to their mailboxes; their clients discard
@@ -1268,7 +1283,7 @@ reproducibility; production MUST generate them randomly.
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
-| `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, and one with a `location` (§2.4, §5.4) |
+| `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, one with a `location`, and one with a `gif` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, group status, and a removed and a gone peer (§5.2, §5.3) |

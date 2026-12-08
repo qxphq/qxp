@@ -3,3 +3,4 @@ web/pkg/
 node_modules/
 .env
 .qxp/
+/web/config.json

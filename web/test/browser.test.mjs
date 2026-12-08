@@ -237,6 +237,38 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelector('.msg.theirs a.map')?.href === (matchMedia('(pointer: coarse)').matches ? 'geo:51.50740,-0.12780?q=51.50740,-0.12780' : 'https://www.openstreetmap.org/?mlat=51.50740&mlon=-0.12780#map=17/51.50740/-0.12780')`, 15000);
     assert.ok(await bob.eval(`[...document.querySelectorAll('.msg.theirs a.map .tiles img')].every((i) => i.src.startsWith('https://tile.openstreetmap.org/16/'))`));
     await bob.shot('06b-location');
+    // GIFs (§5.4), GIPHY stubbed in both pages: the picker searches it and
+    // sends only the ID; the receiver fetches exactly the address the core
+    // builds from it.
+    const fakeGiphy = `(() => {
+      const real = window.fetch;
+      window.giphyAsked = [];
+      window.fetch = (u, o) => {
+        const s = String(u);
+        if (s.startsWith('https://api.giphy.com/')) {
+          window.giphyAsked.push(s);
+          const hit = { id: 'qxpTestGif0', images: { fixed_height: { width: '356', height: '200' }, fixed_height_small: { width: '178', height: '100', webp: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } } };
+          return Promise.resolve(new Response(JSON.stringify({ data: [hit] })));
+        }
+        if (s.startsWith('https://media.giphy.com/')) {
+          window.giphyAsked.push(s);
+          return Promise.resolve(new Response(new Uint8Array(64), { headers: { 'content-type': 'video/mp4' } }));
+        }
+        return real(u, o);
+      };
+    })()`;
+    await alice.eval(fakeGiphy);
+    await bob.eval(fakeGiphy);
+    await alice.click('button.attach');
+    await alice.click('.sheet button', 'GIF');
+    await alice.until(`document.querySelector('.gif-grid button img')`);
+    assert.ok(await alice.eval(`window.giphyAsked.some((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?'))`));
+    assert.ok(await alice.eval(`document.querySelector('.sheet .giphy-mark')?.textContent === 'Powered by GIPHY'`));
+    await alice.shot('06c-gif-picker');
+    await alice.click('.gif-grid button');
+    await bob.until(`document.querySelector('.msg.theirs video.media.gif')`, 15000);
+    assert.ok(await bob.eval(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/200.mp4')`));
+    assert.ok(await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000) ?? true);
     // Its menu also opens it on openstreetmap.org.
     await bob.eval(`document.querySelector('.msg.theirs a.map').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await bob.until(`document.querySelector('.sheet')?.innerText.includes('Open in OpenStreetMap')`);
@@ -340,7 +372,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const [pane, wide, tall] = await alice.eval(`[document.querySelector('.messages'), ...document.querySelectorAll('.msg.theirs img.media')].map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; })`);
     assert.ok(wide[0] >= pane[0] / 2 && Math.abs(wide[1] - (wide[0] * 3) / 4) < 1, `wide ${wide} in ${pane}`);
     assert.ok(tall[0] >= pane[0] / 2 && Math.abs(tall[1] - tall[0]) < 1, `tall ${tall} in ${pane}`);
-    const fills = await alice.eval(`(() => { const b = document.querySelector('.bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
+    const fills = await alice.eval(`(() => { const b = document.querySelector('.msg.theirs .bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
     assert.deepEqual(fills, [0, 0]);
     await alice.shot('07d-files');
     // Tapped, a picture opens full screen: two fingers zoom it, a tap

@@ -15,6 +15,7 @@
  * @property {FileRef} [file] An attached file (§2.4); `text` is its caption.
  * @property {{ lat: number, lon: number, accuracy?: number }} [location] A
  *   place, in degrees and meters (§5.4); `text` is its caption.
+ * @property {Gif} [gif] A GIPHY animation (§5.4); `text` is its caption.
  * @property {number} [edited_at] `created_at` of the latest edit applied.
  * @property {boolean} [deleted] Deleted by its sender for everyone.
  * @property {Record<string, { emoji: string, at: number }>} [reactions]
@@ -38,6 +39,35 @@
  * @property {string} [thumb] A small JPEG or WebP preview.
  */
 
+/**
+ * A text body's `gif` (§5.4), with the address the core built from its ID.
+ * @typedef {object} Gif
+ * @property {string} id
+ * @property {string} url Always https://media.giphy.com/media/{id}/200.mp4.
+ * @property {number} [width]
+ * @property {number} [height]
+ */
+
+/** The most GIFs kept on a device, in bytes; the least recently shown go first. */
+export const GIF_CACHE = 100 * 1024 * 1024;
+
+/**
+ * Which cached GIFs to drop so the rest fit in `cap` bytes: the least
+ * recently used first.
+ * @param {{ id: string, size: number, used: number }[]} entries @param {number} cap
+ * @returns {string[]}
+ */
+export function gifsToDrop(entries, cap) {
+  let total = entries.reduce((a, e) => a + e.size, 0);
+  const drop = [];
+  for (const e of [...entries].sort((a, b) => a.used - b.used)) {
+    if (total <= cap) break;
+    drop.push(e.id);
+    total -= e.size;
+  }
+  return drop;
+}
+
 /** Image, video, and audio types shown inline; every other file is only saved (§7). */
 const INLINE = /^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm|quicktime|ogg)|audio\/(webm|ogg|mp4|mpeg|aac|wav|x-m4a))$/;
 
@@ -57,10 +87,11 @@ export const isMuted = (meta) => meta?.muted === true || (typeof meta?.muted ===
 
 /**
  * A message in one line, for lists and notifications.
- * @param {{ text: string, file?: FileRef, location?: object }} m
+ * @param {{ text: string, file?: FileRef, location?: object, gif?: object }} m
  */
 export function summary(m) {
   if (m.location) return m.text ? `📍 Location: ${m.text}` : '📍 Location';
+  if (m.gif) return m.text ? `🎞️ GIF: ${m.text}` : '🎞️ GIF';
   if (!m.file) return m.text;
   const kind = fileKind(m.file);
   const label = m.file.voice
@@ -117,6 +148,10 @@ export function summary(m) {
  *   A file's contents, by blob ID, if this device has it.
  * @property {(id: string, data: Blob) => Promise<void>} putFile
  * @property {(ids: string[]) => Promise<void>} deleteFiles
+ * @property {(id: string) => Promise<Blob | undefined>} getGif
+ *   A GIF's MP4, by GIPHY ID, if cached; marks it as just used.
+ * @property {(id: string, data: Blob, cap?: number) => Promise<void>} putGif
+ *   Caches a GIF, dropping the least recently used beyond `cap` bytes.
  */
 
 /** @param {Message} m */
@@ -132,6 +167,8 @@ export class MemoryStore {
   meta = new Map();
   /** @type {Map<string, Blob>} */
   files = new Map();
+  /** @type {Map<string, { data: Blob, size: number, used: number }>} */
+  gifs = new Map();
 
   async load() {
     return this.state;
@@ -188,6 +225,20 @@ export class MemoryStore {
   async deleteFiles(ids) {
     for (const id of ids) this.files.delete(id);
   }
+
+  /** @param {string} id */
+  async getGif(id) {
+    const g = this.gifs.get(id);
+    if (g) g.used = Date.now();
+    return g?.data;
+  }
+
+  /** @param {string} id @param {Blob} data @param {number} [cap] */
+  async putGif(id, data, cap = GIF_CACHE) {
+    this.gifs.set(id, { data, size: data.size, used: Date.now() });
+    const entries = [...this.gifs].map(([id, g]) => ({ id, size: g.size, used: g.used }));
+    for (const drop of gifsToDrop(entries, cap)) this.gifs.delete(drop);
+  }
 }
 
 /**
@@ -232,7 +283,7 @@ export class IdbStore {
 
   /** @param {string} name */
   static async open(name = 'qxp') {
-    const req = indexedDB.open(name, 2);
+    const req = indexedDB.open(name, 3);
     req.onupgradeneeded = (e) => {
       const db = req.result;
       if (e.oldVersion < 1) {
@@ -243,6 +294,8 @@ export class IdbStore {
       }
       // Version 2: file contents by blob ID (§2.4).
       if (e.oldVersion < 2) db.createObjectStore('files');
+      // Version 3: GIFs by GIPHY ID, `{ data, size, used }` (§5.4).
+      if (e.oldVersion < 3) db.createObjectStore('gifs');
     };
     return new IdbStore(await result(req), name);
   }
@@ -357,6 +410,35 @@ export class IdbStore {
   deleteFiles(ids) {
     const tx = this.db.transaction('files', 'readwrite');
     for (const id of ids) tx.objectStore('files').delete(id);
+    return complete(tx);
+  }
+
+  /** @param {string} id @returns {Promise<Blob | undefined>} */
+  async getGif(id) {
+    const tx = this.db.transaction('gifs', 'readwrite');
+    const store = tx.objectStore('gifs');
+    const get = store.get(id);
+    /** @type {{ data: Blob, size: number, used: number } | undefined} */
+    let g;
+    get.onsuccess = () => {
+      g = get.result;
+      if (g) store.put({ ...g, used: Date.now() }, id);
+    };
+    await complete(tx);
+    return g?.data;
+  }
+
+  /** @param {string} id @param {Blob} data @param {number} [cap] */
+  putGif(id, data, cap = GIF_CACHE) {
+    const tx = this.db.transaction('gifs', 'readwrite');
+    const store = tx.objectStore('gifs');
+    store.put({ data, size: data.size, used: Date.now() }, id);
+    const keys = store.getAllKeys();
+    const values = store.getAll();
+    values.onsuccess = () => {
+      const entries = values.result.map((g, i) => ({ id: String(keys.result[i]), size: g.size, used: g.used }));
+      for (const drop of gifsToDrop(entries, cap)) store.delete(drop);
+    };
     return complete(tx);
   }
 }

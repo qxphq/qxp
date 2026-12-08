@@ -407,6 +407,9 @@ impl GroupJoin {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TextBody {
+    /// A GIPHY animation; `text` is then its caption (§5.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gif: Option<Gif>,
     /// An attached blob; `text` is then its caption (§2.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileRef>,
@@ -423,6 +426,32 @@ pub struct TextBody {
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// §5.4: a GIPHY animation by its ID, and its size in pixels as hints.
+/// The receiver builds the address from the ID (`Gif::url`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Gif {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u64>,
+}
+
+impl Gif {
+    /// 1 to 64 characters from `A`–`Z`, `a`–`z`, and `0`–`9`.
+    pub fn validate(&self) -> Result<()> {
+        if self.id.is_empty() || self.id.len() > 64 || !self.id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(Error::Invalid("gif"));
+        }
+        Ok(())
+    }
+
+    /// Where to fetch it: an MP4 200 pixels high (§5.4).
+    pub fn url(&self) -> String {
+        format!("https://media.giphy.com/media/{}/200.mp4", self.id)
+    }
 }
 
 /// §5.4: latitude plus 90 and longitude plus 180, in millionths of a
@@ -445,6 +474,12 @@ impl TextBody {
             && (self.file.is_some() || l.lat > 180_000_000 || l.lon > 360_000_000 || l.accuracy.is_some_and(|a| a > 20_000_000))
         {
             return Err(Error::Invalid("location"));
+        }
+        if let Some(g) = &self.gif {
+            if self.file.is_some() || self.location.is_some() {
+                return Err(Error::Invalid("gif"));
+            }
+            g.validate()?;
         }
         self.file.as_ref().map_or(Ok(()), FileRef::validate)
     }

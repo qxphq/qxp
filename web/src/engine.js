@@ -8,6 +8,7 @@ import { fileKind } from './store.js';
 /** @typedef {import('./store.js').Store} Store */
 /** @typedef {import('./store.js').Message} Message */
 /** @typedef {import('./store.js').FileRef} FileRef */
+/** @typedef {import('./store.js').Gif} Gif */
 
 /**
  * @typedef {object} Peer
@@ -77,7 +78,8 @@ import { fileKind } from './store.js';
  *   | { type: 'request_failed', url: string, status: number }
  *   | { type: 'typing', conversation: string, sender: string }
  *   | { type: 'presence', sender: string, online: boolean, at: number }
- *   | { type: 'file', id: string }} EngineEvent
+ *   | { type: 'file', id: string }
+ *   | { type: 'gif', id: string }} EngineEvent
  */
 
 /**
@@ -96,6 +98,8 @@ import { fileKind } from './store.js';
 const BLOB_LIFE = 7 * 24 * 3600 * 1000;
 /** Why a file whose blob has expired cannot be fetched. */
 const GONE = 'This file is no longer on the relay.';
+/** The largest GIF fetched and cached, in bytes; a 200-pixel MP4 is far smaller. */
+const MAX_GIF = 16 * 1024 * 1024;
 
 /** The largest file: a 64 MiB blob less its 16-byte tag (§0.2, §2.4). */
 export const MAX_FILE = 64 * 1024 * 1024 - 16;
@@ -144,6 +148,12 @@ export class Engine {
   #fileLoads = new Map();
   /** Why a file could not be fetched, by blob ID. @type {Map<string, string>} */
   #fileErrors = new Map();
+  /** Object URLs of GIFs shown since start, by GIPHY ID. @type {Map<string, string>} */
+  #gifUrls = new Map();
+  /** GIFs being fetched, by GIPHY ID. @type {Map<string, Promise<string>>} */
+  #gifLoads = new Map();
+  /** GIFs that could not be fetched, by GIPHY ID. @type {Set<string>} */
+  #gifErrors = new Set();
 
   /** @param {Client} client @param {Store} store @param {Options} opts */
   constructor(client, store, opts) {
@@ -315,6 +325,65 @@ export class Engine {
   sendLocation(conversation, place, caption = '', replyTo = null, forwarded = false) {
     const accuracy = place.accuracy === undefined ? undefined : Math.min(Math.round(place.accuracy), 20_000_000);
     return this.#act((c) => c.send_location(conversation, caption, replyTo ?? undefined, place.lat, place.lon, accuracy, forwarded));
+  }
+
+  /**
+   * Sends a GIPHY animation with `caption` (§5.4), and caches it so it
+   * shows at once. @param {string} conversation
+   * @param {{ id: string, width?: number, height?: number }} gif
+   * @param {string} [caption] @param {string | null} [replyTo] @param {boolean} [forwarded]
+   */
+  sendGif(conversation, gif, caption = '', replyTo = null, forwarded = false) {
+    /** @param {number | undefined} n */
+    const px = (n) => (n && n > 0 ? Math.round(n) : undefined);
+    return this.#act((c) => c.send_gif(conversation, caption, replyTo ?? undefined, gif.id, px(gif.width), px(gif.height), forwarded));
+  }
+
+  /** An object URL for a GIF shown before, or null. @param {Gif} gif */
+  gifUrl(gif) {
+    return this.#gifUrls.get(gif.id) ?? null;
+  }
+
+  /** Whether fetching a GIF failed. @param {Gif} gif */
+  gifFailed(gif) {
+    return this.#gifErrors.has(gif.id);
+  }
+
+  /**
+   * An object URL for a GIF: from this device's cache, else fetched from
+   * GIPHY and cached (§5.4). A `gif` event follows when it becomes
+   * available or fails.
+   * @param {Gif} gif
+   * @returns {Promise<string>}
+   */
+  loadGif(gif) {
+    const known = this.#gifUrls.get(gif.id);
+    if (known) return Promise.resolve(known);
+    let load = this.#gifLoads.get(gif.id);
+    if (load) return load;
+    this.#gifErrors.delete(gif.id);
+    load = (async () => {
+      let data = await this.store.getGif(gif.id);
+      if (!data) {
+        // `url` is built by the core from the ID alone, never the sender's.
+        const res = await fetch(gif.url);
+        if (!res.ok) throw new Error(`GIPHY answered ${res.status}.`);
+        data = new Blob([await res.arrayBuffer()], { type: 'video/mp4' });
+        if (data.size > MAX_GIF) throw new Error('GIF too large.');
+        await this.store.putGif(gif.id, data);
+      }
+      const url = URL.createObjectURL(data);
+      this.#gifUrls.set(gif.id, url);
+      return url;
+    })();
+    this.#gifLoads.set(gif.id, load);
+    load
+      .catch(() => this.#gifErrors.add(gif.id))
+      .finally(() => {
+        this.#gifLoads.delete(gif.id);
+        this.#emit({ type: 'gif', id: gif.id });
+      });
+    return load;
   }
 
   /**
@@ -538,6 +607,8 @@ export class Engine {
     return saved.then(() => {
       // Blobs expire like packets: fetch received files now (§2.4).
       for (const m of messages) if (m.file && m.sender !== this.state.profile) this.loadFile(m.file).catch(() => {});
+      // GIFs too, so they show offline; the sender's own go into its cache.
+      for (const m of messages) if (m.gif) this.loadGif(m.gif).catch(() => {});
       for (const e of events) this.#emit(e);
       this.#emit({ type: 'changed' });
       this.#wake();

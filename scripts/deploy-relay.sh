@@ -67,6 +67,9 @@ cp target/release/qxp-relay "$STAGE/"
 # Only the files the app serves.
 (cd web && cp -r index.html style.css icon.svg manifest.webmanifest sw.js icons src "$STAGE/web/")
 cp web/pkg/qxp_wasm.js web/pkg/qxp_wasm_bg.wasm "$STAGE/web/pkg/"
+# The GIPHY key (§5.4) from the git-ignored .env; without one, no GIFs.
+GIPHY_KEY=$(sed -n 's/^GIPHY_KEY=//p' .env 2>/dev/null | tail -n 1)
+[ -n "$GIPHY_KEY" ] && printf '{"giphy_key":"%s"}\n' "$GIPHY_KEY" > "$STAGE/web/config.json"
 VERSION=$(git -C "$REPO" describe --always --dirty)
 echo "$VERSION" > "$STAGE/VERSION"
 # Shown in the app's Settings: the first 6 characters of HEAD.

@@ -63,6 +63,7 @@ export class Model {
       } else if (e.type === 'change') this.#apply(e.change);
       else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'file') this.#fileReady(e.id);
+      else if (e.type === 'gif') this.#gifReady(e.id);
       else if (e.type === 'typing') this.#typingSeen(e.conversation, e.sender);
       else if (e.type === 'presence') this.#presenceSeen(e.sender, e.online, e.at);
       else if (e.type === 'changed') {
@@ -113,6 +114,12 @@ export class Model {
   /** Redraws the messages showing a file that arrived or failed. @param {string} id */
   #fileReady(id) {
     for (const list of this.#messages.values()) for (const m of list) if (m.file?.id === id) m.rev = (m.rev ?? 0) + 1;
+    this.#changed();
+  }
+
+  /** Redraws the messages showing a GIF that arrived or failed. @param {string} id */
+  #gifReady(id) {
+    for (const list of this.#messages.values()) for (const m of list) if (m.gif?.id === id) m.rev = (m.rev ?? 0) + 1;
     this.#changed();
   }
 

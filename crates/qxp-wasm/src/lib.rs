@@ -12,7 +12,7 @@ use qxp_client_core::{ChangeKind, Core, Effect, Env};
 use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_protocol::types::{FileRef, GroupStatus, Location, TextBody};
+use qxp_protocol::types::{FileRef, Gif, GroupStatus, Location, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -130,6 +130,23 @@ impl From<Location> for LocationView {
     }
 }
 
+/// A GIPHY animation, with the address to fetch it from (§5.4).
+#[derive(Serialize)]
+struct GifView {
+    id: String,
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<u64>,
+}
+
+impl From<Gif> for GifView {
+    fn from(g: Gif) -> Self {
+        GifView { url: g.url(), id: g.id, width: g.width, height: g.height }
+    }
+}
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -147,6 +164,8 @@ enum EffectView {
         forwarded: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         location: Option<LocationView>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gif: Option<GifView>,
     },
     /// A change to `sender`'s message `target` (edit, delete) or to anyone's
     /// (reaction); the latest `created_at` per sender wins.
@@ -372,6 +391,7 @@ impl Client {
                     file: m.text.file.map(FileView::from),
                     forwarded: m.text.forwarded,
                     location: m.text.location.map(LocationView::from),
+                    gif: m.text.gif.map(GifView::from),
                 },
                 Effect::Change(c) => {
                     let (conversation, sender, target, created_at) =
@@ -436,7 +456,7 @@ impl Client {
     }
 
     /// New texts in a `peek_request` response, for notifications, as JSON
-    /// `[{ position, conversation, sender, from, group, text, file?, location? }]`;
+    /// `[{ position, conversation, sender, from, group, text, file?, location?, gif? }]`;
     /// `position` orders them in the mailbox; `group` is absent
     /// for a direct message and `""` for an unnamed group. Changes nothing.
     pub fn peek(&self, body: &[u8]) -> String {
@@ -453,6 +473,8 @@ impl Client {
             file: Option<FileView>,
             #[serde(skip_serializing_if = "Option::is_none")]
             location: Option<LocationView>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            gif: Option<GifView>,
         }
         let views: Vec<View> = self
             .core
@@ -467,6 +489,7 @@ impl Client {
                 text: p.text,
                 file: p.file.map(FileView::from),
                 location: p.location.map(LocationView::from),
+                gif: p.gif.map(GifView::from),
             })
             .collect();
         json(&views)
@@ -542,7 +565,7 @@ impl Client {
     pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>, forwarded: bool) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded, location: None })).map(|id| b64::encode(&id)).map_err(err)
+        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded, location: None, gif: None })).map(|id| b64::encode(&id)).map_err(err)
     }
 
     /// The upload of a sealed blob (`seal_blob`) to this profile's relay, as
@@ -567,7 +590,7 @@ impl Client {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let file: FileView = serde_json::from_str(file).map_err(err)?;
-        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded, location: None };
+        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded, location: None, gif: None };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 
@@ -599,7 +622,27 @@ impl Client {
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let micro = |deg: f64, off: f64| ((deg + off) * 1e6).round().max(0.0) as u64;
         let location = Location { lat: micro(lat, 90.0), lon: micro(lon, 180.0), accuracy: accuracy.map(u64::from) };
-        let body = TextBody { file: None, text, reply_to, forwarded, location: Some(location) };
+        let body = TextBody { file: None, text, reply_to, forwarded, location: Some(location), gif: None };
+        self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// Sends a GIPHY animation by its ID, `width` and `height` in pixels
+    /// as hints, with `text` as its caption (§5.4). Returns the message ID.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_gif(
+        &mut self,
+        conversation: &str,
+        text: String,
+        reply_to: Option<String>,
+        id: String,
+        width: Option<u32>,
+        height: Option<u32>,
+        forwarded: bool,
+    ) -> Result<String, JsError> {
+        let conv: Id = decode32(conversation)?;
+        let reply_to = reply_to.as_deref().map(decode32).transpose()?;
+        let gif = Gif { id, width: width.map(u64::from), height: height.map(u64::from) };
+        let body = TextBody { file: None, text, reply_to, forwarded, location: None, gif: Some(gif) };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 

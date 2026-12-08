@@ -39,6 +39,12 @@ export async function serveWeb(relay) {
       res.end(state.version);
       return;
     }
+    // A GIPHY key, so the GIF picker shows (§5.4); tests stub GIPHY itself.
+    if (req.url?.startsWith('/config.json')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"giphy_key":"test-key"}');
+      return;
+    }
     if (req.url.startsWith('/v0/')) {
       const fwd = request({ host: '127.0.0.1', port: relay.port, path: req.url, method: req.method, headers: req.headers }, (r) => {
         res.writeHead(r.statusCode ?? 502, r.headers);

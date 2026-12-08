@@ -1,0 +1,35 @@
+// The GIF cache (§5.4): the least recently used go first, down to the cap.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MemoryStore, gifsToDrop } from '../src/store.js';
+
+test('drops the least recently used until the rest fit', () => {
+  const entries = [
+    { id: 'new', size: 40, used: 3 },
+    { id: 'old', size: 40, used: 1 },
+    { id: 'mid', size: 40, used: 2 },
+  ];
+  assert.deepEqual(gifsToDrop(entries, 200), []);
+  assert.deepEqual(gifsToDrop(entries, 100), ['old']);
+  assert.deepEqual(gifsToDrop(entries, 50), ['old', 'mid']);
+  assert.deepEqual(gifsToDrop(entries, 0), ['old', 'mid', 'new']);
+});
+
+test('a GIF shown again outlives one not shown since', async () => {
+  const store = new MemoryStore();
+  const gif = (n) => new Blob([new Uint8Array(n)]);
+  let now = 1000;
+  const real = Date.now;
+  Date.now = () => now++;
+  try {
+    await store.putGif('a', gif(40), 100);
+    await store.putGif('b', gif(40), 100);
+    assert.ok(await store.getGif('a'));
+    await store.putGif('c', gif(40), 100);
+    assert.ok(await store.getGif('a'));
+    assert.equal(await store.getGif('b'), undefined);
+    assert.ok(await store.getGif('c'));
+  } finally {
+    Date.now = real;
+  }
+});
