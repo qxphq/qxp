@@ -122,6 +122,9 @@ code { font-family: var(--mono); font-size: 0.82em; }
 
 /* Top bar */
 .bar { display: flex; align-items: center; gap: 2px; min-height: 56px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; }
+/* A chat's header: its photo, name, and status line, with more room.
+   Before the iOS rules below, which must win over it. */
+.bar:has(.who) { padding-block-start: calc(env(safe-area-inset-top) + 10px); padding-block-end: 10px; }
 /* iOS only (the one engine with -webkit-touch-callout): it draws a
    gradient under the status bar that reaches into the bar. */
 @supports (-webkit-touch-callout: none) {
@@ -135,8 +138,6 @@ code { font-family: var(--mono); font-size: 0.82em; }
   font-size: 1.25rem; font-weight: 650;
 }
 button.title { cursor: pointer; }
-/* A chat's header: its photo, name, and status line, with more room. */
-.bar:has(.who) { padding-block-start: calc(env(safe-area-inset-top) + 10px); padding-block-end: 10px; }
 .bar .who {
   display: flex; align-items: center; gap: 12px; min-width: 0;
   /* Room for the name and the status line, shown or not. */
