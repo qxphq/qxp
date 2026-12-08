@@ -259,7 +259,7 @@ export function search(app) {
             'div',
             { class: 'grow' },
             h('div', { class: 'line' }, h('span', { class: 'name' }, c?.title ?? '?'), h('span', { class: 'time' }, when(msg.created_at))),
-            h('div', { class: 'preview wrap' }, `${m.name(msg.sender)}: ${summary(msg)}`),
+            h('div', { class: 'preview' }, `${m.name(msg.sender)}: ${summary(msg)}`),
           ),
         );
       }),

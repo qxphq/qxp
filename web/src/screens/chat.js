@@ -3,7 +3,7 @@
 import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, isMuted, summary } from '../store.js';
-import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stamp, switchRow, time } from '../ui.js';
+import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -864,12 +864,12 @@ export function chat(app, id, focus) {
     ], { anchor });
   }
 
-  /** ✓ delivered (to anyone), ✓✓ read (by everyone). @param {Message} msg */
+  /** ✓ delivered (to anyone), ✓✓ read (by everyone); empty but as wide before. @param {Message} msg */
   function ticks(msg) {
     const r = m.receipts(msg);
     const read = r.readers.length > 0 && r.read.length === r.readers.length;
-    if (!read && !r.delivered.length) return null;
-    return h('span', { class: read ? 'ticks read' : 'ticks', title: read ? 'Read' : 'Delivered' }, read ? '✓✓' : '✓');
+    const got = read || r.delivered.length > 0;
+    return h('span', { class: read ? 'ticks read' : 'ticks', title: read ? 'Read' : got && 'Delivered' }, read ? '✓✓' : got ? '✓' : '');
   }
 
   /** Who has read, and who only has, an own message. @param {Message} msg */
@@ -1126,7 +1126,7 @@ export function chat(app, id, focus) {
             'div',
             { class: 'meta' },
             msg.edited_at && !msg.deleted && 'edited · ',
-            h('span', { 'data-at': msg.created_at, title: time(msg.created_at) }, stamp(msg.created_at)),
+            stampEl(msg.created_at),
             mine && !msg.deleted && ticks(msg),
           ),
         ),

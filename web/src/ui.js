@@ -248,6 +248,20 @@ export function stamp(ms) {
   return min < 1 ? 'now' : min < 60 ? `${min} min` : time(ms);
 }
 
+/**
+ * A message's `stamp`, as wide as it will ever be: the clock time and the
+ * widest "min" are laid under it, unseen.
+ * @param {number} ms
+ */
+export const stampEl = (ms) =>
+  h(
+    'span',
+    { class: 'stamp' },
+    h('span', { 'data-at': ms, title: time(ms) }, stamp(ms)),
+    h('span', { 'aria-hidden': 'true' }, time(ms)),
+    h('span', { 'aria-hidden': 'true' }, '59 min'),
+  );
+
 /** Refreshes every `[data-at]` element's `stamp`. */
 export function refreshStamps() {
   for (const e of document.querySelectorAll('[data-at]')) {

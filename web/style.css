@@ -118,7 +118,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 button.title { cursor: pointer; }
 /* A chat's header: its photo, name, and status line, with more room. */
 .bar:has(.who) { padding-block-start: calc(env(safe-area-inset-top) + 10px); padding-block-end: 10px; }
-.bar .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bar .who {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  /* Room for the name and the status line, shown or not. */
+  min-height: max(42px, calc(1.2 * (1.25rem + 0.8125rem)));
+}
 .bar .who .avatar { flex: none; width: 42px; height: 42px; font-size: 1.0625rem; }
 .bar .who .name { overflow: hidden; text-overflow: ellipsis; }
 .bar .who .names { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
@@ -168,20 +172,20 @@ input.switch:checked::after { transform: translateX(18px); }
 
 /* Lists */
 .row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; }
-/* Chats in the list get more room than other rows. */
-a.row { min-height: 76px; padding-block: 12px; }
+/* Rows in a list (chats, contacts, search) get more room than other rows. */
+.list > .row { min-height: 76px; padding-block: 12px; }
 a.row:hover, a.row[aria-current] { background: var(--fill); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview { color: var(--muted); font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.preview.wrap { white-space: normal; }
 .preview.typing { color: var(--accent-text); font-style: italic; }
-/* In the chat list, up to two lines of the last message. */
-a.row .preview {
-  flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere;
+/* In a list, up to two lines of preview, and always room for two: a
+   shorter one (a draft, "typing…") must not change the row's height. */
+.list > .row .preview {
+  flex: 1; min-width: 0; min-height: 2lh; white-space: normal; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
-a.row .line:has(.preview) { align-items: flex-start; }
+.list > .row .line:has(.preview) { align-items: flex-start; }
 .time { color: var(--muted); font-size: 0.8125rem; flex-shrink: 0; }
 .flags { display: flex; gap: 6px; align-items: center; flex-shrink: 0; color: var(--muted); }
 .flags .svg-icon { display: block; width: 15px; height: 15px; }
@@ -279,7 +283,12 @@ textarea.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font
 .mine .meta { color: color-mix(in srgb, var(--on-accent) 70%, transparent); }
 /* After .mine .meta: no bubble behind it, so the page's muted color. */
 .bubble.bare .meta { color: var(--muted); }
-.ticks { margin-left: 0.4em; letter-spacing: -0.2em; }
+/* Message times and ticks keep their widest width (ui.js stampEl, chat.js
+   ticks), so a bubble does not change size as they change. */
+.stamp { display: inline-grid; justify-items: end; }
+.stamp > * { grid-area: 1 / 1; }
+.stamp > [aria-hidden] { visibility: hidden; }
+.ticks { display: inline-block; min-width: 1.3em; margin-left: 0.4em; letter-spacing: -0.2em; text-align: left; }
 .ticks.read { color: var(--on-accent); font-weight: 700; }
 .bubble.bare .ticks.read { color: var(--accent-text); }
 .quote {
@@ -437,7 +446,7 @@ img.media { cursor: zoom-in; }
 .mine .voice .wave { color: var(--on-accent); }
 .voice-row { display: flex; gap: var(--s2); font-size: 0.75rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .file-row { display: flex; align-items: center; gap: var(--s3); min-width: 180px; }
-.file-row .small { font-size: 0.75rem; opacity: 0.8; }
+.file-row .small { min-height: 1lh; font-size: 0.75rem; opacity: 0.8; }
 .mine .file-row .text-button, .mine .media-note .text-button { color: inherit; text-decoration: underline; }
 .viewer {
   position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--s3);
