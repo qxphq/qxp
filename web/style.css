@@ -403,6 +403,8 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 }
 .banner span { flex: 1; }
 .composer { display: flex; flex-direction: column; gap: var(--s2); padding: 6px var(--s3) calc(env(safe-area-inset-bottom) + 8px); }
+/* On desktop the window's edge is right below it: more room. */
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) { .composer { padding-bottom: var(--s4); } }
 .reply-bar { display: flex; align-items: center; gap: var(--s2); }
 .reply-bar .quote { cursor: default; }
 .compose-row { display: flex; align-items: flex-end; gap: var(--s2); }
