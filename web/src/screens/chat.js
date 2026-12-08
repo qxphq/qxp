@@ -417,21 +417,32 @@ function mapView(place) {
       tiles.push(img);
     }
   }
+  // On a phone, the map app that takes geo: links (RFC 5870); elsewhere,
+  // openstreetmap.org.
+  const phone = matchMedia('(pointer: coarse)').matches;
   const [lat, lon] = [place.lat.toFixed(5), place.lon.toFixed(5)];
   return h(
     'a',
     {
       class: 'media map',
-      href: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`,
-      target: '_blank',
+      href: phone ? `geo:${lat},${lon}?q=${lat},${lon}` : osmUrl(place),
+      target: phone ? undefined : '_blank',
       rel: 'noopener noreferrer',
-      'aria-label': 'Open in OpenStreetMap',
+      'aria-label': phone ? 'Open in maps' : 'Open in OpenStreetMap',
       onclick: (/** @type {Event} */ e) => e.stopPropagation(),
     },
     h('div', { class: 'tiles' }, tiles),
     h('div', { class: 'pin' }, icon('place')),
     h('span', { class: 'attribution' }, '© OpenStreetMap'),
   );
+}
+
+/** @typedef {{ lat: number, lon: number, accuracy?: number }} Place */
+
+/** The place on openstreetmap.org. @param {Place} place */
+function osmUrl(place) {
+  const [lat, lon] = [place.lat.toFixed(5), place.lon.toFixed(5)];
+  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
 }
 
 /** A place's coordinates, and how far off they may be. @param {{ lat: number, lon: number, accuracy?: number }} place */
@@ -821,6 +832,7 @@ export function chat(app, id, focus) {
           async () => {
             close();
             if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text);
+            else if (msg.location) await app.engine.sendLocation(to.id, msg.location, msg.text, null, true);
             else await app.engine.sendText(to.id, msg.text, null, true);
             app.toast(`Forwarded to ${to.title}.`);
           },
@@ -977,6 +989,7 @@ export function chat(app, id, focus) {
           live && item('Forward', 'forward', () => forward(msg, anchor)),
           live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
           live && msg.file && item('Save file', 'download', () => save(/** @type {FileRef} */ (msg.file))),
+          live && msg.location && item('Open in OpenStreetMap', 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
           canSend && mine && item('Edit', 'edit', () => startEdit(msg)),
           item('Info', 'info', () => details(msg, anchor)),
         ),

@@ -581,6 +581,7 @@ impl Client {
 
     /// Sends a place, `lat` and `lon` in degrees and `accuracy` in meters,
     /// with `text` as its caption (§5.4). Returns the message ID.
+    #[allow(clippy::too_many_arguments)]
     pub fn send_location(
         &mut self,
         conversation: &str,
@@ -589,12 +590,13 @@ impl Client {
         lat: f64,
         lon: f64,
         accuracy: Option<u32>,
+        forwarded: bool,
     ) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let micro = |deg: f64, off: f64| ((deg + off) * 1e6).round().max(0.0) as u64;
         let location = Location { lat: micro(lat, 90.0), lon: micro(lon, 180.0), accuracy: accuracy.map(u64::from) };
-        let body = TextBody { file: None, text, reply_to, forwarded: false, location: Some(location) };
+        let body = TextBody { file: None, text, reply_to, forwarded, location: Some(location) };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 

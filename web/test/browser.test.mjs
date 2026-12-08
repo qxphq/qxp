@@ -233,9 +233,15 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet')?.innerText.includes('Send your location?')`);
     assert.ok(await alice.eval(`document.querySelector('.sheet .coords').textContent.startsWith('51.50740, -0.12780')`));
     await alice.click('.sheet button', 'Send');
-    await bob.until(`document.querySelector('.msg.theirs a.map')?.href.includes('openstreetmap.org/?mlat=51.50740&mlon=-0.12780')`, 15000);
+    // On a phone it opens the map app, else openstreetmap.org.
+    await bob.until(`document.querySelector('.msg.theirs a.map')?.href === (matchMedia('(pointer: coarse)').matches ? 'geo:51.50740,-0.12780?q=51.50740,-0.12780' : 'https://www.openstreetmap.org/?mlat=51.50740&mlon=-0.12780#map=17/51.50740/-0.12780')`, 15000);
     assert.ok(await bob.eval(`[...document.querySelectorAll('.msg.theirs a.map .tiles img')].every((i) => i.src.startsWith('https://tile.openstreetmap.org/16/'))`));
     await bob.shot('06b-location');
+    // Its menu also opens it on openstreetmap.org.
+    await bob.eval(`document.querySelector('.msg.theirs a.map').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.until(`document.querySelector('.sheet')?.innerText.includes('Open in OpenStreetMap')`);
+    await bob.eval(`document.querySelector('.sheet-backdrop').click()`);
+    await bob.until(`!document.querySelector('.sheet')`);
     await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
     // A quote of a long message stays inside the screen, cut short.
     const quoted = await bob.eval(`[document.documentElement.clientWidth, ...[...document.querySelectorAll('.msg .bubble')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })]`);

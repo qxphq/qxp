@@ -305,11 +305,11 @@ export class Engine {
   /**
    * Sends a place, in degrees and meters, with `caption` (§5.4).
    * @param {string} conversation @param {{ lat: number, lon: number, accuracy?: number }} place
-   * @param {string} [caption] @param {string | null} [replyTo]
+   * @param {string} [caption] @param {string | null} [replyTo] @param {boolean} [forwarded]
    */
-  sendLocation(conversation, place, caption = '', replyTo = null) {
+  sendLocation(conversation, place, caption = '', replyTo = null, forwarded = false) {
     const accuracy = place.accuracy === undefined ? undefined : Math.min(Math.round(place.accuracy), 20_000_000);
-    return this.#act((c) => c.send_location(conversation, caption, replyTo ?? undefined, place.lat, place.lon, accuracy));
+    return this.#act((c) => c.send_location(conversation, caption, replyTo ?? undefined, place.lat, place.lon, accuracy, forwarded));
   }
 
   /**
