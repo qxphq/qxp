@@ -608,11 +608,16 @@ export function chat(app, id, focus) {
   function attachMenu() {
     sheet(
       (close) => {
-        /** @param {string} label @param {() => void} run @param {...import('../dom.js').Child} content */
-        const tile = (label, run, ...content) =>
-          h('button', { class: 'send-tile', 'aria-label': label, title: label, onclick: () => (close(), run()) }, ...content);
+        /** A round tile. @param {string} label @param {() => void} run @param {import('../dom.js').Child} content @param {boolean} [shown] its name under it */
+        const tile = (label, run, content, shown = false) =>
+          h(
+            'button',
+            { class: 'send-tile', 'aria-label': label, title: label, onclick: () => (close(), run()) },
+            h('span', { class: 'disc' }, content),
+            shown && h('span', { class: 'label' }, label),
+          );
         /** A tile with an icon and its name under it. @param {string} label @param {Parameters<typeof icon>[0]} name @param {() => void} run */
-        const named = (label, name, run) => tile(label, run, icon(name), h('span', null, label));
+        const named = (label, name, run) => tile(label, run, icon(name), true);
         const recentGifs = gifs ? app.engine.recentGifs().slice(0, 4) : [];
         return h(
           'div',
@@ -620,7 +625,7 @@ export function chat(app, id, focus) {
           h(
             'div',
             { class: 'send-row' },
-            recent().map((e) => tile(`Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
+            recent().map((e) => h('button', { class: 'send-tile bare', 'aria-label': `Send ${e}`, title: `Send ${e}`, onclick: () => (close(), sendEmoji(e)) }, h('span', { class: 'emoji' }, e))),
             tile('All emoji', () => allEmoji(sendEmoji), icon('plus')),
           ),
           gifs &&
@@ -628,11 +633,11 @@ export function chat(app, id, focus) {
               'div',
               { class: 'send-row' },
               recentGifs.map((g) => tile('Send this GIF', () => sendGif(g), stillGif(g))),
-              named('GIFs', 'film', gifPicker),
+              tile('All GIFs', gifPicker, icon('plus')),
             ),
           h(
             'div',
-            { class: 'send-row wide' },
+            { class: 'send-row' },
             named('Location', 'place', shareLocation),
             named('Photos & videos', 'image', () => choose('image/*,video/*')),
             named('Files', 'file', () => choose('')),
