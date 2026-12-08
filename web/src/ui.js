@@ -455,8 +455,8 @@ export const sentSound = () => tone(450, 225, 0.08, 0.15);
 
 /** Two bright notes, rising (C, then G), for a reaction given or received. */
 export function reactionSound() {
-  tone(523, 523, 0.09, 0.1);
-  tone(784, 784, 0.16, 0.1, 0.07);
+  tone(262, 262, 0.09, 0.12);
+  tone(392, 392, 0.16, 0.12, 0.07);
 }
 
 /**
