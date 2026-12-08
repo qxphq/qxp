@@ -113,7 +113,6 @@ pub enum ActionError {
     NoRelay,
     AlreadyProvisioned,
     UnknownPeer,
-    AlreadyPeer,
     /// The peer has no relay or token yet, or is blocked.
     Unreachable,
     UnknownGroup,
@@ -748,20 +747,17 @@ impl Core {
         if k == self.me() {
             return Err(ActionError::Invalid("own invitation"));
         }
+        // An invitation is not signed, so it never changes a known peer's
+        // data: the signed peer-accept does (§3.1). This is also how a peer
+        // that lost track of the inviter's relay finds it again (§3.3).
         match self.state.peers.get_mut(&k) {
             Some(p) if p.blocked => return Err(ActionError::Unreachable),
             // Removed: added again, through this new handshake.
             Some(p) if p.removed => {
                 p.removed = false;
                 p.removed_at = env.now;
-                p.send_token = None;
-                p.relay = Some(inv.relay.clone());
             }
-            Some(p) if p.send_token.is_some() => return Err(ActionError::AlreadyPeer),
-            // Not answered yet: a newer invitation has the inviter's current data.
-            Some(p) => {
-                (p.relay, p.name, p.bio, p.updated_at) = (Some(inv.relay.clone()), inv.name.clone(), inv.bio.clone(), env.now);
-            }
+            Some(_) => {}
             None => {
                 let p = Peer { relay: Some(inv.relay.clone()), name: inv.name.clone(), bio: inv.bio.clone(), ..Peer::default() };
                 self.state.peers.insert(k, p);

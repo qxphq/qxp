@@ -195,7 +195,14 @@ impl Core {
             p.updated_at = at;
         }
         let Ok(creds) = self.creds() else { return };
-        let accept = PeerAccept { avatar: self.state.me.avatar.clone(), send_token: creds.peer_token(&k) };
+        let me = &self.state.me;
+        let accept = PeerAccept {
+            bio: me.bio.clone(),
+            name: me.name.clone(),
+            relay: creds.destination(),
+            avatar: me.avatar.clone(),
+            send_token: creds.peer_token(&k),
+        };
         let to = [(k, hello.relay, hello.send_token)];
         let Ok((_, reqs)) = self.event_to(env, ev.conversation_id, kind::PEER_ACCEPT, &accept, &to) else { return };
         self.enqueue(Request::new(creds.destination(), Op::Register { token: accept.send_token }).then_enqueue(reqs));
@@ -204,20 +211,24 @@ impl Core {
         }
     }
 
+    /// §3.1: the inviter's signed snapshot, taken like a profile-update.
+    /// It is what changes an existing peer's record after a new scan.
     fn on_accept(&mut self, ev: &Event, at: u64) {
         let Ok(accept) = ev.body_as::<PeerAccept>() else { return };
-        // A bad picture is ignored; it does not spoil the handshake.
-        let valid = accept.validate().is_ok();
-        if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| !p.blocked && p.send_token.is_none()) {
-            p.send_token = Some(accept.send_token);
-            if valid {
-                p.avatar = accept.avatar;
-            }
-            p.updated_at = at;
+        if accept.validate().is_err() {
+            return;
+        }
+        if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| p.is_active() && at >= p.updated_at) {
             if p.gone && at > p.gone_at {
                 p.gone = false;
                 p.gone_at = at;
             }
+            p.relay = Some(accept.relay);
+            p.send_token = Some(accept.send_token);
+            p.name = accept.name;
+            p.bio = accept.bio;
+            p.avatar = accept.avatar;
+            p.updated_at = at;
         }
     }
 

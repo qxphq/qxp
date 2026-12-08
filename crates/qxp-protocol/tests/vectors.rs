@@ -236,7 +236,15 @@ fn handshake() {
     hello.validate().unwrap();
     assert!(hello.matches(&inv));
     same(&hello, &hs["peer_hello_body"]);
-    same(&PeerAccept { avatar: None, send_token: c.a_relay.peer_token(&c.bob.profile_key) }, &hs["peer_accept_body"]);
+    let accept = PeerAccept {
+        bio: None,
+        name: Some("Alice".into()),
+        relay: c.a_relay.destination(),
+        avatar: None,
+        send_token: c.a_relay.peer_token(&c.bob.profile_key),
+    };
+    accept.validate().unwrap();
+    same(&accept, &hs["peer_accept_body"]);
 }
 
 #[test]

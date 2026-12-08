@@ -279,9 +279,16 @@ impl PeerHello {
     }
 }
 
+/// The inviter's current profile data, a full snapshot as in a
+/// profile-update (§3.1, §3.2). Signed, unlike the invitation.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PeerAccept {
-    /// The inviter's picture: the invitation has none, to stay short.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub relay: Destination,
+    /// A small square picture, JPEG or WebP (§3.2).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
     #[serde(with = "serde_bytes")]
@@ -290,6 +297,9 @@ pub struct PeerAccept {
 
 impl PeerAccept {
     pub fn validate(&self) -> Result<()> {
+        self.relay.validate()?;
+        check_text(&self.name, bounds::NAME)?;
+        check_text(&self.bio, bounds::BIO)?;
         check_avatar(&self.avatar)
     }
 }

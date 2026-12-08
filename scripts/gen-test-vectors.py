@@ -510,7 +510,7 @@ def main():
     }
     invitation_cap = hkdf(b"", secret, b"qxp-relay-invite-v0", 32)
     hello = {"secret": secret, "relay": bob_dest, "send_token": bob_to_alice_token, "name": "Bob"}
-    accept = {"send_token": alice_to_bob_token}
+    accept = {"relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice"}
     v["handshake"] = {
         "note": "Alice shows an invitation; Bob scans it and sends peer-hello; "
                 "Alice answers with peer-accept.",

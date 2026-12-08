@@ -47,7 +47,8 @@ and chat state. Relays only store encrypted packets and deliver them.
    holder add packets to one mailbox. Bob answers with `peer-hello`. This
    message proves that Bob saw the invitation, and it carries Bob's
    destination and a send token for Alice. Alice replies with `peer-accept`,
-   which carries her long-term send token for Bob. Now each of them can add
+   which carries her destination, profile data, and long-term send token for
+   Bob. Now each of them can add
    packets to the other's mailbox (§3.1).
 4. **Send.** Alice writes an **event**: who sends it, in which conversation,
    when, what kind it is, and its content. She signs the event. For each
@@ -717,11 +718,14 @@ the two profiles (§5.1). Together they are **bootstrap content**: the only
 content accepted from a profile that is not yet a peer. Bootstrap content is
 sent only to the other profile, never as a self-copy (§4).
 
-**Hello.** The scanner (the **initiator**) MUST have a ready relay. It first stores the inviter as a peer with the invitation's relay,
-name, and bio, no `send_token`, and `updated_at` 0, and syncs that record
-(§5.2), so its other devices know the inviter before any answer arrives. It
-then registers its `peer_token` for the inviter and sends `peer-hello` to the
-invitation's relay, using the invitation token:
+**Hello.** The scanner (the **initiator**) MUST have a ready relay. If the
+inviter is not yet its peer, it first stores the inviter as a peer with the
+invitation's relay, name, and bio, no `send_token`, and `updated_at` 0, and
+syncs that record (§5.2), so its other devices know the inviter before any
+answer arrives. An invitation is not signed, so it never changes an existing
+peer record; only the signed `peer-accept` does. A removed peer is added
+again (§5.2). The initiator then registers its `peer_token` for the inviter
+and sends `peer-hello` to the invitation's relay, using the invitation token:
 
 ```js
 { "secret": h'32 bytes', "relay": relay_destination,
@@ -741,17 +745,19 @@ with the hello's relay, token, name, bio, and avatar, registers its
 relay with the hello's token:
 
 ```js
-{ "send_token": h'32 bytes', "avatar": bytes? }
+{ "relay": relay_destination, "send_token": h'32 bytes',
+  "name": text?, "bio": text?, "avatar": bytes? }
 ```
 
-`send_token` is the inviter's `peer_token` for the initiator; `avatar` is the
-inviter's, which the invitation leaves out to stay short. Any initiator
-device whose peer record for the accept's `sender` has no `send_token`
-accepts the `peer-accept`, and stores its `send_token` and `avatar` with the
-accept's `created_at` as `updated_at`. An invalid `avatar` is ignored.
+The body is the inviter's current profile data, as in a `profile-update`
+(§3.2), with `relay` and `send_token` required; `send_token` is the inviter's
+`peer_token` for the initiator. Any initiator device with a peer record for
+the accept's `sender` that is neither blocked nor removed accepts the
+`peer-accept` by the rules of a `profile-update` (§3.2). An invalid
+`peer-accept` is discarded.
 
-Because tokens are derived, every answer to the same hello is identical, so
-resent hellos, several inviter devices answering, and two people scanning each
+Because tokens are derived, every answer to the same hello carries the same
+tokens, so resent hellos, several inviter devices answering, and two people scanning each
 other's invitations at once all end in the same peer records. While its peer
 record for the inviter has no `send_token`, the initiator sends the inviter
 only bootstrap content and MAY resend its `peer-hello`. The inviter revokes
@@ -786,7 +792,9 @@ A `profile-update` travels from the sender to the peer's relay, so moving
 relays normally works by sending each peer an update (and each group owner a
 `group-join`, §5.3). If the old relay is lost before an update reaches a peer,
 that peer cannot reach the profile any more. Re-establishment is then out of
-band: the profile MUST send that peer a fresh peer invitation (§3.1).
+band: the profile MUST send that peer a fresh peer invitation (§3.1). The
+peer scans it even though it already knows the profile, and the
+`peer-accept` gives it the current relay and token.
 
 ## 4. Events and packets
 
@@ -925,8 +933,9 @@ handshake with it (§3.1) adds it again, setting `removed` to false.
 
 A device that gets 410 when sending to a peer marks it `gone`: its mailbox
 was deleted (§2.5), so it is shown as a deleted account and sent nothing
-more. A `profile-update` from the peer dated after `gone_at` (§3.2) means it
-lives on elsewhere and sets `gone` to false.
+more. A `peer-hello`, `peer-accept`, or `profile-update` from the peer dated
+after `gone_at` (§3.1, §3.2) means it lives on elsewhere and sets `gone` to
+false.
 
 Records of an unknown `type` are ignored. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.

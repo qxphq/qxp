@@ -10,7 +10,7 @@ use qxp_client_core::state::Peer;
 use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, Message, Receipt};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{GroupStatus, ProvisioningRecord, TextBody};
+use qxp_protocol::types::{GroupStatus, PeerInvite, ProvisioningRecord, TextBody};
 use qxp_protocol::{b64, cbor};
 use qxp_relay::{DEFAULT_LIMITS, Relay, router};
 use std::collections::BTreeMap;
@@ -622,6 +622,60 @@ async fn unblocking_tells_the_peer_a_relay_moved_meanwhile() {
     w.send("a1", conv, "found you");
     w.settle().await;
     assert_eq!(w.texts("b1"), ["found you"]);
+}
+
+#[tokio::test]
+async fn a_fresh_invitation_lets_a_stale_peer_find_a_moved_relay() {
+    let mut w = alice_and_bob().await;
+    // Bob moves while Alice is away, and his updates to her are lost (§3.3).
+    for d in ["a1", "a2"] {
+        w.devices.get_mut(d).unwrap().online = false;
+    }
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    w.with("b1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+    let mb = qxp_protocol::relay::RelayCredentials::derive(&[1; 16], R1).unwrap().mailbox_id;
+    w.relays[R1].admin.execute("DELETE FROM packets WHERE mailbox = ?1", [&mb]).unwrap();
+    for d in ["a1", "a2"] {
+        w.devices.get_mut(d).unwrap().online = true;
+    }
+    w.settle().await;
+    assert_eq!(w.peer("a1", "b1").unwrap().relay.unwrap().url, R1);
+
+    // Alice scans Bob's new invitation although Bob is already her contact.
+    w.handshake("b1", "a1").await;
+    for d in ["a1", "a2"] {
+        assert_eq!(w.peer(d, "b1").unwrap().relay.unwrap().url, R2, "{d}");
+    }
+    let conv = w.dm("a1", "b1");
+    w.send("a1", conv, "found you");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["found you"]);
+}
+
+#[tokio::test]
+async fn a_forged_invitation_does_not_change_a_peer() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let before = w.peer("a1", "b1").unwrap();
+    let forged = PeerInvite {
+        v: 0,
+        r#type: PeerInvite::TYPE.into(),
+        secret: [7; 32],
+        profile: bob,
+        relay: qxp_protocol::relay::RelayCredentials::derive(&[9; 16], R2).unwrap().destination(),
+        send_token: [8; 32],
+        name: Some("Bob".into()),
+        bio: None,
+    };
+    w.with("a1", |c, env| c.accept_invite(env, &cbor::to_vec(&forged))).unwrap();
+    w.settle().await;
+    assert_eq!(w.peer("a1", "b1").unwrap(), before);
+    let conv = w.dm("a1", "b1");
+    w.send("a1", conv, "still here");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["still here"]);
 }
 
 #[tokio::test]
