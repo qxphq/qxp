@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, isMuted, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, actionRow, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
+import { actionButton, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -1705,10 +1705,8 @@ export function info(app, id) {
       actionRow(app, 'Export chat', () => exportHistory(app, [id], false)),
       actionRow(app, 'Export and remove from this device', () => exportHistory(app, [id], true), { danger: true }),
     );
-    const clear = actionRow(app, 'Clear chat on this device', () => m.deleteMessages(id, [...m.messages(id)]), {
-      danger: true,
-      confirm: 'Delete all messages in this chat on this device?',
-    });
+    const a = chatActions(app, c);
+    const clear = actionRow(app, 'Clear chat on this device', ...a.clear);
     if (c.peer) {
       const p = c.peer;
       fill(
@@ -1740,16 +1738,8 @@ export function info(app, id) {
           ),
         section(
           null,
-          p.blocked
-            ? actionRow(app, 'Unblock', () => app.engine.setBlocked(p.profile, false))
-            : actionRow(app, 'Block', () => app.engine.setBlocked(p.profile, true), {
-                danger: true,
-                confirm: `Block ${c.title}? They will no longer be able to send you anything.`,
-              }),
-          actionRow(app, 'Remove contact', () => app.engine.removePeer(p.profile), {
-            danger: true,
-            confirm: `Remove ${c.title}? They disappear from your contacts and chats on all your devices, and can no longer send you anything. You can add them again with a new invitation.`,
-          }),
+          p.blocked ? actionRow(app, 'Unblock', ...a.unblock) : actionRow(app, 'Block', ...a.block),
+          actionRow(app, 'Remove contact', ...a.remove),
           clear,
         ),
       );
@@ -1775,7 +1765,7 @@ export function info(app, id) {
           null,
           !owner &&
             (g.status === 'joined'
-              ? actionRow(app, 'Leave group', () => app.engine.leaveGroup(id), { danger: true, confirm: `Leave ${c.title}?` })
+              ? actionRow(app, 'Leave group', ...a.leave)
               : actionRow(app, 'Join group', () => app.engine.joinGroup(id))),
           clear,
         ),

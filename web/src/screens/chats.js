@@ -1,7 +1,7 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { actionButton, avatar, exportHistory, header, linkButton, menuItem, onHold, sheet, when } from '../ui.js';
+import { actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, onHold, sheet, when } from '../ui.js';
 import { isMuted, summary } from '../store.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -37,6 +37,7 @@ function chatMenu(app, c, anchor) {
   const meta = c.meta;
   const p = c.peer;
   const g = c.group;
+  const a = chatActions(app, c);
   sheet((close) => {
     /**
      * @param {string} label @param {Parameters<typeof icon>[0]} name
@@ -63,27 +64,10 @@ function chatMenu(app, c, anchor) {
       h(
         'div',
         { class: 'group' },
-        p &&
-          (p.blocked
-            ? item('Unblock', 'block', () => app.engine.setBlocked(p.profile, false))
-            : item('Block', 'block', () => app.engine.setBlocked(p.profile, true), {
-                danger: true,
-                confirm: `Block ${c.title}? They will no longer be able to send you anything.`,
-              })),
-        p &&
-          item('Remove contact', 'trash', () => app.engine.removePeer(p.profile), {
-            danger: true,
-            confirm: `Remove ${c.title}? They disappear from your contacts and chats on all your devices, and can no longer send you anything. You can add them again with a new invitation.`,
-          }),
-        g &&
-          g.owner !== m.me &&
-          g.status === 'joined' &&
-          item('Leave group', 'leave', () => app.engine.leaveGroup(c.id), { danger: true, confirm: `Leave ${c.title}?` }),
-        m.messages(c.id).length > 0 &&
-          item('Clear chat', 'trash', () => m.deleteMessages(c.id, [...m.messages(c.id)]), {
-            danger: true,
-            confirm: 'Delete all messages in this chat on this device?',
-          }),
+        p && (p.blocked ? item('Unblock', 'block', ...a.unblock) : item('Block', 'block', ...a.block)),
+        p && item('Remove contact', 'trash', ...a.remove),
+        g && g.owner !== m.me && g.status === 'joined' && item('Leave group', 'leave', ...a.leave),
+        m.messages(c.id).length > 0 && item('Clear chat', 'trash', ...a.clear),
       ),
     ];
   }, { anchor });

@@ -383,6 +383,28 @@ ${body.join('\n')}
 }
 
 /**
+ * The actions a chat's menu and its info screen share: each one's run and
+ * how it asks first. Block and remove apply to contacts, leave to groups.
+ * @param {App} app @param {import('./model.js').Conversation} c
+ */
+export function chatActions(app, c) {
+  const { engine, model: m } = app;
+  const profile = c.peer?.profile ?? '';
+  /** @param {() => unknown} run @param {string} [confirm] @returns {[() => unknown, { danger?: boolean, confirm?: string }]} */
+  const act = (run, confirm) => [run, confirm ? { danger: true, confirm } : {}];
+  return {
+    block: act(() => engine.setBlocked(profile, true), `Block ${c.title}? They will no longer be able to send you anything.`),
+    unblock: act(() => engine.setBlocked(profile, false)),
+    remove: act(
+      () => engine.removePeer(profile),
+      `Remove ${c.title}? They disappear from your contacts and chats on all your devices, and can no longer send you anything. You can add them again with a new invitation.`,
+    ),
+    leave: act(() => engine.leaveGroup(c.id), `Leave ${c.title}?`),
+    clear: act(() => m.deleteMessages(c.id, [...m.messages(c.id)]), 'Delete all messages in this chat on this device?'),
+  };
+}
+
+/**
  * Saves conversations' history as an HTML file: the share sheet where the
  * browser can share files (phones), else a download. With `remove`, then
  * offers to delete the exported messages from this device; messages that
