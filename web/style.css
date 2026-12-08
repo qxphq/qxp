@@ -101,7 +101,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .layout.detail .main { display: block; }
 .placeholder { display: none; }
 @media (min-width: 900px) {
-  .side { flex: 0 0 340px; }
+  .side { flex: 0 0 340px; border-right: 1px solid var(--line); }
   .layout.detail .side, .main { display: block; }
   .placeholder { display: grid; place-items: center; height: 100%; color: var(--muted); }
   .bar .home { display: none; }
@@ -189,10 +189,7 @@ input.switch:checked::after { transform: translateX(18px); }
 /* Lists */
 .row { display: flex; align-items: center; gap: 12px; }
 /* Rows in a list (chats, contacts, search) get more room than other rows. */
-.list > .row { min-height: 76px; padding: 12px var(--s2); border-radius: 18px; }
-/* Hovered and open rows: a rounded fill, like a bubble from the other
-   side, inset in the list; the inset comes out of the row's padding. */
-.list { padding-inline: var(--s2); }
+.list > .row { min-height: 76px; padding: 12px 16px; }
 a.row[aria-current] { background: var(--fill); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .name { font-weight: 600; }
