@@ -388,7 +388,9 @@ export class Engine {
     if (load) return load;
     this.#gifErrors.delete(gif.id);
     load = (async () => {
-      let data = await this.store.getGif(gif.id);
+      // A cached copy iOS cannot read any more counts as none: fetched
+      // again, it replaces it.
+      let data = await this.store.getGif(gif.id).catch(() => undefined);
       if (!data) {
         // `url` is built by the core from the ID alone, never the sender's.
         const res = await fetch(gif.url);
