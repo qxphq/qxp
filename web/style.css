@@ -446,7 +446,9 @@ img.media { cursor: zoom-in; }
 .bubble.media-only .meta .ticks { color: inherit; }
 .media.pending { position: relative; }
 .media.pending img { display: block; width: 100%; height: auto; object-fit: cover; filter: blur(6px); }
-.media.veiled { position: relative; overflow: hidden; }
+.media.veiled { position: relative; overflow: hidden; background: var(--quote); }
+/* Nothing to blur and no size known: a box of a usual video's shape. */
+div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 / 9; }
 .media.veiled img { display: block; width: 100%; height: auto; object-fit: cover; filter: blur(28px); transform: scale(1.2); }
 .veil-mark {
   position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: grid; place-items: center;

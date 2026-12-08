@@ -377,6 +377,8 @@ const veiled = () => {
   } catch {}
   return keys;
 };
+/** What of a message can be hidden on this device: 'picture', 'video', 'GIF', or ''. @param {Message} msg */
+const veilable = (msg) => (msg.gif ? 'GIF' : msg.file && fileKind(msg.file) === 'image' ? 'picture' : msg.file && fileKind(msg.file) === 'video' ? 'video' : '');
 /** @param {string} e */
 const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent().filter((x) => x !== e)]));
 
@@ -1221,8 +1223,8 @@ export function chat(app, id, focus) {
           live && peer && !peer.pending && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
           live && item('Forward', 'forward', () => forward(msg, anchor)),
           live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
-          live && msg.file && fileKind(msg.file) === 'image' &&
-            (veiled().includes(msgKey(msg)) ? item('Show picture', 'eye', () => veil(msg, false)) : item('Hide picture', 'eyeOff', () => veil(msg, true))),
+          live && veilable(msg) &&
+            (veiled().includes(msgKey(msg)) ? item(`Show ${veilable(msg)}`, 'eye', () => veil(msg, false)) : item(`Hide ${veilable(msg)}`, 'eyeOff', () => veil(msg, true))),
           live && msg.file && item('Save file', 'download', () => save(/** @type {FileRef} */ (msg.file))),
           live && msg.location && item('Open in OpenStreetMap', 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
           canSend && mine && item('Edit', 'edit', () => startEdit(msg)),
@@ -1314,11 +1316,28 @@ export function chat(app, id, focus) {
     );
 
   /**
+   * Hidden media behind frost, its shape kept, with a mark.
+   * @param {number | undefined} width @param {number | undefined} height @param {string} what
+   * @param {import('../dom.js').Child} content a picture to blur, if any
+   */
+  function veiledBox(width, height, what, content) {
+    const box = h('div', shape('media veiled', width, height), content, h('span', { class: 'veil-mark', 'aria-label': `Hidden ${what}` }, icon('eyeOff')));
+    // A div ignores width and height attributes: its shape comes from here.
+    if (width && height) box.style.aspectRatio = `${width} / ${height}`;
+    return box;
+  }
+
+  /**
    * A GIF in a bubble: a silent looping video once cached, else a box of
    * its size saying how fetching goes; fetched only near the screen.
    * @param {import('../store.js').Gif} gif
    */
-  function gifView(gif) {
+  function gifView(gif, hidden = false) {
+    // Hidden: its still behind frost, never the video.
+    if (hidden) {
+      const img = /** @type {HTMLImageElement} */ (h('img', { alt: '', width: gif.width, height: gif.height, draggable: false }));
+      return veiledBox(gif.width, gif.height, 'GIF', watch(img, () => app.engine.gifThumb(gif).then((u) => (img.src = u)).catch(() => {})));
+    }
     const url = app.engine.gifUrl(gif);
     const failed = !url && app.engine.gifFailed(gif);
     const size = shape('media gif', gif.width, gif.height);
@@ -1355,13 +1374,21 @@ export function chat(app, id, focus) {
     const size = shape('media', file.width, file.height);
     const known = !!(file.width && file.height);
     if (hidden && kind === 'image' && (url || file.thumb))
-      return h(
-        'div',
-        shape('media veiled', file.width, file.height),
+      return veiledBox(
+        file.width,
+        file.height,
+        'picture',
         url
           ? lazyImg(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', width: file.width, height: file.height, draggable: false })), url)
           : pending(h('img', { src: photoUrl(/** @type {string} */ (file.thumb)), alt: '', width: file.width, height: file.height, draggable: false })),
-        h('span', { class: 'veil-mark', 'aria-label': 'Hidden picture' }, icon('eyeOff')),
+      );
+    // A hidden video is never loaded: its preview, if any, behind frost.
+    if (hidden && kind === 'video')
+      return veiledBox(
+        file.width,
+        file.height,
+        'video',
+        file.thumb && h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height, draggable: false }),
       );
     if (url && kind === 'image') {
       const img = /** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) }));
@@ -1461,7 +1488,7 @@ export function chat(app, id, focus) {
             ),
           !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key)),
           !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
-          !msg.deleted && msg.gif && gifView(msg.gif),
+          !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key)),
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
             : (msg.text || !(msg.file || msg.location || msg.gif)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),

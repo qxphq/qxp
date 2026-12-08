@@ -283,6 +283,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(await bob.eval(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/200.mp4')`));
     // With it, its still first frame, from its fixed address (§5.4).
     await bob.until(`window.giphyAsked.includes('https://media.giphy.com/media/qxpTestGif0/100_s.gif')`);
+    // Hidden like a picture: its still behind frost, no video; then shown.
+    const gifMenu = `document.querySelector('.msg.theirs video.media.gif').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`;
+    await bob.until(`document.querySelector('.msg.theirs video.media.gif')`);
+    await bob.eval(gifMenu);
+    await bob.click('.sheet button', 'Hide GIF');
+    await bob.until(`document.querySelector('.msg.theirs .media.veiled img')?.naturalWidth > 0 && !document.querySelector('.msg.theirs video.media.gif')`);
+    assert.equal(await bob.eval(`document.querySelector('.msg.theirs .veil-mark').getAttribute('aria-label')`), 'Hidden GIF');
+    await bob.eval(`document.querySelector('.msg.theirs .media.veiled').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Show GIF');
+    await bob.until(`document.querySelector('.msg.theirs video.media.gif') && !document.querySelector('.msg.theirs .media.veiled')`);
     await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
     // The + sheet now offers it as a still tile, after four emoji tiles.
     // On a touch screen, + opens a panel in the keyboard's place, its
