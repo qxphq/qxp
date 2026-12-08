@@ -157,6 +157,25 @@ test('two profiles with two devices each', async () => {
   const wrong = { ...got.file, id: got.file.id.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) };
   await assert.rejects(a1.engine.loadFile(wrong), /no longer on the relay/);
 
+  // Forwarding a file uploads this device's copy again, so it outlives the
+  // original blob. Bob's laptop cannot reach the relay's blobs when it
+  // arrives; it fetches the file later, without opening the chat.
+  await a1.engine.forwardFile(dmA, got.file, 'again');
+  await a1.sync();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => (String(url).includes('/blobs/') ? Promise.reject(new Error('offline')) : realFetch(url, init));
+  await b1.sync();
+  const fwd = (await b1.store.messages(dmB)).at(-1);
+  assert.deepEqual([fwd.text, fwd.forwarded], ['again', true]);
+  assert.notEqual(fwd.file.id, got.file.id);
+  await assert.rejects(b1.engine.loadFile(fwd.file), /reach/);
+  globalThis.fetch = realFetch;
+  assert.equal(await b1.store.getFile(fwd.file.id), undefined);
+  await b1.engine.fetchMissingFiles();
+  for (let i = 0; i < 50 && !(await b1.store.getFile(fwd.file.id)); i++) await new Promise((r) => setTimeout(r, 20));
+  const copy = await b1.store.getFile(fwd.file.id);
+  assert.deepEqual(new Uint8Array(await copy.arrayBuffer()), new Uint8Array(await voice.arrayBuffer()));
+
   // Recovery: Alice's second device gets her peers back by device sync.
   const a2 = await (await Device.recover(phraseA)).sync();
   await a1.sync();

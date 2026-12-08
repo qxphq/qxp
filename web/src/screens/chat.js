@@ -706,7 +706,7 @@ export function chat(app, id, focus) {
           'Forward',
           async () => {
             close();
-            if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text, null, true);
+            if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text);
             else await app.engine.sendText(to.id, msg.text, null, true);
             app.toast(`Forwarded to ${to.title}.`);
           },

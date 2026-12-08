@@ -86,6 +86,11 @@ import { fileKind } from './store.js';
  * @property {Uint8Array} [thumb] JPEG or WebP, at most 16 KiB.
  */
 
+/** How long a blob stays on its relay (§2.4). */
+const BLOB_LIFE = 7 * 24 * 3600 * 1000;
+/** Why a file whose blob has expired cannot be fetched. */
+const GONE = 'This file is no longer on the relay.';
+
 /** The largest file: a 64 MiB blob less its 16-byte tag (§0.2, §2.4). */
 export const MAX_FILE = 64 * 1024 * 1024 - 16;
 
@@ -250,8 +255,9 @@ export class Engine {
    * `caption` (§2.4). Keeps the file on this device.
    * @param {string} conversation @param {Blob} data @param {FileInfo} info
    * @param {string} [caption] @param {string | null} [replyTo]
+   * @param {boolean} [forwarded] passed on from another chat (§5.4)
    */
-  async sendFile(conversation, data, info, caption = '', replyTo = null) {
+  async sendFile(conversation, data, info, caption = '', replyTo = null, forwarded = false) {
     if (data.size > MAX_FILE) throw new Error('Files can be at most 64 MB.');
     const sealed = seal_blob(new Uint8Array(await data.arrayBuffer()));
     const id = sealed.id;
@@ -272,16 +278,46 @@ export class Engine {
     if (info.thumb) file.thumb = toB64url(info.thumb);
     sealed.free();
     await this.#keepFile(file, data);
-    return this.forwardFile(conversation, file, caption, replyTo);
+    return this.#sendRef(conversation, file, caption, replyTo, forwarded);
   }
 
   /**
-   * Sends a file that is already uploaded, such as a forwarded one.
-   * @param {string} conversation @param {FileRef} file @param {string} [caption] @param {string | null} [replyTo]
-   * @param {boolean} [forwarded] passed on from another chat (§5.4)
+   * Forwards a file with `caption`. Uploaded again from this device's copy,
+   * as the original blob expires (§2.4); without a copy, its `file` value
+   * is reused, which works until then.
+   * @param {string} conversation @param {FileRef} file @param {string} [caption]
    */
-  forwardFile(conversation, file, caption = '', replyTo = null, forwarded = false) {
+  async forwardFile(conversation, file, caption = '') {
+    const kept = await this.store.getFile(file.id);
+    if (!kept) return this.#sendRef(conversation, file, caption, null, true);
+    /** @type {FileInfo} */
+    const info = { type: file.type, voice: file.voice, name: file.name, width: file.width, height: file.height, duration: file.duration };
+    const thumb = fromB64url(file.thumb ?? null);
+    if (thumb) info.thumb = thumb;
+    return this.sendFile(conversation, kept, info, caption, null, true);
+  }
+
+  /**
+   * Sends a file that is already uploaded.
+   * @param {string} conversation @param {FileRef} file @param {string} caption @param {string | null} replyTo
+   * @param {boolean} forwarded
+   */
+  #sendRef(conversation, file, caption, replyTo, forwarded) {
     return this.#act((c) => c.send_file(conversation, caption, replyTo ?? undefined, JSON.stringify(file), forwarded));
+  }
+
+  /**
+   * Fetches received files this device does not have yet while their blobs
+   * may still be on the relay: a fetch on arrival can fail, and the chat
+   * may not be opened before the blob expires (§2.4).
+   */
+  async fetchMissingFiles() {
+    const since = Date.now() - BLOB_LIFE;
+    for (const m of await this.store.allMessages()) {
+      if (!m.file || m.deleted || m.sender === this.state.profile || m.created_at < since) continue;
+      if (this.#fileUrls.has(m.file.id) || this.#fileErrors.get(m.file.id) === GONE) continue;
+      if (!(await this.store.getFile(m.file.id))) this.loadFile(m.file).catch(() => {});
+    }
   }
 
   /** An object URL for a file this device has, or null. @param {FileRef} file */
@@ -312,7 +348,7 @@ export class Engine {
       if (kept) return this.#showFile(file, kept);
       const res = await fetch(this.#url(blob_url(file.url, file.id))).catch(() => null);
       if (!res) throw new Error("Couldn't reach the sender's relay.");
-      if (res.status === 404) throw new Error('This file is no longer on the relay.');
+      if (res.status === 404) throw new Error(GONE);
       if (!res.ok) throw new Error(`The relay refused the file (${res.status}).`);
       /** @type {Blob} */
       let data;
@@ -561,6 +597,7 @@ export class Engine {
 
   /** Runs the send and long-poll loops until `close()`. */
   async start() {
+    this.fetchMissingFiles().catch(() => {});
     this.#pump();
     let delay = MIN_DELAY;
     while (!this.#closed) {
@@ -579,6 +616,7 @@ export class Engine {
 
   /** Retries now, e.g. when the page becomes visible or the network returns. */
   kick() {
+    this.fetchMissingFiles().catch(() => {});
     this.#retry.clear();
     this.#read?.abort();
     this.#wake();
