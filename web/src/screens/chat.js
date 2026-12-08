@@ -1213,8 +1213,9 @@ export function chat(app, id, focus) {
       shown = who;
       title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
     }
-    typingLine.textContent =
-      m.typing(id) || (c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '');
+    const typing = m.typing(id);
+    typingLine.textContent = typing || (c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '');
+    typingLine.classList.toggle('typing', !!typing);
     const reason = blockedReason(c);
     fill(
       banner,

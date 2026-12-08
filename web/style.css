@@ -107,6 +107,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
    gradient under the status bar that reaches into the bar. */
 @supports (-webkit-touch-callout: none) {
   .bar { padding-top: calc(env(safe-area-inset-top) + 18px); }
+  .bar:has(.who) { padding-top: calc(env(safe-area-inset-top) + 22px); }
   /* While typing the keyboard covers the home indicator: no room for it. */
   .composer:has(textarea:focus) { padding-bottom: 8px; }
 }
@@ -115,12 +116,15 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   font-size: 1.25rem; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 button.title { cursor: pointer; }
-.bar .who { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.bar .who .avatar { flex: none; width: 34px; height: 34px; font-size: 0.875rem; }
+/* A chat's header: its photo, name, and status line, with more room. */
+.bar:has(.who) { padding-block-start: calc(env(safe-area-inset-top) + 10px); padding-block-end: 10px; }
+.bar .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bar .who .avatar { flex: none; width: 42px; height: 42px; font-size: 1.0625rem; }
 .bar .who .name { overflow: hidden; text-overflow: ellipsis; }
 .bar .who .names { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.bar .who .status { font-size: 0.8125rem; font-weight: 400; color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .who .status { font-size: 0.8125rem; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .who .status:empty { display: none; }
+.bar .who .status.typing { color: var(--accent-text); }
 .bar .actions { display: flex; }
 .icon {
   display: inline-grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
