@@ -582,6 +582,7 @@ def main():
         "receipt_delivered_body": hx(cbor({"message": message_id, "read": False})),
         "receipt_read_body": hx(cbor({"message": message_id, "read": True})),
         "typing_body": hx(cbor({})),
+        "presence_online_body": hx(cbor({"online": True})),
     }
 
     # Blobs (§2.4) and a text body with a file (§5.4)

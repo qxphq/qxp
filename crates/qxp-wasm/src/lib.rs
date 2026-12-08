@@ -179,6 +179,12 @@ enum EffectView {
         conversation: String,
         sender: String,
     },
+    /// Contact `sender` came to the foreground (`online`) or left it, `at`.
+    Presence {
+        sender: String,
+        online: bool,
+        at: u64,
+    },
 }
 
 #[derive(Serialize)]
@@ -368,6 +374,7 @@ impl Client {
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
                 Effect::RequestFailed { request, status } => EffectView::RequestFailed { url: request.dest.url, status },
+                Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },
                 Effect::Typing { conversation, sender } => {
                     EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) }
                 }
@@ -538,6 +545,11 @@ impl Client {
         let file: FileView = serde_json::from_str(file).map_err(err)?;
         let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// Tells every contact this device came to the foreground or left it.
+    pub fn presence(&mut self, online: bool) -> Result<(), JsError> {
+        self.run(|c, env| c.presence(env, online)).map_err(err)
     }
 
     /// Tells the conversation's other members this profile is typing.

@@ -99,6 +99,9 @@ pub enum Effect {
     RequestFailed { request: Request, status: u16 },
     /// `sender` is typing in `conversation` now (§5.4); never stored.
     Typing { conversation: Id, sender: ProfileKey },
+    /// Peer `sender` came to the foreground (`online`) or left it, `at`
+    /// (§5.4).
+    Presence { sender: ProfileKey, online: bool, at: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -889,6 +892,20 @@ impl Core {
             let peer = self.dm_peer(&conversation).ok_or(ActionError::UnknownPeer)?;
             Ok(vec![self.peer_recipient(&peer).ok_or(ActionError::Unreachable)?])
         }
+    }
+
+    /// Tells every contact this device came to the foreground or left it
+    /// (§5.4): quiet, kept a day, and not kept as seen.
+    pub fn presence(&mut self, env: &mut Env, online: bool) -> Result<()> {
+        let to: Vec<Recipient> = self.state.peers.keys().filter_map(|k| self.peer_recipient(k)).collect();
+        for (key, dest, token) in to {
+            let conv = event::dm_conversation_id(&self.me(), &key);
+            let ev = Event::new(self.me(), conv, (env.random)(), env.now, kind::PRESENCE, &PresenceBody { online });
+            let signed = event::sign(&self.keys, &ev)?;
+            let packet = packet::seal(&signed, &key, (env.random)())?;
+            self.enqueue(Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(PRESENCE_TTL) }));
+        }
+        Ok(())
     }
 
     /// Tells the conversation's other members this profile is typing

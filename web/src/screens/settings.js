@@ -1,7 +1,7 @@
 // Profile, relay, recovery phrase, and storage status.
 
 import { h, fill } from '../dom.js';
-import { ACCENTS, NOTIFY, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize } from '../ui.js';
+import { ACCENTS, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, TEXT_SIZES, actionButton, avatar, copy, explain, exportHistory, fetchVersion, field, header, section, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
@@ -134,6 +134,8 @@ export function settings(app) {
         switchRow('Send read receipts and typing', localStorage.getItem(READ_RECEIPTS) !== '0', (on) =>
           on ? localStorage.removeItem(READ_RECEIPTS) : localStorage.setItem(READ_RECEIPTS, '0'),
         ),
+        // Synced to all devices, so none shares after it is turned off.
+        switchRow("Share when I'm online", sharesPresence(app.model.state), (on) => app.engine.setSetting('presence', on ? null : 'off')),
       ),
       h(
         'section',

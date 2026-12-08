@@ -20,6 +20,7 @@ pub mod kind {
     pub const DEVICE_SYNC: &str = "device-sync";
     pub const DEVICE_SYNC_REQUEST: &str = "device-sync-request";
     pub const TYPING: &str = "typing";
+    pub const PRESENCE: &str = "presence";
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

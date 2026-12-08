@@ -66,6 +66,7 @@ export class Model {
       else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'file') this.#fileReady(e.id);
       else if (e.type === 'typing') this.#typingSeen(e.conversation, e.sender);
+      else if (e.type === 'presence') this.#presenceSeen(e.sender, e.online, e.at);
       else if (e.type === 'changed') {
         this.#dropRemoved();
         this.#changed();
@@ -367,6 +368,13 @@ export class Model {
     await this.store.deleteMessages(messages);
     this.#dropUnused(messages.map((m) => m.file?.id));
     this.#changed();
+  }
+
+  /** Keeps a contact's newest presence (§5.4). @param {string} sender @param {boolean} online @param {number} at */
+  #presenceSeen(sender, online, at) {
+    const conv = this.peer(sender)?.conversation;
+    if (!conv || (this.meta(conv).presence?.at ?? 0) >= at) return;
+    this.setMeta(conv, { presence: { online, at } }).catch(() => {});
   }
 
   /** @param {string} conversation @param {string} sender */

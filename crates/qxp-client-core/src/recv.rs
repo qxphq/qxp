@@ -25,6 +25,9 @@ impl Core {
         if ev.kind == kind::TYPING {
             return self.on_typing(env, &ev);
         }
+        if ev.kind == kind::PRESENCE {
+            return self.on_presence(env, &ev);
+        }
         if self.state.seen.insert((ev.sender, ev.message_id), env.now).is_some() {
             return;
         }
@@ -77,6 +80,17 @@ impl Core {
         };
         if member {
             self.effects.push(Effect::Typing { conversation: conv, sender: ev.sender });
+        }
+    }
+
+    /// A contact came to the foreground or left it (§5.4). Only in its
+    /// direct conversation; repeats do no harm, so it is not kept as seen.
+    fn on_presence(&mut self, env: &Env, ev: &Event) {
+        let me = self.me();
+        let Ok(b) = ev.body_as::<PresenceBody>() else { return };
+        if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) && self.state.peers.get(&ev.sender).is_some_and(Peer::is_active) {
+            // §0.4: a sender clock ahead of ours counts as ours.
+            self.effects.push(Effect::Presence { sender: ev.sender, online: b.online, at: ev.created_at.min(env.now) });
         }
     }
 

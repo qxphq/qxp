@@ -3,7 +3,7 @@
 import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, isMuted, summary } from '../store.js';
-import { actionButton, avatar, copy, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stamp, switchRow, time } from '../ui.js';
+import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stamp, switchRow, time } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -1083,7 +1083,8 @@ export function chat(app, id, focus) {
       shown = who;
       title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
     }
-    typingLine.textContent = m.typing(id) || (c.peer?.gone ? 'Deleted account' : '');
+    typingLine.textContent =
+      m.typing(id) || (c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '');
     const reason = blockedReason(c);
     fill(
       banner,
@@ -1203,7 +1204,14 @@ export function info(app, id) {
       const p = c.peer;
       fill(
         body,
-        h('div', { class: 'profile' }, avatar(c.title, p.profile, p.avatar), h('h2', null, c.title), p.bio && h('p', { class: 'muted' }, p.bio)),
+        h(
+          'div',
+          { class: 'profile' },
+          avatar(c.title, p.profile, p.avatar),
+          h('h2', null, c.title),
+          p.bio && h('p', { class: 'muted' }, p.bio),
+          sharesPresence(m.state) && c.meta.presence && h('p', { class: 'muted small' }, lastSeen(c.meta.presence)),
+        ),
         p.pending && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
         switches,
         exports,

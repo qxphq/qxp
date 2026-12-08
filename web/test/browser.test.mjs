@@ -202,7 +202,28 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go(aliceChat);
     await bob.click('button.send');
     // His message ends it.
-    await alice.until(`document.querySelectorAll('.msg.theirs').length === 1 && !document.querySelector('.bar .who .status')?.textContent`, 15000);
+    await alice.until(`document.querySelectorAll('.msg.theirs').length === 1 && document.querySelector('.bar .who .status')?.textContent !== 'typing…'`, 15000);
+    // Coming back to qxp, he shows as online; leaving it, last seen now (§5.4).
+    const visible = (v) => `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${v}' }); document.dispatchEvent(new Event('visibilitychange'))`;
+    await bob.eval(visible('hidden'));
+    await bob.eval(visible('visible'));
+    await alice.until(`document.querySelector('.bar .who .status')?.textContent === 'online'`, 15000);
+    await bob.eval(visible('hidden'));
+    await alice.until(`document.querySelector('.bar .who .status')?.textContent.startsWith('last seen today at')`, 15000);
+    // Not sharing it, he stays last seen when back; turned on again, online.
+    const bobChat = await bob.eval(`location.hash`);
+    await bob.go('#/settings');
+    await bob.click('label.row', "Share when I'm online");
+    await bob.go(bobChat);
+    await bob.eval(visible('visible'));
+    await sleep(1500);
+    assert.ok(await alice.eval(`document.querySelector('.bar .who .status')?.textContent.startsWith('last seen')`));
+    await bob.go('#/settings');
+    await bob.click('label.row', "Share when I'm online");
+    await bob.go(bobChat);
+    await bob.eval(visible('hidden'));
+    await bob.eval(visible('visible'));
+    await alice.until(`document.querySelector('.bar .who .status')?.textContent === 'online'`, 15000);
     await bob.until(`document.querySelectorAll('.msg.mine .quote').length === 1`);
     // A quote of a long message stays inside the screen, cut short.
     const quoted = await bob.eval(`[document.documentElement.clientWidth, ...[...document.querySelectorAll('.msg .bubble')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })]`);

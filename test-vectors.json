@@ -194,7 +194,8 @@
     "delete_body": "a1676d6573736167655820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
     "receipt_delivered_body": "a26472656164f4676d6573736167655820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
     "receipt_read_body": "a26472656164f5676d6573736167655820404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-    "typing_body": "a0"
+    "typing_body": "a0",
+    "presence_online_body": "a1666f6e6c696e65f5"
   },
   "blob": {
     "note": "Alice uploads a blob to her mailbox and sends it in direct_message's conversation as a captioned photo, and as a voice message. Paths use unpadded base64url; expires_at is created_at plus 7 days.",

@@ -560,7 +560,7 @@ Authorization: qxp <send_token>
 `ttl` is a positive duration in milliseconds. `quiet: true` marks a packet
 not worth a push (§6); absent means false. Senders cannot see the
 recipient relay's limits, so they SHOULD use 7 days (604800000), except for
-`typing` (§5.4), and the relay
+`typing` and `presence` (§5.4), and the relay
 clamps a larger `ttl` to its `max_ttl`. The relay accepts only an active token
 for the mailbox, enforces limits, appends the packet to the mailbox's log, and
 returns:
@@ -1015,13 +1015,14 @@ content, leave the group.
 | `text`, `reaction`, `edit`, `delete` | direct or group | the conversation's members, including self |
 | `receipt` | direct or group | the author of the named message, and self |
 | `typing` | direct or group | the conversation's other members only |
+| `presence` | direct | the peer only |
 | `profile-update` | direct | the peer only |
 | `peer-hello`, `peer-accept` | direct | the other profile only |
 | `group-state` | group | old and new members, including self |
 | `group-join` | group | the group owner only |
 | `device-sync`, `device-sync-request` | self | own profile only |
 
-All of these kinds are required except `typing`. The `text` body is:
+All of these kinds are required except `typing` and `presence`. The `text` body is:
 
 ```js
 { "text": text, "reply_to": h'message_id'?, "file": file?, "forwarded": bool? }
@@ -1091,6 +1092,20 @@ until the sender's next `text`, and never stores it. It ignores one whose
 remove repeats (§4): they do no harm. Sending it is optional; a client that
 hides read receipts should not send it either.
 
+`presence` says the sender came to the foreground or left it:
+
+```js
+{ "online": bool }
+```
+
+A device sends `online: true` to every peer when it comes to the
+foreground and every 4 minutes while it stays there, and `online: false`
+when it leaves, each `quiet` with a `ttl` of one day (86400000). A receiver
+keeps, per peer, the newest by `created_at` (§0.4), and need not remove
+repeats (§4). It shows the peer as online while the newest says `online` and is less than
+5 minutes old, else as last seen at that time. Sending it is optional; a
+client that does not send it should not show others' either.
+
 An event of a known kind in a conversation the table does not allow is
 discarded. Unknown kinds are retained as unsupported or ignored without
 invalidating later events.
@@ -1104,7 +1119,7 @@ blocked sender to trigger a notification.
 Push is an optional relay extension. It is a content-free wake-up; it never
 contains sender, conversation, message ID, or plaintext. The relay cannot see
 an event kind, so senders mark every packet except `text` to another profile
-`quiet` (§2.3): receipts, changes, typing, sync, and self-copies never push. An active
+`quiet` (§2.3): receipts, changes, typing, presence, sync, and self-copies never push. An active
 `send_token` is required for every submission, so revoking a contact's token
 stops future packet delivery and pushes from that contact; packets already
 accepted stay in the log until they expire. No second push-specific token
@@ -1235,7 +1250,7 @@ reproducibility; production MUST generate them randomly.
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
 | `blob` | blob encryption and ID, its upload path and response, and `text` bodies with a `file`, one of them forwarded (§2.4, §5.4) |
-| `message_changes` | `reaction`, `edit`, `delete`, `receipt`, and `typing` bodies (§5.4) |
+| `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, group status, and a removed and a gone peer (§5.2, §5.3) |
 | `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), and a `peer-hello` with the wrong secret (§3.1) |

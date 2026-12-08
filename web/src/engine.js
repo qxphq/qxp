@@ -76,6 +76,7 @@ import { fileKind } from './store.js';
  *   | { type: 'group_invite', group: string }
  *   | { type: 'request_failed', url: string, status: number }
  *   | { type: 'typing', conversation: string, sender: string }
+ *   | { type: 'presence', sender: string, online: boolean, at: number }
  *   | { type: 'file', id: string }} EngineEvent
  */
 
@@ -419,6 +420,11 @@ export class Engine {
   }
 
   /** Reacts to a message; an empty emoji removes the reaction. @param {string} conversation @param {string} target @param {string} emoji */
+  /** Tells every contact this device came to the foreground or left it (§5.4). @param {boolean} online */
+  presence(online) {
+    return this.#act((c) => c.presence(online));
+  }
+
   /** Tells the chat's other members this profile is typing (§5.4). @param {string} conversation */
   typing(conversation) {
     return this.#act((c) => c.typing(conversation));

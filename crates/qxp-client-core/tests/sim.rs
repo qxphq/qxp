@@ -209,6 +209,18 @@ impl World {
             .collect()
     }
 
+    /// Presence `dev` saw: (sender, online).
+    fn presence(&self, dev: &str) -> Vec<(ProfileKey, bool)> {
+        self.devices[dev]
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Presence { sender, online, .. } => Some((*sender, *online)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Who `dev` saw typing, and where.
     fn typing(&self, dev: &str) -> Vec<(ProfileKey, [u8; 32])> {
         self.devices[dev]
@@ -404,6 +416,29 @@ async fn typing_reaches_the_others_while_fresh() {
     w.advance(31_000);
     w.settle().await;
     assert_eq!(w.typing("b1").len(), 1);
+}
+
+#[tokio::test]
+async fn presence_reaches_contacts_not_blocked_ones() {
+    let mut w = alice_and_bob().await;
+    let alice = w.key("a1");
+    w.with("a1", |c, env| c.presence(env, true)).unwrap();
+    w.settle().await;
+    assert_eq!(w.presence("b1"), vec![(alice, true)]);
+    assert_eq!(w.presence("b2"), vec![(alice, true)]);
+    assert!(w.presence("a2").is_empty());
+    // Read hours later, it still says when she was last seen.
+    w.with("a1", |c, env| c.presence(env, false)).unwrap();
+    w.advance(3 * 3_600_000);
+    w.settle().await;
+    assert_eq!(w.presence("b1").last(), Some(&(alice, false)));
+    // Not from someone Bob blocked.
+    w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
+    w.settle().await;
+    let before = w.presence("b1").len();
+    w.with("a1", |c, env| c.presence(env, true)).unwrap();
+    w.settle().await;
+    assert_eq!(w.presence("b1").len(), before);
 }
 
 #[tokio::test]

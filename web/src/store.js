@@ -79,6 +79,8 @@ export function summary(m) {
  * @property {boolean | number} [muted] true, or muted until this time (ms)
  * @property {boolean} [archived]
  * @property {string} [draft]
+ * @property {{ online: boolean, at: number }} [presence] The contact's newest
+ *   presence (§5.4), for "online" and "last seen".
  * @property {number} [last_read] `received_at` of the last message seen.
  * @property {Record<string, { delivered: number, read: number, log?: [number, number, number][] }>} [receipts]
  *   Per reader: how far it has the user's messages, and has read them, and

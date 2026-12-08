@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, isMuted, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, PUSH, applyAccent, closeSheet, fetchVersion, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, PUSH, applyAccent, sharesPresence, closeSheet, fetchVersion, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -206,7 +206,10 @@ async function run(engine, persisted) {
   document.addEventListener('visibilitychange', () => {
     // In the background, pushes notify (sw.js); without them, this page
     // reads on and notifies itself.
-    if (document.visibilityState === 'hidden' && localStorage.getItem(PUSH) === '1') engine.away();
+    if (document.visibilityState === 'hidden') {
+      present(false);
+      if (localStorage.getItem(PUSH) === '1') engine.away();
+    }
     if (document.visibilityState === 'visible') {
       // Open now: the push notifications have done their job.
       navigator.serviceWorker
@@ -216,6 +219,7 @@ async function run(engine, persisted) {
         .catch(() => {});
       engine.back();
       engine.kick();
+      present(true);
       refreshStamps();
       list.update?.();
       screen?.update?.();
@@ -259,11 +263,23 @@ async function run(engine, persisted) {
   }
   setInterval(checkVersion, 30 * 60000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkVersion());
-  // Relative message times ("5 min") move on.
-  setInterval(refreshStamps, 30000);
+  // Relative message times ("5 min") move on, and "online" turns into
+  // "last seen".
+  setInterval(() => {
+    refreshStamps();
+    screen?.update?.();
+  }, 30000);
+  // Online status (§5.4): on coming to the foreground, every 4 minutes
+  // there, and on leaving; not when the user turned it off.
+  /** @param {boolean} online */
+  function present(online) {
+    if (engine.state.relay?.ready && sharesPresence(engine.state)) engine.presence(online).catch(() => {});
+  }
+  setInterval(() => document.visibilityState === 'visible' && present(true), 4 * 60000);
   show();
   syncUnread();
   engine.start();
+  if (document.visibilityState === 'visible') present(true);
   // Pushes on: register the endpoint again once connected, as the browser
   // may have renewed it.
   if (localStorage.getItem(PUSH) === '1' && 'serviceWorker' in navigator) {

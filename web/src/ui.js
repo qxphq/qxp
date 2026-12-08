@@ -265,6 +265,23 @@ export function day(ms) {
   return d.getFullYear() === today.getFullYear() ? dayFmt.format(d) : dateFmt.format(d);
 }
 
+/**
+ * A contact's status line from its newest presence (§5.4): online while it
+ * said so less than 5 minutes ago, else when it was last seen.
+ * @param {{ online: boolean, at: number } | undefined} p
+ */
+export function seen(p) {
+  if (!p) return '';
+  if (p.online && Date.now() - p.at < 5 * 60000) return 'online';
+  const day = new Date(p.at).toDateString();
+  const yesterday = new Date(Date.now() - 86400000).toDateString();
+  const on = day === new Date().toDateString() ? 'today' : day === yesterday ? 'yesterday' : dateFmt.format(p.at);
+  return `last seen ${on} at ${time(p.at)}`;
+}
+
+/** Whether this profile shares, and so sees, online status (§5.4); a synced setting. @param {{ settings?: Record<string, string> }} state */
+export const sharesPresence = (state) => state.settings?.presence !== 'off';
+
 /** Time for a list row: the time today, else the date. @param {number} ms */
 export function when(ms) {
   return new Date(ms).toDateString() === new Date().toDateString() ? time(ms) : dateFmt.format(ms);

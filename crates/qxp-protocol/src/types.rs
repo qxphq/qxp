@@ -509,6 +509,16 @@ pub struct ReceiptBody {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TypingBody {}
 
+/// §5.4: the sender came to the foreground (`online`) or left it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PresenceBody {
+    pub online: bool,
+}
+
+/// How long a `presence` event lives on the relay, in milliseconds (§5.4):
+/// long enough to say when a contact was last seen.
+pub const PRESENCE_TTL: u64 = 86_400_000;
+
 /// How long a `typing` event lives on the relay, and how old one may be
 /// when received, in milliseconds (§5.4).
 pub const TYPING_TTL: u64 = 30_000;
