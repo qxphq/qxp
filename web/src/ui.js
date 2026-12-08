@@ -506,6 +506,8 @@ export function onHold(el, run) {
     timer = setTimeout(() => {
       held = true;
       haptic();
+      // Closes the keyboard, which would cover the menu.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       run();
     }, 450);
   });
