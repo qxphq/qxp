@@ -3,7 +3,7 @@
 import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, isMuted, summary } from '../store.js';
-import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sheet, stampEl, switchRow } from '../ui.js';
+import { actionButton, avatar, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -627,6 +627,7 @@ export function chat(app, id, focus) {
             'Send',
             async () => {
               close();
+              sentSound();
               const reply = replyTo?.message_id ?? null;
               replyTo = null;
               update();
@@ -652,6 +653,7 @@ export function chat(app, id, focus) {
       app.toast(`${big.name} is larger than 64 MB.`);
       return;
     }
+    sentSound();
     let caption = input.value.trim();
     if (new TextEncoder().encode(caption).length > MAX_TEXT) caption = '';
     else if (caption) {
@@ -706,6 +708,7 @@ export function chat(app, id, focus) {
       recordBar.hidden = true;
       composeRow.hidden = false;
       const duration = Date.now() - started;
+      if (keep && duration >= 500) sentSound();
       rec.onstop = () => {
         for (const t of stream.getTracks()) t.stop();
         if (!keep || duration < 500) return;
@@ -751,6 +754,7 @@ export function chat(app, id, focus) {
         stopEditing();
         return;
       }
+      sentSound();
       await app.engine.sendText(id, text, replyTo?.message_id ?? null);
       input.value = '';
       autosize();
@@ -831,6 +835,7 @@ export function chat(app, id, focus) {
           'Forward',
           async () => {
             close();
+            sentSound();
             if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text);
             else if (msg.location) await app.engine.sendLocation(to.id, msg.location, msg.text, null, true);
             else await app.engine.sendText(to.id, msg.text, null, true);

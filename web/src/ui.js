@@ -417,6 +417,34 @@ export async function exportHistory(app, ids, remove) {
   app.toast('Exported messages removed from this device.');
 }
 
+/** One shared context: a page may open only a few. @type {AudioContext | null} */
+let audio = null;
+
+/**
+ * A short, soft click for a sent message, made on the spot: no sound file.
+ * Call it in the tap itself, as iOS plays only sound a tap started. The
+ * phone's silent switch mutes it.
+ */
+export function sentSound() {
+  try {
+    audio ??= new AudioContext();
+    audio.resume().catch(() => {});
+    const t = audio.currentTime;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.setValueAtTime(1400, t);
+    osc.frequency.exponentialRampToValueAtTime(700, t + 0.06);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.15, t + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + 0.09);
+  } catch {
+    // No sound where audio is unavailable.
+  }
+}
+
 /** Copies text and confirms with a toast. @param {App} app @param {string} text */
 export async function copy(app, text) {
   try {
