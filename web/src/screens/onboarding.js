@@ -43,6 +43,15 @@ export function onboarding(root, store, opts) {
       const ok = h('input', { type: 'checkbox', id: 'wrote' });
       const next = h('button', { class: 'button primary wide', disabled: true, onclick: () => resolve(engine) }, 'Continue');
       ok.addEventListener('change', () => (next.disabled = !ok.checked));
+      // For a password manager. No toasts yet here: the button answers.
+      const copyButton = h('button', {
+        class: 'button wide',
+        onclick: () =>
+          navigator.clipboard.writeText(words.join(' ')).then(
+            () => (copyButton.textContent = 'Copied'),
+            () => (copyButton.textContent = "Couldn't copy: write them down"),
+          ),
+      }, 'Copy the 12 words');
       fill(
         root,
         h(
@@ -52,10 +61,11 @@ export function onboarding(root, store, opts) {
           h(
             'p',
             null,
-            'Write these 12 words down and keep them safe. They restore your profile on a new device. Anyone who has them can read your messages.',
+            'Write these 12 words down, or copy them into a password manager, and keep them safe. They restore your profile on a new device. Anyone who has them can read your messages.',
           ),
           h('ol', { class: 'phrase' }, words.map((w) => h('li', null, w))),
-          h('label', { class: 'check' }, ok, 'I wrote them down'),
+          copyButton,
+          h('label', { class: 'check' }, ok, 'I saved them'),
           next,
         ),
       );

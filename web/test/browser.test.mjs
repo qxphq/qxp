@@ -40,6 +40,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const phrase = await p.eval(`[...document.querySelectorAll('.phrase li')].map(l => l.textContent).join(' ')`);
     await p.shot(`01-phrase-${p.name}`);
     await spaced(p);
+    // The phrase can be copied, words separated by spaces.
+    await p.eval(`navigator.clipboard.writeText = (t) => ((window.copied = t), Promise.resolve())`);
+    await p.click('button', 'Copy the 12 words');
+    await p.until(`window.copied !== undefined && [...document.querySelectorAll('button')].some((b) => b.textContent === 'Copied')`);
+    assert.equal(await p.eval(`window.copied`), phrase);
     await p.eval(`document.getElementById('wrote').click()`);
     await p.click('button', 'Continue');
     await spaced(p);
