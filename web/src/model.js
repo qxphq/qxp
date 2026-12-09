@@ -314,7 +314,26 @@ export class Model {
     ];
     const list = /** @type {Conversation[]} */ (ids.map((id) => this.conversation(id)).filter(Boolean));
     const at = (/** @type {Conversation} */ c) => c.last?.received_at ?? 0;
-    return list.sort((a, b) => Number(!!b.meta.pinned) - Number(!!a.meta.pinned) || at(b) - at(a));
+    const pinned = this.#pinned();
+    return list.sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)) || at(b) - at(a));
+  }
+
+  /** The pinned chats, the same on all the user's devices: a synced setting (§5.2). */
+  #pinned() {
+    return new Set((this.state.settings?.pinned ?? '').split(' ').filter(Boolean));
+  }
+
+  /** @param {string} id */
+  isPinned(id) {
+    return this.#pinned().has(id);
+  }
+
+  /** @param {string} id @param {boolean} on */
+  setPinned(id, on) {
+    const pinned = this.#pinned();
+    if (on) pinned.add(id);
+    else pinned.delete(id);
+    return this.engine.setSetting('pinned', pinned.size ? [...pinned].join(' ') : null);
   }
 
   /** Groups waiting for the user to join or decline. */

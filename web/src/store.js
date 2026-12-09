@@ -109,7 +109,6 @@ export function summary(m) {
 /**
  * Local-only conversation settings.
  * @typedef {object} Meta
- * @property {boolean} [pinned]
  * @property {boolean | number} [muted] true, or muted until this time (ms)
  * @property {boolean} [archived]
  * @property {string} [draft]

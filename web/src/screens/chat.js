@@ -1714,7 +1714,7 @@ export function info(app, id) {
     const meta = m.meta(id);
     const switches = section(
       null,
-      switchRow('Pin', !!meta.pinned, (on) => m.setMeta(id, { pinned: on })),
+      switchRow('Pin', m.isPinned(id), (on) => m.setPinned(id, on)),
       switchRow('Mute', isMuted(meta), (on) => m.setMeta(id, { muted: on })),
       switchRow('Archive', !!meta.archived, (on) => m.setMeta(id, { archived: on })),
     );

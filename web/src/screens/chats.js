@@ -49,7 +49,7 @@ function chatMenu(app, c, anchor) {
         'div',
         { class: 'group' },
         c.unread > 0 && item('Mark as read', 'check', () => m.markRead(c.id)),
-        item(meta.pinned ? 'Unpin' : 'Pin', 'pin', () => m.setMeta(c.id, { pinned: !meta.pinned })),
+        item(m.isPinned(c.id) ? 'Unpin' : 'Pin', 'pin', () => m.setPinned(c.id, !m.isPinned(c.id))),
         isMuted(meta)
           ? item('Unmute', 'bell', () => m.setMeta(c.id, { muted: false }))
           : item('Mute…', 'muted', () => muteMenu(app, c, anchor)),
@@ -106,7 +106,7 @@ function row(app, c, open) {
         h(
           'span',
           { class: 'flags' },
-          c.meta.pinned && h('span', { title: 'Pinned' }, icon('pin')),
+          m.isPinned(c.id) && h('span', { title: 'Pinned' }, icon('pin')),
           isMuted(c.meta) && h('span', { title: 'Muted' }, icon('muted')),
           c.unread > 0 && h('span', { class: isMuted(c.meta) ? 'badge muted' : 'badge' }, c.unread),
         ),
