@@ -737,6 +737,16 @@ impl Client {
         self.run(|core, env| core.send_request(env, &c)).map(|k| b64::encode(&k)).map_err(err)
     }
 
+    /// Sends a contact request (§3.4) to a fellow member of a group.
+    pub fn request_member(&mut self, profile: &str) -> Result<(), JsError> {
+        let k = decode32(profile)?;
+        self.run(|core, env| {
+            let card = core.member_card(&k)?;
+            core.send_request(env, &card).map(|_| ())
+        })
+        .map_err(err)
+    }
+
     /// Accepts or declines a waiting contact request (§3.4).
     pub fn answer_request(&mut self, profile: &str, accept: bool) -> Result<(), JsError> {
         let k = decode32(profile)?;

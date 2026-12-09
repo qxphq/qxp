@@ -871,6 +871,19 @@ impl Core {
         Ok(Contact { profile: *key, relay: p.relay.clone().ok_or(ActionError::Unreachable)?, name: p.name.clone() })
     }
 
+    /// A fellow member's card, from a joined group's record (§5.3): enough
+    /// to send them a contact request (§3.4). The name is left out; they
+    /// send theirs with their answer.
+    pub fn member_card(&self, key: &ProfileKey) -> Result<Contact> {
+        self.state
+            .groups
+            .values()
+            .filter(|g| g.status == GroupStatus::Joined)
+            .find_map(|g| g.state.member(key)?.relay.clone())
+            .map(|relay| Contact { profile: *key, relay, name: None })
+            .ok_or(ActionError::UnknownPeer)
+    }
+
     /// Accepts a waiting contact request (§3.4): the sender becomes a peer
     /// on every device.
     pub fn accept_request(&mut self, env: &mut Env, sender: &ProfileKey) -> Result<()> {

@@ -2015,7 +2015,21 @@ export function info(app, id) {
           h(
             'div',
             { class: 'group' },
-            g.members.map((k) => h('div', { class: 'row' }, avatar(m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)))),
+            g.members.map((k) => {
+              // A member who is not a contact yet can be asked (§3.4).
+              const p = m.peer(k);
+              const known = p && !p.removed;
+              const add =
+                k === m.me || p?.blocked || (known && !p.pending)
+                  ? null
+                  : known
+                    ? h('span', { class: 'muted small' }, 'Asked')
+                    : actionButton(app, 'Add', async () => {
+                        await app.engine.requestMember(k);
+                        app.toast(`Asked ${m.name(k)} to add you.`);
+                      }, { class: 'button small' });
+              return h('div', { class: 'row' }, avatar(m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), add);
+            }),
           ),
         ),
         switches,

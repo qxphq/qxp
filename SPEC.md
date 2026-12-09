@@ -804,8 +804,8 @@ peer scans it even though it already knows the profile, and the
 
 ### 3.4 Contact requests
 
-A profile can also add someone whose destination it knows, for example from
-a contact card (§5.4), without an invitation. Every mailbox has a request
+A profile can also add someone whose destination it knows, from a contact
+card (§5.4) or a shared group's `members` (§5.3), without an invitation. Every mailbox has a request
 inbox that anyone may post to, without a capability:
 
 ```text

@@ -313,6 +313,11 @@ export class Engine {
     return this.#act((c) => c.send_request(card.profile, card.origin, card.mailbox, card.name ?? undefined));
   }
 
+  /** Asks a fellow group member to become a contact (§3.4). @param {string} profile */
+  requestMember(profile) {
+    return this.#act((c) => c.request_member(profile));
+  }
+
   /** Accepts or declines a contact request (§3.4). @param {string} profile @param {boolean} accept */
   answerRequest(profile, accept) {
     return this.#act((c) => c.answer_request(profile, accept));

@@ -1133,3 +1133,27 @@ async fn contact_requests() {
     assert_eq!(held, 0);
     assert!(w.failed("b1").is_empty() && w.failed("d1").is_empty());
 }
+
+#[tokio::test]
+async fn group_members_can_ask_each_other() {
+    let mut w = alice_and_bob().await;
+    w.profile("c1", 3, R2, "Carol").await;
+    w.handshake("a1", "c1").await;
+    let (bob, carol) = (w.key("b1"), w.key("c1"));
+    assert_eq!(w.devices["b1"].core.member_card(&carol), Err(ActionError::UnknownPeer));
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob, carol])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+
+    // Bob met Carol in the group: her record there is enough to ask her.
+    let card = w.devices["b1"].core.member_card(&carol).unwrap();
+    assert_eq!(card.relay.url.as_str(), R2);
+    w.with("b1", |c, env| c.send_request(env, &card)).unwrap();
+    w.settle().await;
+    w.with("c1", |c, env| c.accept_request(env, &bob)).unwrap();
+    w.settle().await;
+    assert!(w.peer("b1", "c1").is_some_and(|p| p.send_token.is_some()));
+    assert!(w.peer("c1", "b1").is_some_and(|p| p.send_token.is_some()));
+}
