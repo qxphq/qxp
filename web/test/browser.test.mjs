@@ -633,6 +633,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.main').innerText.includes('Version development')`);
     // Pushes: the relay hands out its key and the switch registers this
     // device. Headless Chrome has no push service, so subscribing is stubbed.
+    // Resource timings are capped (250): start afresh to see the reads below.
+    await alice.eval(`performance.clearResourceTimings()`);
     await alice.eval(`window.subscribed = null;
       PushManager.prototype.getSubscription = async () => null;
       PushManager.prototype.subscribe = async (o) => {
