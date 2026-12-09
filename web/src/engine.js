@@ -93,6 +93,7 @@ import { fileKind } from './store.js';
  *   | { type: 'contact_request', sender: string }
  *   | { type: 'typing', conversation: string, sender: string }
  *   | { type: 'presence', sender: string, online: boolean, at: number }
+ *   | { type: 'seen', sender: string, at: number }
  *   | { type: 'file', id: string }
  *   | { type: 'gif', id: string }} EngineEvent
  */

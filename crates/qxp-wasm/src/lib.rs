@@ -249,6 +249,11 @@ enum EffectView {
         online: bool,
         at: u64,
     },
+    /// Contact `sender` sent some other event `at` (§5.4).
+    Seen {
+        sender: String,
+        at: u64,
+    },
 }
 
 #[derive(Serialize)]
@@ -468,6 +473,7 @@ impl Client {
                 }
                 Effect::ContactRequest(k) => EffectView::ContactRequest { sender: b64::encode(&k) },
                 Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },
+                Effect::Seen { sender, at } => EffectView::Seen { sender: b64::encode(&sender), at },
                 Effect::Typing { conversation, sender } => EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) },
             })
             .collect();

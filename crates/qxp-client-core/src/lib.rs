@@ -112,6 +112,9 @@ pub enum Effect {
     /// Peer `sender` came to the foreground (`online`) or left it, `at`
     /// (§5.4).
     Presence { sender: ProfileKey, online: bool, at: u64 },
+    /// Contact `sender` sent some other event `at`, so was last seen no
+    /// earlier (§5.4).
+    Seen { sender: ProfileKey, at: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

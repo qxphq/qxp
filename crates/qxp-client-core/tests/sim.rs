@@ -446,6 +446,31 @@ async fn presence_reaches_contacts_not_blocked_ones() {
 }
 
 #[tokio::test]
+async fn any_event_from_a_contact_says_when_last_seen() {
+    let mut w = alice_and_bob().await;
+    let alice = w.key("a1");
+    let conv = w.dm("a1", "b1");
+    w.with("a1", |c, env| {
+        c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })
+    })
+    .unwrap();
+    w.settle().await;
+    let seen = |dev: &str| -> Vec<ProfileKey> {
+        w.devices[dev]
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::Seen { sender, .. } => Some(*sender),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(seen("b1").contains(&alice));
+    assert!(seen("b2").contains(&alice));
+    assert!(!seen("a2").contains(&alice));
+}
+
+#[tokio::test]
 async fn receipts_go_to_the_author_and_self_only() {
     let mut w = alice_and_bob().await;
     let (alice, bob) = (w.key("a1"), w.key("b1"));

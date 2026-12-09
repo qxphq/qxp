@@ -67,6 +67,7 @@ export class Model {
       else if (e.type === 'gif') this.#gifReady(e.id);
       else if (e.type === 'typing') this.#typingSeen(e.conversation, e.sender);
       else if (e.type === 'presence') this.#presenceSeen(e.sender, e.online, e.at);
+      else if (e.type === 'seen') this.#seen(e.sender, e.at);
       else if (e.type === 'changed') {
         this.#dropRemoved();
         this.#changed();
@@ -437,6 +438,15 @@ export class Model {
     const conv = this.peer(sender)?.conversation;
     if (!conv || (this.meta(conv).presence?.at ?? 0) >= at) return;
     this.setMeta(conv, { presence: { online, at } }).catch(() => {});
+  }
+
+  /** Moves a contact's last seen forward to an event it sent `at`, keeping whether it is online (§5.4). @param {string} sender @param {number} at */
+  #seen(sender, at) {
+    const conv = this.peer(sender)?.conversation;
+    if (!conv) return;
+    const p = this.meta(conv).presence;
+    if ((p?.at ?? 0) >= at) return;
+    this.setMeta(conv, { presence: { online: p?.online ?? false, at } }).catch(() => {});
   }
 
   /** @param {string} conversation @param {string} sender */

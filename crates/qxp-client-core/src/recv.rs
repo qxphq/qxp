@@ -27,6 +27,10 @@ impl Core {
         let Some(v) = opened else { return };
         let signed = v.signed;
         let ev = v.event;
+        // §5.4: any event from a contact says when they were last seen.
+        if ev.kind != kind::PRESENCE && ev.sender != self.me() && self.state.peers.get(&ev.sender).is_some_and(Peer::is_active) {
+            self.effects.push(Effect::Seen { sender: ev.sender, at: ev.created_at.min(env.now) });
+        }
         if ev.kind == kind::TYPING {
             return self.on_typing(env, &ev);
         }
