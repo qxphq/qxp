@@ -57,6 +57,10 @@ state's `message_id`, so every device stores the same one once. Only members
 that have joined get them; a device that missed some states shows the net
 change.
 
+Each device can delete its messages after a period (Settings: 1 day to 3
+months), counted from when they arrived there. It is local storage cleanup,
+not a protocol feature: other devices and contacts keep their copies.
+
 ## Interoperability and bindings
 
 Shared source is not sufficient for interoperability. Every implementation

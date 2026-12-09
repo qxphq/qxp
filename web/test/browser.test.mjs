@@ -904,6 +904,30 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(!(await alice.eval(`document.querySelector('.main').innerText.includes('Carol')`)));
     await alice.go('#/');
 
+    // Old messages go after the period this device keeps them, by when
+    // they arrived; newer ones stay.
+    const stored = `new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => { const g = r.result.transaction('messages').objectStore('messages').getAll(); g.onsuccess = () => ok(g.result.map((m) => m.text)); }; })`;
+    await alice.eval(`new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => {
+      const os = r.result.transaction('messages', 'readwrite').objectStore('messages');
+      const g = os.getAll();
+      g.onsuccess = () => { for (const m of g.result) if (m.text.startsWith('Hi Bob')) os.put({ ...m, received_at: Date.now() - 2 * 86400000 }); os.transaction.oncomplete = ok; };
+    }; })`);
+    const kept = await alice.eval(stored);
+    const aged = kept.filter((t) => t.startsWith('Hi Bob')).length;
+    assert.ok(aged > 0 && kept.length > aged);
+    await alice.reload();
+    await alice.go('#/settings');
+    await alice.eval(`window.confirm = (q) => (window.asked = q, true)`);
+    await alice.click('[aria-label="Delete messages older than"] button', '1 day');
+    await alice.until(`document.body.innerText.includes('from this device.')`);
+    assert.equal(await alice.eval(`window.asked`), `Delete ${aged} ${aged === 1 ? 'message' : 'messages'} older than 1 day on this device now? Export first to keep a copy.`);
+    const left = await alice.eval(stored);
+    assert.equal(left.length, kept.length - aged);
+    assert.ok(!left.some((t) => t.startsWith('Hi Bob')));
+    await alice.click('[aria-label="Delete messages older than"] button', 'Never');
+    await alice.until(`document.querySelector('[aria-label="Delete messages older than"] [aria-pressed=true]')?.textContent === 'Never'`);
+    await alice.go('#/');
+
     // No offline caching: pushes are off again, so after a reload no
     // service worker, and no caches.
     await alice.reload();

@@ -263,6 +263,7 @@ async function run(engine, persisted) {
       if (localStorage.getItem(PUSH) === '1') engine.away();
     }
     if (document.visibilityState === 'visible') {
+      model.prune().catch(report);
       // Open now: the push notifications have done their job.
       navigator.serviceWorker
         ?.getRegistration()
@@ -325,6 +326,10 @@ async function run(engine, persisted) {
     }
   }
   setInterval(checkVersion, 30 * 60000);
+  // Messages past what this device keeps (Settings) go at start, in view,
+  // and hourly.
+  model.prune().catch(report);
+  setInterval(() => model.prune().catch(report), 3600000);
   // Relative message times ("5 min") move on, and "online" turns into
   // "last seen".
   setInterval(() => {

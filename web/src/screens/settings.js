@@ -2,6 +2,7 @@
 // appearance, notifications, privacy, storage, account, this device.
 
 import { h, fill } from '../dom.js';
+import { KEEP } from '../model.js';
 import { ACCENTS, debugLog, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, shrink, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -19,6 +20,14 @@ const AWAY = /** @type {[string, number][]} */ ([
   ['6 months', 180 * DAY],
   ['12 months', 365 * DAY],
 ]);
+/** How long this device keeps messages; 0 is for good. */
+const KEEPS = /** @type {[string, number][]} */ ([
+  ['Never', 0],
+  ['1 day', DAY],
+  ['1 week', 7 * DAY],
+  ['1 month', 30 * DAY],
+  ['3 months', 90 * DAY],
+]);
 
 /** @param {App} app @returns {Screen} */
 export function settings(app) {
@@ -30,6 +39,7 @@ export function settings(app) {
   const notifyGroup = h('div', { class: 'group' });
   const sizes = h('div', { class: 'choices', role: 'group', 'aria-label': 'Text size' });
   const away = h('div', { class: 'choices', role: 'group', 'aria-label': 'Delete my account if away for' });
+  const keep = h('div', { class: 'choices', role: 'group', 'aria-label': 'Delete messages older than' });
   const lastActive = h('p', { class: 'muted small' });
   const accents = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' });
   const photo = h('div', { class: 'row photo' });
@@ -112,6 +122,10 @@ export function settings(app) {
             ? 'This browser keeps qxp data until you remove qxp.'
             : 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it, and keep another device signed in.',
         ),
+        labeled('Delete messages older than', [
+          keep,
+          h('p', { class: 'muted small' }, 'On this device only, with their files. Your other devices and your contacts keep theirs.'),
+        ]),
         h(
           'div',
           { class: 'group' },
@@ -224,6 +238,33 @@ export function settings(app) {
   }
   drawSizes();
   notifications();
+
+  function drawKeep() {
+    const now = Number(localStorage.getItem(KEEP)) || 0;
+    fill(
+      keep,
+      KEEPS.map(([label, ms]) =>
+        h(
+          'button',
+          {
+            class: ms === now ? 'button small primary' : 'button small',
+            'aria-pressed': String(ms === now),
+            onclick: async () => {
+              const n = ms ? app.model.older(ms).reduce((sum, [, l]) => sum + l.length, 0) : 0;
+              if (n && !confirm(`Delete ${n.toLocaleString()} ${n === 1 ? 'message' : 'messages'} older than ${label} on this device now? Export first to keep a copy.`)) return;
+              if (ms) localStorage.setItem(KEEP, String(ms));
+              else localStorage.removeItem(KEEP);
+              drawKeep();
+              await app.model.prune();
+              if (n) app.toast(`Deleted ${n.toLocaleString()} ${n === 1 ? 'message' : 'messages'} from this device.`);
+            },
+          },
+          label,
+        ),
+      ),
+    );
+  }
+  drawKeep();
   // Written by scripts/deploy-relay.sh; absent in development.
   fetchVersion().then((v) => (version.textContent = `Version ${v ?? 'development'}`));
 

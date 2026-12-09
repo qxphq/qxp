@@ -2,7 +2,10 @@
 // conversation settings, cached in memory and kept current from engine events.
 
 import { isMuted, listed } from './store.js';
-import { READ_RECEIPTS } from './ui.js';
+import { READ_RECEIPTS, debugLog } from './ui.js';
+
+/** How long this device keeps messages, in ms; none means for good. */
+export const KEEP = 'qxp.keep-messages';
 
 /** How long "typing…" shows after the last typing event, and how often one is sent (§5.4). */
 const TYPING_SHOWN = 6000;
@@ -434,6 +437,25 @@ export class Model {
     if (!last || last.received_at <= (this.meta(conversation).last_read ?? 0)) return;
     this.#ack(conversation, true);
     return this.setMeta(conversation, { last_read: last.received_at });
+  }
+
+  /**
+   * Messages that arrived on this device more than `ms` ago, by chat: by
+   * arrival, so a message that waited on the relay does not go at once.
+   * @param {number} ms @returns {[string, Message[]][]}
+   */
+  older(ms) {
+    const cutoff = Date.now() - ms;
+    return [...this.#messages].map(([c, list]) => /** @type {[string, Message[]]} */ ([c, list.filter((m) => m.received_at < cutoff)])).filter(([, l]) => l.length);
+  }
+
+  /** Deletes messages older than this device keeps them (KEEP), if set. */
+  async prune() {
+    const ms = Number(localStorage.getItem(KEEP));
+    if (!(ms > 0)) return;
+    const old = this.older(ms);
+    for (const [c, list] of old) await this.deleteMessages(c, list);
+    if (old.length) debugLog(`deleted ${old.reduce((n, [, l]) => n + l.length, 0)} old messages`);
   }
 
   /** Deletes messages on this device only. @param {string} conversation @param {Message[]} messages */
