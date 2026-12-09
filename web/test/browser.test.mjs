@@ -153,17 +153,17 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('button.row.action', 'Share contact');
     await alice.click('.sheet button', 'Carol');
     await alice.until(`document.body.innerText.includes('Shared Bob with Carol')`, 15000);
-    await carol.until(`document.querySelector('.msg.theirs .card')?.innerText.includes('Bob')`, 15000);
+    await carol.until(`document.querySelector('.msg.theirs .contact-card')?.innerText.includes('Bob')`, 15000);
     await sleep(300);
     await carol.shot('06c-contact-card');
-    await carol.click('.msg.theirs .card button', 'Add contact');
-    await carol.until(`document.querySelector('.msg.theirs .card')?.innerText.includes('Waiting for them to accept')`, 15000);
+    await carol.click('.msg.theirs .contact-card button', 'Add contact');
+    await carol.until(`document.querySelector('.msg.theirs .contact-card')?.innerText.includes('Waiting for them to accept')`, 15000);
     await bob.go('#/');
     await bob.until(`document.querySelector('.row.invitation')?.innerText.includes('Carol')`, 15000);
     await bob.shot('06d-contact-request');
     await bob.click('.row.invitation button', 'Accept');
     await bob.until(`!document.querySelector('.row.invitation') && [...document.querySelectorAll('a.row .name')].some((e) => e.textContent === 'Carol')`, 15000);
-    await carol.until(`document.querySelector('.msg.theirs .card a')?.textContent === 'Message'`, 15000);
+    await carol.until(`document.querySelector('.msg.theirs .contact-card a')?.textContent === 'Message'`, 15000);
     await alice.go('#/');
 
     // Notifications: on in Settings; a message while qxp is in the

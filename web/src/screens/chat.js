@@ -381,7 +381,7 @@ function cardView(app, card) {
   return h(
     'div',
     // Its buttons are not a tap on the message.
-    { class: 'card', onclick: (/** @type {Event} */ e) => e.target instanceof Element && e.target.closest('button, a') && e.stopPropagation() },
+    { class: 'contact-card', onclick: (/** @type {Event} */ e) => e.target instanceof Element && e.target.closest('button, a') && e.stopPropagation() },
     avatar(name, card.profile, m.photo(card.profile)),
     h('div', { class: 'grow' }, h('div', { class: 'name' }, name), h('div', { class: 'small' }, known && p.pending ? 'Waiting for them to accept' : 'Contact')),
     action,
