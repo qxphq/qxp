@@ -48,8 +48,7 @@ impl ProfileKeys {
 /// English BIP-39 words separated by single spaces; callers may normalize what
 /// a user typed first.
 pub fn parse_recovery_phrase(phrase: &str) -> Result<ProfileSeed> {
-    let m = bip39::Mnemonic::parse_in_normalized(bip39::Language::English, phrase)
-        .map_err(|_| Error::Invalid("recovery phrase"))?;
+    let m = bip39::Mnemonic::parse_in_normalized(bip39::Language::English, phrase).map_err(|_| Error::Invalid("recovery phrase"))?;
     let (bytes, len) = m.to_entropy_array();
     bytes[..len].try_into().map_err(|_| Error::Invalid("recovery phrase length"))
 }
@@ -74,8 +73,7 @@ pub fn encrypt_key(key: &ProfileKey) -> Result<[u8; 32]> {
 pub fn verify(key: &ProfileKey, msg: &[u8], sig: &[u8; 64]) -> Result<()> {
     validate_profile_key(key)?;
     let vk = VerifyingKey::from_bytes(key).map_err(|_| Error::InvalidKey)?;
-    vk.verify_strict(msg, &ed25519_dalek::Signature::from_bytes(sig))
-        .map_err(|_| Error::BadSignature)
+    vk.verify_strict(msg, &ed25519_dalek::Signature::from_bytes(sig)).map_err(|_| Error::BadSignature)
 }
 
 #[cfg(test)]

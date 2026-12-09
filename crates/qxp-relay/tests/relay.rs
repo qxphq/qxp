@@ -122,14 +122,8 @@ async fn create_mailbox() {
     assert_eq!(h.raw("POST", "/v0/mailboxes", Some("qxp AAAA"), body(id, owner)).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(h.call("POST", "/v0/mailboxes", Some(&inv), vec![0xff]).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(h.call("POST", "/v0/mailboxes", Some(&inv), vec![]).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        h.call("POST", "/v0/mailboxes", Some(&inv), vec![0; bounds::OBJECT + 1]).await.0,
-        StatusCode::PAYLOAD_TOO_LARGE
-    );
-    assert_eq!(
-        h.call("POST", "/v0/mailboxes", Some(&inv), vec![0; bounds::SUBMIT_BODY + 1]).await.0,
-        StatusCode::PAYLOAD_TOO_LARGE
-    );
+    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&inv), vec![0; bounds::OBJECT + 1]).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&inv), vec![0; bounds::SUBMIT_BODY + 1]).await.0, StatusCode::PAYLOAD_TOO_LARGE);
 
     let (s, b) = h.call("POST", "/v0/mailboxes", Some(&inv), body(id, owner)).await;
     assert_eq!(s, StatusCode::OK);
@@ -489,9 +483,8 @@ async fn push() {
     let h = Harness::new();
     let mb = h.mailbox(1).await;
     assert_eq!(h.call("GET", "/v0/push-key", None, vec![]).await.0, StatusCode::NOT_FOUND);
-    let reg = |token: Option<&str>| {
-        cbor::to_vec(&PushRegistration { token: token.map(Into::into), provider: token.map(|_| "webpush".into()), device_id: [9; 32] })
-    };
+    let reg =
+        |token: Option<&str>| cbor::to_vec(&PushRegistration { token: token.map(Into::into), provider: token.map(|_| "webpush".into()), device_id: [9; 32] });
     let path = format!("/v0/mailboxes/{}/push", b64::encode(&mb.id));
     assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg(Some(FCM))).await.0, StatusCode::NOT_FOUND);
 

@@ -49,8 +49,7 @@ fn random32() -> Result<[u8; 32], String> {
 /// learns nothing but that something arrived. Forgets devices whose
 /// subscription is gone.
 fn push_worker(relay: Arc<Relay>, subject: String, mut jobs: tokio::sync::mpsc::UnboundedReceiver<PushJob>) {
-    let http: ureq::Agent =
-        ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(15))).build().into();
+    let http: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(15))).build().into();
     let key = relay.push_signing_key().expect("push is on").clone();
     while let Some(job) = jobs.blocking_recv() {
         let auth = vapid_header(&key, &subject, &job.endpoint, (system_clock())());
@@ -152,7 +151,9 @@ fn run() -> Result<(), String> {
                 let listener = tokio::net::TcpListener::bind(&listen).await.map_err(|e| e.to_string())?;
                 eprintln!("qxp-relay listening on {listen}");
                 axum::serve(listener, router(relay))
-                    .with_graceful_shutdown(async { tokio::signal::ctrl_c().await.ok(); })
+                    .with_graceful_shutdown(async {
+                        tokio::signal::ctrl_c().await.ok();
+                    })
                     .await
                     .map_err(|e| e.to_string())
             })

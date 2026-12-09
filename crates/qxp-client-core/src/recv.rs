@@ -102,22 +102,14 @@ impl Core {
     /// Hands text, or a change to it, to the adapter (§5.4), dated `at`:
     /// `created_at` capped at this device's clock (§0.4).
     fn emit_content(&mut self, ev: &Event, at: u64) {
-        let change = |target, kind| {
-            Effect::Change(Change { conversation: ev.conversation_id, sender: ev.sender, target, created_at: at, kind })
-        };
+        let change = |target, kind| Effect::Change(Change { conversation: ev.conversation_id, sender: ev.sender, target, created_at: at, kind });
         let effect = match ev.kind.as_str() {
             kind::TEXT => {
                 let Ok(text) = ev.body_as::<TextBody>() else { return };
                 if text.validate().is_err() {
                     return;
                 }
-                Effect::Message(Message {
-                    conversation: ev.conversation_id,
-                    sender: ev.sender,
-                    message_id: ev.message_id,
-                    created_at: at,
-                    text,
-                })
+                Effect::Message(Message { conversation: ev.conversation_id, sender: ev.sender, message_id: ev.message_id, created_at: at, text })
             }
             kind::REACTION => {
                 let Ok(b) = ev.body_as::<ReactionBody>() else { return };
@@ -169,12 +161,7 @@ impl Core {
         if hello.validate().is_err() || self.state.peers.get(&k).is_some_and(|p| p.blocked) {
             return;
         }
-        let Some(inv) = self
-            .state
-            .invites
-            .values_mut()
-            .find(|i| hello.matches(&i.invite) && (!i.consumed || i.consumed_by == Some(k)))
-        else {
+        let Some(inv) = self.state.invites.values_mut().find(|i| hello.matches(&i.invite) && (!i.consumed || i.consumed_by == Some(k))) else {
             return;
         };
         inv.consumed = true;
@@ -243,18 +230,16 @@ impl Core {
         }
         let Ok(creds) = self.creds() else { return };
         let me = &self.state.me;
-        let accept = PeerAccept {
-            bio: me.bio.clone(),
-            name: me.name.clone(),
-            relay: creds.destination(),
-            avatar: me.avatar.clone(),
-            send_token: creds.peer_token(&k),
-        };
+        let accept =
+            PeerAccept { bio: me.bio.clone(), name: me.name.clone(), relay: creds.destination(), avatar: me.avatar.clone(), send_token: creds.peer_token(&k) };
         let to = [(k, hello.relay, hello.send_token)];
         let conv = event::dm_conversation_id(&self.me(), &k);
         let Ok((_, reqs)) = self.event_to(env, conv, kind::PEER_ACCEPT, &accept, &to) else { return };
         self.enqueue(Request::new(creds.destination(), Op::Register { token: accept.send_token }).then_enqueue(reqs));
-        if (readded || sync) && let Some(record) = self.peer_record(&k) && let Ok(reqs) = self.sync(env, vec![record]) {
+        if (readded || sync)
+            && let Some(record) = self.peer_record(&k)
+            && let Ok(reqs) = self.sync(env, vec![record])
+        {
             reqs.into_iter().for_each(|r| self.enqueue(r));
         }
     }
@@ -363,12 +348,8 @@ impl Core {
                     if r.invite.profile != self.me() {
                         continue;
                     }
-                    let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite {
-                        invite: r.invite,
-                        consumed: false,
-                        consumed_by: None,
-                        retired: false,
-                    });
+                    let inv =
+                        self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None, retired: false });
                     inv.consumed |= r.consumed;
                 }
                 SyncRecord::Group(r) => {
@@ -424,10 +405,12 @@ impl Core {
         let mut join = false;
         match (listed, g.status) {
             (None, s) => {
-                if s == GroupStatus::Joined && !from_sync
-                    && let Ok(c) = self.creds() {
-                        self.enqueue(Request::new(c.destination(), Op::Revoke { token: c.group_token(&gid) }));
-                    }
+                if s == GroupStatus::Joined
+                    && !from_sync
+                    && let Ok(c) = self.creds()
+                {
+                    self.enqueue(Request::new(c.destination(), Op::Revoke { token: c.group_token(&gid) }));
+                }
                 if at > g.status_at {
                     g.status = GroupStatus::Pending;
                     g.status_at = at;
@@ -443,10 +426,9 @@ impl Core {
             (Some(_), GroupStatus::Left) => {}
         }
         self.state.groups.insert(gid, g);
-        if join
-            && let Ok(reqs) = self.join_requests(env, &gid) {
-                reqs.into_iter().for_each(|r| self.enqueue(r));
-            }
+        if join && let Ok(reqs) = self.join_requests(env, &gid) {
+            reqs.into_iter().for_each(|r| self.enqueue(r));
+        }
     }
 
     fn on_group_content(&mut self, env: &mut Env, ev: &Event, at: u64) {

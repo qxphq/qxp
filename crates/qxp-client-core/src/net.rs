@@ -2,7 +2,9 @@
 //! HTTP form of each lane's head and reports the status back.
 
 use qxp_protocol::relay::RelayCredentials;
-use qxp_protocol::types::{CreateMailbox, Destination, ExpiryRequest, InviteBody, PushRegistration, ReleaseRequest, SendTokenBody, SubmitPacket, SubmitRequest};
+use qxp_protocol::types::{
+    CreateMailbox, Destination, ExpiryRequest, InviteBody, PushRegistration, ReleaseRequest, SendTokenBody, SubmitPacket, SubmitRequest,
+};
 use qxp_protocol::{b64, cbor, relay::cap_hash};
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +49,9 @@ pub enum Op {
         packet: Vec<u8>,
     },
     /// Frees a contact request's place in this profile's inbox (§3.4).
-    ReleaseRequest { position: u64 },
+    ReleaseRequest {
+        position: u64,
+    },
     /// Registers this device for pushes at `endpoint`, or with none,
     /// removes it (§6).
     SetPush {
@@ -59,7 +63,9 @@ pub enum Op {
     /// (§2.5).
     GetExpiry,
     /// Sets how long the mailbox may go unused (§2.5).
-    SetExpiry { inactive_after: u64 },
+    SetExpiry {
+        inactive_after: u64,
+    },
 }
 
 /// What happens after a request succeeds.
@@ -124,29 +130,15 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
             method: "POST",
             url: format!("{}/v0/mailboxes", req.dest.url),
             authorization: auth(invite_cap),
-            body: Some(cbor::to_vec(&CreateMailbox {
-                mailbox_id: req.dest.mailbox_id,
-                owner_cap_hash: cap_hash(&owner()),
-            })),
+            body: Some(cbor::to_vec(&CreateMailbox { mailbox_id: req.dest.mailbox_id, owner_cap_hash: cap_hash(&owner()) })),
         },
-        Op::Register { token } => HttpRequest {
-            method: "POST",
-            url: mailbox_url(&req.dest, "/send-tokens"),
-            authorization: auth(&owner()),
-            body: token_body(token),
-        },
-        Op::Revoke { token } => HttpRequest {
-            method: "POST",
-            url: mailbox_url(&req.dest, "/send-tokens/revoke"),
-            authorization: auth(&owner()),
-            body: token_body(token),
-        },
-        Op::RevokeAll => HttpRequest {
-            method: "POST",
-            url: mailbox_url(&req.dest, "/send-tokens/revoke-all"),
-            authorization: auth(&owner()),
-            body: None,
-        },
+        Op::Register { token } => {
+            HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens"), authorization: auth(&owner()), body: token_body(token) }
+        }
+        Op::Revoke { token } => {
+            HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens/revoke"), authorization: auth(&owner()), body: token_body(token) }
+        }
+        Op::RevokeAll => HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens/revoke-all"), authorization: auth(&owner()), body: None },
         Op::AddInvite { cap_hash } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/invites"),
@@ -195,12 +187,7 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
 /// ciphertext as the body, as `application/octet-stream`.
 pub(crate) fn blob_put(seed: &[u8; 16], dest: &Destination, id: &[u8; 32]) -> HttpRequest {
     let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
-    HttpRequest {
-        method: "PUT",
-        url: mailbox_url(dest, &format!("/blobs/{}", b64::encode(id))),
-        authorization: auth(&owner),
-        body: None,
-    }
+    HttpRequest { method: "PUT", url: mailbox_url(dest, &format!("/blobs/{}", b64::encode(id))), authorization: auth(&owner), body: None }
 }
 
 /// Where to fetch a file's blob (§2.4); no capability.
@@ -213,12 +200,7 @@ pub fn blob_url(file: &qxp_protocol::types::FileRef) -> String {
 pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64, device: Option<&[u8; 32]>) -> HttpRequest {
     let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
     let device = device.map(|d| format!("&device={}", b64::encode(d))).unwrap_or_default();
-    HttpRequest {
-        method: "GET",
-        url: mailbox_url(dest, &format!("/packets?after={after}&wait={wait}{device}")),
-        authorization: auth(&owner),
-        body: None,
-    }
+    HttpRequest { method: "GET", url: mailbox_url(dest, &format!("/packets?after={after}&wait={wait}{device}")), authorization: auth(&owner), body: None }
 }
 
 /// How the adapter's attempt ended.

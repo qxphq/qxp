@@ -129,10 +129,7 @@ impl World {
 
     async fn http(&self, req: &HttpRequest) -> (u16, Vec<u8>) {
         let (origin, r) = self.relays.iter().find(|(o, _)| req.url.starts_with(o.as_str())).expect("known relay");
-        let mut b = HttpReq::builder()
-            .method(req.method)
-            .uri(&req.url[origin.len()..])
-            .header("authorization", &req.authorization);
+        let mut b = HttpReq::builder().method(req.method).uri(&req.url[origin.len()..]).header("authorization", &req.authorization);
         if req.body.is_some() {
             b = b.header("content-type", "application/cbor");
         }
@@ -254,7 +251,21 @@ impl World {
             Effect::InviteReady(b) => Some(b.clone()),
             _ => None,
         });
-        let invite = invite.unwrap_or_else(|| panic!("invite not ready: effects {:?} outbox {:?} relay {:?}", self.devices[inviter].effects.iter().map(|e| format!("{e:?}").chars().take(120).collect::<String>()).collect::<Vec<_>>(), self.devices[inviter].core.state().outbox.iter().map(|r| (&r.op, r.then.len())).map(|x| format!("{x:?}").chars().take(80).collect::<String>()).collect::<Vec<_>>(), self.devices[inviter].core.state().relay));
+        let invite = invite.unwrap_or_else(|| {
+            panic!(
+                "invite not ready: effects {:?} outbox {:?} relay {:?}",
+                self.devices[inviter].effects.iter().map(|e| format!("{e:?}").chars().take(120).collect::<String>()).collect::<Vec<_>>(),
+                self.devices[inviter]
+                    .core
+                    .state()
+                    .outbox
+                    .iter()
+                    .map(|r| (&r.op, r.then.len()))
+                    .map(|x| format!("{x:?}").chars().take(80).collect::<String>())
+                    .collect::<Vec<_>>(),
+                self.devices[inviter].core.state().relay
+            )
+        });
         self.with(scanner, |c, env| c.accept_invite(env, &invite)).unwrap();
         self.settle().await;
     }
@@ -370,11 +381,7 @@ async fn reactions_edits_and_deletes() {
     w.with("a2", |c, env| c.delete(env, conv, id)).unwrap();
     w.settle().await;
     let (alice, bob) = (w.key("a1"), w.key("b1"));
-    let want = [
-        (bob, id, ChangeKind::React("👍".into())),
-        (alice, id, ChangeKind::Edit("hi, bob".into())),
-        (alice, id, ChangeKind::Delete),
-    ];
+    let want = [(bob, id, ChangeKind::React("👍".into())), (alice, id, ChangeKind::Edit("hi, bob".into())), (alice, id, ChangeKind::Delete)];
     // Every device of both profiles, the sender's included, sees each change.
     for d in ["a1", "a2", "b1", "b2"] {
         let got = w.changes(d);
@@ -382,10 +389,7 @@ async fn reactions_edits_and_deletes() {
             assert!(got.contains(c), "{d} misses {c:?}: {got:?}");
         }
     }
-    assert_eq!(
-        w.with("a1", |c, env| c.react(env, conv, id, "x".repeat(65))),
-        Err(ActionError::Protocol(qxp_protocol::Error::TooLarge))
-    );
+    assert_eq!(w.with("a1", |c, env| c.react(env, conv, id, "x".repeat(65))), Err(ActionError::Protocol(qxp_protocol::Error::TooLarge)));
 
     // In a group, members see reactions too.
     let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();
@@ -446,7 +450,11 @@ async fn receipts_go_to_the_author_and_self_only() {
     let mut w = alice_and_bob().await;
     let (alice, bob) = (w.key("a1"), w.key("b1"));
     let conv = w.dm("a1", "b1");
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
+    let id = w
+        .with("a1", |c, env| {
+            c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })
+        })
+        .unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, false)).unwrap();
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, true)).unwrap();
@@ -467,7 +475,11 @@ async fn receipts_go_to_the_author_and_self_only() {
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { file: None, text: "all".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
+    let gm = w
+        .with("a1", |c, env| {
+            c.send_text(env, gid, TextBody { file: None, text: "all".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })
+        })
+        .unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, gid, alice, gm, true)).unwrap();
     w.settle().await;
@@ -483,10 +495,19 @@ async fn only_text_to_others_is_worth_a_push() {
     let conv = w.dm("a1", "b1");
     let quiet = |w: &World| -> Vec<bool> {
         let out = &w.devices["a1"].core.state().outbox;
-        out.iter().filter_map(|r| match &r.op { Op::Submit { quiet, .. } => Some(*quiet), _ => None }).collect()
+        out.iter()
+            .filter_map(|r| match &r.op {
+                Op::Submit { quiet, .. } => Some(*quiet),
+                _ => None,
+            })
+            .collect()
     };
     let before = quiet(&w).len();
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
+    let id = w
+        .with("a1", |c, env| {
+            c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })
+        })
+        .unwrap();
     // The self-copy is quiet, the copy to Bob is not.
     let mut got = quiet(&w)[before..].to_vec();
     got.sort();
@@ -505,7 +526,14 @@ async fn only_text_to_others_is_worth_a_push() {
 async fn peek_previews_new_texts_without_changing_state() {
     let mut w = alice_and_bob().await;
     let (alice, conv) = (w.key("a1"), w.dm("a1", "b1"));
-    w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "for the lock screen".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
+    w.with("a1", |c, env| {
+        c.send_text(
+            env,
+            conv,
+            TextBody { file: None, text: "for the lock screen".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None },
+        )
+    })
+    .unwrap();
     w.with("a1", |c, env| c.react(env, conv, [1; 32], "👍".into())).unwrap();
     for _ in 0..5 {
         w.step("a1").await;
@@ -567,9 +595,7 @@ async fn simultaneous_mutual_scan() {
     w.with("a1", |c, env| c.create_invite(env)).unwrap();
     w.with("b1", |c, env| c.create_invite(env)).unwrap();
     w.settle().await;
-    let inv = |w: &World, d: &str| {
-        w.devices[d].effects.iter().find_map(|e| if let Effect::InviteReady(b) = e { Some(b.clone()) } else { None }).unwrap()
-    };
+    let inv = |w: &World, d: &str| w.devices[d].effects.iter().find_map(|e| if let Effect::InviteReady(b) = e { Some(b.clone()) } else { None }).unwrap();
     let (ia, ib) = (inv(&w, "a1"), inv(&w, "b1"));
     w.with("a1", |c, env| c.accept_invite(env, &ib)).unwrap();
     w.with("b1", |c, env| c.accept_invite(env, &ia)).unwrap();

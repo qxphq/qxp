@@ -27,17 +27,10 @@ pub fn seal(signed_event: &[u8], recipient: &ProfileKey, ikm_e: [u8; 32]) -> Res
     if signed_event.len() > bounds::OBJECT {
         return Err(Error::TooLarge);
     }
-    let pk = <Kem as hpke::Kem>::PublicKey::from_bytes(&keys::encrypt_key(recipient)?)
-        .map_err(|_| Error::Crypto)?;
-    let (enc, sealed) = hpke::single_shot_seal::<ChaCha20Poly1305, HkdfSha256, Kem, _>(
-        &OpModeS::Base,
-        &pk,
-        &info(recipient),
-        signed_event,
-        b"",
-        &mut OneShot(Some(ikm_e)),
-    )
-    .map_err(|_| Error::Crypto)?;
+    let pk = <Kem as hpke::Kem>::PublicKey::from_bytes(&keys::encrypt_key(recipient)?).map_err(|_| Error::Crypto)?;
+    let (enc, sealed) =
+        hpke::single_shot_seal::<ChaCha20Poly1305, HkdfSha256, Kem, _>(&OpModeS::Base, &pk, &info(recipient), signed_event, b"", &mut OneShot(Some(ikm_e)))
+            .map_err(|_| Error::Crypto)?;
     let enc = enc.to_bytes().into();
     Ok(cbor::to_vec(&Packet { v: 0, enc, sealed }))
 }
@@ -55,8 +48,7 @@ pub fn open_with_info(packet: &[u8], decrypt_key: &[u8; 32], info: &[u8]) -> Res
     }
     let sk = <Kem as hpke::Kem>::PrivateKey::from_bytes(decrypt_key).map_err(|_| Error::Crypto)?;
     let enc = <Kem as hpke::Kem>::EncappedKey::from_bytes(&p.enc).map_err(|_| Error::Crypto)?;
-    hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(&OpModeR::Base, &sk, &enc, info, &p.sealed, b"")
-        .map_err(|_| Error::Crypto)
+    hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(&OpModeR::Base, &sk, &enc, info, &p.sealed, b"").map_err(|_| Error::Crypto)
 }
 
 /// Hands hpke the caller's 32 random bytes as its only draw.

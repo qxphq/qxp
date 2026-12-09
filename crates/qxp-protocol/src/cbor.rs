@@ -25,8 +25,7 @@ pub fn from_slice<T: DeserializeOwned>(bytes: &[u8], max: usize) -> Result<T> {
         return Err(Error::TooLarge);
     }
     let mut rest = bytes;
-    let v = ciborium::de::from_reader(&mut rest)
-        .map_err(|e: ciborium::de::Error<std::io::Error>| Error::Decode(e.to_string()))?;
+    let v = ciborium::de::from_reader(&mut rest).map_err(|e: ciborium::de::Error<std::io::Error>| Error::Decode(e.to_string()))?;
     if !rest.is_empty() {
         return Err(Error::Decode("trailing bytes".into()));
     }

@@ -9,9 +9,9 @@
 use qxp_client_core::net::{HttpRequest, Op, Outcome};
 use qxp_client_core::state::Id;
 use qxp_client_core::{ChangeKind, Core, Effect, Env};
-use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
+use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::types::{Contact, Destination, FileRef, Gif, GroupStatus, Location, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
@@ -371,12 +371,7 @@ impl Client {
             name: s.me.name.clone(),
             bio: s.me.bio.clone(),
             avatar: s.me.avatar.as_ref().map(|a| b64::encode(a)),
-            settings: self
-                .core
-                .settings()
-                .into_iter()
-                .filter_map(|(k, v)| Some((k.into_text().ok()?, v.into_text().ok()?)))
-                .collect(),
+            settings: self.core.settings().into_iter().filter_map(|(k, v)| Some((k.into_text().ok()?, v.into_text().ok()?))).collect(),
             relay: s.relay.as_ref().map(|r| RelayView {
                 origin: r.origin.clone(),
                 mailbox: RelayCredentials::derive(&s.seed, &r.origin).map(|c| key(&c.mailbox_id)).unwrap_or_default(),
@@ -468,16 +463,12 @@ impl Client {
                 },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
-                Effect::RequestFailed { request, status } => EffectView::RequestFailed {
-                    contact_request: matches!(request.op, Op::SubmitRequest { .. }),
-                    url: request.dest.url,
-                    status,
-                },
+                Effect::RequestFailed { request, status } => {
+                    EffectView::RequestFailed { contact_request: matches!(request.op, Op::SubmitRequest { .. }), url: request.dest.url, status }
+                }
                 Effect::ContactRequest(k) => EffectView::ContactRequest { sender: b64::encode(&k) },
                 Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },
-                Effect::Typing { conversation, sender } => {
-                    EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) }
-                }
+                Effect::Typing { conversation, sender } => EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) },
             })
             .collect();
         json(&views)
@@ -631,7 +622,9 @@ impl Client {
     pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>, forwarded: bool) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded, location: None, gif: None, contact: None })).map(|id| b64::encode(&id)).map_err(err)
+        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded, location: None, gif: None, contact: None }))
+            .map(|id| b64::encode(&id))
+            .map_err(err)
     }
 
     /// The upload of a sealed blob (`seal_blob`) to this profile's relay, as

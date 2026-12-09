@@ -4,13 +4,13 @@
 //! Each command loads the profile, runs its action, then syncs: it sends the
 //! queued requests and reads the mailbox until nothing changes.
 
+use qxp_client_core::net::blob_url;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
 use qxp_client_core::{Core, Effect, Env, Message};
+use qxp_protocol::blob;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_client_core::net::blob_url;
-use qxp_protocol::blob;
 use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -98,8 +98,7 @@ impl App {
         db.pragma_update(None, "locking_mode", "EXCLUSIVE").map_err(err)?;
         db.execute_batch(SCHEMA).map_err(err)?;
         // Databases made before files: add the column.
-        let has_file: bool =
-            db.query_row("SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'file'", [], |r| r.get(0)).map_err(err)?;
+        let has_file: bool = db.query_row("SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'file'", [], |r| r.get(0)).map_err(err)?;
         if !has_file {
             db.execute_batch("ALTER TABLE messages ADD COLUMN file BLOB").map_err(err)?;
         }
@@ -108,11 +107,7 @@ impl App {
     }
 
     fn new(db: Connection, core: Core) -> Res<Self> {
-        let http = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(60)))
-            .build()
-            .into();
+        let http = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
         let plain_http = std::env::var("QXP_PLAIN_HTTP").is_ok_and(|v| v == "1");
         let urandom = std::fs::File::open("/dev/urandom").map_err(err)?;
         let mut app = App { db, core, http, plain_http, urandom };
@@ -196,19 +191,7 @@ impl App {
         if !res.status().is_success() {
             return Err(format!("relay refused the upload ({})", res.status().as_u16()));
         }
-        let file = FileRef {
-            id,
-            key,
-            url: origin,
-            name,
-            size: data.len() as u64,
-            r#type,
-            thumb: None,
-            voice,
-            width: None,
-            height: None,
-            duration: None,
-        };
+        let file = FileRef { id, key, url: origin, name, size: data.len() as u64, r#type, thumb: None, voice, width: None, height: None, duration: None };
         file.validate().map_err(err)?;
         Ok(file)
     }
@@ -227,18 +210,8 @@ impl App {
         let url = self.url(&req.url);
         let res = match (req.method, &req.body) {
             ("GET", _) => self.http.get(&url).header("authorization", &req.authorization).call(),
-            ("PUT", Some(body)) => self
-                .http
-                .put(&url)
-                .header("authorization", &req.authorization)
-                .header("content-type", "application/cbor")
-                .send(&body[..]),
-            (_, Some(body)) => self
-                .http
-                .post(&url)
-                .header("authorization", &req.authorization)
-                .header("content-type", "application/cbor")
-                .send(&body[..]),
+            ("PUT", Some(body)) => self.http.put(&url).header("authorization", &req.authorization).header("content-type", "application/cbor").send(&body[..]),
+            (_, Some(body)) => self.http.post(&url).header("authorization", &req.authorization).header("content-type", "application/cbor").send(&body[..]),
             ("PUT", None) => self.http.put(&url).header("authorization", &req.authorization).send_empty(),
             (_, None) => self.http.post(&url).header("authorization", &req.authorization).send_empty(),
         };
@@ -465,11 +438,8 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         }
         "save-file" => {
             let id = b64::decode32(arg(0)?).ok_or("MESSAGE_ID is not base64url")?;
-            let file: Option<Vec<u8>> = app
-                .db
-                .query_row("SELECT file FROM messages WHERE message_id = ?1 AND file IS NOT NULL", [&id[..]], |r| r.get(0))
-                .optional()
-                .map_err(err)?;
+            let file: Option<Vec<u8>> =
+                app.db.query_row("SELECT file FROM messages WHERE message_id = ?1 AND file IS NOT NULL", [&id[..]], |r| r.get(0)).optional().map_err(err)?;
             let file: FileRef = cbor::from_slice(&file.ok_or("no file with that MESSAGE_ID")?, bounds::OBJECT).map_err(err)?;
             std::fs::write(arg(1)?, app.download(&file)?).map_err(err)?;
             return Ok(());
@@ -505,7 +475,13 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         }
         "peers" => {
             for (k, p) in app.core.state().peers.iter().filter(|(_, p)| !p.removed) {
-                let flag = if p.blocked { " blocked" } else if p.send_token.is_none() { " pending" } else { "" };
+                let flag = if p.blocked {
+                    " blocked"
+                } else if p.send_token.is_none() {
+                    " pending"
+                } else {
+                    ""
+                };
                 let avatar = p.avatar.as_ref().map(|a| format!(" (avatar {} bytes)", a.len())).unwrap_or_default();
                 println!("{} {}{flag}{avatar}", b64::encode(k), p.name.as_deref().unwrap_or("-"));
             }

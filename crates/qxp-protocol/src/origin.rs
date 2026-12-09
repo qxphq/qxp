@@ -16,16 +16,9 @@ pub fn is_valid_origin(s: &str) -> bool {
 
 fn valid_label(l: &str) -> bool {
     let b = l.as_bytes();
-    (1..=63).contains(&b.len())
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
-        && b[0] != b'-'
-        && b[b.len() - 1] != b'-'
+    (1..=63).contains(&b.len()) && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-') && b[0] != b'-' && b[b.len() - 1] != b'-'
 }
 
 fn valid_port(p: &str) -> bool {
-    !p.is_empty()
-        && p.len() <= 5
-        && p.bytes().all(|c| c.is_ascii_digit())
-        && !p.starts_with('0')
-        && p.parse::<u32>().is_ok_and(|n| n <= 65535 && n != 443)
+    !p.is_empty() && p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()) && !p.starts_with('0') && p.parse::<u32>().is_ok_and(|n| n <= 65535 && n != 443)
 }

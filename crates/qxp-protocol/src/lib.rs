@@ -98,8 +98,6 @@ pub(crate) fn sha256(parts: &[&[u8]]) -> [u8; 32] {
 /// `HKDF-SHA256(salt, ikm, info, 32)` (§0.1).
 pub(crate) fn hkdf32(salt: &[u8], ikm: &[u8], info: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
-    hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), ikm)
-        .expand(info, &mut out)
-        .expect("32 bytes is a valid HKDF-SHA256 length");
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), ikm).expand(info, &mut out).expect("32 bytes is a valid HKDF-SHA256 length");
     out
 }

@@ -37,14 +37,7 @@ pub struct Event {
 }
 
 impl Event {
-    pub fn new<B: Serialize>(
-        sender: ProfileKey,
-        conversation_id: [u8; 32],
-        message_id: [u8; 32],
-        created_at: u64,
-        kind: &str,
-        body: &B,
-    ) -> Self {
+    pub fn new<B: Serialize>(sender: ProfileKey, conversation_id: [u8; 32], message_id: [u8; 32], created_at: u64, kind: &str, body: &B) -> Self {
         Event { body: cbor::to_value(body), kind: kind.into(), sender, created_at, message_id, conversation_id }
     }
 

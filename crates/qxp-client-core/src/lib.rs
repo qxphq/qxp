@@ -201,12 +201,7 @@ impl Core {
     /// The head request of each lane, ready to send.
     pub fn pending(&self) -> Vec<(u64, HttpRequest)> {
         let mut lanes = std::collections::BTreeSet::new();
-        self.state
-            .outbox
-            .iter()
-            .filter(|r| lanes.insert((r.dest.url.clone(), r.dest.mailbox_id)))
-            .map(|r| (r.id, net::http(&self.state.seed, r)))
-            .collect()
+        self.state.outbox.iter().filter(|r| lanes.insert((r.dest.url.clone(), r.dest.mailbox_id))).map(|r| (r.id, net::http(&self.state.seed, r))).collect()
     }
 
     pub fn on_response(&mut self, env: &mut Env, id: u64, outcome: Outcome) {
@@ -288,8 +283,9 @@ impl Core {
             let group = match self.state.groups.get(&ev.conversation_id) {
                 Some(g) if g.status == GroupStatus::Joined && g.state.member(&ev.sender).is_some() => Some(g.state.name.clone()),
                 Some(_) => continue,
-                None if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender)
-                    && self.state.peers.get(&ev.sender).is_some_and(Peer::is_active) => None,
+                None if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) && self.state.peers.get(&ev.sender).is_some_and(Peer::is_active) => {
+                    None
+                }
                 None => continue,
             };
             let from = self.state.peers.get(&ev.sender).and_then(|p| p.name.clone());
@@ -375,8 +371,7 @@ impl Core {
             self.state.mailbox_gone = true;
             return;
         }
-        let gone: Vec<ProfileKey> =
-            self.state.peers.iter().filter(|(_, p)| !p.gone && p.relay.as_ref() == Some(dest)).map(|(k, _)| *k).collect();
+        let gone: Vec<ProfileKey> = self.state.peers.iter().filter(|(_, p)| !p.gone && p.relay.as_ref() == Some(dest)).map(|(k, _)| *k).collect();
         for k in gone {
             let p = self.state.peers.get_mut(&k).expect("listed");
             p.gone = true;
@@ -539,12 +534,7 @@ impl Core {
     }
 
     fn group_record(g: &Group) -> SyncRecord {
-        SyncRecord::Group(GroupRecord {
-            r#type: GroupRecord::TYPE.into(),
-            event: g.signed.clone(),
-            status: g.status,
-            status_at: g.status_at,
-        })
+        SyncRecord::Group(GroupRecord { r#type: GroupRecord::TYPE.into(), event: g.signed.clone(), status: g.status, status_at: g.status_at })
     }
 
     /// Every record, peers before groups so group owners are known first.
@@ -632,9 +622,7 @@ impl Core {
         let dest = new.destination();
         let mut tokens = vec![new.self_token()];
         tokens.extend(self.state.peers.iter().filter(|(_, p)| p.is_active()).map(|(k, _)| new.peer_token(k)));
-        tokens.extend(
-            self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| new.group_token(id)),
-        );
+        tokens.extend(self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| new.group_token(id)));
         let mut regs: Vec<Request> = tokens.into_iter().map(|t| Request::new(dest.clone(), Op::Register { token: t })).collect();
         let last = regs.pop().expect("self_token").then(Followup::SwitchRelay(origin));
         regs.push(last);
@@ -671,8 +659,7 @@ impl Core {
         if !moved {
             return Ok(());
         }
-        let joined: Vec<Id> =
-            self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| *id).collect();
+        let joined: Vec<Id> = self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| *id).collect();
         for gid in joined {
             if self.state.groups[&gid].state.owner == self.me() {
                 let mut st = self.state.groups[&gid].state.clone();
@@ -705,13 +692,7 @@ impl Core {
 
     /// Sets name, bio, and avatar (absent ones are cleared) and tells peers,
     /// groups, and the other devices.
-    pub fn set_profile(
-        &mut self,
-        env: &mut Env,
-        name: Option<String>,
-        bio: Option<String>,
-        avatar: Option<Vec<u8>>,
-    ) -> Result<()> {
+    pub fn set_profile(&mut self, env: &mut Env, name: Option<String>, bio: Option<String>, avatar: Option<Vec<u8>>) -> Result<()> {
         let up = ProfileUpdate { bio, name, relay: None, avatar, send_token: None };
         up.validate()?;
         self.ready_creds()?;
@@ -944,13 +925,7 @@ impl Core {
     pub fn send_text(&mut self, env: &mut Env, conversation: Id, text: TextBody) -> Result<Id> {
         text.validate()?;
         let ev = self.send_content(env, conversation, kind::TEXT, &text)?;
-        self.effects.push(Effect::Message(Message {
-            conversation,
-            sender: ev.sender,
-            message_id: ev.message_id,
-            created_at: ev.created_at,
-            text,
-        }));
+        self.effects.push(Effect::Message(Message { conversation, sender: ev.sender, message_id: ev.message_id, created_at: ev.created_at, text }));
         Ok(ev.message_id)
     }
 
@@ -1003,23 +978,9 @@ impl Core {
         Ok(())
     }
 
-    fn send_change<B: Serialize>(
-        &mut self,
-        env: &mut Env,
-        conversation: Id,
-        target: Id,
-        kind: &str,
-        body: &B,
-        change: ChangeKind,
-    ) -> Result<()> {
+    fn send_change<B: Serialize>(&mut self, env: &mut Env, conversation: Id, target: Id, kind: &str, body: &B, change: ChangeKind) -> Result<()> {
         let ev = self.send_content(env, conversation, kind, body)?;
-        self.effects.push(Effect::Change(Change {
-            conversation,
-            sender: ev.sender,
-            target,
-            created_at: ev.created_at,
-            kind: change,
-        }));
+        self.effects.push(Effect::Change(Change { conversation, sender: ev.sender, target, created_at: ev.created_at, kind: change }));
         Ok(())
     }
 
@@ -1155,10 +1116,7 @@ impl Core {
         to.extend(keys.iter().filter(|k| **k != self.me()).filter_map(|k| self.member_recipient(k)));
         let (ev, signed) = self.sign(env, gid, kind::GROUP_STATE, &st)?;
         let status_at = self.state.groups.get(&gid).map_or(env.now, |g| g.status_at);
-        self.state.groups.insert(
-            gid,
-            Group { signed: signed.clone(), state: st, created_at: ev.created_at, status: GroupStatus::Joined, status_at },
-        );
+        self.state.groups.insert(gid, Group { signed: signed.clone(), state: st, created_at: ev.created_at, status: GroupStatus::Joined, status_at });
         self.submits(env, &signed, kind::GROUP_STATE, &to)
     }
 

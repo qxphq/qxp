@@ -1,16 +1,16 @@
 //! Gate for step 1: reproduce every value in `test-vectors.json` and reject
 //! every `must_reject` input (SPEC.md §8).
 
+use qxp_protocol::Error;
+use qxp_protocol::b64;
 use qxp_protocol::blob;
 use qxp_protocol::cbor::{self, is_deterministic};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::{self, ProfileKeys};
 use qxp_protocol::origin::is_valid_origin;
-use qxp_protocol::b64;
 use qxp_protocol::packet;
 use qxp_protocol::relay::{RelayCredentials, cap_hash, invitation_invite_cap};
 use qxp_protocol::types::*;
-use qxp_protocol::Error;
 use serde_json::Value as J;
 
 fn vectors() -> J {
@@ -106,17 +106,11 @@ fn relay() {
     assert_eq!(a2b, h32(&r["alice_peer_token_for_bob"]));
     assert_eq!(cap_hash(&a2b), h32(&r["alice_peer_token_for_bob_hash"]));
     assert_eq!(c.b_relay.peer_token(&c.alice.profile_key), h32(&r["bob_peer_token_for_alice"]));
-    same(
-        &CreateMailbox { mailbox_id: c.a_relay.mailbox_id, owner_cap_hash: cap_hash(&c.a_relay.owner_cap) },
-        &r["alice_create_mailbox_body"],
-    );
+    same(&CreateMailbox { mailbox_id: c.a_relay.mailbox_id, owner_cap_hash: cap_hash(&c.a_relay.owner_cap) }, &r["alice_create_mailbox_body"]);
     same(&SendTokenBody { send_token: a2b }, &r["alice_register_send_token_body"]);
     same(&SubmitPacket { ttl: 604_800_000, quiet: true, packet: vec![1, 2, 3] }, &r["submit_quiet_body"]);
     let endpoint = "https://fcm.googleapis.com/fcm/send/abc";
-    same(
-        &PushRegistration { token: Some(endpoint.into()), provider: Some("webpush".into()), device_id: [9; 32] },
-        &r["push_register_body"],
-    );
+    same(&PushRegistration { token: Some(endpoint.into()), provider: Some("webpush".into()), device_id: [9; 32] }, &r["push_register_body"]);
     same(&PushRegistration { token: None, provider: None, device_id: [9; 32] }, &r["push_remove_body"]);
 }
 
@@ -190,11 +184,7 @@ fn group() {
     let state1 = GroupState {
         members: members
             .iter()
-            .map(|(k, r)| Member {
-                relay: Some(r.destination()),
-                profile: k.profile_key,
-                send_token: Some(r.group_token(&c.group_id)),
-            })
+            .map(|(k, r)| Member { relay: Some(r.destination()), profile: k.profile_key, send_token: Some(r.group_token(&c.group_id)) })
             .collect(),
         ..state0
     };
@@ -323,10 +313,7 @@ fn profile_update_and_self() {
     assert!(not_image.validate().is_err());
     let too_big = ProfileUpdate { avatar: Some([[0xff, 0xd8, 0xff].as_slice(), &[0; 16_382]].concat()), ..up };
     assert_eq!(too_big.validate(), Err(Error::TooLarge));
-    assert_eq!(
-        event::self_conversation_id(&c.alice.profile_key),
-        h32(&v["self_conversation"]["alice_self_conversation_id"])
-    );
+    assert_eq!(event::self_conversation_id(&c.alice.profile_key), h32(&v["self_conversation"]["alice_self_conversation_id"]));
 }
 
 #[test]
@@ -369,14 +356,7 @@ fn device_sync() {
 
     // Alice's signed group-state for the successor state.
     let successor: GroupState = cbor::from_slice(&h(&v["group"]["successor_state"]), usize::MAX).unwrap();
-    let ev = Event::new(
-        c.alice.profile_key,
-        c.group_id,
-        std::array::from_fn(|i| 0xc0 + i as u8),
-        created_at,
-        kind::GROUP_STATE,
-        &successor,
-    );
+    let ev = Event::new(c.alice.profile_key, c.group_id, std::array::from_fn(|i| 0xc0 + i as u8), created_at, kind::GROUP_STATE, &successor);
     let signed = event::sign(&c.alice, &ev).unwrap();
     assert_eq!(hex(&signed), hex(&h(&d["group_state_signed_event"])));
     assert_eq!(event::verify(&signed).unwrap().event.body_as::<GroupState>().unwrap(), successor);
@@ -438,10 +418,7 @@ fn blobs() {
     assert_eq!(got_id, id);
     assert_eq!(blob::blob_id(&ct), id);
     assert_eq!(blob::open(&ct, &key, plain.len() as u64).unwrap(), plain);
-    assert_eq!(
-        b["upload_path"].as_str().unwrap(),
-        format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&c.a_relay.mailbox_id), b64::encode(&id))
-    );
+    assert_eq!(b["upload_path"].as_str().unwrap(), format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&c.a_relay.mailbox_id), b64::encode(&id)));
     assert_eq!(b["fetch_path"].as_str().unwrap(), format!("/v0/blobs/{}", b64::encode(&id)));
     let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
     same(&BlobResponse { expires_at: created_at + 604_800_000 }, &b["upload_response_body"]);
@@ -481,21 +458,14 @@ fn blobs() {
     }
     assert!(TextBody { location: Some(place.clone()), ..moving.clone() }.validate().is_err());
     assert!(TextBody { file: Some(file.clone()), ..moving }.validate().is_err());
-    let voice = FileRef {
-        name: None,
-        r#type: "audio/webm".into(),
-        thumb: None,
-        voice: true,
-        width: None,
-        height: None,
-        duration: Some(4200),
-        ..file.clone()
-    };
+    let voice = FileRef { name: None, r#type: "audio/webm".into(), thumb: None, voice: true, width: None, height: None, duration: Some(4200), ..file.clone() };
     let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     voice.validate().unwrap();
     same(&voice, &b["text_voice_body"]);
     // Bounds and formats (§0.2, §5.4).
-    let bad = |f: FileRef| TextBody { file: Some(f), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None }.validate().is_err();
+    let bad = |f: FileRef| {
+        TextBody { file: Some(f), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None }.validate().is_err()
+    };
     assert!(bad(FileRef { url: "http://relay.example".into(), ..file.clone() }));
     assert!(bad(FileRef { size: blob::MAX_PLAINTEXT as u64 + 1, ..file.clone() }));
     assert!(bad(FileRef { r#type: "x".repeat(257), ..file.clone() }));

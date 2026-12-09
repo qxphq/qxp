@@ -1,19 +1,19 @@
 //! qxp relay (`SPEC.md` §2): mailboxes, send tokens, and the packet log,
 //! stored in SQLite. Serves plain HTTP; TLS terminates in front of it.
 
+use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use axum::Router;
+use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+use qxp_protocol::blob::{self, BlobId};
 use qxp_protocol::relay::{Capability, MailboxId, cap_hash};
 use qxp_protocol::types::*;
-use qxp_protocol::blob::{self, BlobId};
 use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
-use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,10 +23,7 @@ use tokio::sync::{Notify, mpsc};
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 pub fn system_clock() -> Clock {
-    Arc::new(|| {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock after 1970").as_millis()
-            as u64
-    })
+    Arc::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock after 1970").as_millis() as u64)
 }
 
 pub const DEFAULT_LIMITS: Limits = Limits { max_ttl: 604_800_000, max_packet: bounds::PACKET as u64 };
@@ -209,9 +206,7 @@ struct Push {
 pub fn is_push_endpoint(endpoint: &str) -> bool {
     let Some(rest) = endpoint.strip_prefix("https://") else { return false };
     let host = rest.split('/').next().unwrap_or("");
-    endpoint.len() <= 1024
-        && !host.contains(['@', ':'])
-        && PUSH_HOSTS.iter().any(|h| if h.starts_with('.') { host.ends_with(h) } else { host == *h })
+    endpoint.len() <= 1024 && !host.contains(['@', ':']) && PUSH_HOSTS.iter().any(|h| if h.starts_with('.') { host.ends_with(h) } else { host == *h })
 }
 
 /// The `Authorization` header of a Web Push (RFC 8292): a JWT for the
@@ -232,10 +227,7 @@ impl Relay {
     /// that one item always fits in a read response.
     pub fn open(conn: Connection, limits: Limits, clock: Clock) -> rusqlite::Result<Self> {
         assert!(limits.max_packet >= bounds::PACKET as u64, "max_packet below 66560");
-        assert!(
-            limits.max_packet as usize <= bounds::READ_BODY - READ_OVERHEAD - ITEM_OVERHEAD,
-            "max_packet does not fit a read response"
-        );
+        assert!(limits.max_packet as usize <= bounds::READ_BODY - READ_OVERHEAD - ITEM_OVERHEAD, "max_packet does not fit a read response");
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         conn.execute_batch(SCHEMA)?;
         // Inactivity columns, for databases from before: their mailboxes
@@ -303,10 +295,7 @@ impl Relay {
 
     /// Forgets a device whose push service said it is gone.
     pub fn drop_push(&self, job: &PushJob) -> R<()> {
-        self.db().execute(
-            "DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2 AND endpoint = ?3",
-            params![job.mailbox, job.device_id, job.endpoint],
-        )?;
+        self.db().execute("DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2 AND endpoint = ?3", params![job.mailbox, job.device_id, job.endpoint])?;
         Ok(())
     }
 
@@ -324,8 +313,7 @@ impl Relay {
             if self.is_reading(mailbox, &device_id, now) {
                 continue;
             }
-            db.prepare_cached("UPDATE push SET last_push = ?3 WHERE mailbox = ?1 AND device_id = ?2")?
-                .execute(params![mailbox, device_id, now])?;
+            db.prepare_cached("UPDATE push SET last_push = ?3 WHERE mailbox = ?1 AND device_id = ?2")?.execute(params![mailbox, device_id, now])?;
             let _ = push.jobs.send(PushJob { mailbox: *mailbox, device_id, endpoint });
         }
         Ok(())
@@ -333,11 +321,7 @@ impl Relay {
 
     /// Whether `device` is open: a read in progress, or one just ended (§6).
     fn is_reading(&self, mailbox: &MailboxId, device: &[u8; 32], now: u64) -> bool {
-        self.reading
-            .lock()
-            .unwrap()
-            .get(&(*mailbox, *device))
-            .is_some_and(|r| r.open > 0 || now.saturating_sub(r.ended) < PUSH_GRACE_MS)
+        self.reading.lock().unwrap().get(&(*mailbox, *device)).is_some_and(|r| r.open > 0 || now.saturating_sub(r.ended) < PUSH_GRACE_MS)
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -346,10 +330,7 @@ impl Relay {
 
     /// Admin: stores a provisioning invite.
     pub fn add_invite(&self, invite_cap: &Capability) -> R<()> {
-        let n = self.db().execute(
-            "INSERT OR IGNORE INTO caps (hash, kind, mailbox, active) VALUES (?1, 'invite', NULL, 1)",
-            params![cap_hash(invite_cap)],
-        )?;
+        let n = self.db().execute("INSERT OR IGNORE INTO caps (hash, kind, mailbox, active) VALUES (?1, 'invite', NULL, 1)", params![cap_hash(invite_cap)])?;
         if n == 0 { Err(Fail::Conflict) } else { Ok(()) }
     }
 
@@ -359,8 +340,7 @@ impl Relay {
         let mut db = self.db();
         let tx = db.transaction()?;
         self.check_owner(&tx, mailbox, owner_cap)?;
-        let kind: Option<String> =
-            tx.query_row("SELECT kind FROM caps WHERE hash = ?1", [hash], |r| r.get(0)).optional()?;
+        let kind: Option<String> = tx.query_row("SELECT kind FROM caps WHERE hash = ?1", [hash], |r| r.get(0)).optional()?;
         match kind.as_deref() {
             None => {
                 tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'invite', NULL, 1)", [hash])?;
@@ -386,14 +366,9 @@ impl Relay {
         if let Fail::Gone = Self::refused(&tx, &req.mailbox_id) {
             return Err(Fail::Gone);
         }
-        let row: Option<(Option<Vec<u8>>, bool)> = tx
-            .query_row("SELECT mailbox, active FROM caps WHERE hash = ?1 AND kind = 'invite'", [&invite], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .optional()?;
-        let owner: Option<Vec<u8>> = tx
-            .query_row("SELECT owner_hash FROM mailboxes WHERE id = ?1", [&req.mailbox_id], |r| r.get(0))
-            .optional()?;
+        let row: Option<(Option<Vec<u8>>, bool)> =
+            tx.query_row("SELECT mailbox, active FROM caps WHERE hash = ?1 AND kind = 'invite'", [&invite], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let owner: Option<Vec<u8>> = tx.query_row("SELECT owner_hash FROM mailboxes WHERE id = ?1", [&req.mailbox_id], |r| r.get(0)).optional()?;
         match row {
             None => return Err(Fail::Unauthorized),
             // Consumed: only a retry of the creation it did succeeds.
@@ -403,10 +378,7 @@ impl Relay {
                 }
             }
             Some((_, true)) => {
-                let hash_used = tx
-                    .query_row("SELECT 1 FROM caps WHERE hash = ?1", [&req.owner_cap_hash], |_| Ok(()))
-                    .optional()?
-                    .is_some();
+                let hash_used = tx.query_row("SELECT 1 FROM caps WHERE hash = ?1", [&req.owner_cap_hash], |_| Ok(())).optional()?.is_some();
                 if owner.is_some() || hash_used {
                     return Err(Fail::Conflict);
                 }
@@ -414,14 +386,9 @@ impl Relay {
                     "INSERT INTO mailboxes (id, owner_hash, last, active_at) VALUES (?1, ?2, 0, ?3)",
                     params![req.mailbox_id, req.owner_cap_hash, (self.clock)()],
                 )?;
-                tx.execute(
-                    "INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'owner', ?2, 1)",
-                    params![req.owner_cap_hash, req.mailbox_id],
-                )?;
+                tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'owner', ?2, 1)", params![req.owner_cap_hash, req.mailbox_id])?;
                 tx.execute("UPDATE caps SET active = 0, mailbox = ?2 WHERE hash = ?1", params![invite, req.mailbox_id])?;
-                let issuer: Option<Vec<u8>> = tx
-                    .query_row("SELECT issuer FROM invites_issued WHERE hash = ?1", [&invite], |r| r.get(0))
-                    .optional()?;
+                let issuer: Option<Vec<u8>> = tx.query_row("SELECT issuer FROM invites_issued WHERE hash = ?1", [&invite], |r| r.get(0)).optional()?;
                 tx.execute(
                     "INSERT OR REPLACE INTO members (mailbox, joined_at, invited_by, banned) VALUES (?1, ?2, ?3, 0)",
                     params![req.mailbox_id, (self.clock)(), issuer],
@@ -444,12 +411,7 @@ impl Relay {
         let rows = stmt.query_map([], |r| {
             let id: Vec<u8> = r.get(0)?;
             let by: Option<Vec<u8>> = r.get(2)?;
-            Ok(Member {
-                mailbox: id.try_into().unwrap_or_default(),
-                joined_at: r.get(1)?,
-                invited_by: by.and_then(|b| b.try_into().ok()),
-                banned: r.get(3)?,
-            })
+            Ok(Member { mailbox: id.try_into().unwrap_or_default(), joined_at: r.get(1)?, invited_by: by.and_then(|b| b.try_into().ok()), banned: r.get(3)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -472,10 +434,7 @@ impl Relay {
              AND hash IN (SELECT hash FROM invites_issued WHERE issuer = ?1)",
             [mailbox],
         )?;
-        tx.execute(
-            "INSERT INTO members (mailbox, banned) VALUES (?1, 1) ON CONFLICT (mailbox) DO UPDATE SET banned = 1",
-            [mailbox],
-        )?;
+        tx.execute("INSERT INTO members (mailbox, banned) VALUES (?1, 1) ON CONFLICT (mailbox) DO UPDATE SET banned = 1", [mailbox])?;
         tx.commit()?;
         Ok(true)
     }
@@ -483,16 +442,15 @@ impl Relay {
     /// Checks the owner capability; a request with it is activity (§2.5),
     /// noted at most hourly.
     fn check_owner(&self, db: &Connection, mailbox: &MailboxId, owner_cap: &Capability) -> R<()> {
-        db.query_row(
-            "SELECT 1 FROM caps WHERE hash = ?1 AND kind = 'owner' AND mailbox = ?2",
-            params![cap_hash(owner_cap), mailbox],
-            |_| Ok(()),
-        )
-        .optional()?
-        .ok_or_else(|| Self::refused(db, mailbox))?;
+        db.query_row("SELECT 1 FROM caps WHERE hash = ?1 AND kind = 'owner' AND mailbox = ?2", params![cap_hash(owner_cap), mailbox], |_| Ok(()))
+            .optional()?
+            .ok_or_else(|| Self::refused(db, mailbox))?;
         let now = (self.clock)();
-        db.prepare_cached("UPDATE mailboxes SET active_at = ?2 WHERE id = ?1 AND active_at < ?3")?
-            .execute(params![mailbox, now, now.saturating_sub(3_600_000)])?;
+        db.prepare_cached("UPDATE mailboxes SET active_at = ?2 WHERE id = ?1 AND active_at < ?3")?.execute(params![
+            mailbox,
+            now,
+            now.saturating_sub(3_600_000)
+        ])?;
         Ok(())
     }
 
@@ -532,15 +490,11 @@ impl Relay {
         let mut db = self.db();
         let tx = db.transaction()?;
         self.check_owner(&tx, mailbox, owner_cap)?;
-        let row: Option<(String, Option<Vec<u8>>)> = tx
-            .query_row("SELECT kind, mailbox FROM caps WHERE hash = ?1", [&hash], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()?;
+        let row: Option<(String, Option<Vec<u8>>)> =
+            tx.query_row("SELECT kind, mailbox FROM caps WHERE hash = ?1", [&hash], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         match row {
             None => {
-                tx.execute(
-                    "INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'send', ?2, 1)",
-                    params![hash, mailbox],
-                )?;
+                tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'send', ?2, 1)", params![hash, mailbox])?;
             }
             Some((kind, Some(mb))) if kind == "send" && mb == mailbox => {
                 tx.execute("UPDATE caps SET active = 1 WHERE hash = ?1", [&hash])?;
@@ -555,10 +509,7 @@ impl Relay {
     pub fn revoke(&self, mailbox: &MailboxId, owner_cap: &Capability, token: &Capability) -> R<()> {
         let db = self.db();
         self.check_owner(&db, mailbox, owner_cap)?;
-        db.execute(
-            "UPDATE caps SET active = 0 WHERE hash = ?1 AND kind = 'send' AND mailbox = ?2",
-            params![cap_hash(token), mailbox],
-        )?;
+        db.execute("UPDATE caps SET active = 0 WHERE hash = ?1 AND kind = 'send' AND mailbox = ?2", params![cap_hash(token), mailbox])?;
         Ok(())
     }
 
@@ -589,11 +540,7 @@ impl Relay {
         .ok_or_else(|| Self::refused(&tx, mailbox))?;
         let last: u64 = tx.query_row("SELECT last FROM mailboxes WHERE id = ?1", [mailbox], |r| r.get(0))?;
         let accepted_at = (self.clock)();
-        let out = SubmitResponse {
-            position: last + 1,
-            accepted_at,
-            expires_at: accepted_at + req.ttl.min(self.limits.max_ttl),
-        };
+        let out = SubmitResponse { position: last + 1, accepted_at, expires_at: accepted_at + req.ttl.min(self.limits.max_ttl) };
         tx.execute(
             "INSERT INTO packets (mailbox, position, packet, accepted_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![mailbox, out.position, req.packet, out.accepted_at, out.expires_at],
@@ -617,21 +564,16 @@ impl Relay {
         let tx = db.transaction()?;
         // A removed mailbox keeps its row but takes nothing (§2.1).
         let Some(last) = tx
-            .query_row(
-                "SELECT last FROM mailboxes WHERE id = ?1 AND id NOT IN (SELECT mailbox FROM members WHERE banned = 1)",
-                [mailbox],
-                |r| r.get::<_, u64>(0),
-            )
+            .query_row("SELECT last FROM mailboxes WHERE id = ?1 AND id NOT IN (SELECT mailbox FROM members WHERE banned = 1)", [mailbox], |r| {
+                r.get::<_, u64>(0)
+            })
             .optional()?
         else {
             return Err(Self::refused(&tx, mailbox));
         };
         let accepted_at = (self.clock)();
-        let held: u64 = tx.query_row(
-            "SELECT count(*) FROM packets WHERE mailbox = ?1 AND request = 1 AND expires_at > ?2",
-            params![mailbox, accepted_at],
-            |r| r.get(0),
-        )?;
+        let held: u64 =
+            tx.query_row("SELECT count(*) FROM packets WHERE mailbox = ?1 AND request = 1 AND expires_at > ?2", params![mailbox, accepted_at], |r| r.get(0))?;
         if held >= bounds::REQUESTS as u64 {
             return Err(Fail::Conflict);
         }
@@ -687,14 +629,7 @@ impl Relay {
 
     /// `GET .../packets`, long-polling up to `wait`. `device` is the reader's
     /// push ID, if it gave one.
-    pub async fn read_wait(
-        &self,
-        mailbox: &MailboxId,
-        owner_cap: &Capability,
-        after: u64,
-        wait: Duration,
-        device: Option<[u8; 32]>,
-    ) -> R<ReadResponse> {
+    pub async fn read_wait(&self, mailbox: &MailboxId, owner_cap: &Capability, after: u64, wait: Duration, device: Option<[u8; 32]>) -> R<ReadResponse> {
         // Reading while this runs; dropped with it if the client goes away.
         let _reading = match device {
             Some(d) => {
@@ -753,8 +688,7 @@ impl Relay {
     pub fn purge_expired(&self) -> R<usize> {
         let mut db = self.db();
         let now = (self.clock)();
-        let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])?
-            + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
+        let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])? + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
         let unused: Vec<Vec<u8>> = db
             // A removed mailbox stays removed (401, 409), not gone (410).
             .prepare(
@@ -954,12 +888,7 @@ async fn push_key(State(relay): State<Arc<Relay>>) -> R<Response> {
     Ok(ok(&relay.push_key()?))
 }
 
-async fn put_blob(
-    State(relay): State<Arc<Relay>>,
-    Path((id, blob)): Path<(String, String)>,
-    headers: HeaderMap,
-    b: Bytes,
-) -> R<Response> {
+async fn put_blob(State(relay): State<Arc<Relay>>, Path((id, blob)): Path<(String, String)>, headers: HeaderMap, b: Bytes) -> R<Response> {
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let blob = b64::decode32(&blob).ok_or(Fail::BadRequest)?;
     Ok(ok(&relay.put_blob(&mb, &cap, &blob, &b)?))

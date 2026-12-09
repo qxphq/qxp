@@ -24,9 +24,8 @@ pub fn seal(plaintext: &[u8], key: &[u8; 32]) -> Result<(BlobId, Vec<u8>)> {
     if plaintext.len() > MAX_PLAINTEXT {
         return Err(Error::TooLarge);
     }
-    let ct = ChaCha20Poly1305::new(Key::from_slice(key))
-        .encrypt(Nonce::from_slice(&[0; 12]), Payload { msg: plaintext, aad: AAD })
-        .map_err(|_| Error::Crypto)?;
+    let ct =
+        ChaCha20Poly1305::new(Key::from_slice(key)).encrypt(Nonce::from_slice(&[0; 12]), Payload { msg: plaintext, aad: AAD }).map_err(|_| Error::Crypto)?;
     Ok((blob_id(&ct), ct))
 }
 
@@ -38,7 +37,5 @@ pub fn open(ciphertext: &[u8], key: &[u8; 32], size: u64) -> Result<Vec<u8>> {
     if ciphertext.len() as u64 != size.saturating_add(TAG as u64) {
         return Err(Error::Invalid("blob length does not match size"));
     }
-    ChaCha20Poly1305::new(Key::from_slice(key))
-        .decrypt(Nonce::from_slice(&[0; 12]), Payload { msg: ciphertext, aad: AAD })
-        .map_err(|_| Error::Crypto)
+    ChaCha20Poly1305::new(Key::from_slice(key)).decrypt(Nonce::from_slice(&[0; 12]), Payload { msg: ciphertext, aad: AAD }).map_err(|_| Error::Crypto)
 }
