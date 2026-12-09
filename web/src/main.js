@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -121,7 +121,8 @@ function notify(app, m) {
     // not by `tag`: Brave shows a notification replacing a tagged one
     // silently, even with `renotify`.
     shown.get(m.conversation)?.close();
-    const n = new Notification(c.title, { body: summary(m).slice(0, 200), icon: 'icons/icon-192.png' });
+    const body = localStorage.getItem(NOTIFY_TEXT) === '0' ? 'New message' : summary(m).slice(0, 200);
+    const n = new Notification(c.title, { body, icon: 'icons/icon-192.png' });
     shown.set(m.conversation, n);
     n.onclose = () => shown.get(m.conversation) === n && shown.delete(m.conversation);
     n.onclick = () => {

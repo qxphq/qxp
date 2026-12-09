@@ -182,8 +182,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(await alice.eval(`document.body.innerText.includes('Last active:')`));
     await alice.click('[aria-label="Delete my account if away for"] button', '3 months');
     await alice.until(away('3 months'), 15000);
+    // Subscribing is stubbed: headless Chrome has no push service.
+    await alice.eval(`PushManager.prototype.getSubscription = async () => null;
+      PushManager.prototype.subscribe = async (o) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/alice', options: o, unsubscribe: async () => true })`);
     await alice.click('label.row', 'Notify me of new messages');
-    await alice.until(`localStorage.getItem('qxp.notify') === '1'`);
+    await alice.until(`localStorage.getItem('qxp.notify') === '1' && localStorage.getItem('qxp.push') === '1'`, 15000);
     await alice.eval(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })`);
     await carol.type('.composer textarea', 'Are you there?');
     await carol.click('button.send');
@@ -653,7 +656,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.go('#/settings');
     await bob.eval(`PushManager.prototype.getSubscription = async () => null;
       PushManager.prototype.subscribe = async (o) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/bob', options: o, unsubscribe: async () => true })`);
-    await bob.click('label.row', 'Also when qxp is closed');
+    await bob.click('label.row', 'Notify me of new messages');
     await bob.until(`document.body.innerText.includes('even when qxp is closed')`, 15000);
     await bob.until(`navigator.serviceWorker.getRegistration().then((r) => !!r?.active)`, 15000);
     await bob.open(new URL('icon.svg', web.url).href);
@@ -704,15 +707,23 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
         window.subscribed = o.applicationServerKey.byteLength;
         return { endpoint: 'https://fcm.googleapis.com/fcm/send/e2e', options: o, unsubscribe: async () => true };
       }`);
-    await alice.click('label.row', 'Also when qxp is closed');
+    // One switch for both: off turns pushes off; on again subscribes.
+    await alice.click('label.row', 'Notify me of new messages');
+    await alice.until(`localStorage.getItem('qxp.push') === null && localStorage.getItem('qxp.notify') === null`);
+    await alice.click('label.row', 'Notify me of new messages');
     await alice.until(`document.body.innerText.includes('even when qxp is closed')`, 15000);
     assert.equal(await alice.eval(`window.subscribed`), 65);
     assert.equal(await alice.eval(`localStorage.getItem('qxp.push')`), '1');
     assert.ok(await alice.eval(`navigator.serviceWorker.getRegistration().then((r) => !!r)`));
     // Reads now name the device, so the relay does not push it while open.
     await alice.until(`performance.getEntriesByType('resource').some((e) => e.name.includes('&device='))`, 30000);
-    await alice.click('label.row', 'Also when qxp is closed');
+    await alice.click('label.row', 'Notify me of new messages');
     await alice.until(`localStorage.getItem('qxp.push') === null`);
+    // A failing push service leaves notifications off, not half on.
+    await alice.eval(`PushManager.prototype.subscribe = async () => { throw new Error('no push service'); }`);
+    await alice.click('label.row', 'Notify me of new messages');
+    await alice.until(`document.body.innerText.includes('no push service')`, 15000);
+    assert.equal(await alice.eval(`localStorage.getItem('qxp.notify')`), null);
     // Text size scales all text, and stays after a reload.
     const bodySize = () => alice.eval(`parseFloat(getComputedStyle(document.body).fontSize)`);
     assert.equal(await bodySize(), 17);
