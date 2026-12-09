@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, debugLog, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow } from '../ui.js';
+import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -722,14 +722,6 @@ export function chat(app, id, focus) {
   scroller.addEventListener('click', () => closePanel());
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let draftTimer;
-  // TEMP debug: composer jitter on iOS swipe typing.
-  const vvp = () => `vv ${Math.round(window.visualViewport?.offsetTop ?? 0)}/${Math.round(window.visualViewport?.height ?? 0)} win ${Math.round(scrollY)}`;
-  const box = () => `h ${input.style.height} client ${input.clientHeight} top ${input.scrollTop} feed ${Math.round(scroller.scrollTop)}`;
-  input.addEventListener('beforeinput', (e) => debugLog(`before ${/** @type {InputEvent} */ (e).inputType} ${JSON.stringify(/** @type {InputEvent} */ (e).data)} comp ${/** @type {InputEvent} */ (e).isComposing} len ${input.value.length} ${box()}`));
-  for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) input.addEventListener(t, (e) => debugLog(`${t} ${JSON.stringify(/** @type {CompositionEvent} */ (e).data)} ${box()}`));
-  input.addEventListener('scroll', () => debugLog(`input scroll ${box()}`));
-  window.addEventListener('scroll', () => debugLog(`window scroll ${vvp()}`));
-  window.visualViewport?.addEventListener('scroll', () => debugLog(`vv scroll ${vvp()}`));
   // Grown before the text lands: iOS follows the caret by where it is on
   // insertion, and a new line still under the composer's edge scrolled
   // the page, then back.
@@ -737,11 +729,8 @@ export function chat(app, id, focus) {
     const { data, inputType } = /** @type {InputEvent} */ (e);
     if (data && inputType.startsWith('insert')) autosize(input.value.slice(0, input.selectionStart) + data + input.value.slice(input.selectionEnd));
   });
-  input.addEventListener('input', (e) => {
-    debugLog(`input ${/** @type {InputEvent} */ (e).inputType} comp ${/** @type {InputEvent} */ (e).isComposing} len ${input.value.length} ${box()} ${vvp()}`);
+  input.addEventListener('input', () => {
     autosize();
-    debugLog(`sized ${box()}`);
-    requestAnimationFrame(() => debugLog(`frame ${box()} ${vvp()}`));
     showSend();
     clearTimeout(draftTimer);
     if (!editing) draftTimer = setTimeout(() => m.setMeta(id, { draft: input.value }), 400);
@@ -775,7 +764,6 @@ export function chat(app, id, focus) {
   /** The content's height as the observer last saw it. */
   let seen = 0;
   const keep = new ResizeObserver(() => {
-    debugLog(`keep client ${scroller.clientHeight} was ${height} below ${below} top ${Math.round(scroller.scrollTop)}`); // TEMP debug
     if (scroller.clientHeight !== height || below < 2) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
     height = scroller.clientHeight;
     seen = scroller.scrollHeight;

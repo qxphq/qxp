@@ -465,7 +465,8 @@ export async function exportHistory(app, ids, remove) {
   app.toast('Exported messages removed from this device.');
 }
 
-// TEMP debug: recent events, for Settings' "Copy logs".
+// Recent debug events, for Settings' "Copy logs": add debugLog calls while
+// chasing a bug on a device without a console, and remove them after.
 /** @type {string[]} */
 const debugLines = [];
 /** @param {string} what */
