@@ -19,7 +19,8 @@ capability hashes, event signing and verification, HPKE packets, and blob
 encryption. It
 performs no network, filesystem, database, or UI I/O.
 
-`qxp-client-core` owns peer records, handshakes, device sync, group state
+`qxp-client-core` owns peer records, handshakes, contact requests waiting
+for the user and releasing them, device sync, group state
 and joins, duplicate suppression, token registration and revocation
 (including invitation-token retirement), blocking decisions, and the durable
 "process, then advance the cursor" invariant.
@@ -39,7 +40,8 @@ show. After each call the adapter saves the core state and the drained effects
 in one transaction. The cursor and the outbox are part of that state, so
 "durably record, then advance the cursor" and "never lose a queued send" hold
 by construction. The adapter sends the head request of each outbox lane (one
-lane per mailbox) and reports the HTTP status back. This keeps protocol
+lane per mailbox) and reports the HTTP status back; a contact request
+(`SPEC.md` §3.4) has an empty `authorization` and goes without that header. This keeps protocol
 decisions deterministic and testable with a simulator.
 
 Blobs (`SPEC.md` §2.4) stay out of the core state: a file can be 64 MiB, and

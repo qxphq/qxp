@@ -6,13 +6,13 @@
 //! adapter stores `save()` and the effects from `take_effects()` in one
 //! transaction after every call that changes state.
 
-use qxp_client_core::net::{HttpRequest, Outcome};
+use qxp_client_core::net::{HttpRequest, Op, Outcome};
 use qxp_client_core::state::Id;
 use qxp_client_core::{ChangeKind, Core, Effect, Env};
 use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_protocol::types::{FileRef, Gif, GroupStatus, Location, TextBody};
+use qxp_protocol::types::{Contact, Destination, FileRef, Gif, GroupStatus, Location, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -147,6 +147,26 @@ impl From<Gif> for GifView {
     }
 }
 
+/// A contact card (§5.4): the profile and where it receives.
+#[derive(Serialize)]
+struct ContactView {
+    profile: String,
+    origin: String,
+    mailbox: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
+
+impl From<Contact> for ContactView {
+    fn from(c: Contact) -> Self {
+        ContactView { profile: b64::encode(&c.profile), origin: c.relay.url, mailbox: b64::encode(&c.relay.mailbox_id), name: c.name }
+    }
+}
+
+fn contact(profile: &str, origin: String, mailbox: &str, name: Option<String>) -> Result<Contact, JsError> {
+    Ok(Contact { profile: decode32(profile)?, relay: Destination { v: 0, url: origin, mailbox_id: decode32(mailbox)? }, name })
+}
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -166,6 +186,8 @@ enum EffectView {
         location: Option<LocationView>,
         #[serde(skip_serializing_if = "Option::is_none")]
         gif: Option<GifView>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        contact: Option<ContactView>,
     },
     /// A change to `sender`'s message `target` (edit, delete) or to anyone's
     /// (reaction); the latest `created_at` per sender wins.
@@ -209,6 +231,12 @@ enum EffectView {
     RequestFailed {
         url: String,
         status: u16,
+        /// A contact request (§3.4); 409 means the inbox is full.
+        contact_request: bool,
+    },
+    /// `sender` asks to become a contact (§3.4); see `requests` in the state.
+    ContactRequest {
+        sender: String,
     },
     /// `sender` is typing in `conversation` now (§5.4).
     Typing {
@@ -236,7 +264,20 @@ struct StateView {
     relay: Option<RelayView>,
     peers: Vec<PeerView>,
     groups: Vec<GroupView>,
+    /// Contact requests waiting for an answer (§3.4).
+    requests: Vec<RequestView>,
     queued: usize,
+}
+
+#[derive(Serialize)]
+struct RequestView {
+    profile: String,
+    /// The direct conversation's ID.
+    conversation: String,
+    name: Option<String>,
+    bio: Option<String>,
+    avatar: Option<String>,
+    at: u64,
 }
 
 #[derive(Serialize)]
@@ -370,6 +411,18 @@ impl Client {
                     status: g.status,
                 })
                 .collect(),
+            requests: s
+                .requests
+                .iter()
+                .map(|(k, r)| RequestView {
+                    profile: key(k),
+                    conversation: key(&dm_conversation_id(&me, k)),
+                    name: r.hello.name.clone(),
+                    bio: r.hello.bio.clone(),
+                    avatar: r.hello.avatar.as_ref().map(|a| b64::encode(a)),
+                    at: r.at,
+                })
+                .collect(),
             queued: s.outbox.len(),
         })
     }
@@ -392,6 +445,7 @@ impl Client {
                     forwarded: m.text.forwarded,
                     location: m.text.location.map(LocationView::from),
                     gif: m.text.gif.map(GifView::from),
+                    contact: m.text.contact.map(ContactView::from),
                 },
                 Effect::Change(c) => {
                     let (conversation, sender, target, created_at) =
@@ -411,7 +465,12 @@ impl Client {
                 },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
-                Effect::RequestFailed { request, status } => EffectView::RequestFailed { url: request.dest.url, status },
+                Effect::RequestFailed { request, status } => EffectView::RequestFailed {
+                    contact_request: matches!(request.op, Op::SubmitRequest { .. }),
+                    url: request.dest.url,
+                    status,
+                },
+                Effect::ContactRequest(k) => EffectView::ContactRequest { sender: b64::encode(&k) },
                 Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },
                 Effect::Typing { conversation, sender } => {
                     EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) }
@@ -565,7 +624,7 @@ impl Client {
     pub fn send_text(&mut self, conversation: &str, text: String, reply_to: Option<String>, forwarded: bool) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded, location: None, gif: None })).map(|id| b64::encode(&id)).map_err(err)
+        self.run(|c, env| c.send_text(env, conv, TextBody { file: None, text, reply_to, forwarded, location: None, gif: None, contact: None })).map(|id| b64::encode(&id)).map_err(err)
     }
 
     /// The upload of a sealed blob (`seal_blob`) to this profile's relay, as
@@ -590,7 +649,7 @@ impl Client {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let file: FileView = serde_json::from_str(file).map_err(err)?;
-        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded, location: None, gif: None };
+        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded, location: None, gif: None, contact: None };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 
@@ -622,7 +681,7 @@ impl Client {
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let micro = |deg: f64, off: f64| ((deg + off) * 1e6).round().max(0.0) as u64;
         let location = Location { lat: micro(lat, 90.0), lon: micro(lon, 180.0), accuracy: accuracy.map(u64::from) };
-        let body = TextBody { file: None, text, reply_to, forwarded, location: Some(location), gif: None };
+        let body = TextBody { file: None, text, reply_to, forwarded, location: Some(location), gif: None, contact: None };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 
@@ -642,8 +701,42 @@ impl Client {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let gif = Gif { id, width: width.map(u64::from), height: height.map(u64::from) };
-        let body = TextBody { file: None, text, reply_to, forwarded, location: None, gif: Some(gif) };
+        let body = TextBody { file: None, text, reply_to, forwarded, location: None, gif: Some(gif), contact: None };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// Sends a contact card (§5.4) of `profile`, which receives at `origin`
+    /// and `mailbox`, with `text` as its caption.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_contact(
+        &mut self,
+        conversation: &str,
+        profile: &str,
+        origin: String,
+        mailbox: &str,
+        name: Option<String>,
+        text: String,
+        reply_to: Option<String>,
+        forwarded: bool,
+    ) -> Result<String, JsError> {
+        let conv: Id = decode32(conversation)?;
+        let reply_to = reply_to.as_deref().map(decode32).transpose()?;
+        let contact = Some(contact(profile, origin, mailbox, name)?);
+        let body = TextBody { file: None, text, reply_to, forwarded, location: None, gif: None, contact };
+        self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// Sends a contact request (§3.4) to the profile on a contact card;
+    /// returns its key.
+    pub fn send_request(&mut self, profile: &str, origin: String, mailbox: &str, name: Option<String>) -> Result<String, JsError> {
+        let c = contact(profile, origin, mailbox, name)?;
+        self.run(|core, env| core.send_request(env, &c)).map(|k| b64::encode(&k)).map_err(err)
+    }
+
+    /// Accepts or declines a waiting contact request (§3.4).
+    pub fn answer_request(&mut self, profile: &str, accept: bool) -> Result<(), JsError> {
+        let k = decode32(profile)?;
+        self.run(|c, env| if accept { c.accept_request(env, &k) } else { c.decline_request(&k) }).map_err(err)
     }
 
     /// Reacts to a message; an empty `emoji` removes the reaction.

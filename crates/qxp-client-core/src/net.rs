@@ -2,7 +2,7 @@
 //! HTTP form of each lane's head and reports the status back.
 
 use qxp_protocol::relay::RelayCredentials;
-use qxp_protocol::types::{CreateMailbox, Destination, ExpiryRequest, InviteBody, PushRegistration, SendTokenBody, SubmitPacket};
+use qxp_protocol::types::{CreateMailbox, Destination, ExpiryRequest, InviteBody, PushRegistration, ReleaseRequest, SendTokenBody, SubmitPacket, SubmitRequest};
 use qxp_protocol::{b64, cbor, relay::cap_hash};
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +41,13 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ttl: Option<u64>,
     },
+    /// A contact request: no capability (§3.4).
+    SubmitRequest {
+        #[serde(with = "serde_bytes")]
+        packet: Vec<u8>,
+    },
+    /// Frees a contact request's place in this profile's inbox (§3.4).
+    ReleaseRequest { position: u64 },
     /// Registers this device for pushes at `endpoint`, or with none,
     /// removes it (§6).
     SetPush {
@@ -95,7 +102,7 @@ impl Request {
 pub struct HttpRequest {
     pub method: &'static str,
     pub url: String,
-    /// Full `Authorization` header value.
+    /// Full `Authorization` header value; empty for none.
     pub authorization: String,
     /// `application/cbor` body, if any.
     pub body: Option<Vec<u8>>,
@@ -151,6 +158,18 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
             url: mailbox_url(&req.dest, "/packets"),
             authorization: auth(token),
             body: Some(cbor::to_vec(&SubmitPacket { ttl: ttl.unwrap_or(PACKET_TTL), quiet: *quiet, packet: packet.clone() })),
+        },
+        Op::SubmitRequest { packet } => HttpRequest {
+            method: "POST",
+            url: mailbox_url(&req.dest, "/requests"),
+            authorization: String::new(),
+            body: Some(cbor::to_vec(&SubmitRequest { packet: packet.clone() })),
+        },
+        Op::ReleaseRequest { position } => HttpRequest {
+            method: "POST",
+            url: mailbox_url(&req.dest, "/requests/release"),
+            authorization: auth(&owner()),
+            body: Some(cbor::to_vec(&ReleaseRequest { position: *position })),
         },
         Op::SetPush { device_id, endpoint } => HttpRequest {
             method: "PUT",

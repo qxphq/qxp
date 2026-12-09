@@ -238,7 +238,7 @@ impl World {
     }
 
     fn send(&mut self, dev: &'static str, conv: [u8; 32], text: &str) {
-        let body = TextBody { file: None, text: text.into(), reply_to: None, forwarded: false, location: None, gif: None };
+        let body = TextBody { file: None, text: text.into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
         self.with(dev, |c, env| c.send_text(env, conv, body)).unwrap();
     }
 
@@ -362,7 +362,7 @@ async fn profile_recovery_handshake_and_direct_messages() {
 async fn reactions_edits_and_deletes() {
     let mut w = alice_and_bob().await;
     let conv = w.dm("a1", "b1");
-    let body = TextBody { file: None, text: "hi bob".into(), reply_to: None, forwarded: false, location: None, gif: None };
+    let body = TextBody { file: None, text: "hi bob".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     let id = w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.react(env, conv, id, "👍".into())).unwrap();
@@ -392,7 +392,7 @@ async fn reactions_edits_and_deletes() {
     w.settle().await;
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    let body = TextBody { file: None, text: "group".into(), reply_to: None, forwarded: false, location: None, gif: None };
+    let body = TextBody { file: None, text: "group".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     let gm = w.with("a1", |c, env| c.send_text(env, gid, body)).unwrap();
     w.settle().await;
     w.with("b2", |c, env| c.react(env, gid, gm, "❤️".into())).unwrap();
@@ -446,7 +446,7 @@ async fn receipts_go_to_the_author_and_self_only() {
     let mut w = alice_and_bob().await;
     let (alice, bob) = (w.key("a1"), w.key("b1"));
     let conv = w.dm("a1", "b1");
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None })).unwrap();
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, false)).unwrap();
     w.with("b1", |c, env| c.receipt(env, conv, alice, id, true)).unwrap();
@@ -467,7 +467,7 @@ async fn receipts_go_to_the_author_and_self_only() {
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { file: None, text: "all".into(), reply_to: None, forwarded: false, location: None, gif: None })).unwrap();
+    let gm = w.with("a1", |c, env| c.send_text(env, gid, TextBody { file: None, text: "all".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
     w.settle().await;
     w.with("b1", |c, env| c.receipt(env, gid, alice, gm, true)).unwrap();
     w.settle().await;
@@ -486,7 +486,7 @@ async fn only_text_to_others_is_worth_a_push() {
         out.iter().filter_map(|r| match &r.op { Op::Submit { quiet, .. } => Some(*quiet), _ => None }).collect()
     };
     let before = quiet(&w).len();
-    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None })).unwrap();
+    let id = w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "hi".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
     // The self-copy is quiet, the copy to Bob is not.
     let mut got = quiet(&w)[before..].to_vec();
     got.sort();
@@ -505,7 +505,7 @@ async fn only_text_to_others_is_worth_a_push() {
 async fn peek_previews_new_texts_without_changing_state() {
     let mut w = alice_and_bob().await;
     let (alice, conv) = (w.key("a1"), w.dm("a1", "b1"));
-    w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "for the lock screen".into(), reply_to: None, forwarded: false, location: None, gif: None })).unwrap();
+    w.with("a1", |c, env| c.send_text(env, conv, TextBody { file: None, text: "for the lock screen".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None })).unwrap();
     w.with("a1", |c, env| c.react(env, conv, [1; 32], "👍".into())).unwrap();
     for _ in 0..5 {
         w.step("a1").await;
@@ -683,7 +683,7 @@ async fn gifs_travel_by_id_and_forward() {
     let mut w = alice_and_bob().await;
     let conv = w.dm("a1", "b1");
     let gif = Gif { id: "qxpTestGif0".into(), width: Some(356), height: Some(200) };
-    let body = TextBody { file: None, text: "lol".into(), reply_to: None, forwarded: false, location: None, gif: Some(gif.clone()) };
+    let body = TextBody { file: None, text: "lol".into(), reply_to: None, forwarded: false, location: None, gif: Some(gif.clone()), contact: None };
     w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
     w.settle().await;
     let got = w.devices["b1"].messages.last().unwrap().text.clone();
@@ -729,7 +729,7 @@ async fn removing_a_peer_and_adding_it_again() {
     w.settle().await;
     assert!(w.failed("a1").contains(&401));
     assert!(w.texts("b1").is_empty() && w.texts("b2").is_empty());
-    let body = TextBody { file: None, text: "no".into(), reply_to: None, forwarded: false, location: None, gif: None };
+    let body = TextBody { file: None, text: "no".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     assert_eq!(w.with("b1", |c, env| c.send_text(env, conv, body)), Err(ActionError::Unreachable));
 
     // A new invitation adds Alice again, on both of Bob's devices.
@@ -775,7 +775,7 @@ async fn a_mailbox_unused_for_months_is_gone_for_everyone() {
     for d in ["a1", "a2"] {
         assert!(w.peer(d, "b1").unwrap().gone, "{d}");
     }
-    let body = TextBody { file: None, text: "no".into(), reply_to: None, forwarded: false, location: None, gif: None };
+    let body = TextBody { file: None, text: "no".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     assert_eq!(w.with("a1", |c, env| c.send_text(env, conv, body)), Err(ActionError::Unreachable));
     // Bob's app, back, learns its mailbox is gone.
     w.devices.get_mut("b1").unwrap().online = true;
@@ -1037,7 +1037,7 @@ async fn files_travel_as_blobs() {
         height: Some(3),
         duration: None,
     };
-    let body = TextBody { file: Some(file.clone()), text: "look".into(), reply_to: None, forwarded: false, location: None, gif: None };
+    let body = TextBody { file: Some(file.clone()), text: "look".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     let mid = w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
     w.settle().await;
     for d in ["a2", "b1", "b2"] {
@@ -1054,4 +1054,73 @@ async fn files_travel_as_blobs() {
     let got = w.http(&get).await.1;
     assert!(blob::open(&got, &file.key, file.size + 1).is_err());
     assert!(blob::open(&got, &[0; 32], file.size).is_err());
+}
+
+/// Contact requests (§3.4): a card from Alice lets Bob ask Carol, on another
+/// relay; Carol accepts on one device and both of hers end with Bob. A
+/// request from a peer is answered at once, a declined one tells the sender
+/// nothing, and every answer frees its place in the inbox.
+#[tokio::test]
+async fn contact_requests() {
+    let mut w = alice_and_bob().await;
+    w.profile("c1", 3, R2, "Carol").await;
+    w.recover("c2", 3, R2).await;
+    w.handshake("c1", "a1").await;
+    let (bob, carol) = (w.key("b1"), w.key("c1"));
+
+    // Alice shares Carol's card with Bob.
+    let card = w.devices["a1"].core.contact_card(&carol).unwrap();
+    assert_eq!((card.relay.url.as_str(), card.name.as_deref()), (R2, Some("Carol")));
+    let conv = w.dm("a1", "b1");
+    let body = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: Some(card) };
+    w.with("a1", |c, env| c.send_text(env, conv, body)).unwrap();
+    w.settle().await;
+    let card = w.devices["b1"].messages.last().unwrap().text.contact.clone().expect("a card");
+
+    // Bob asks; both of Carol's devices ask her, and Bob waits.
+    w.with("b1", |c, env| c.send_request(env, &card)).unwrap();
+    w.settle().await;
+    for d in ["c1", "c2"] {
+        assert!(w.devices[d].core.state().requests.contains_key(&bob), "{d}");
+        assert!(w.devices[d].effects.contains(&Effect::ContactRequest(bob)), "{d}");
+        assert!(w.peer(d, "b1").is_none(), "{d}");
+    }
+    assert!(w.peer("b2", "c1").is_some_and(|p| p.send_token.is_none()));
+
+    // Carol accepts on c2: both her devices and both of Bob's end as peers.
+    w.with("c2", |c, env| c.accept_request(env, &bob)).unwrap();
+    w.settle().await;
+    for (d, other) in [("c1", "b1"), ("c2", "b1"), ("b1", "c1"), ("b2", "c1")] {
+        let p = w.peer(d, other).unwrap_or_else(|| panic!("{d} knows {other}"));
+        assert!(p.send_token.is_some() && p.relay.is_some(), "{d}: {p:?}");
+        assert!(w.devices[d].core.state().requests.is_empty(), "{d}");
+    }
+    let bc = w.dm("b1", "c1");
+    w.send("b1", bc, "hi carol");
+    w.settle().await;
+    assert_eq!(w.texts("c1").last().map(String::as_str), Some("hi carol"));
+
+    // From a peer, a request is answered without asking.
+    let before = w.peer("c1", "b1").unwrap().updated_at;
+    let card = w.devices["b1"].core.contact_card(&carol).unwrap();
+    w.with("b2", |c, env| c.send_request(env, &card)).unwrap();
+    w.settle().await;
+    assert!(w.devices["c1"].core.state().requests.is_empty());
+    assert!(w.peer("c1", "b1").unwrap().updated_at > before);
+
+    // Declined: the sender keeps waiting and is not told.
+    w.profile("d1", 4, R1, "Dave").await;
+    let dave = w.key("d1");
+    w.with("d1", |c, env| c.send_request(env, &card)).unwrap();
+    w.settle().await;
+    assert_eq!(w.with("c1", |c, _| c.decline_request(&bob)), Err(ActionError::UnknownPeer));
+    w.with("c1", |c, _| c.decline_request(&dave)).unwrap();
+    w.settle().await;
+    assert!(w.peer("c1", "d1").is_none());
+    assert!(w.peer("d1", "c1").is_some_and(|p| p.send_token.is_none()));
+
+    // Every request was released; nobody got a refusal.
+    let held: u64 = w.relays[R2].admin.query_row("SELECT count(*) FROM packets WHERE request = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(held, 0);
+    assert!(w.failed("b1").is_empty() && w.failed("d1").is_empty());
 }

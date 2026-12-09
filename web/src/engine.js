@@ -9,6 +9,7 @@ import { fileKind } from './store.js';
 /** @typedef {import('./store.js').Message} Message */
 /** @typedef {import('./store.js').FileRef} FileRef */
 /** @typedef {import('./store.js').Gif} Gif */
+/** @typedef {import('./store.js').Card} Card */
 
 /**
  * @typedef {object} Peer
@@ -46,7 +47,19 @@ import { fileKind } from './store.js';
  *   once asked with `fetchExpiry`.
  * @property {Peer[]} peers
  * @property {Group[]} groups
+ * @property {ContactRequest[]} requests Waiting for the user's answer (§3.4).
  * @property {number} queued Requests not yet accepted by a relay.
+ */
+
+/**
+ * Someone asking to become a contact (§3.4).
+ * @typedef {object} ContactRequest
+ * @property {string} profile
+ * @property {string} conversation The direct conversation's ID, once accepted.
+ * @property {string | null} name
+ * @property {string | null} bio
+ * @property {string | null} avatar
+ * @property {number} at
  */
 
 /**
@@ -75,7 +88,8 @@ import { fileKind } from './store.js';
  *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean, created_at: number }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
- *   | { type: 'request_failed', url: string, status: number }
+ *   | { type: 'request_failed', url: string, status: number, contact_request: boolean }
+ *   | { type: 'contact_request', sender: string }
  *   | { type: 'typing', conversation: string, sender: string }
  *   | { type: 'presence', sender: string, online: boolean, at: number }
  *   | { type: 'file', id: string }
@@ -283,6 +297,25 @@ export class Engine {
    */
   sendText(conversation, text, replyTo = null, forwarded = false) {
     return this.#act((c) => c.send_text(conversation, text, replyTo ?? undefined, forwarded));
+  }
+
+  /**
+   * Sends a contact card (§5.4) with `caption`.
+   * @param {string} conversation @param {Card} card @param {string} [caption]
+   * @param {string | null} [replyTo] @param {boolean} [forwarded]
+   */
+  sendContact(conversation, card, caption = '', replyTo = null, forwarded = false) {
+    return this.#act((c) => c.send_contact(conversation, card.profile, card.origin, card.mailbox, card.name ?? undefined, caption, replyTo ?? undefined, forwarded));
+  }
+
+  /** Asks the profile on a contact card to become a contact (§3.4). @param {Card} card */
+  sendRequest(card) {
+    return this.#act((c) => c.send_request(card.profile, card.origin, card.mailbox, card.name ?? undefined));
+  }
+
+  /** Accepts or declines a contact request (§3.4). @param {string} profile @param {boolean} accept */
+  answerRequest(profile, accept) {
+    return this.#act((c) => c.answer_request(profile, accept));
   }
 
   /**
@@ -724,7 +757,7 @@ export class Engine {
     try {
       const res = await fetch(url, {
         method: req.method,
-        headers: { authorization: req.authorization, ...(req.body ? { 'content-type': 'application/cbor' } : {}) },
+        headers: { ...(req.authorization ? { authorization: req.authorization } : {}), ...(req.body ? { 'content-type': 'application/cbor' } : {}) },
         body: req.body ? /** @type {Uint8Array<ArrayBuffer>} */ (b64_decode(req.body)) : undefined,
         signal,
         keepalive,

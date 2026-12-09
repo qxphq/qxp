@@ -23,8 +23,8 @@ qxp has three kinds of participant:
   the end. The relay cannot read the packets, and it does not know who sent
   them or who they are for. Anyone can run a relay. A profile uses one relay
   at a time and can move to another one.
-- A **peer** is another profile that the user added through an invitation.
-  The user trusts their peers.
+- A **peer** is another profile that the user added through an invitation
+  or a contact request. The user trusts their peers.
 
 There is no central server, account, or directory. Clients hold all identity
 and chat state. Relays only store encrypted packets and deliver them.
@@ -49,7 +49,9 @@ and chat state. Relays only store encrypted packets and deliver them.
    destination and a send token for Alice. Alice replies with `peer-accept`,
    which carries her destination, profile data, and long-term send token for
    Bob. Now each of them can add
-   packets to the other's mailbox (§3.1).
+   packets to the other's mailbox (§3.1). Without an invitation, Bob can
+   post a **contact request** to Alice's **request inbox**, which anyone who
+   knows her destination may do; she accepts or declines it (§3.4).
 4. **Send.** Alice writes an **event**: who sends it, in which conversation,
    when, what kind it is, and its content. She signs the event. For each
    recipient, she encrypts the signed event to that recipient's key. The
@@ -114,6 +116,7 @@ need to sync them.
 | Relay origin | The relay's base address, such as `https://relay.example`, without a mailbox path. |
 | Mailbox | One profile's list of encrypted packets at one relay. |
 | Destination | The public address of a mailbox: the relay URL plus the mailbox ID. |
+| Request inbox | A few places in a mailbox for contact requests from anyone who knows its destination (§3.4). |
 | Send token | A secret that lets one peer (or the members of one group) add packets to one mailbox. Most send tokens are derived from the profile's seed (§2.2). |
 | Event | A signed message. It is the same for every recipient. |
 | Delivery packet | An event, encrypted to one profile. The relay stores only packets. |
@@ -246,7 +249,8 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | Relay origin | 512 bytes |
 
 A group-state (§5.3) MUST NOT list more than 128 members, a read response
-(§2.3) MUST NOT hold more than 256 items, and a `device-sync` event (§5.2)
+(§2.3) MUST NOT hold more than 256 items, a request inbox (§3.4) holds at
+most 3 requests, and a `device-sync` event (§5.2)
 MUST NOT hold more than 256 records. Each of these objects also obeys its size
 bound; a count limit is a ceiling, not a target.
 
@@ -352,7 +356,7 @@ shown. Failures have no defined body and use these statuses:
 | 400 | Malformed path, header, body, or parameter. | Do not retry unchanged. |
 | 401 | Missing capability, or a capability that is unknown, revoked, or not valid for the named mailbox. Also returned when the named mailbox does not exist, so callers cannot probe for mailboxes. | Do not retry; a send token that gets 401 is unusable (§7). |
 | 404 | Blob not held (§2.4), or no pushes at this relay (§6). | Do not retry unchanged. |
-| 409 | Idempotency conflict, or capability hash already in use. | Do not retry unchanged. |
+| 409 | Idempotency conflict, capability hash already in use, or request inbox full (§3.4). | Do not retry unchanged; a full inbox MAY be retried later. |
 | 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry; the mailbox is gone for good. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
 | 429 | Rate limited; MAY carry `Retry-After`. | Retry later. |
@@ -372,7 +376,8 @@ Access-Control-Max-Age: 86400
 
 Network failures are also transient; clients MAY retry any request after one.
 Every write defined here is idempotent under retry, except that a retried
-packet submission may store the packet twice (§2.3).
+packet submission or contact request may store the packet twice (§2.3,
+§3.4).
 
 ### 2.1 Origin and capabilities
 
@@ -591,11 +596,12 @@ exists, or with an empty list once `wait` has elapsed:
 
 ```js
 { "items": [{ "position": uint, "packet": h'...',
-              "accepted_at": uint, "expires_at": uint }, ...],
+              "accepted_at": uint, "expires_at": uint, "request": bool? }, ...],
   "last": uint }
 ```
 
-`last` is the highest position the relay has ever assigned in this log (0 if
+`request: true` marks a contact request (§3.4); absent means false. `last`
+is the highest position the relay has ever assigned in this log (0 if
 none).
 
 Items are in increasing position order, at most 256 per response; the relay
@@ -795,6 +801,55 @@ that peer cannot reach the profile any more. Re-establishment is then out of
 band: the profile MUST send that peer a fresh peer invitation (§3.1). The
 peer scans it even though it already knows the profile, and the
 `peer-accept` gives it the current relay and token.
+
+### 3.4 Contact requests
+
+A profile can also add someone whose destination it knows, for example from
+a contact card (§5.4), without an invitation. Every mailbox has a request
+inbox that anyone may post to, without a capability:
+
+```text
+POST /v0/mailboxes/{mailbox_id}/requests
+
+{ "packet": h'opaque delivery-packet bytes' }
+```
+
+The relay answers 409 if the mailbox already holds 3 requests. Otherwise it
+appends the packet to the mailbox log (§2.3) as an item with `request: true`
+and `expires_at` 7 days (604800000) after `accepted_at`, and returns `{}`. A
+request counts until it expires or the owner releases it, which deletes it
+from the log:
+
+```text
+POST /v0/mailboxes/{mailbox_id}/requests/release
+Authorization: qxp <owner_cap>
+
+{ "position": uint }
+```
+
+Releasing a position that holds no request changes nothing. A relay with
+pushes (§6) pushes for a request.
+
+A request's event is a `peer-hello` (§3.1) without `secret`, in the direct
+conversation of the two profiles. The sender acts as an initiator (§3.1):
+it stores the recipient as a peer with the destination it knows, its name
+if known, no `send_token`, and `updated_at` 0, syncs that record (§5.2),
+registers its `peer_token` for the recipient, and then posts the request.
+If the inbox is full, it tells the user to try again later.
+
+A device accepts a `peer-hello` without `secret` only from an item marked
+`request`, and from such an item nothing else. Then, by the sender:
+
+- a blocked peer: the device discards the request;
+- a peer that is neither blocked nor removed: the device answers as in
+  §3.1 (Accept);
+- anyone else: the device asks the user. On accept, it stores the sender as
+  a peer and answers as in §3.1 (Accept); on decline, it does nothing more.
+
+In each case it then releases the request. The question is not synced: each
+device may ask, and since tokens are derived, every accept ends in the same
+peer records. A declined sender is not told; its peer record keeps no
+`send_token` until its user removes it.
 
 ## 4. Events and packets
 
@@ -1035,7 +1090,7 @@ All of these kinds are required except `typing` and `presence`. The `text` body 
 
 ```js
 { "text": text, "reply_to": h'message_id'?, "file": file?, "forwarded": bool?,
-  "location": location?, "gif": gif? }
+  "location": location?, "gif": gif?, "contact": contact? }
 
 file = { "url": text, "id": h'blob_id', "key": h'blob_key', "size": uint,
          "type": text, "name": text?, "width": uint?, "height": uint?,
@@ -1044,6 +1099,8 @@ file = { "url": text, "id": h'blob_id', "key": h'blob_key', "size": uint,
 location = { "lat": int, "lon": int, "accuracy": uint? }
 
 gif = { "id": text, "width": uint?, "height": uint? }
+
+contact = { "profile": h'profile_key', "relay": relay_destination, "name": text? }
 ```
 
 `file` attaches one blob (§2.4); `text` is then its caption and may be
@@ -1078,6 +1135,11 @@ first frame, if wanted, from exactly
 `https://media.giphy.com/media/{id}/100_s.gif`; never from an address the
 sender chose (§7). A body with `gif` and `file` or `location`, or a bad `id`,
 is invalid.
+
+`contact` shares a profile, a **contact card**, so that the recipients can
+add it with a contact request (§3.4); `text` is then its caption and may be
+empty. A body with `contact` and `file`, `location`, or `gif`, or an invalid
+`profile` (§0.3), is invalid.
 
 `forwarded: true` marks a message passed on from another chat; absent means
 false. It says nothing of where it came from or who wrote it. Forwarding a
@@ -1151,8 +1213,9 @@ Push is an optional relay extension. It is a content-free wake-up; it never
 contains sender, conversation, message ID, or plaintext. The relay cannot see
 an event kind, so senders mark every packet except `text` to another profile
 `quiet` (§2.3): receipts, changes, typing, presence, sync, and self-copies never push. An active
-`send_token` is required for every submission, so revoking a contact's token
-stops future packet delivery and pushes from that contact; packets already
+`send_token` is required for every submission except a contact request
+(§3.4), so revoking a contact's token stops future packet delivery and
+pushes from that contact; packets already
 accepted stay in the log until they expire. No second push-specific token
 exists.
 
@@ -1228,6 +1291,11 @@ a signed event to someone else. Recipients only accept an event inside the
 conversation it names, so a forwarded event cannot be passed off in another
 chat. qxp offers no deniability.
 
+**Anyone can post a contact request.** Whoever knows a destination can fill
+its request inbox, holding up other requests for up to 7 days; it cannot
+send anything else (§3.4). Destinations are shared with every peer and in
+contact cards, so they are not secret.
+
 **Blocking is observable.** A blocked sender's submissions get 401, so the
 sender can tell that its token stopped working (though not why).
 
@@ -1284,6 +1352,7 @@ reproducibility; production MUST generate them randomly.
 | `direct_message` | event, signature, and delivery packets for two recipients (§4) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
+| `contact_request` | request and release paths and bodies, a read item marked `request`, a `peer-hello` without `secret`, and a `text` body with a `contact` (§2.3, §3.4, §5.4) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
 | `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, one with a `location`, and one with a `gif` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |

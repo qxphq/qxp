@@ -372,6 +372,11 @@ export class Model {
     return this.state.groups.filter((g) => g.status === 'pending');
   }
 
+  /** People asking to become contacts (§3.4). */
+  requests() {
+    return this.state.requests ?? [];
+  }
+
   /** Unread messages outside muted chats. */
   totalUnread() {
     return this.conversations()

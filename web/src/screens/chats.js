@@ -191,8 +191,19 @@ export function chats(app, archived = false) {
     const shown = all.filter((c) => m.isArchived(c.id) === archived);
     const archivedCount = all.filter((c) => m.isArchived(c.id)).length;
     const invitations = archived ? [] : m.invitations();
+    const requests = archived ? [] : m.requests();
     fill(
       list,
+      requests.map((r) =>
+        h(
+          'div',
+          { class: 'row invitation' },
+          avatar(r.name || 'Someone', r.profile, r.avatar),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, r.name || 'Someone'), h('div', { class: 'preview' }, 'wants to add you')),
+          actionButton(app, 'Accept', () => app.engine.answerRequest(r.profile, true), { class: 'button small primary' }),
+          actionButton(app, 'Decline', () => app.engine.answerRequest(r.profile, false), { class: 'button small' }),
+        ),
+      ),
       invitations.map((g) =>
         h(
           'div',
@@ -211,6 +222,7 @@ export function chats(app, archived = false) {
       shown.map((c) => row(app, c, open)),
       !shown.length &&
         !invitations.length &&
+        !requests.length &&
         h(
           'div',
           { class: 'empty' },

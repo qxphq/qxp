@@ -217,7 +217,8 @@ async function run(engine, persisted) {
   engine.on((e) => {
     if (e.type === 'message') notify(app, e.message);
     if (e.type === 'change') reacted(app, e.change);
-    if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
+    if (e.type === 'request_failed' && e.contact_request && e.status === 409) toast("They have too many contact requests waiting. Try again later.");
+    else if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
   });
   document.addEventListener('visibilitychange', () => {
     // In the background, pushes notify (sw.js); without them, this page

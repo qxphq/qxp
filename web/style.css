@@ -298,6 +298,9 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .bubble { display: flex; flex-direction: column; gap: 2px; max-width: 100%; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); cursor: pointer; }
 .mine .bubble { background: var(--accent); color: var(--on-accent); }
 .msg.focus .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.card { display: flex; align-items: center; gap: var(--s2); min-width: min(240px, 60vw); padding: var(--s1) 0; }
+.card .name { font-weight: 600; }
+.card .small { opacity: 0.75; }
 .msg.selected .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .selecting .msg-actions { visibility: hidden; }
 .selecting .msg:not(.selected) .bubble { opacity: 0.6; }

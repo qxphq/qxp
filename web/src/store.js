@@ -16,6 +16,7 @@
  * @property {{ lat: number, lon: number, accuracy?: number }} [location] A
  *   place, in degrees and meters (§5.4); `text` is its caption.
  * @property {Gif} [gif] A GIPHY animation (§5.4); `text` is its caption.
+ * @property {Card} [contact] A contact card (§5.4); `text` is its caption.
  * @property {number} [edited_at] `created_at` of the latest edit applied.
  * @property {boolean} [deleted] Deleted by its sender for everyone.
  * @property {Record<string, { emoji: string, at: number }>} [reactions]
@@ -46,6 +47,16 @@
  * @property {string} url Always https://media.giphy.com/media/{id}/200.mp4.
  * @property {number} [width]
  * @property {number} [height]
+ */
+
+/**
+ * A contact card (§5.4): a profile and where it receives, enough for a
+ * contact request (§3.4).
+ * @typedef {object} Card
+ * @property {string} profile
+ * @property {string} origin
+ * @property {string} mailbox
+ * @property {string} [name]
  */
 
 /** The most GIFs kept on a device, in bytes; the least recently shown go first. */
@@ -100,11 +111,12 @@ export function isMuted(settings, id) {
 
 /**
  * A message in one line, for lists and notifications.
- * @param {{ text: string, file?: FileRef, location?: object, gif?: object }} m
+ * @param {{ text: string, file?: FileRef, location?: object, gif?: object, contact?: Card }} m
  */
 export function summary(m) {
   if (m.location) return m.text ? `📍 Location: ${m.text}` : '📍 Location';
   if (m.gif) return m.text ? `🎞️ GIF: ${m.text}` : '🎞️ GIF';
+  if (m.contact) return `👤 Contact: ${m.contact.name || 'Someone'}`;
   if (!m.file) return m.text;
   const kind = fileKind(m.file);
   const label = m.file.voice

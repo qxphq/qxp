@@ -310,7 +310,7 @@ async fn positions_last_and_expiry() {
     let (r, _) = h.read(&a, "?after=0&wait=0").await.unwrap();
     assert_eq!(r.last, 3);
     assert_eq!(r.items.iter().map(|i| i.position).collect::<Vec<_>>(), [1, 2, 3]);
-    assert_eq!(r.items[0], ReadItem { packet: vec![1], position: 1, accepted_at: T0, expires_at: T0 + 1000 });
+    assert_eq!(r.items[0], ReadItem { packet: vec![1], position: 1, accepted_at: T0, expires_at: T0 + 1000, request: false });
     let (r, _) = h.read(&a, "?after=2").await.unwrap();
     assert_eq!((r.last, r.items.len(), r.items[0].position), (3, 1, 3));
     let (r, _) = h.read(&a, "?after=3").await.unwrap();
@@ -338,6 +338,53 @@ async fn positions_last_and_expiry() {
     assert_eq!(h.call("GET", &path, None, vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(h.call("GET", &path, Some(&t), vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(h.call("GET", &path, Some(&b.owner), vec![]).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn contact_requests() {
+    let h = Harness::new();
+    let a = h.mailbox(1).await;
+    let t = [100; 32];
+    h.token_op(&a, "", &a.owner, &t).await;
+    let path = format!("/v0/mailboxes/{}/requests", b64::encode(&a.id));
+    let request = |n: u8| cbor::to_vec(&SubmitRequest { packet: vec![n] });
+    let release_path = format!("{path}/release");
+    let release = |position| h.call("POST", &release_path, Some(&a.owner), cbor::to_vec(&ReleaseRequest { position }));
+
+    // No capability needed; an unknown mailbox is 401, an oversized packet 413.
+    assert_eq!(h.call("POST", &path, None, request(1)).await, (StatusCode::OK, cbor::to_vec(&Empty {})));
+    let unknown = format!("/v0/mailboxes/{}/requests", b64::encode(&[9; 32]));
+    assert_eq!(h.call("POST", &unknown, None, request(1)).await.0, StatusCode::UNAUTHORIZED);
+    let big = cbor::to_vec(&SubmitRequest { packet: vec![0; bounds::PACKET + 1] });
+    assert_eq!(h.call("POST", &path, None, big).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // Requests share the log, marked, and keep 7 days whatever the relay's ttl.
+    h.submit(&a, &t, vec![9], DAY).await.unwrap();
+    h.call("POST", &path, None, request(2)).await;
+    h.call("POST", &path, None, request(3)).await;
+    let (r, _) = h.read(&a, "").await.unwrap();
+    assert_eq!(r.items.iter().map(|i| (i.position, i.request)).collect::<Vec<_>>(), [(1, true), (2, false), (3, true), (4, true)]);
+    assert_eq!(r.items[0].expires_at, T0 + REQUEST_TTL);
+
+    // Three at once: then 409 until one is released or expires.
+    assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::CONFLICT);
+    assert_eq!(release(2).await.0, StatusCode::OK); // not a request: nothing happens
+    assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::CONFLICT);
+    assert_eq!(release(3).await.0, StatusCode::OK);
+    assert_eq!(release(3).await.0, StatusCode::OK);
+    let (r, _) = h.read(&a, "").await.unwrap();
+    assert_eq!(r.items.iter().map(|i| i.position).collect::<Vec<_>>(), [1, 2, 4]);
+    assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::OK);
+    assert_eq!(h.call("POST", &path, None, request(5)).await.0, StatusCode::CONFLICT);
+    h.advance(REQUEST_TTL);
+    assert_eq!(h.call("POST", &path, None, request(5)).await.0, StatusCode::OK);
+
+    // Releasing needs the owner.
+    assert_eq!(h.call("POST", &format!("{path}/release"), Some(&t), cbor::to_vec(&ReleaseRequest { position: 1 })).await.0, StatusCode::UNAUTHORIZED);
+
+    // A removed mailbox takes none.
+    assert!(h.relay.ban(&a.id).unwrap());
+    assert_eq!(h.call("POST", &path, None, request(6)).await.0, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

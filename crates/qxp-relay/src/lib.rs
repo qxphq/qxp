@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS packets (
   packet      BLOB NOT NULL,
   accepted_at INTEGER NOT NULL,
   expires_at  INTEGER NOT NULL,
+  request     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (mailbox, position)
 );
 CREATE INDEX IF NOT EXISTS packets_expiry ON packets (expires_at);
@@ -246,6 +247,10 @@ impl Relay {
                  ALTER TABLE mailboxes ADD COLUMN inactive_after INTEGER;",
             )?;
             conn.execute("UPDATE mailboxes SET active_at = ?1", [clock()])?;
+        }
+        // Contact requests (§3.4), for databases from before.
+        if !conn.prepare("SELECT 1 FROM pragma_table_info('packets') WHERE name = 'request'")?.exists([])? {
+            conn.execute_batch("ALTER TABLE packets ADD COLUMN request INTEGER NOT NULL DEFAULT 0;")?;
         }
         Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default() })
     }
@@ -603,13 +608,60 @@ impl Relay {
         Ok(out)
     }
 
+    /// `POST .../requests` (§3.4): no capability, at most 3 held at once.
+    pub fn submit_request(&self, mailbox: &MailboxId, req: &SubmitRequest) -> R<()> {
+        if req.packet.len() > bounds::PACKET || req.packet.len() as u64 > self.limits.max_packet {
+            return Err(Fail::TooLarge);
+        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        // A removed mailbox keeps its row but takes nothing (§2.1).
+        let Some(last) = tx
+            .query_row(
+                "SELECT last FROM mailboxes WHERE id = ?1 AND id NOT IN (SELECT mailbox FROM members WHERE banned = 1)",
+                [mailbox],
+                |r| r.get::<_, u64>(0),
+            )
+            .optional()?
+        else {
+            return Err(Self::refused(&tx, mailbox));
+        };
+        let accepted_at = (self.clock)();
+        let held: u64 = tx.query_row(
+            "SELECT count(*) FROM packets WHERE mailbox = ?1 AND request = 1 AND expires_at > ?2",
+            params![mailbox, accepted_at],
+            |r| r.get(0),
+        )?;
+        if held >= bounds::REQUESTS as u64 {
+            return Err(Fail::Conflict);
+        }
+        tx.execute(
+            "INSERT INTO packets (mailbox, position, packet, accepted_at, expires_at, request) VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+            params![mailbox, last + 1, req.packet, accepted_at, accepted_at + REQUEST_TTL],
+        )?;
+        tx.execute("UPDATE mailboxes SET last = ?2 WHERE id = ?1", params![mailbox, last + 1])?;
+        tx.commit()?;
+        self.push_mailbox(&db, mailbox)?;
+        drop(db);
+        self.appended.notify_waiters();
+        Ok(())
+    }
+
+    /// `POST .../requests/release` (§3.4): deletes a request, freeing its place.
+    pub fn release_request(&self, mailbox: &MailboxId, owner_cap: &Capability, req: &ReleaseRequest) -> R<()> {
+        let db = self.db();
+        self.check_owner(&db, mailbox, owner_cap)?;
+        db.execute("DELETE FROM packets WHERE mailbox = ?1 AND position = ?2 AND request = 1", params![mailbox, req.position])?;
+        Ok(())
+    }
+
     /// `GET .../packets` without waiting (§2.3).
     pub fn read(&self, mailbox: &MailboxId, owner_cap: &Capability, after: u64) -> R<ReadResponse> {
         let db = self.db();
         self.check_owner(&db, mailbox, owner_cap)?;
         let last: u64 = db.query_row("SELECT last FROM mailboxes WHERE id = ?1", [mailbox], |r| r.get(0))?;
         let mut stmt = db.prepare_cached(
-            "SELECT position, packet, accepted_at, expires_at FROM packets
+            "SELECT position, packet, accepted_at, expires_at, request FROM packets
              WHERE mailbox = ?1 AND position > ?2 AND expires_at > ?3
              ORDER BY position LIMIT ?4",
         )?;
@@ -620,7 +672,7 @@ impl Relay {
             let packet: Vec<u8> = r.get(1)?;
             let Some(rest) = budget.checked_sub(packet.len() + ITEM_OVERHEAD) else { break };
             budget = rest;
-            items.push(ReadItem { packet, position: r.get(0)?, accepted_at: r.get(2)?, expires_at: r.get(3)? });
+            items.push(ReadItem { packet, position: r.get(0)?, accepted_at: r.get(2)?, expires_at: r.get(3)?, request: r.get(4)? });
         }
         Ok(ReadResponse { last, items })
     }
@@ -735,6 +787,8 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
         .route("/v0/mailboxes/{id}/send-tokens/revoke-all", post(revoke_all))
         .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
+        .route("/v0/mailboxes/{id}/requests", post(submit_request))
+        .route("/v0/mailboxes/{id}/requests/release", post(release_request))
         .route("/v0/mailboxes/{id}/push", put(set_push))
         .route("/v0/mailboxes/{id}/expiry", put(set_expiry).get(get_expiry))
         .route("/v0/push-key", get(push_key))
@@ -855,6 +909,20 @@ async fn submit(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let req: SubmitPacket = body(&b, bounds::SUBMIT_BODY)?;
     Ok(ok(&relay.submit(&mb, &cap, &req)?))
+}
+
+async fn submit_request(State(relay): State<Arc<Relay>>, Path(id): Path<String>, b: Bytes) -> R<Response> {
+    let mb = mailbox(&id)?;
+    let req: SubmitRequest = body(&b, bounds::SUBMIT_BODY)?;
+    relay.submit_request(&mb, &req)?;
+    Ok(ok(&Empty {}))
+}
+
+async fn release_request(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {
+    let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
+    let req: ReleaseRequest = body(&b, bounds::OBJECT)?;
+    relay.release_request(&mb, &cap, &req)?;
+    Ok(ok(&Empty {}))
 }
 
 async fn read(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, RawQuery(q): RawQuery) -> R<Response> {

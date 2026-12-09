@@ -521,6 +521,22 @@ def main():
         "peer_accept_body": hx(cbor(accept)),
     }
 
+    # Contact requests (§3.4) and contact cards (§5.4).
+    position = 7
+    v["contact_request"] = {
+        "note": "Bob posts a contact request to Alice's inbox, a peer-hello without "
+                "secret; Alice releases it once answered. The card is Alice's, as a "
+                "peer would send it. Paths use unpadded base64url.",
+        "request_path": f"/v0/mailboxes/{b64url(alice_mb)}/requests",
+        "release_path": f"/v0/mailboxes/{b64url(alice_mb)}/requests/release",
+        "submit_request_body": hx(cbor({"packet": bytes([1, 2, 3])})),
+        "read_item": hx(cbor({"position": position, "packet": bytes([1, 2, 3]), "accepted_at": created_at,
+                              "expires_at": created_at + 604800000, "request": True})),
+        "release_body": hx(cbor({"position": position})),
+        "peer_hello_body": hx(cbor({"relay": bob_dest, "send_token": bob_to_alice_token, "name": "Bob"})),
+        "text_contact_body": hx(cbor({"text": "", "contact": {"profile": A, "relay": alice_dest, "name": "Alice"}})),
+    }
+
     # Device sync (§5.2): Alice's records, including the group she owns.
     state_event = cbor({
         "message_id": bytes(range(0xC0, 0xE0)),

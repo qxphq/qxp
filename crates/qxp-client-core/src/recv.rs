@@ -18,9 +18,14 @@ fn is_bootstrap(kind: &str) -> bool {
 }
 
 impl Core {
-    pub(crate) fn receive(&mut self, env: &mut Env, packet: &[u8]) {
-        let Ok(signed) = packet::open(packet, &self.keys) else { return };
-        let Ok(v) = event::verify(&signed) else { return };
+    /// `request`: the item's position, if it is a contact request (§3.4).
+    pub(crate) fn receive(&mut self, env: &mut Env, packet: &[u8], request: Option<u64>) {
+        let opened = packet::open(packet, &self.keys).ok().and_then(|s| event::verify(&s).ok());
+        if let Some(position) = request {
+            return self.on_request(env, opened.map(|v| v.event), position);
+        }
+        let Some(v) = opened else { return };
+        let signed = v.signed;
         let ev = v.event;
         if ev.kind == kind::TYPING {
             return self.on_typing(env, &ev);
@@ -174,6 +179,48 @@ impl Core {
         };
         inv.consumed = true;
         inv.consumed_by = Some(k);
+        // Every device holding the invitation answers it too: no sync needed.
+        self.answer_hello(env, &k, hello, at, false);
+    }
+
+    /// A contact request (§3.4): only a `peer-hello` without `secret`, in the
+    /// direct conversation. From a peer it is answered at once; from anyone
+    /// else it waits for the user. Anything else, and repeats, are released.
+    fn on_request(&mut self, env: &mut Env, ev: Option<Event>, position: u64) {
+        let Ok(mailbox) = self.creds().map(|c| c.destination()) else { return };
+        let release = Request::new(mailbox.clone(), Op::ReleaseRequest { position });
+        let me = self.me();
+        let hello = ev.as_ref().and_then(|ev| {
+            let ok = ev.kind == kind::PEER_HELLO && ev.sender != me && ev.conversation_id == event::dm_conversation_id(&me, &ev.sender);
+            ok.then(|| ev.body_as::<PeerHello>().ok()).flatten()
+        });
+        let (Some(ev), Some(hello)) = (ev, hello) else { return self.enqueue(release) };
+        if hello.secret.is_some() || hello.validate().is_err() || self.state.seen.insert((ev.sender, ev.message_id), env.now).is_some() {
+            return self.enqueue(release);
+        }
+        let k = ev.sender;
+        let at = ev.created_at.min(env.now);
+        match self.state.peers.get(&k) {
+            Some(p) if p.blocked => self.enqueue(release),
+            Some(p) if !p.removed => {
+                self.answer_hello(env, &k, hello, at, false);
+                self.enqueue(release);
+            }
+            _ => {
+                // A newer request from the same sender replaces the older one.
+                if let Some(old) = self.state.requests.insert(k, PendingRequest { hello, at, mailbox, position }) {
+                    self.enqueue(Request::new(old.mailbox, Op::ReleaseRequest { position: old.position }));
+                }
+                self.effects.push(Effect::ContactRequest(k));
+            }
+        }
+    }
+
+    /// §3.1 Accept: stores the hello's sender as a peer and answers it with
+    /// `peer-accept`. `sync`: tell this profile's other devices, which did
+    /// not see an invitation consumed.
+    pub(crate) fn answer_hello(&mut self, env: &mut Env, k: &ProfileKey, hello: PeerHello, at: u64, sync: bool) {
+        let k = *k;
         let p = self.state.peers.entry(k).or_default();
         // Removed earlier: this handshake adds it again, on every device.
         let readded = p.removed;
@@ -204,9 +251,10 @@ impl Core {
             send_token: creds.peer_token(&k),
         };
         let to = [(k, hello.relay, hello.send_token)];
-        let Ok((_, reqs)) = self.event_to(env, ev.conversation_id, kind::PEER_ACCEPT, &accept, &to) else { return };
+        let conv = event::dm_conversation_id(&self.me(), &k);
+        let Ok((_, reqs)) = self.event_to(env, conv, kind::PEER_ACCEPT, &accept, &to) else { return };
         self.enqueue(Request::new(creds.destination(), Op::Register { token: accept.send_token }).then_enqueue(reqs));
-        if readded && let Some(record) = self.peer_record(&k) && let Ok(reqs) = self.sync(env, vec![record]) {
+        if (readded || sync) && let Some(record) = self.peer_record(&k) && let Ok(reqs) = self.sync(env, vec![record]) {
             reqs.into_iter().for_each(|r| self.enqueue(r));
         }
     }

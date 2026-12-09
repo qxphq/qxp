@@ -33,6 +33,8 @@ pub mod bounds {
     pub const GROUP_MEMBERS: usize = 128;
     pub const READ_ITEMS: usize = 256;
     pub const SYNC_RECORDS: usize = 256;
+    /// Contact requests a request inbox holds at once (§3.4).
+    pub const REQUESTS: usize = 3;
     pub const DEPTH: usize = 16;
 }
 

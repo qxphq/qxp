@@ -354,6 +354,72 @@ function blockedReason(c) {
 /** @param {Message} m */
 const msgKey = (m) => `${m.sender}.${m.message_id}`;
 
+/**
+ * A contact card in a message (§5.4): who it is, and adding them with a
+ * contact request (§3.4), or a way to their chat if they are a contact.
+ * @param {App} app @param {import('../store.js').Card} card
+ */
+function cardView(app, card) {
+  const m = app.model;
+  const p = m.peer(card.profile);
+  const name = p?.name || card.name || 'Someone';
+  const known = p && !p.removed;
+  const action =
+    card.profile === m.me || p?.blocked
+      ? null
+      : known && !p.pending
+        ? linkButton(`#/chat/${p.conversation}`, 'Message', 'button small')
+        : actionButton(
+            app,
+            known ? 'Ask again' : 'Add contact',
+            async () => {
+              await app.engine.sendRequest(card);
+              app.toast(`Asked ${name} to add you.`);
+            },
+            { class: 'button small primary' },
+          );
+  return h(
+    'div',
+    // Its buttons are not a tap on the message.
+    { class: 'card', onclick: (/** @type {Event} */ e) => e.target instanceof Element && e.target.closest('button, a') && e.stopPropagation() },
+    avatar(name, card.profile, m.photo(card.profile)),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, name), h('div', { class: 'small' }, known && p.pending ? 'Waiting for them to accept' : 'Contact')),
+    action,
+  );
+}
+
+/**
+ * Sends a contact's card to a chat the user picks (§5.4).
+ * @param {App} app @param {import('../store.js').Card} card @param {Element} [anchor]
+ */
+function shareContact(app, card, anchor) {
+  const m = app.model;
+  const name = m.name(card.profile);
+  const targets = m.conversations().filter((x) => !blockedReason(x) && x.peer?.profile !== card.profile);
+  sheet((close) => [
+    h('h3', { class: 'section-title' }, `Share ${name} with`),
+    targets.length
+      ? h(
+          'div',
+          { class: 'group' },
+          targets.map((x) =>
+            menuItemRow(x, async () => {
+              close();
+              sentSound();
+              await app.engine.sendContact(x.id, card);
+              app.toast(`Shared ${name} with ${x.title}.`);
+            }),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No chat to share with.'),
+  ], { anchor });
+}
+
+/** A chat to pick in a sheet. @param {Conversation} c @param {() => unknown} pick */
+function menuItemRow(c, pick) {
+  return h('button', { class: 'row action', onclick: pick }, avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), c.title);
+}
+
 /** Messages rendered at first, and added per scroll to the top. */
 const PAGE = 100;
 
@@ -490,8 +556,17 @@ export function chat(app, id, focus) {
   let start = -1;
   /** Keys of the rendered messages, in order. @type {string[]} */
   let rendered = [];
-  /** Each rendered message's `rev`, to redraw it when it changes. @type {Map<string, number>} */
+  /**
+   * Each rendered message's `rev`, and for a contact card whether that
+   * person is a contact yet, to redraw it when either changes.
+   * @type {Map<string, string>}
+   */
   const revs = new Map();
+  /** @param {Message} msg */
+  const version = (msg) => {
+    const p = msg.contact && m.peer(msg.contact.profile);
+    return `${msg.rev ?? 0}${p ? `:${p.pending}:${p.blocked}:${p.removed}` : ''}`;
+  };
   /** @type {string | null} */
   let lastDay = null;
 
@@ -1151,6 +1226,7 @@ export function chat(app, id, focus) {
               if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text);
               else if (msg.location) await app.engine.sendLocation(to.id, msg.location, msg.text, null, true);
               else if (msg.gif) await app.engine.sendGif(to.id, msg.gif, msg.text, null, true);
+              else if (msg.contact) await app.engine.sendContact(to.id, msg.contact, msg.text, null, true);
               else await app.engine.sendText(to.id, msg.text, null, true);
             }
             app.toast(`Forwarded to ${to.title}.`);
@@ -1537,7 +1613,7 @@ export function chat(app, id, focus) {
           : ' has-media media-only'
         : '';
     const reactions = m.reactions(msg);
-    revs.set(key, msg.rev ?? 0);
+    revs.set(key, version(msg));
     const canSend = !msg.deleted && !blockedReason(c);
     // A new sender's run of messages starts with more room above.
     const all = m.messages(id);
@@ -1581,9 +1657,10 @@ export function chat(app, id, focus) {
           !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null),
           !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
           !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key) ? () => veil(msg, false) : null),
+          !msg.deleted && msg.contact && cardView(app, msg.contact),
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
-            : (msg.text || !(msg.file || msg.location || msg.gif)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
+            : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
           h(
             'div',
             { class: 'meta' },
@@ -1660,7 +1737,7 @@ export function chat(app, id, focus) {
       renderAll(c);
       return null;
     }
-    for (const msg of tail.slice(0, rendered.length)) if ((msg.rev ?? 0) !== revs.get(msgKey(msg))) redraw(msgKey(msg));
+    for (const msg of tail.slice(0, rendered.length)) if (version(msg) !== revs.get(msgKey(msg))) redraw(msgKey(msg));
     const count = list.children.length;
     for (const msg of tail.slice(rendered.length)) append(msg, c);
     return [...list.children].slice(count);
@@ -1856,6 +1933,22 @@ export function info(app, id) {
               { class: 'row' },
               h('div', { class: 'grow' }, h('code', { class: 'key' }, p.mailbox), h('div', { class: 'muted small' }, p.relay)),
               h('button', { class: 'text-button', onclick: () => copy(app, p.mailbox ?? '') }, 'Copy'),
+            ),
+          ),
+        !p.pending &&
+          !p.blocked &&
+          p.relay &&
+          p.mailbox &&
+          section(
+            null,
+            h(
+              'button',
+              {
+                class: 'row action',
+                onclick: (/** @type {Event} */ e) =>
+                  shareContact(app, { profile: p.profile, origin: /** @type {string} */ (p.relay), mailbox: /** @type {string} */ (p.mailbox), name: p.name ?? undefined }, /** @type {Element} */ (e.currentTarget)),
+              },
+              'Share contact',
             ),
           ),
         section(

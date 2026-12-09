@@ -133,8 +133,23 @@ pub struct SubmitPacket {
     pub packet: Vec<u8>,
 }
 
+/// `POST .../requests` (§3.4): a contact request.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SubmitRequest {
+    #[serde(with = "serde_bytes")]
+    pub packet: Vec<u8>,
+}
+
+/// `POST .../requests/release` (§3.4).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReleaseRequest {
+    pub position: u64,
+}
+
 /// A day in milliseconds; inactivity periods are whole days (§2.5).
 pub const DAY_MS: u64 = 86_400_000;
+/// How long a relay keeps a contact request (§3.4).
+pub const REQUEST_TTL: u64 = 7 * DAY_MS;
 /// A mailbox unused this long is deleted, unless its owner chose another
 /// period between `INACTIVE_MIN` and `INACTIVE_MAX` (§2.5).
 pub const INACTIVE_DEFAULT: u64 = 180 * DAY_MS;
@@ -185,6 +200,9 @@ pub struct SubmitResponse {
 pub struct ReadItem {
     #[serde(with = "serde_bytes")]
     pub packet: Vec<u8>,
+    /// A contact request (§3.4).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request: bool,
     pub position: u64,
     pub expires_at: u64,
     pub accepted_at: u64,
@@ -259,8 +277,9 @@ pub struct PeerHello {
     /// A small square picture, JPEG or WebP (§3.2).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
-    #[serde(with = "serde_bytes")]
-    pub secret: B32,
+    /// The invitation's secret; absent in a contact request (§3.4).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub secret: Option<B32>,
     #[serde(with = "serde_bytes")]
     pub send_token: B32,
 }
@@ -275,7 +294,7 @@ impl PeerHello {
 
     /// §3.1: the secret matches the invitation, compared in constant time.
     pub fn matches(&self, invite: &PeerInvite) -> bool {
-        crate::ct_eq(&self.secret, &invite.secret)
+        self.secret.as_ref().is_some_and(|s| crate::ct_eq(s, &invite.secret))
     }
 }
 
@@ -414,6 +433,9 @@ pub struct TextBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileRef>,
     pub text: String,
+    /// A contact card; `text` is then its caption (§5.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact: Option<Contact>,
     /// A place on Earth; `text` is then its caption (§5.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
@@ -422,6 +444,25 @@ pub struct TextBody {
     /// Passed on from another chat; absent means false (§5.4).
     #[serde(default, skip_serializing_if = "is_false")]
     pub forwarded: bool,
+}
+
+/// §5.4: a profile shared so that the recipients can send it a contact
+/// request (§3.4).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Contact {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub relay: Destination,
+    #[serde(with = "serde_bytes")]
+    pub profile: B32,
+}
+
+impl Contact {
+    pub fn validate(&self) -> Result<()> {
+        validate_profile_key(&self.profile)?;
+        self.relay.validate()?;
+        check_text(&self.name, bounds::NAME)
+    }
 }
 
 fn is_false(b: &bool) -> bool {
@@ -480,6 +521,12 @@ impl TextBody {
                 return Err(Error::Invalid("gif"));
             }
             g.validate()?;
+        }
+        if let Some(c) = &self.contact {
+            if self.file.is_some() || self.location.is_some() || self.gif.is_some() {
+                return Err(Error::Invalid("contact"));
+            }
+            c.validate()?;
         }
         self.file.as_ref().map_or(Ok(()), FileRef::validate)
     }

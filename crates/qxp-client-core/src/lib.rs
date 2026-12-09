@@ -101,6 +101,8 @@ pub enum Effect {
     InviteReady(Vec<u8>),
     /// The user is asked to join this group (§5.3).
     GroupInvite(Id),
+    /// The user is asked to answer this profile's contact request (§3.4).
+    ContactRequest(ProfileKey),
     /// A request the relay refused; it and its follow-ups were dropped.
     RequestFailed { request: Request, status: u16 },
     /// `sender` is typing in `conversation` now (§5.4); never stored.
@@ -270,7 +272,7 @@ impl Core {
             let Ok(signed) = packet::open(&item.packet, &self.keys) else { continue };
             let Ok(v) = event::verify(&signed) else { continue };
             let ev = v.event;
-            if ev.kind != kind::TEXT || ev.sender == me || self.state.seen.contains_key(&(ev.sender, ev.message_id)) {
+            if item.request || ev.kind != kind::TEXT || ev.sender == me || self.state.seen.contains_key(&(ev.sender, ev.message_id)) {
                 continue;
             }
             let Ok(text) = ev.body_as::<TextBody>() else { continue };
@@ -318,11 +320,14 @@ impl Core {
             return;
         }
         for item in resp.items.iter().filter(|i| i.position > cursor) {
-            self.receive(env, &item.packet);
+            self.receive(env, &item.packet, item.request.then_some(item.position));
             // A packet may have switched the relay.
             self.set_cursor(origin, item.position);
         }
         self.prune_seen(env.now);
+        // Answered on another device: the sender is a peer now (§3.4).
+        let peers = &self.state.peers;
+        self.state.requests.retain(|k, _| !peers.get(k).is_some_and(Peer::is_active));
         if resp.items.is_empty() && self.state.needs_sync_request {
             self.state.needs_sync_request = false;
             if let Ok(reqs) = self.self_event(env, kind::DEVICE_SYNC_REQUEST, &Empty {}) {
@@ -774,13 +779,83 @@ impl Core {
             name: self.state.me.name.clone(),
             relay: creds.destination(),
             avatar: self.state.me.avatar.clone(),
-            secret: inv.secret,
+            secret: Some(inv.secret),
             send_token: creds.peer_token(&k),
         };
         let to = [(k, inv.relay, inv.send_token)];
         let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello, &to)?;
         self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.peer_token(&k) }).then_enqueue(reqs));
         Ok(k)
+    }
+
+    /// Sends a contact request to the profile on a contact card (§3.4),
+    /// storing it as a peer that has not answered yet. Returns its key.
+    pub fn send_request(&mut self, env: &mut Env, contact: &Contact) -> Result<ProfileKey> {
+        let creds = self.ready_creds()?;
+        contact.validate()?;
+        let k = contact.profile;
+        if k == self.me() {
+            return Err(ActionError::Invalid("own contact"));
+        }
+        // As for an invitation: a card is not signed, so it never changes a
+        // known peer's data (§3.1).
+        match self.state.peers.get_mut(&k) {
+            Some(p) if p.blocked => return Err(ActionError::Unreachable),
+            Some(p) if p.removed => {
+                p.removed = false;
+                p.removed_at = env.now;
+            }
+            Some(_) => {}
+            None => {
+                let p = Peer { relay: Some(contact.relay.clone()), name: contact.name.clone(), ..Peer::default() };
+                self.state.peers.insert(k, p);
+            }
+        }
+        let record = self.peer_record(&k).expect("just stored");
+        let sync = self.sync(env, vec![record])?;
+        sync.into_iter().for_each(|r| self.enqueue(r));
+        let hello = PeerHello {
+            bio: self.state.me.bio.clone(),
+            name: self.state.me.name.clone(),
+            relay: creds.destination(),
+            avatar: self.state.me.avatar.clone(),
+            secret: None,
+            send_token: creds.peer_token(&k),
+        };
+        let (_, signed) = self.sign(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello)?;
+        let packet = packet::seal(&signed, &k, (env.random)())?;
+        let submit = Request::new(contact.relay.clone(), Op::SubmitRequest { packet });
+        self.enqueue(Request::new(creds.destination(), Op::Register { token: hello.send_token }).then_enqueue(vec![submit]));
+        Ok(k)
+    }
+
+    /// A contact card for this profile or a peer, to send in a `text` (§5.4).
+    pub fn contact_card(&self, key: &ProfileKey) -> Result<Contact> {
+        if *key == self.me() {
+            let relay = self.ready_creds()?.destination();
+            return Ok(Contact { profile: *key, relay, name: self.state.me.name.clone() });
+        }
+        let p = self.state.peers.get(key).filter(|p| p.is_active()).ok_or(ActionError::UnknownPeer)?;
+        Ok(Contact { profile: *key, relay: p.relay.clone().ok_or(ActionError::Unreachable)?, name: p.name.clone() })
+    }
+
+    /// Accepts a waiting contact request (§3.4): the sender becomes a peer
+    /// on every device.
+    pub fn accept_request(&mut self, env: &mut Env, sender: &ProfileKey) -> Result<()> {
+        let req = self.state.requests.remove(sender).ok_or(ActionError::UnknownPeer)?;
+        self.enqueue(Request::new(req.mailbox.clone(), Op::ReleaseRequest { position: req.position }));
+        if self.state.peers.get(sender).is_some_and(|p| p.blocked) {
+            return Ok(());
+        }
+        self.answer_hello(env, sender, req.hello, req.at, true);
+        Ok(())
+    }
+
+    /// Declines a waiting contact request (§3.4); the sender is not told.
+    pub fn decline_request(&mut self, sender: &ProfileKey) -> Result<()> {
+        let req = self.state.requests.remove(sender).ok_or(ActionError::UnknownPeer)?;
+        self.enqueue(Request::new(req.mailbox, Op::ReleaseRequest { position: req.position }));
+        Ok(())
     }
 
     /// Removes a peer on all of this profile's devices (§5.2): it may no

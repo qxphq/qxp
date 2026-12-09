@@ -11,7 +11,7 @@ use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
 use qxp_client_core::net::blob_url;
 use qxp_protocol::blob;
-use qxp_protocol::types::{FileRef, TextBody};
+use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::io::Read;
@@ -32,6 +32,12 @@ const USAGE: &str = "usage: qxp --dir DIR COMMAND
   peers                        list peers
   block PEER | unblock PEER
   send TARGET TEXT             TARGET is a peer or a group
+  share-contact TARGET PEER    send a contact card of PEER, or of me
+  add-contact KEY ORIGIN MAILBOX [NAME]
+                               send a contact request (base64url key and
+                               mailbox ID)
+  requests                     list contact requests waiting for an answer
+  accept-request KEY | decline-request KEY
   send-file TARGET FILE [--type T] [--voice] [CAPTION...]
                                send a file of at most 64 MiB; the media type
                                is guessed from the extension unless given
@@ -158,6 +164,7 @@ impl App {
                 Effect::Message(_) | Effect::Change(_) | Effect::Receipt(_) | Effect::Typing { .. } | Effect::Presence { .. } => {}
                 Effect::InviteReady(inv) => println!("invite {}", b64::encode(&inv)),
                 Effect::GroupInvite(gid) => eprintln!("group invitation: {} ({})", b64::encode(&gid), self.group_name(&gid)),
+                Effect::ContactRequest(k) => eprintln!("contact request: {}", b64::encode(&k)),
                 Effect::RequestFailed { request, status } => {
                     eprintln!("relay refused a request to {} ({status})", request.dest.url)
                 }
@@ -406,8 +413,35 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         }
         "send" => {
             let conv = app.conversation(arg(0)?)?;
-            let text = TextBody { file: None, text: args[1..].join(" "), reply_to: None, forwarded: false, location: None, gif: None };
+            let text = TextBody { file: None, text: args[1..].join(" "), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
             app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
+        }
+        "share-contact" => {
+            let conv = app.conversation(arg(0)?)?;
+            let k = if arg(1)? == "me" { app.core.profile_key() } else { app.peer(arg(1)?)? };
+            let contact = Some(app.core.contact_card(&k).map_err(err)?);
+            let text = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact };
+            app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
+        }
+        "add-contact" => {
+            let profile = b64::decode32(arg(0)?).ok_or("not a profile key")?;
+            let mailbox_id = b64::decode32(arg(2)?).ok_or("not a mailbox ID")?;
+            let relay = Destination { v: 0, url: arg(1)?.to_owned(), mailbox_id };
+            let contact = Contact { profile, relay, name: args.get(3).cloned() };
+            app.step(|c, env| c.send_request(env, &contact).map_err(err))??;
+        }
+        "requests" => {
+            for (k, r) in &app.core.state().requests {
+                println!("{} {}", b64::encode(k), r.hello.name.as_deref().unwrap_or("-"));
+            }
+        }
+        "accept-request" | "decline-request" => {
+            let k = b64::decode32(arg(0)?).ok_or("not a profile key")?;
+            if cmd == "accept-request" {
+                app.step(|c, env| c.accept_request(env, &k).map_err(err))??;
+            } else {
+                app.step(|c, _| c.decline_request(&k).map_err(err))??;
+            }
         }
         "send-file" => {
             let conv = app.conversation(arg(0)?)?;
@@ -426,7 +460,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
                 }
             }
             let file = app.upload(&data, r#type, name, voice)?;
-            let text = TextBody { file: Some(file), text: caption.join(" "), reply_to: None, forwarded: false, location: None, gif: None };
+            let text = TextBody { file: Some(file), text: caption.join(" "), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
             app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
         }
         "save-file" => {
@@ -503,6 +537,7 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
                             forwarded: false,
                             location: None,
                             gif: None,
+                            contact: None,
                         },
                     })
                 })

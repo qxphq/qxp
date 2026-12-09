@@ -134,7 +134,7 @@ fn direct_message() {
         h32(&d["message_id"]),
         d["created_at"].as_u64().unwrap(),
         kind::TEXT,
-        &TextBody { file: None, text: "hello qxp".into(), reply_to: None, forwarded: false, location: None, gif: None },
+        &TextBody { file: None, text: "hello qxp".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None },
     );
     assert_eq!(hex(&cbor::to_vec(&ev)), hex(&h(&d["event_bytes"])));
     assert_eq!(event::signature_transcript(&h(&d["event_bytes"])), h(&d["signature_transcript"]));
@@ -230,7 +230,7 @@ fn handshake() {
         name: Some("Bob".into()),
         relay: c.b_relay.destination(),
         avatar: None,
-        secret: inv.secret,
+        secret: Some(inv.secret),
         send_token: c.b_relay.peer_token(&c.alice.profile_key),
     };
     hello.validate().unwrap();
@@ -245,6 +245,41 @@ fn handshake() {
     };
     accept.validate().unwrap();
     same(&accept, &hs["peer_accept_body"]);
+}
+
+#[test]
+fn contact_request() {
+    let v = vectors();
+    let c = ctx(&v);
+    let cr = &v["contact_request"];
+    let mailbox = b64::encode(&c.a_relay.mailbox_id);
+    assert_eq!(cr["request_path"], format!("/v0/mailboxes/{mailbox}/requests"));
+    assert_eq!(cr["release_path"], format!("/v0/mailboxes/{mailbox}/requests/release"));
+    same(&SubmitRequest { packet: vec![1, 2, 3] }, &cr["submit_request_body"]);
+    same(&ReleaseRequest { position: 7 }, &cr["release_body"]);
+    let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
+    let item = ReadItem { packet: vec![1, 2, 3], position: 7, accepted_at: created_at, expires_at: created_at + REQUEST_TTL, request: true };
+    same(&item, &cr["read_item"]);
+    let hello = PeerHello {
+        bio: None,
+        name: Some("Bob".into()),
+        relay: c.b_relay.destination(),
+        avatar: None,
+        secret: None,
+        send_token: c.b_relay.peer_token(&c.alice.profile_key),
+    };
+    hello.validate().unwrap();
+    assert!(!hello.matches(&invite(&c)), "a request matches no invitation");
+    same(&hello, &cr["peer_hello_body"]);
+    let contact = Contact { profile: c.alice.profile_key, relay: c.a_relay.destination(), name: Some("Alice".into()) };
+    let card = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: Some(contact) };
+    card.validate().unwrap();
+    same(&card, &cr["text_contact_body"]);
+    let place = Location { lat: 0, lon: 0, accuracy: None };
+    assert!(TextBody { location: Some(place), ..card.clone() }.validate().is_err());
+    let mut bad = card.clone();
+    bad.contact.as_mut().unwrap().profile = [0; 32];
+    assert!(bad.validate().is_err());
 }
 
 #[test]
@@ -419,14 +454,14 @@ fn blobs() {
         height: Some(1200),
         duration: None,
     };
-    let photo = TextBody { file: Some(file.clone()), text: "the view".into(), reply_to: None, forwarded: false, location: None, gif: None };
+    let photo = TextBody { file: Some(file.clone()), text: "the view".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     photo.validate().unwrap();
     same(&photo, &b["text_photo_body"]);
     let forwarded = TextBody { forwarded: true, ..photo.clone() };
     same(&forwarded, &b["text_forwarded_photo_body"]);
     // London: 51.5074 N, 0.1278 W.
     let place = Location { lat: 141_507_400, lon: 179_872_200, accuracy: Some(12) };
-    let here = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: Some(place.clone()), gif: None };
+    let here = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: Some(place.clone()), gif: None, contact: None };
     here.validate().unwrap();
     same(&here, &b["text_location_body"]);
     let far = TextBody { location: Some(Location { lat: 180_000_001, ..place.clone() }), ..here.clone() };
@@ -452,11 +487,11 @@ fn blobs() {
         duration: Some(4200),
         ..file.clone()
     };
-    let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None };
+    let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     voice.validate().unwrap();
     same(&voice, &b["text_voice_body"]);
     // Bounds and formats (§0.2, §5.4).
-    let bad = |f: FileRef| TextBody { file: Some(f), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None }.validate().is_err();
+    let bad = |f: FileRef| TextBody { file: Some(f), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None }.validate().is_err();
     assert!(bad(FileRef { url: "http://relay.example".into(), ..file.clone() }));
     assert!(bad(FileRef { size: blob::MAX_PLAINTEXT as u64 + 1, ..file.clone() }));
     assert!(bad(FileRef { r#type: "x".repeat(257), ..file.clone() }));

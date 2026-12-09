@@ -3,7 +3,7 @@
 
 use crate::net::Request;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{Destination, GroupState, GroupStatus, Limits, PeerInvite};
+use qxp_protocol::types::{Destination, GroupState, GroupStatus, Limits, PeerHello, PeerInvite};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -78,6 +78,17 @@ pub struct Invite {
     pub retired: bool,
 }
 
+/// A contact request waiting for the user's answer (§3.4). Never synced.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PendingRequest {
+    pub hello: PeerHello,
+    /// The hello's `created_at` (§0.4 capped).
+    pub at: u64,
+    /// Where the request is held, to release it (§3.4).
+    pub mailbox: Destination,
+    pub position: u64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     /// The owner's signed group-state event, as received.
@@ -114,4 +125,7 @@ pub struct State {
     /// This profile's mailbox was deleted for inactivity (§2.5).
     #[serde(default)]
     pub mailbox_gone: bool,
+    /// Contact requests waiting for the user, by sender (§3.4).
+    #[serde(default)]
+    pub requests: BTreeMap<ProfileKey, PendingRequest>,
 }
