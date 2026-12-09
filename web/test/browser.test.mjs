@@ -185,8 +185,14 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // Subscribing is stubbed: headless Chrome has no push service.
     await alice.eval(`PushManager.prototype.getSubscription = async () => null;
       PushManager.prototype.subscribe = async (o) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/alice', options: o, unsubscribe: async () => true })`);
-    await alice.click('label.row', 'Notify me of new messages');
+    // The chat list offers notifications until turned on or put off.
+    await alice.go('#/');
+    await alice.until(`document.querySelector('.notice')?.textContent.includes('Get notified of new messages')`);
+    await alice.click('.notice button', 'Turn on');
     await alice.until(`localStorage.getItem('qxp.notify') === '1' && localStorage.getItem('qxp.push') === '1'`, 15000);
+    await alice.until(`!document.querySelector('.notice')?.textContent.includes('Get notified')`);
+    await alice.go('#/settings');
+    await alice.until(`[...document.querySelectorAll('label.row')].some((l) => l.textContent.includes('Notify me') && l.querySelector('input').checked)`);
     await alice.eval(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })`);
     await carol.type('.composer textarea', 'Are you there?');
     await carol.click('button.send');
@@ -653,6 +659,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // A push while qxp is closed: the service worker decrypts what waits and
     // shows who wrote what. Subscribing is stubbed (headless Chrome has no
     // push service); the push itself comes through DevTools.
+    await bob.go('#/');
+    await bob.click('.notice button', 'Not now');
+    await bob.until(`!document.querySelector('.notice')?.textContent.includes('Get notified')`);
     await bob.go('#/settings');
     await bob.eval(`PushManager.prototype.getSubscription = async () => null;
       PushManager.prototype.subscribe = async (o) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/bob', options: o, unsubscribe: async () => true })`);

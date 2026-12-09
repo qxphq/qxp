@@ -3,7 +3,7 @@
 
 import { h, fill } from '../dom.js';
 import { KEEP } from '../model.js';
-import { ACCENTS, debugLog, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, shrink, switchRow, textSize } from '../ui.js';
+import { ACCENTS, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, shrink, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -178,35 +178,13 @@ export function settings(app) {
   function notifications() {
     if (!('Notification' in window)) return;
     const on = localStorage.getItem(NOTIFY) === '1' && Notification.permission === 'granted';
-    // Pushes (§6) notify while qxp is closed too, where the browser has them.
-    const pushable = 'PushManager' in window && 'serviceWorker' in navigator;
     fill(
       notifyGroup,
       switchRow('Notify me of new messages', on, async (want) => {
-        try {
-          if (want) {
-            if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in the browser settings for this site.');
-            // On only once pushes work too: never shown on while they fail.
-            if (pushable) {
-              await app.engine.pushOn(await navigator.serviceWorker.register('sw.js', { type: 'module' }));
-              localStorage.setItem(PUSH, '1');
-            }
-            localStorage.setItem(NOTIFY, '1');
-            if (pushable) app.toast('You get a notification for new messages, even when qxp is closed.');
-          } else {
-            localStorage.removeItem(NOTIFY);
-            if (localStorage.getItem(PUSH) === '1') {
-              localStorage.removeItem(PUSH);
-              await app.engine.pushOff(await navigator.serviceWorker.getRegistration());
-            }
-          }
-        } catch (e) {
-          debugLog(`notifications ${want ? 'on' : 'off'} failed: ${e}`);
-          app.toast(explain(e));
-        }
+        await setNotifications(app, want);
         notifications();
       }),
-      !pushable && h('p', { class: 'muted small' }, 'This browser cannot notify you while qxp is closed. On iPhone, add qxp to your home screen first.'),
+      !pushable() && h('p', { class: 'muted small' }, 'This browser cannot notify you while qxp is closed. On iPhone, add qxp to your home screen first.'),
       on &&
         switchRow('Show message text', localStorage.getItem(NOTIFY_TEXT) !== '0', async (want) => {
           // Mirrored for the service worker, which has no localStorage.

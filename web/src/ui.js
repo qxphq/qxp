@@ -499,6 +499,39 @@ export async function debugLogs() {
   return `${head}\n${localStorage.getItem(LOG) || 'no events\n'}`;
 }
 
+/** Pushes (§6) notify while qxp is closed too, where the browser has them. */
+export const pushable = () => 'PushManager' in window && 'serviceWorker' in navigator;
+
+/**
+ * Turns notifications on or off, pushes included where the browser has
+ * them. On only once pushes work too: never shown on while they fail.
+ * @param {App} app @param {boolean} want @returns {Promise<boolean>} whether it worked
+ */
+export async function setNotifications(app, want) {
+  try {
+    if (want) {
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in the browser settings for this site.');
+      if (pushable()) {
+        await app.engine.pushOn(await navigator.serviceWorker.register('sw.js', { type: 'module' }));
+        localStorage.setItem(PUSH, '1');
+      }
+      localStorage.setItem(NOTIFY, '1');
+      if (pushable()) app.toast('You get a notification for new messages, even when qxp is closed.');
+    } else {
+      localStorage.removeItem(NOTIFY);
+      if (localStorage.getItem(PUSH) === '1') {
+        localStorage.removeItem(PUSH);
+        await app.engine.pushOff(await navigator.serviceWorker.getRegistration());
+      }
+    }
+    return true;
+  } catch (e) {
+    debugLog(`notifications ${want ? 'on' : 'off'} failed: ${e}`);
+    app.toast(explain(e));
+    return false;
+  }
+}
+
 /** One shared context: a page may open only a few. @type {AudioContext | null} */
 let audio = null;
 

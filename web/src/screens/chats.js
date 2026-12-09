@@ -1,7 +1,7 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, onHold, sheet, when } from '../ui.js';
+import { NOTIFY, actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, onHold, setNotifications, sheet, when } from '../ui.js';
 import { summary } from '../store.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -10,6 +10,8 @@ import { summary } from '../store.js';
 
 /** localStorage key: the storage notice was dismissed. */
 const NOTICE_DISMISSED = 'qxp.storage-notice-dismissed';
+/** Set once the user turned notifications on from the list, or said not now. */
+const NOTIFY_ASKED = 'qxp.notify-asked';
 
 /** The conversation id the main pane shows, if any. */
 function current() {
@@ -162,12 +164,22 @@ export function chats(app, archived = false) {
     const m = app.model;
     const relay = m.state.relay;
     const storage = !app.persisted && !localStorage.getItem(NOTICE_DISMISSED);
+    // Asked here, as browsers ask for permission only after a tap. Safari on
+    // iPhone notifies only from the home screen.
+    const ask = !localStorage.getItem(NOTIFY_ASKED) && localStorage.getItem(NOTIFY) !== '1';
+    const notNow = h('button', { class: 'text-button', onclick: () => (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Not now');
+    const turnOn = h('button', { class: 'button small primary', onclick: async () => (await setNotifications(app, true)) && (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Turn on');
+    const homeScreen = 'standalone' in navigator && !navigator.standalone;
     fill(
       notice,
       relay?.gone
         ? h('span', { class: 'grow' }, 'Your account was deleted after going unused, with its messages. Your contacts can no longer reach it. Create a new profile to use qxp again.')
         : !relay?.ready
         ? h('span', { class: 'grow' }, 'Connecting to your relay…')
+        : ask && 'Notification' in window
+        ? [h('span', { class: 'grow' }, 'Get notified of new messages'), notNow, turnOn]
+        : ask && homeScreen
+        ? [h('span', { class: 'grow' }, 'Add qxp to your Home Screen to get notified of new messages.'), notNow]
         : storage && [
             h('span', { class: 'grow' }, 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it.'),
             h(
