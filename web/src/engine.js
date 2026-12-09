@@ -126,6 +126,8 @@ export const MAX_FILE = 64 * 1024 * 1024 - 16;
  * @typedef {object} Options
  * @property {boolean} [plainHttp] Send https:// origins over plain http
  *   (local testing only).
+ * @property {(line: string) => void} [log] Notes rare events for the
+ *   app's log: the relay failing and coming back, files that fail.
  */
 
 /** Long-poll wait, in seconds. */
@@ -172,6 +174,8 @@ export class Engine {
   #gifLoads = new Map();
   /** GIFs that could not be fetched, by GIPHY ID. @type {Set<string>} */
   #gifErrors = new Set();
+  /** Whether the relay failed last, so the log notes changes only. */
+  #down = false;
   /** GIFs' still first frames, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
   #thumbs = new Map();
 
@@ -505,7 +509,10 @@ export class Engine {
     })();
     this.#gifLoads.set(gif.id, load);
     load
-      .catch(() => this.#gifErrors.add(gif.id))
+      .catch((/** @type {unknown} */ e) => {
+        this.#gifErrors.add(gif.id);
+        this.opts.log?.(`GIF failed: ${e instanceof Error ? e.message : String(e)}`);
+      })
       .finally(() => {
         this.#gifLoads.delete(gif.id);
         this.#emit({ type: 'gif', id: gif.id });
@@ -595,7 +602,11 @@ export class Engine {
     })();
     this.#fileLoads.set(file.id, load);
     load
-      .catch((/** @type {unknown} */ e) => this.#fileErrors.set(file.id, e instanceof Error ? e.message : String(e)))
+      .catch((/** @type {unknown} */ e) => {
+        const why = e instanceof Error ? e.message : String(e);
+        this.#fileErrors.set(file.id, why);
+        this.opts.log?.(`file failed: ${why}`);
+      })
       .finally(() => {
         this.#fileLoads.delete(file.id);
         this.#emit({ type: 'file', id: file.id });
@@ -774,10 +785,20 @@ export class Engine {
         signal,
         keepalive,
       });
+      this.#note(res.status, url);
       return { status: res.status, body: new Uint8Array(await res.arrayBuffer()) };
     } catch {
+      if (!signal?.aborted) this.#note(0, url);
       return { status: 0, body: new Uint8Array() };
     }
+  }
+
+  /** Logs the relay going down or coming back. @param {number} status @param {string} url */
+  #note(status, url) {
+    const down = status === 0 || status === 429 || status >= 500;
+    if (down === this.#down) return;
+    this.#down = down;
+    this.opts.log?.(down ? `relay down: ${status || 'no answer'} on /${new URL(url).pathname.split('/')[1]}` : 'relay back');
   }
 
   /**

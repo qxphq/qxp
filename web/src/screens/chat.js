@@ -167,8 +167,7 @@ function voicePlayer(file, url, read, note) {
   if (url && !audio) {
     audio = new Audio(url);
     audio.preload = 'metadata';
-    audio.addEventListener('play', () => logAudio('voice play')); // TEMP debug
-    audio.addEventListener('error', () => logAudio('voice error')); // TEMP debug
+    audio.addEventListener('error', () => logAudio('voice message failed to play'));
     players.set(file.id, audio);
   }
   /** Seconds: the file's own, else what the sender said (webm often has none). */

@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, PUSH, applyAccent, sharesPresence, closeSheet, fetchVersion, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -43,6 +43,7 @@ function report(e) {
   reported.add(text);
   setTimeout(() => reported.delete(text), 60000);
   const where = err?.stack?.split('\n').slice(0, 3).join('\n');
+  debugLog(`error: ${err ? err.message : String(e)}${where ? ` at ${where.split('\n').find((l) => l.includes(':')) ?? ''}` : ''}`);
   const t = h('div', { class: 'toast error-toast', role: 'alert', onclick: () => t.remove() }, text, where && h('pre', null, where));
   toasts.append(t);
   setTimeout(() => t.remove(), 15000);
@@ -249,10 +250,12 @@ async function run(engine, persisted) {
     if (e.type === 'message') notify(app, e.message);
     if (e.type === 'contact_request') notifyRequest(app, e.sender);
     if (e.type === 'change') reacted(app, e.change);
+    if (e.type === 'request_failed') debugLog(`refused: ${e.status}${e.contact_request ? ' (contact request)' : ''}`);
     if (e.type === 'request_failed' && e.contact_request && e.status === 409) toast("They have too many contact requests waiting. Try again later.");
     else if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
   });
   document.addEventListener('visibilitychange', () => {
+    debugLog(document.visibilityState);
     // In the background, pushes notify (sw.js); without them, this page
     // reads on and notifies itself.
     if (document.visibilityState === 'hidden') {
@@ -275,7 +278,8 @@ async function run(engine, persisted) {
       checkVersion();
     }
   });
-  window.addEventListener('online', () => engine.kick());
+  window.addEventListener('online', () => (debugLog('network online'), engine.kick()));
+  window.addEventListener('offline', () => debugLog('network offline'));
 
   // iOS keeps the page its full height under the keyboard and scrolls it
   // to follow the caret, so the whole app moved with every line typed.
@@ -297,6 +301,7 @@ async function run(engine, persisted) {
   // A page left open across a deploy offers to reload, over any screen.
   // The page's own version is the server's when it started.
   const started = fetchVersion();
+  started.then((v) => debugLog(`start ${v ?? 'development'}, storage ${persisted ? 'kept' : 'may be cleared'}, push ${localStorage.getItem(PUSH) === '1' ? 'on' : 'off'}`));
   // Asked again at the next check unless the user chose Later: moving to
   // another screen closes the dialog too.
   let later = false;
@@ -305,6 +310,7 @@ async function run(engine, persisted) {
   async function checkVersion() {
     const [mine, now] = await Promise.all([started, fetchVersion()]);
     if (mine && now && now !== mine && !later && !asking?.isConnected) {
+      debugLog(`update offered ${mine} to ${now}`);
       asking = h('h3', { class: 'section-title' }, 'Update');
       sheet((close) => [
         asking,
@@ -345,7 +351,7 @@ async function run(engine, persisted) {
       navigator.serviceWorker
         .register('sw.js', { type: 'module' })
         .then((reg) => engine.pushOn(reg))
-        .catch((e) => console.warn('push', e));
+        .catch((e) => debugLog(`push setup failed: ${e}`));
     });
   }
 }
@@ -363,7 +369,7 @@ async function main() {
   const persisted = await persistStorage();
   const store = await IdbStore.open();
   // Local development: a relay on this machine speaks plain http.
-  const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname) };
+  const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname), log: debugLog };
   const engine = (await Engine.open(store, opts)) ?? (await onboarding(root, store, opts));
   const relay = engine.state.relay;
   // No relay yet, or one that refused the record with nothing left to send.

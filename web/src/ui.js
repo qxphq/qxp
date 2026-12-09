@@ -465,28 +465,41 @@ export async function exportHistory(app, ids, remove) {
   app.toast('Exported messages removed from this device.');
 }
 
-// Recent debug events, for Settings' "Copy logs": add debugLog calls while
-// chasing a bug on a device without a console, and remove them after.
-/** @type {string[]} */
-const debugLines = [];
+// The app's log, for Settings' "Copy logs": rare events only, kept across
+// reloads, and short enough to paste into one message (8192 bytes, §0.2)
+// with the header. Never message text, names, or keys. While chasing a bug,
+// more debugLog calls can come and go.
+const LOG = 'qxp.log';
+const LOG_BYTES = 7000;
 /** @param {string} what */
 export function debugLog(what) {
-  debugLines.push(`${new Date().toISOString().slice(11, 23)} ${what}`);
-  if (debugLines.length > 300) debugLines.shift();
+  const line = `${new Date().toISOString().slice(5, 23).replace('T', ' ')} ${what.slice(0, 300).replace(/\n/g, ' ')}`;
+  let log = `${localStorage.getItem(LOG) ?? ''}${line}\n`;
+  const enc = new TextEncoder();
+  let size = enc.encode(log).length;
+  while (size > LOG_BYTES) {
+    const cut = log.indexOf('\n') + 1;
+    size -= enc.encode(log.slice(0, cut)).length;
+    log = log.slice(cut);
+  }
+  try {
+    localStorage.setItem(LOG, log);
+  } catch {}
 }
-export const debugLogs = () => debugLines.join('\n') || 'no events';
+/** The log, under a line on this app and device. Times are UTC. */
+export async function debugLogs() {
+  // @ts-ignore Safari's Audio Session API
+  const session = navigator.audioSession?.type ?? '-';
+  const app = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'browser';
+  const head = `qxp ${(await fetchVersion()) ?? 'development'}, ${app}, audio ${audio?.state ?? 'none'}/${session}, ${navigator.userAgent}`;
+  return `${head}\n${localStorage.getItem(LOG) || 'no events\n'}`;
+}
 
 /** One shared context: a page may open only a few. @type {AudioContext | null} */
 let audio = null;
 
-// TEMP debug: what happens to the sound context, for sounds that stop on iOS.
-/** @type {string[]} */
-const audioLog = [];
 /** @param {string} what */
-export function logAudio(what) {
-  audioLog.push(`${time(Date.now())} ${what}`);
-  if (audioLog.length > 10) audioLog.shift();
-}
+export const logAudio = (what) => debugLog(`audio ${what}`);
 /** The context, made on first use. */
 function context() {
   if (!audio) {
@@ -499,9 +512,8 @@ function context() {
 }
 // iOS can leave a context "running" but silent after qxp was in the
 // background or the audio route changed: back in view, a fresh one is made
-// on the next sound. TEMP debug: whether the old one's clock still moved.
+// on the next sound. The log notes whether the old one's clock still moved.
 document.addEventListener('visibilitychange', () => {
-  logAudio(document.visibilityState);
   const a = audio;
   if (document.visibilityState !== 'visible' || !a) return;
   audio = null;
@@ -511,12 +523,6 @@ document.addEventListener('visibilitychange', () => {
     a.close().catch(() => {});
   }, 250);
 });
-/** TEMP debug line for Settings. */
-export function audioDebug() {
-  // @ts-ignore Safari's Audio Session API
-  const session = navigator.audioSession?.type ?? '-';
-  return `audio ${audio?.state ?? 'none'}, session ${session}, ${document.visibilityState}; ${audioLog.join('; ') || 'no events'}`;
-}
 
 /**
  * A short falling tone, made on the spot: no sound file. iOS plays sound

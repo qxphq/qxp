@@ -757,6 +757,17 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.phrase ~ button', 'Copy');
     await alice.until(`window.copied === [...document.querySelectorAll('.phrase li')].map((l) => l.textContent).join(' ')`);
     await alice.click('button', 'Hide');
+    // The log: a header and the start; once over its cap, the oldest lines
+    // go so that it still fits one message (§0.2).
+    await alice.click('button', 'Copy logs');
+    await alice.until(`window.copied?.startsWith('qxp ')`);
+    assert.match(await alice.eval(`window.copied`), / start /);
+    await alice.eval(`localStorage.setItem('qxp.log', 'é filler\\n'.repeat(2000))`);
+    await alice.eval(`window.dispatchEvent(new ErrorEvent('error', { message: 'log test' }))`);
+    await alice.click('button', 'Copy logs');
+    await alice.until(`window.copied?.includes('error: log test')`);
+    const log = await alice.eval(`window.copied`);
+    assert.ok(new TextEncoder().encode(log).length <= 8192 && log.includes('é filler'));
     // No moving to another relay from the settings any more.
     assert.ok(!(await alice.eval(`document.body.innerText.includes('Move to another')`)));
     await bob.reload();
