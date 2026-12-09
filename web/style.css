@@ -298,6 +298,10 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .bubble { display: flex; flex-direction: column; gap: 2px; max-width: 100%; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); cursor: pointer; }
 .mine .bubble { background: var(--accent); color: var(--on-accent); }
 .msg.focus .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.msg.selected .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.selecting .msg-actions { visibility: hidden; }
+.selecting .msg:not(.selected) .bubble { opacity: 0.6; }
+.select-row { align-items: center; }
 .sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 0.8125rem; font-weight: 650; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Messages of only 1, 2, or 3 emojis (ui.js emojiOnly). */

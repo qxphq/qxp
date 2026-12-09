@@ -529,6 +529,69 @@ export function chat(app, id, focus) {
   const measure = h('textarea', { rows: 1, class: 'measure', tabindex: -1, 'aria-hidden': 'true' });
   const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker);
   const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar, panel);
+  // Select mode: taps pick messages to forward, copy, or delete together.
+  /** The picked messages' keys; null outside select mode. @type {Set<string> | null} */
+  let selected = null;
+  const selectCount = h('span', { class: 'grow' });
+  const selectButton = (/** @type {string} */ label, /** @type {Parameters<typeof icon>[0]} */ name, /** @type {(anchor: Element) => void} */ run) =>
+    h('button', { class: 'icon', 'aria-label': label, title: label, onclick: (/** @type {Event} */ e) => run(/** @type {Element} */ (e.currentTarget)) }, icon(name));
+  const forwardSelected = selectButton('Forward', 'forward', (a) => forward(picked().filter((x) => !x.deleted), a));
+  const copySelected = selectButton('Copy', 'copy', () => {
+    copy(app, picked().filter((x) => !x.deleted && x.text).map((x) => x.text).join('\n\n'));
+    endSelect();
+  });
+  const selectBar = h(
+    'footer',
+    { class: 'composer', hidden: true },
+    h('div', { class: 'compose-row select-row' }, selectButton('Cancel', 'close', () => endSelect()), selectCount, copySelected, forwardSelected, selectButton('Delete', 'trash', (a) => deleteSelected(a))),
+  );
+  /** The picked messages, oldest first. */
+  const picked = () => m.messages(id).filter((x) => selected?.has(msgKey(x)));
+  /** Picks a message or unpicks it; the first pick starts select mode, the last unpick ends it. @param {string} key */
+  function select(key) {
+    selected ??= new Set();
+    if (!selected.delete(key)) selected.add(key);
+    list.querySelector(`[data-key="${CSS.escape(key)}"]`)?.classList.toggle('selected', selected.has(key));
+    if (!selected.size) selected = null;
+    if (selected) closePanel();
+    update();
+  }
+  function endSelect() {
+    for (const el of list.querySelectorAll('.msg.selected')) el.classList.remove('selected');
+    selected = null;
+    update();
+  }
+  /** @param {Element} anchor */
+  function deleteSelected(anchor) {
+    const msgs = picked();
+    const c = /** @type {Conversation} */ (m.conversation(id));
+    const n = msgs.length === 1 ? 'this message' : `these ${msgs.length} messages`;
+    const everyone = !blockedReason(c) && msgs.every((x) => x.sender === m.me && !x.deleted);
+    sheet((close) => [
+      h(
+        'div',
+        { class: 'group' },
+        menuItem(app, close, 'Delete for me', 'trash', () => (endSelect(), m.deleteMessages(id, msgs)), { danger: true, confirm: `Delete ${n} on this device?` }),
+        everyone &&
+          menuItem(app, close, 'Delete for everyone', 'trash', async () => {
+            endSelect();
+            for (const x of msgs) await app.engine.deleteForEveryone(id, x.message_id);
+          }, { danger: true, confirm: `Delete ${n} for everyone?` }),
+      ),
+    ], { anchor });
+  }
+  // In select mode a tap anywhere on a message picks it, whatever it hits.
+  list.addEventListener(
+    'click',
+    (e) => {
+      if (!selected) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const row = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('.msg'));
+      if (row?.dataset.key) select(row.dataset.key);
+    },
+    true,
+  );
   /** Files being uploaded. */
   let uploading = 0;
   /** Ends a recording in progress, sending it or not. @type {((keep: boolean) => void) | null} */
@@ -1047,8 +1110,8 @@ export function chat(app, id, focus) {
     app.go(`#/chat/${conversation}`);
   }
 
-  /** @param {Message} msg @param {Element} anchor the message's bubble */
-  function forward(msg, anchor) {
+  /** @param {Message[]} msgs @param {Element} anchor where it was asked */
+  function forward(msgs, anchor) {
     const targets = m.conversations().filter((x) => !blockedReason(x));
     sheet((close) => [
       h('h3', { class: 'section-title' }, 'Forward to'),
@@ -1057,18 +1120,18 @@ export function chat(app, id, focus) {
             'div',
             { class: 'group' },
             targets.map((x) =>
-              h('button', { class: 'row action', onclick: () => (close(), confirmForward(msg, x)) }, avatar(x.title, x.peer?.profile ?? x.id, x.peer?.avatar), x.title),
+              h('button', { class: 'row action', onclick: () => (close(), confirmForward(msgs, x)) }, avatar(x.title, x.peer?.profile ?? x.id, x.peer?.avatar), x.title),
             ),
           )
         : h('p', { class: 'muted' }, 'No chat to forward to.'),
     ], { anchor });
   }
 
-  /** Asks before passing a message on to `to`. @param {Message} msg @param {Conversation} to */
-  function confirmForward(msg, to) {
+  /** Asks before passing messages on to `to`, oldest first. @param {Message[]} msgs @param {Conversation} to */
+  function confirmForward(msgs, to) {
     sheet((close) => [
       h('h3', { class: 'section-title' }, `Forward to ${to.title}?`),
-      h('p', { class: 'forward-preview' }, summary(msg)),
+      h('p', { class: 'forward-preview' }, msgs.length === 1 ? summary(msgs[0]) : `${msgs.length} messages`),
       h(
         'div',
         { class: 'row' },
@@ -1078,11 +1141,14 @@ export function chat(app, id, focus) {
           'Forward',
           async () => {
             close();
+            endSelect();
             sentSound();
-            if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text);
-            else if (msg.location) await app.engine.sendLocation(to.id, msg.location, msg.text, null, true);
-            else if (msg.gif) await app.engine.sendGif(to.id, msg.gif, msg.text, null, true);
-            else await app.engine.sendText(to.id, msg.text, null, true);
+            for (const msg of msgs) {
+              if (msg.file) await app.engine.forwardFile(to.id, msg.file, msg.text);
+              else if (msg.location) await app.engine.sendLocation(to.id, msg.location, msg.text, null, true);
+              else if (msg.gif) await app.engine.sendGif(to.id, msg.gif, msg.text, null, true);
+              else await app.engine.sendText(to.id, msg.text, null, true);
+            }
             app.toast(`Forwarded to ${to.title}.`);
           },
           { class: 'button primary grow' },
@@ -1238,7 +1304,7 @@ export function chat(app, id, focus) {
           { class: 'group' },
           canSend && item('Reply', 'reply', () => startReply(msg)),
           live && peer && !peer.pending && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
-          live && item('Forward', 'forward', () => forward(msg, anchor)),
+          live && item('Forward', 'forward', () => forward([msg], anchor)),
           live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
           live && veilable(msg) &&
             (veiled().includes(msgKey(msg)) ? item(`Show ${veilable(msg)}`, 'eye', () => veil(msg, false)) : item(`Hide ${veilable(msg)}`, 'eyeOff', () => veil(msg, true))),
@@ -1246,6 +1312,7 @@ export function chat(app, id, focus) {
           live && msg.location && item('Open in OpenStreetMap', 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
           canSend && mine && item('Edit', 'edit', () => startEdit(msg)),
           item('Info', 'info', () => details(msg, anchor)),
+          item('Select', 'check', () => select(msgKey(msg))),
         ),
         h(
           'div',
@@ -1477,7 +1544,7 @@ export function chat(app, id, focus) {
       h('button', { class: 'icon small', 'aria-label': label, title: label, onclick: (/** @type {Event} */ e) => run(/** @type {Element} */ (e.currentTarget)) }, icon(name));
     const node = h(
       'div',
-      { class: `msg ${mine ? 'mine' : 'theirs'}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}`, 'data-key': key },
+      { class: `msg ${mine ? 'mine' : 'theirs'}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
       h(
         'div',
         { class: 'msg-body' },
@@ -1538,11 +1605,11 @@ export function chat(app, id, focus) {
           { class: 'msg-actions' },
           canSend && quick('React', 'smile', (a) => reactPicker(msg, a)),
           canSend && quick('Reply', 'reply', () => startReply(msg)),
-          quick('Forward', 'forward', (a) => forward(msg, a)),
+          quick('Forward', 'forward', (a) => forward([msg], a)),
         ),
     );
     const bubble = /** @type {HTMLElement} */ (node.querySelector('.bubble'));
-    onHold(bubble, () => menu(msg, /** @type {Conversation} */ (m.conversation(id)), bubble));
+    onHold(bubble, () => (selected ? select(key) : menu(msg, /** @type {Conversation} */ (m.conversation(id)), bubble)));
     return node;
   }
 
@@ -1642,7 +1709,15 @@ export function chat(app, id, focus) {
       c.group?.status !== 'pending' && reason,
     );
     banner.hidden = !banner.childNodes.length;
-    composer.hidden = !!reason;
+    composer.hidden = !!reason || !!selected;
+    selectBar.hidden = !selected;
+    list.classList.toggle('selecting', !!selected);
+    if (selected) {
+      const msgs = picked();
+      selectCount.textContent = `${msgs.length} selected`;
+      forwardSelected.hidden = !msgs.some((x) => !x.deleted);
+      copySelected.hidden = !msgs.some((x) => !x.deleted && x.text);
+    }
     fill(
       replyBar,
       editing && [
@@ -1697,6 +1772,7 @@ export function chat(app, id, focus) {
     banner,
     scroller,
     composer,
+    selectBar,
   );
   el.querySelector('.title')?.append(title);
   update();

@@ -330,6 +330,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.resize(390, 844);
     // An emoji tile sends that emoji as a message of its own.
     await alice.click('button.attach');
+    await alice.until(`document.querySelector('.sheet .send-panel .send-tile .emoji')`);
     const tapped = await alice.eval(`(() => { const t = document.querySelector('.sheet .send-panel .send-tile .emoji'); const e = t.textContent; t.closest('button').click(); return e; })()`);
     await bob.until(`[...document.querySelectorAll('.msg.theirs .text.emoji')].some((t) => t.textContent === ${JSON.stringify(tapped)})`, 15000);
     // Its menu also opens it on openstreetmap.org.
@@ -510,6 +511,22 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/');
     await alice.click('a.row .name', 'Carol');
     await alice.until(`[...document.querySelectorAll('.msg.mine')].some((m) => m.querySelector('.forwarded') && m.textContent.includes('Hey Alice!'))`);
+    await alice.go(back);
+    // Select mode: picks messages with taps and forwards them together.
+    await alice.click('.msg.theirs .bubble', 'Hey Alice!');
+    await alice.click('.sheet button', 'Select');
+    await alice.until(`document.querySelectorAll('.msg.selected').length === 1 && document.querySelector('.composer').hidden`);
+    await alice.click('.msg.theirs .bubble', 'red');
+    await alice.until(`document.querySelector('.select-row')?.innerText.includes('2 selected')`);
+    await alice.shot('07h-select');
+    await alice.click('.select-row button[aria-label="Forward"]');
+    await alice.click('.sheet button', 'Carol');
+    await alice.until(`document.querySelector('.sheet')?.innerText.includes('2 messages')`);
+    await alice.click('.sheet button', 'Forward');
+    await alice.until(`!document.querySelector('.msg.selected') && !document.querySelector('.composer').hidden`);
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Carol');
+    await alice.until(`[...document.querySelectorAll('.msg.mine')].filter((m) => m.querySelector('.forwarded')).length === 3`, 15000);
     await alice.go(back);
     // Bob deletes it for everyone.
     await bob.eval(`window.confirm = () => true`);
