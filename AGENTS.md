@@ -41,12 +41,14 @@ vectors, status codes.
 
 - `scripts/test-web.sh` builds, type-checks and runs the web tests.
 - `.qxp/` (git-ignored) holds a CLI test profile named "Bot" on the
-  `https://qxp.chat` relay; its only peer is the user's own profile, "Anon".
-  Use it to send the user messages:
+  `https://qxp.chat` relay; its only peer is the user's own profile. Use it
+  to send the user messages, addressed by profile key (names change; never
+  write the user's name or key into the repo):
 
   ```sh
-  ./target/debug/qxp --dir .qxp peers
-  ./target/debug/qxp --dir .qxp send Anon "text"
+  user=$(./target/debug/qxp --dir .qxp peers | cut -d' ' -f1)
+  ./target/debug/qxp --dir .qxp send "$user" "text"
+  ./target/debug/qxp --dir .qxp messages "$user"
   ```
 
 - `.env` (git-ignored) holds `QXP_PHRASE`, the recovery phrase of that
