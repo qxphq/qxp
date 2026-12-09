@@ -81,7 +81,7 @@ class Device {
   async texts(conversation) {
     const st = this.state;
     const name = (k) => (k === st.profile ? 'me' : st.peers.find((p) => p.profile === k)?.name ?? k);
-    return (await this.store.messages(conversation)).map((m) => `${name(m.sender)}: ${m.text}`);
+    return (await this.store.messages(conversation)).map((m) => `${name(m.sender)}: ${m.notice ? JSON.stringify(m.notice) : m.text}`);
   }
 }
 
@@ -207,7 +207,9 @@ test('two profiles with two devices each', async () => {
   await a1.sync();
   for (const d of [a2, b2]) {
     await d.sync();
-    assert.deepEqual((await d.texts(gid)).map((t) => t.split(': ')[1]), ['hello club', 'welcome']);
+    // Bob's joining is a notice, stored like a message on every device (§5.3).
+    const bob = b1.state.profile;
+    assert.deepEqual((await d.texts(gid)).map((t) => t.split(': ')[1]), [JSON.stringify([{ kind: 'joined', profile: bob }]), 'hello club', 'welcome']);
   }
 
   // Block: Alice's phone blocks Bob; the relay refuses his next message.

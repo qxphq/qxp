@@ -280,6 +280,8 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 /* Messages fade out under the top bar, into the background (light or dark). */
 .chat { -webkit-mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 14px, rgb(0 0 0 / 0.45) 28px, rgb(0 0 0 / 0.8) 42px, #000 56px); mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0 / 0.15) 14px, rgb(0 0 0 / 0.45) 28px, rgb(0 0 0 / 0.8) 42px, #000 56px); }
 .messages { display: flex; flex-direction: column; gap: var(--s1); container-type: inline-size; }
+/* A group change (§5.3): a line, like the day, not a message. */
+.group-notice { align-self: center; max-width: 80%; padding: var(--s1) 0; color: var(--muted); font-size: 0.8125rem; text-align: center; }
 .day { align-self: center; padding: var(--s3) 0 var(--s1); color: var(--muted); font-size: 0.75rem; font-weight: 600; }
 /* A message is a full-width row: its body (bubble and reactions) on its
    side, and on wide screens with a mouse, quick actions beside it while the

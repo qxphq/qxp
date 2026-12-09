@@ -50,6 +50,13 @@ with the request the core builds, then passes the resulting `file` to the
 core's send call. Fetching, decrypting, and keeping received files is
 adapter work too.
 
+Group notices ("Bob joined", "Alice changed the group photo") are not sent.
+When a member's core accepts a new `group-state` (`SPEC.md` §5.3), it compares
+it with the previous one and emits the changes as a notice keyed by that
+state's `message_id`, so every device stores the same one once. Only members
+that have joined get them; a device that missed some states shows the net
+change.
+
 ## Interoperability and bindings
 
 Shared source is not sufficient for interoperability. Every implementation

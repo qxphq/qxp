@@ -22,6 +22,13 @@
  * @property {Record<string, { emoji: string, at: number }>} [reactions]
  *   Latest reaction per profile; an empty emoji is a removed one.
  * @property {number} [rev] Bumped on every change, so views redraw it.
+ * @property {GroupChange[]} [notice] Not a message: what the owner changed
+ *   in a group (§5.3), worked out on this device. `sender` is the owner.
+ */
+
+/**
+ * @typedef {{ kind: 'name', name: string | null } | { kind: 'avatar', set: boolean }
+ *   | { kind: 'added' | 'joined' | 'gone', profile: string }} GroupChange
  */
 
 /**

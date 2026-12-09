@@ -749,6 +749,10 @@ export class Engine {
     const events = JSON.parse(this.client.take_effects()).map((/** @type {any} */ e) => {
       const { type, ...rest } = e;
       if (type === 'message') return { type, message: { ...rest, received_at: now } };
+      if (type === 'group_notice') {
+        const { changes, ...m } = rest;
+        return { type: 'message', message: { ...m, text: '', reply_to: null, notice: changes, received_at: now } };
+      }
       if (type === 'reaction' || type === 'edit' || type === 'delete') return { type: 'change', change: { kind: type, ...rest } };
       return e;
     });

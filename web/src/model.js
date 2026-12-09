@@ -235,7 +235,7 @@ export class Model {
     if (read && localStorage.getItem(READ_RECEIPTS) === '0') read = false;
     /** @type {Map<string, Message>} */
     const latest = new Map();
-    for (const x of this.messages(conversation)) if (x.sender !== this.me) latest.set(x.sender, x);
+    for (const x of this.messages(conversation)) if (x.sender !== this.me && !x.notice) latest.set(x.sender, x);
     const acked = { ...this.meta(conversation).acked };
     let sent = false;
     for (const [author, x] of latest) {
@@ -289,6 +289,19 @@ export class Model {
     return this.peer(profile)?.name || short(profile);
   }
 
+  /** A group notice's lines (§5.3), one per change. @param {Message} msg */
+  notice(msg) {
+    const by = this.name(msg.sender);
+    return (msg.notice ?? []).map((c) => {
+      if (c.kind === 'name') return c.name ? `${by} renamed the group to "${c.name}"` : `${by} removed the group name`;
+      if (c.kind === 'avatar') return c.set ? `${by} changed the group photo` : `${by} removed the group photo`;
+      const who = this.name(c.profile);
+      if (c.kind === 'added') return `${by} added ${who}`;
+      if (c.kind === 'joined') return `${who} joined`;
+      return c.profile === this.me ? 'You are no longer in the group' : `${who} is no longer in the group`;
+    });
+  }
+
   /** @param {string} id */
   conversation(id) {
     const group = this.group(id);
@@ -304,7 +317,7 @@ export class Model {
       group,
       photo: (group ? group.avatar : peer?.avatar) ?? null,
       last: messages.at(-1) ?? null,
-      unread: messages.filter((m) => m.sender !== this.me && m.received_at > lastRead).length,
+      unread: messages.filter((m) => m.sender !== this.me && !m.notice && m.received_at > lastRead).length,
       meta,
     });
   }

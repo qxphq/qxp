@@ -66,6 +66,21 @@ pub struct Receipt {
     pub created_at: u64,
 }
 
+/// What changed between two states of a group (§5.3). Each device works it
+/// out for itself; nothing is sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GroupChange {
+    /// The new name, or none.
+    Name(Option<String>),
+    /// Whether the group has a picture now.
+    Avatar(bool),
+    Added(ProfileKey),
+    /// A member's device accepted and sent its `group-join`.
+    Joined(ProfileKey),
+    /// Removed by the owner, or left: other members cannot tell which.
+    Gone(ProfileKey),
+}
+
 /// A new text for a notification, found by `peek`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preview {
@@ -115,6 +130,9 @@ pub enum Effect {
     /// Contact `sender` sent some other event `at`, so was last seen no
     /// earlier (§5.4).
     Seen { sender: ProfileKey, at: u64 },
+    /// A group's owner changed it with the state `message_id`, to store and
+    /// show in its chat. Every device of a member makes the same one.
+    GroupNotice { conversation: Id, sender: ProfileKey, message_id: Id, created_at: u64, changes: Vec<GroupChange> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1118,6 +1136,9 @@ impl Core {
         let mut to = vec![self.self_recipient()?];
         to.extend(keys.iter().filter(|k| **k != self.me()).filter_map(|k| self.member_recipient(k)));
         let (ev, signed) = self.sign(env, gid, kind::GROUP_STATE, &st)?;
+        if let Some(g) = self.state.groups.get(&gid) {
+            self.notice(&g.state.clone(), &st, &ev, ev.created_at);
+        }
         let status_at = self.state.groups.get(&gid).map_or(env.now, |g| g.status_at);
         self.state.groups.insert(gid, Group { signed: signed.clone(), state: st, created_at: ev.created_at, status: GroupStatus::Joined, status_at });
         self.submits(env, &signed, kind::GROUP_STATE, &to)

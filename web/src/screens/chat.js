@@ -732,7 +732,7 @@ export function chat(app, id, focus) {
     // Up in an empty composer edits the latest own message.
     if (e.key === 'ArrowUp' && !input.value && !editing && !e.isComposing) {
       const c = m.conversation(id);
-      const last = c && !blockedReason(c) && m.messages(id).findLast((x) => x.sender === m.me && !x.deleted);
+      const last = c && !blockedReason(c) && m.messages(id).findLast((x) => x.sender === m.me && !x.deleted && !x.notice);
       if (last) {
         e.preventDefault();
         startEdit(last);
@@ -1697,8 +1697,12 @@ export function chat(app, id, focus) {
 
   /** @param {Message} msg @param {Conversation} c */
   function bubble(msg, c) {
-    const mine = msg.sender === m.me;
     const key = msgKey(msg);
+    if (msg.notice) {
+      revs.set(key, version(msg));
+      return h('div', { class: 'group-notice', 'data-key': key }, m.notice(msg).map((line) => h('div', null, line)));
+    }
+    const mine = msg.sender === m.me;
     const quoted = msg.reply_to && !msg.deleted ? m.replied(id, msg.reply_to) : null;
     const emoji = msg.deleted || msg.file || msg.location || msg.gif ? 0 : emojiOnly(msg.text);
     // Pictures and videos reach the bubble's edges; a picture without a

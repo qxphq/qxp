@@ -603,6 +603,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.type('.composer textarea', 'hello club');
     await bob.click('button.send');
     await alice.until(`document.body.innerText.includes('hello club')`, 15000);
+    // Group changes show as lines in the chat, not as messages (§5.3).
+    await alice.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.endsWith(' joined'))`);
     await alice.shot('10-group-alice');
     await alice.eval(`document.querySelector('.main .bar .title').click()`);
     await alice.until(`document.body.textContent.includes('2 members')`);
@@ -620,6 +622,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     })()`);
     await alice.until(`document.querySelector('.profile img.avatar')`, 15000);
     await bob.until(`document.querySelector('.main .bar img.avatar')`, 15000);
+    await bob.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.includes('changed the group photo'))`);
     assert.equal(await bob.eval(`document.querySelector('.profile .photo-actions')`), null, 'only the owner sets it');
     await spaced(alice);
 

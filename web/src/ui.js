@@ -351,6 +351,10 @@ function historyHtml(m, chats) {
       const d = new Date(msg.created_at).toDateString();
       if (d !== lastDay) out.push(`<h3>${esc(dayFull.format(msg.created_at))}</h3>`);
       lastDay = d;
+      if (msg.notice) {
+        out.push(`<p class="gone">${esc(m.notice(msg).join('. '))}</p>`);
+        continue;
+      }
       const reply = msg.reply_to && m.replied(msg.conversation, msg.reply_to);
       const reactions = m.reactions(msg).map((r) => `${r.emoji} ${r.from.map((k) => esc(m.name(k))).join(', ')}`);
       out.push(

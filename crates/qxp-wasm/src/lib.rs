@@ -8,7 +8,7 @@
 
 use qxp_client_core::net::{HttpRequest, Op, Outcome};
 use qxp_client_core::state::Id;
-use qxp_client_core::{ChangeKind, Core, Effect, Env};
+use qxp_client_core::{ChangeKind, Core, Effect, Env, GroupChange};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
 use qxp_protocol::relay::RelayCredentials;
@@ -254,6 +254,36 @@ enum EffectView {
         sender: String,
         at: u64,
     },
+    /// The owner changed a group (§5.3): a line in its chat.
+    GroupNotice {
+        conversation: String,
+        sender: String,
+        message_id: String,
+        created_at: u64,
+        changes: Vec<GroupChangeView>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum GroupChangeView {
+    Name { name: Option<String> },
+    Avatar { set: bool },
+    Added { profile: String },
+    Joined { profile: String },
+    Gone { profile: String },
+}
+
+impl From<GroupChange> for GroupChangeView {
+    fn from(c: GroupChange) -> Self {
+        match c {
+            GroupChange::Name(name) => Self::Name { name },
+            GroupChange::Avatar(set) => Self::Avatar { set },
+            GroupChange::Added(k) => Self::Added { profile: b64::encode(&k) },
+            GroupChange::Joined(k) => Self::Joined { profile: b64::encode(&k) },
+            GroupChange::Gone(k) => Self::Gone { profile: b64::encode(&k) },
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -474,6 +504,13 @@ impl Client {
                 Effect::ContactRequest(k) => EffectView::ContactRequest { sender: b64::encode(&k) },
                 Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },
                 Effect::Seen { sender, at } => EffectView::Seen { sender: b64::encode(&sender), at },
+                Effect::GroupNotice { conversation, sender, message_id, created_at, changes } => EffectView::GroupNotice {
+                    conversation: b64::encode(&conversation),
+                    sender: b64::encode(&sender),
+                    message_id: b64::encode(&message_id),
+                    created_at,
+                    changes: changes.into_iter().map(GroupChangeView::from).collect(),
+                },
                 Effect::Typing { conversation, sender } => EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) },
             })
             .collect();

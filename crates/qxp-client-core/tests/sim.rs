@@ -7,7 +7,7 @@ use axum::http::Request as HttpReq;
 use http_body_util::BodyExt;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Peer;
-use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, Message, Receipt};
+use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, GroupChange, Message, Receipt};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::types::{Gif, GroupStatus, PeerInvite, ProvisioningRecord, TextBody};
@@ -924,6 +924,56 @@ async fn groups_join_leave_and_readd() {
     for d in ["b1", "b2"] {
         assert!(w.texts(d).contains(&"welcome back".to_string()), "{d}");
     }
+}
+
+#[tokio::test]
+async fn group_notices() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    // Each device's notices for the group: (state message ID, changes).
+    let notices = |w: &World, d: &str| -> Vec<(qxp_client_core::state::Id, Vec<GroupChange>)> {
+        w.devices[d]
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::GroupNotice { message_id, changes, .. } => Some((*message_id, changes.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("duo".into()), &[bob])).unwrap();
+    w.settle().await;
+    // The first state is the group itself, and an invited member sees none.
+    for d in ["a1", "a2", "b1", "b2"] {
+        assert!(notices(&w, d).is_empty(), "{d}");
+    }
+
+    // Bob accepts: everyone in the group sees him join.
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2"] {
+        assert_eq!(notices(&w, d).last().map(|n| n.1.clone()), Some(vec![GroupChange::Joined(bob)]), "{d}");
+    }
+
+    // A new picture: the same notice, under the same ID, on every device.
+    w.with("a2", |c, env| c.set_group_avatar(env, &gid, Some(vec![0xff, 0xd8, 0xff]))).unwrap();
+    w.settle().await;
+    let pic = notices(&w, "a2").last().cloned().unwrap();
+    assert_eq!(pic.1, vec![GroupChange::Avatar(true)]);
+    for d in ["a1", "b1", "b2"] {
+        assert_eq!(notices(&w, d).last(), Some(&pic), "{d}");
+    }
+
+    // Bob removed: he sees it too, then nothing more from the group.
+    w.with("a1", |c, env| c.set_group_members(env, &gid, &[])).unwrap();
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2"] {
+        assert_eq!(notices(&w, d).last().map(|n| n.1.clone()), Some(vec![GroupChange::Gone(bob)]), "{d}");
+    }
+    w.with("a1", |c, env| c.set_group_avatar(env, &gid, None)).unwrap();
+    w.settle().await;
+    assert_eq!(notices(&w, "a2").last().map(|n| n.1.clone()), Some(vec![GroupChange::Avatar(false)]));
+    assert_eq!(notices(&w, "b1").last().map(|n| n.1.clone()), Some(vec![GroupChange::Gone(bob)]));
 }
 
 #[tokio::test]

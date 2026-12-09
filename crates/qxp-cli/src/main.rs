@@ -7,7 +7,7 @@
 use qxp_client_core::net::blob_url;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
-use qxp_client_core::{Core, Effect, Env, Message};
+use qxp_client_core::{Core, Effect, Env, GroupChange, Message};
 use qxp_protocol::blob;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
@@ -160,6 +160,20 @@ impl App {
                 Effect::InviteReady(inv) => println!("invite {}", b64::encode(&inv)),
                 Effect::GroupInvite(gid) => eprintln!("group invitation: {} ({})", b64::encode(&gid), self.group_name(&gid)),
                 Effect::ContactRequest(k) => eprintln!("contact request: {}", b64::encode(&k)),
+                Effect::GroupNotice { conversation, changes, .. } => {
+                    let group = self.group_name(&conversation);
+                    for c in changes {
+                        let what = match c {
+                            GroupChange::Name(Some(n)) => format!("named \"{n}\""),
+                            GroupChange::Name(None) => "name removed".into(),
+                            GroupChange::Avatar(set) => if set { "picture changed" } else { "picture removed" }.into(),
+                            GroupChange::Added(k) => format!("{} added", self.peer_name(&k)),
+                            GroupChange::Joined(k) => format!("{} joined", self.peer_name(&k)),
+                            GroupChange::Gone(k) => format!("{} no longer in the group", self.peer_name(&k)),
+                        };
+                        eprintln!("group {group}: {what}");
+                    }
+                }
                 Effect::RequestFailed { request, status } => {
                     eprintln!("relay refused a request to {} ({status})", request.dest.url)
                 }

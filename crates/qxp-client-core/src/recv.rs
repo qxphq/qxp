@@ -2,7 +2,7 @@
 
 use crate::net::{Op, Request};
 use crate::state::*;
-use crate::{Change, ChangeKind, Core, Effect, Env, Message, Receipt};
+use crate::{Change, ChangeKind, Core, Effect, Env, GroupChange, Message, Receipt};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::packet;
@@ -400,6 +400,12 @@ impl Core {
                 (g.status, g.status_at)
             }
         };
+        // Shown only to members in the group: not while still asked or after leaving.
+        if let Some(old) = self.state.groups.get(&gid)
+            && status == GroupStatus::Joined
+        {
+            self.notice(&old.state.clone(), &st, ev, at);
+        }
         let listed = st.member(&me).cloned();
         let mut g = Group { signed: signed.to_vec(), state: st, created_at: at, status, status_at };
         if g.state.owner == me {
@@ -432,6 +438,28 @@ impl Core {
         self.state.groups.insert(gid, g);
         if join && let Ok(reqs) = self.join_requests(env, &gid) {
             reqs.into_iter().for_each(|r| self.enqueue(r));
+        }
+    }
+
+    /// Notes what changed from `old` to `new`, if anything (§5.3).
+    pub(crate) fn notice(&mut self, old: &GroupState, new: &GroupState, ev: &Event, at: u64) {
+        let mut changes = Vec::new();
+        if old.name != new.name {
+            changes.push(GroupChange::Name(new.name.clone()));
+        }
+        if old.avatar != new.avatar {
+            changes.push(GroupChange::Avatar(new.avatar.is_some()));
+        }
+        for m in &new.members {
+            match old.member(&m.profile) {
+                None => changes.push(GroupChange::Added(m.profile)),
+                Some(o) if o.relay.is_none() && m.relay.is_some() => changes.push(GroupChange::Joined(m.profile)),
+                Some(_) => {}
+            }
+        }
+        changes.extend(old.members.iter().filter(|m| new.member(&m.profile).is_none()).map(|m| GroupChange::Gone(m.profile)));
+        if !changes.is_empty() {
+            self.effects.push(Effect::GroupNotice { conversation: new.group_id, sender: ev.sender, message_id: ev.message_id, created_at: at, changes });
         }
     }
 

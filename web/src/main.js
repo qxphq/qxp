@@ -113,7 +113,7 @@ const shown = new Map();
  */
 function notify(app, m) {
   if (localStorage.getItem(NOTIFY) !== '1' || !('Notification' in window) || Notification.permission !== 'granted') return;
-  if (document.visibilityState === 'visible' || m.sender === app.model.me || Date.now() - m.created_at > 10 * 60000) return;
+  if (document.visibilityState === 'visible' || m.sender === app.model.me || m.notice || Date.now() - m.created_at > 10 * 60000) return;
   const c = app.model.conversation(m.conversation);
   if (!c || app.model.isMuted(c.id)) return;
   try {
