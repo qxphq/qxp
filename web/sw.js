@@ -50,8 +50,8 @@ async function previews() {
   if (!res.ok) return none;
   /** @type {Preview[]} */
   const found = JSON.parse(client.peek(new Uint8Array(await res.arrayBuffer())));
-  const metas = await store.metas();
-  const all = found.filter((p) => !isMuted(metas.get(p.conversation)));
+  const { settings } = JSON.parse(client.state());
+  const all = found.filter((p) => !isMuted(settings, p.conversation));
   // Positions count per mailbox, so the mark is kept per relay.
   const mark = `notified:${JSON.parse(client.state()).relay?.origin}`;
   const done = await store.raiseSetting(mark, Math.max(0, ...found.map((p) => p.position)));

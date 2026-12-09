@@ -5,7 +5,7 @@
 
 import init from '../pkg/qxp_wasm.js';
 import { Engine, holdLock, persistStorage } from './engine.js';
-import { IdbStore, isMuted, summary } from './store.js';
+import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
 import { NOTIFY, PUSH, applyAccent, sharesPresence, closeSheet, fetchVersion, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
@@ -105,7 +105,7 @@ function notify(app, m) {
   if (localStorage.getItem(NOTIFY) !== '1' || !('Notification' in window) || Notification.permission !== 'granted') return;
   if (document.visibilityState === 'visible' || m.sender === app.model.me || Date.now() - m.created_at > 10 * 60000) return;
   const c = app.model.conversation(m.conversation);
-  if (!c || isMuted(c.meta)) return;
+  if (!c || app.model.isMuted(c.id)) return;
   try {
     // One per chat: a newer message replaces the shown one. Closed by hand,
     // not by `tag`: Brave shows a notification replacing a tagged one
@@ -135,7 +135,7 @@ function reacted(app, c) {
   if (c.kind !== 'reaction' || !c.emoji || c.sender === m.me || document.visibilityState !== 'visible') return;
   if (Date.now() - c.created_at > 60000 || m.replied(c.conversation, c.target)?.sender !== m.me) return;
   const conv = m.conversation(c.conversation);
-  if (conv && !isMuted(conv.meta)) reactionSound();
+  if (conv && !m.isMuted(conv.id)) reactionSound();
 }
 
 /** The main pane's screen, or null for none. @param {App} app @param {string[]} parts @returns {Screen | null} */

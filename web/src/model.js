@@ -1,7 +1,7 @@
 // What the UI shows: the engine's state plus the stored messages and local
 // conversation settings, cached in memory and kept current from engine events.
 
-import { isMuted } from './store.js';
+import { isMuted, listed } from './store.js';
 import { READ_RECEIPTS } from './ui.js';
 
 /** How long "typing…" shows after the last typing event, and how often one is sent (§5.4). */
@@ -318,9 +318,11 @@ export class Model {
     return list.sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)) || at(b) - at(a));
   }
 
-  /** The pinned chats, the same on all the user's devices: a synced setting (§5.2). */
+  // Pinned, muted, and archived chats are the same on all the user's
+  // devices: per-chat synced settings (§5.2).
+
   #pinned() {
-    return new Set((this.state.settings?.pinned ?? '').split(' ').filter(Boolean));
+    return listed(this.state.settings, 'pinned');
   }
 
   /** @param {string} id */
@@ -330,10 +332,39 @@ export class Model {
 
   /** @param {string} id @param {boolean} on */
   setPinned(id, on) {
-    const pinned = this.#pinned();
-    if (on) pinned.add(id);
-    else pinned.delete(id);
-    return this.engine.setSetting('pinned', pinned.size ? [...pinned].join(' ') : null);
+    return this.#list('pinned', id, on ? '' : null);
+  }
+
+  /** @param {string} id */
+  isMuted(id) {
+    return isMuted(this.state.settings, id);
+  }
+
+  /** Mutes a chat for good (true), until a time (ms), or not (false). @param {string} id @param {boolean | number} until */
+  setMuted(id, until) {
+    return this.#list('muted', id, until === false ? null : until === true ? '' : String(until));
+  }
+
+  /** @param {string} id */
+  isArchived(id) {
+    return listed(this.state.settings, 'archived').has(id);
+  }
+
+  /** @param {string} id @param {boolean} on */
+  setArchived(id, on) {
+    return this.#list('archived', id, on ? '' : null);
+  }
+
+  /**
+   * Lists a chat in a per-chat setting with `value`, or unlists it (null);
+   * drops mutes that ended. @param {string} key @param {string} id @param {string | null} value
+   */
+  #list(key, id, value) {
+    const items = listed(this.state.settings, key);
+    items.delete(id);
+    if (value !== null) items.set(id, value);
+    const tokens = [...items].filter(([, v]) => !v || Number(v) > Date.now()).map(([k, v]) => (v ? `${k}:${v}` : k));
+    return this.engine.setSetting(key, tokens.length ? tokens.join(' ') : null);
   }
 
   /** Groups waiting for the user to join or decline. */
@@ -344,7 +375,7 @@ export class Model {
   /** Unread messages outside muted chats. */
   totalUnread() {
     return this.conversations()
-      .filter((c) => !isMuted(c.meta))
+      .filter((c) => !this.isMuted(c.id))
       .reduce((n, c) => n + c.unread, 0);
   }
 

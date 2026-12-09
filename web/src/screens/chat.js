@@ -2,7 +2,7 @@
 
 import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
-import { fileKind, isMuted, summary } from '../store.js';
+import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
 import { actionButton, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
 
@@ -1668,7 +1668,7 @@ export function chat(app, id, focus) {
   const el = h(
     'div',
     { class: 'screen' },
-    header('', { back: m.meta(id).archived ? '#/archived' : '#/', onTitle: () => app.go(`#/info/${id}`) }),
+    header('', { back: m.isArchived(id) ? '#/archived' : '#/', onTitle: () => app.go(`#/info/${id}`) }),
     banner,
     scroller,
     composer,
@@ -1711,12 +1711,11 @@ export function info(app, id) {
       app.go('#/');
       return;
     }
-    const meta = m.meta(id);
     const switches = section(
       null,
       switchRow('Pin', m.isPinned(id), (on) => m.setPinned(id, on)),
-      switchRow('Mute', isMuted(meta), (on) => m.setMeta(id, { muted: on })),
-      switchRow('Archive', !!meta.archived, (on) => m.setMeta(id, { archived: on })),
+      switchRow('Mute', m.isMuted(id), (on) => m.setMuted(id, on)),
+      switchRow('Archive', m.isArchived(id), (on) => m.setArchived(id, on)),
     );
     const exports = section(
       null,

@@ -2,7 +2,7 @@
 
 import { h, fill, icon } from '../dom.js';
 import { actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, onHold, sheet, when } from '../ui.js';
-import { isMuted, summary } from '../store.js';
+import { summary } from '../store.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -34,7 +34,6 @@ const MUTE = /** @type {const} */ ([
  */
 function chatMenu(app, c, anchor) {
   const m = app.model;
-  const meta = c.meta;
   const p = c.peer;
   const g = c.group;
   const a = chatActions(app, c);
@@ -50,10 +49,10 @@ function chatMenu(app, c, anchor) {
         { class: 'group' },
         c.unread > 0 && item('Mark as read', 'check', () => m.markRead(c.id)),
         item(m.isPinned(c.id) ? 'Unpin' : 'Pin', 'pin', () => m.setPinned(c.id, !m.isPinned(c.id))),
-        isMuted(meta)
-          ? item('Unmute', 'bell', () => m.setMeta(c.id, { muted: false }))
+        m.isMuted(c.id)
+          ? item('Unmute', 'bell', () => m.setMuted(c.id, false))
           : item('Mute…', 'muted', () => muteMenu(app, c, anchor)),
-        item(meta.archived ? 'Unarchive' : 'Archive', 'archive', () => m.setMeta(c.id, { archived: !meta.archived })),
+        item(m.isArchived(c.id) ? 'Unarchive' : 'Archive', 'archive', () => m.setArchived(c.id, !m.isArchived(c.id))),
       ),
       h(
         'div',
@@ -80,7 +79,7 @@ function muteMenu(app, c, anchor) {
     h(
       'div',
       { class: 'group' },
-      MUTE.map(([label, ms]) => menuItem(app, close, label, 'muted', () => app.model.setMeta(c.id, { muted: ms ? Date.now() + ms : true }))),
+      MUTE.map(([label, ms]) => menuItem(app, close, label, 'muted', () => app.model.setMuted(c.id, ms ? Date.now() + ms : true))),
     ),
   ], { anchor });
 }
@@ -107,8 +106,8 @@ function row(app, c, open) {
           'span',
           { class: 'flags' },
           m.isPinned(c.id) && h('span', { title: 'Pinned' }, icon('pin')),
-          isMuted(c.meta) && h('span', { title: 'Muted' }, icon('muted')),
-          c.unread > 0 && h('span', { class: isMuted(c.meta) ? 'badge muted' : 'badge' }, c.unread),
+          m.isMuted(c.id) && h('span', { title: 'Muted' }, icon('muted')),
+          c.unread > 0 && h('span', { class: m.isMuted(c.id) ? 'badge muted' : 'badge' }, c.unread),
         ),
       ),
     ),
@@ -189,8 +188,8 @@ export function chats(app, archived = false) {
 
     const open = current();
     const all = m.conversations();
-    const shown = all.filter((c) => !!c.meta.archived === archived);
-    const archivedCount = all.filter((c) => c.meta.archived).length;
+    const shown = all.filter((c) => m.isArchived(c.id) === archived);
+    const archivedCount = all.filter((c) => m.isArchived(c.id)).length;
     const invitations = archived ? [] : m.invitations();
     fill(
       list,

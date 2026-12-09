@@ -82,8 +82,21 @@ export function fileKind(f) {
   return /** @type {'image' | 'video' | 'audio'} */ (type.split('/')[0]);
 }
 
-/** Whether a chat is muted now. @param {Meta | undefined} meta */
-export const isMuted = (meta) => meta?.muted === true || (typeof meta?.muted === 'number' && meta.muted > Date.now());
+/**
+ * A per-chat synced setting (§5.2): space-separated conversation IDs, each
+ * with an optional `:value`. Conversation → value ('' if none).
+ * @param {Record<string, string> | undefined} settings @param {string} key
+ */
+export const listed = (settings, key) => new Map((settings?.[key] ?? '').split(' ').filter(Boolean).map((t) => /** @type {[string, string]} */ ([t.split(':')[0], t.split(':')[1] ?? ''])));
+
+/**
+ * Whether a chat is muted now: listed in the `muted` setting, for good or
+ * until a time (ms). @param {Record<string, string> | undefined} settings @param {string} id
+ */
+export function isMuted(settings, id) {
+  const until = listed(settings, 'muted').get(id);
+  return until !== undefined && (!until || Number(until) > Date.now());
+}
 
 /**
  * A message in one line, for lists and notifications.
@@ -109,8 +122,6 @@ export function summary(m) {
 /**
  * Local-only conversation settings.
  * @typedef {object} Meta
- * @property {boolean | number} [muted] true, or muted until this time (ms)
- * @property {boolean} [archived]
  * @property {string} [draft]
  * @property {{ online: boolean, at: number }} [presence] The contact's newest
  *   presence (§5.4), for "online" and "last seen".
