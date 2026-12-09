@@ -416,10 +416,9 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) { .composer { padding-bottom: var(--s4); } }
 .reply-bar { display: flex; align-items: center; gap: var(--s2); }
 .compose-row { display: flex; align-items: flex-end; gap: var(--s2); }
-.compose-row textarea { max-height: 160px; padding: 9px 16px; border-radius: 20px; overflow-y: hidden; }
-.compose-row textarea.measure {
-  position: absolute; visibility: hidden; pointer-events: none; height: 0; min-height: 0; max-height: none;
-}
+/* The browser sizes the composer to its text as it lays it out, so iOS
+   never sees the caret on a line under the edge (autosize() elsewhere). */
+.compose-row textarea { field-sizing: content; max-height: 160px; padding: 9px 16px; border-radius: 20px; }
 .send { width: 40px; height: 40px; }
 .send .svg-icon { width: 20px; height: 20px; stroke-width: 2.4; }
 /* Files (§2.4): the attach button, upload status, and voice recording. */

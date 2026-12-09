@@ -601,11 +601,7 @@ export function chat(app, id, focus) {
   const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => record() }, icon('mic'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
-  // A hidden copy of the composer measures how tall its text is, so the
-  // composer itself never shrinks to measure: on iOS that moved the feed
-  // with every key.
-  const measure = h('textarea', { rows: 1, class: 'measure', tabindex: -1, 'aria-hidden': 'true' });
-  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker);
+  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, micButton, picker);
   /** Files picked, dropped, or pasted, sent with the next Send. */
   const tray = h('div', { class: 'tray', hidden: true });
   const composer = h('footer', { class: 'composer' }, replyBar, status, tray, composeRow, recordBar, panel);
@@ -722,13 +718,6 @@ export function chat(app, id, focus) {
   scroller.addEventListener('click', () => closePanel());
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let draftTimer;
-  // Grown before the text lands: iOS follows the caret by where it is on
-  // insertion, and a new line still under the composer's edge scrolled
-  // the page, then back.
-  input.addEventListener('beforeinput', (e) => {
-    const { data, inputType } = /** @type {InputEvent} */ (e);
-    if (data && inputType.startsWith('insert')) autosize(input.value.slice(0, input.selectionStart) + data + input.value.slice(input.selectionEnd));
-  });
   input.addEventListener('input', () => {
     autosize();
     showSend();
@@ -781,19 +770,11 @@ export function chat(app, id, focus) {
     scroller.scrollTop = scroller.scrollHeight - fromBottom;
   });
 
-  /** @param {string} [text] what the composer holds, or is about to */
-  function autosize(text = input.value) {
-    measure.style.width = `${input.offsetWidth}px`;
-    measure.value = text;
-    fit(measure.scrollHeight);
-    // At a line's very end the copy can wrap a hair later than the composer.
-    if (text === input.value && input.scrollHeight > input.clientHeight) fit(input.scrollHeight);
-  }
-  /** @param {number} px */
-  function fit(px) {
-    const height = `${Math.min(px, 160)}px`;
-    if (input.style.height !== height) input.style.height = height;
-    input.style.overflowY = px > 160 ? 'auto' : 'hidden';
+  /** The composer's height, where CSS cannot size it to its text. */
+  function autosize() {
+    if (CSS.supports('field-sizing', 'content')) return;
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight}px`;
   }
 
   /** Shows how many files are on their way. */

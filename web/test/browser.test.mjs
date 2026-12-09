@@ -203,9 +203,17 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // Direct messages.
     await alice.click('a.row .name', 'Bob');
     await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
+    const composerHeight = `document.querySelector('.composer textarea').offsetHeight`;
+    const oneLine = await alice.eval(composerHeight);
+    await alice.type('.composer textarea', 'Hi Bob! 👋\nSecond line <b>not bold</b>, and it goes on long enough to be wider than any phone screen');
+    // The composer grows with its text, up to a cap, and shrinks back once sent.
+    assert.ok((await alice.eval(composerHeight)) > oneLine);
+    await alice.type('.composer textarea', 'x\n'.repeat(20));
+    assert.equal(await alice.eval(composerHeight), 160);
     await alice.type('.composer textarea', 'Hi Bob! 👋\nSecond line <b>not bold</b>, and it goes on long enough to be wider than any phone screen');
     await alice.click('button.send');
     await alice.until(`document.querySelectorAll('.msg.mine').length === 1`);
+    assert.equal(await alice.eval(composerHeight), oneLine);
     await bob.go('#/');
     await bob.until(`document.querySelector('.badge')?.textContent === '1'`, 15000);
     // A red dot on the tab icon while there are unread messages.
