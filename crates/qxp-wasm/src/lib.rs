@@ -323,6 +323,8 @@ struct GroupView {
     name: Option<String>,
     owner: String,
     members: Vec<String>,
+    /// Its picture, base64url (§5.3).
+    avatar: Option<String>,
     /// `pending`, `joined`, or `left`.
     status: GroupStatus,
 }
@@ -408,6 +410,7 @@ impl Client {
                     name: g.state.name.clone(),
                     owner: key(&g.state.owner),
                     members: g.state.members.iter().map(|m| key(&m.profile)).collect(),
+                    avatar: g.state.avatar.as_ref().map(|a| b64::encode(a)),
                     status: g.status,
                 })
                 .collect(),
@@ -795,6 +798,12 @@ impl Client {
         let gid = decode32(group)?;
         let keys = members.iter().map(|m| decode32(m)).collect::<Result<Vec<_>, _>>()?;
         self.run(|c, env| c.set_group_members(env, &gid, &keys)).map_err(err)
+    }
+
+    /// Owner: sets or removes the group's picture (§5.3).
+    pub fn set_group_avatar(&mut self, group: &str, avatar: Option<Vec<u8>>) -> Result<(), JsError> {
+        let gid = decode32(group)?;
+        self.run(|c, env| c.set_group_avatar(env, &gid, avatar)).map_err(err)
     }
 
     pub fn join_group(&mut self, group: &str) -> Result<(), JsError> {

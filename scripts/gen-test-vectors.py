@@ -494,11 +494,13 @@ def main():
     ])
     v["group"] = {
         "note": "Alice (owner) creates a two-member group with no tokens yet; Bob "
-                "sends group-join; Alice publishes a state with both entries filled.",
+                "sends group-join; Alice publishes a state with both entries filled, "
+                "then one with a picture (the start of a JPEG, as in profile_update).",
         "initial_state": hx(cbor(state0)),
         "bob_group_join_body": hx(cbor(join)),
         "bob_group_leave_body": hx(cbor({})),
         "successor_state": hx(cbor(state1)),
+        "state_with_avatar": hx(cbor(dict(state1, avatar=bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")))),
     }
 
     # Peer handshake (§3.1)

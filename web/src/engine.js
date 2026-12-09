@@ -32,6 +32,7 @@ import { fileKind } from './store.js';
  * @property {string | null} name
  * @property {string} owner
  * @property {string[]} members
+ * @property {string | null} avatar Its picture, base64url (§5.3).
  * @property {'pending' | 'joined' | 'left'} status
  */
 
@@ -311,6 +312,11 @@ export class Engine {
   /** Asks the profile on a contact card to become a contact (§3.4). @param {Card} card */
   sendRequest(card) {
     return this.#act((c) => c.send_request(card.profile, card.origin, card.mailbox, card.name ?? undefined));
+  }
+
+  /** Owner: sets or removes a group's picture (§5.3). @param {string} id @param {Uint8Array | null} avatar */
+  setGroupAvatar(id, avatar) {
+    return this.#act((c) => c.set_group_avatar(id, avatar ?? undefined));
   }
 
   /** Asks a fellow group member to become a contact (§3.4). @param {string} profile */

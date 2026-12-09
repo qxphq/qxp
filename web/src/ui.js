@@ -382,6 +382,29 @@ ${body.join('\n')}
 `;
 }
 
+const AVATAR_MAX = 16384;
+const AVATAR_SIDE = 128;
+
+/**
+ * A picture cut to a centered square and shrunk to 128×128 WebP, or JPEG
+ * where the browser cannot write WebP, small enough to send.
+ * @param {Blob} file
+ * @returns {Promise<Uint8Array>}
+ */
+export async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = AVATAR_SIDE;
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.85], ['image/webp', 0.6], ['image/jpeg', 0.85], ['image/jpeg', 0.6]])) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+    if (blob instanceof Blob && blob.type === type && blob.size <= AVATAR_MAX) return new Uint8Array(await blob.arrayBuffer());
+  }
+  throw new Error('That picture could not be made small enough.');
+}
+
 /**
  * The actions a chat's menu and its info screen share: each one's run and
  * how it asks first. Block and remove apply to contacts, leave to groups.

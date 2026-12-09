@@ -367,6 +367,9 @@ pub struct GroupState {
     pub name: Option<String>,
     #[serde(with = "serde_bytes")]
     pub owner: ProfileKey,
+    /// The group's picture, set by the owner: like a profile's (§3.2).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub avatar: Option<Vec<u8>>,
     pub members: Vec<Member>,
     #[serde(with = "serde_bytes")]
     pub group_id: B32,
@@ -383,6 +386,7 @@ impl GroupState {
             return Err(Error::TooLarge);
         }
         check_text(&self.name, bounds::NAME)?;
+        check_avatar(&self.avatar)?;
         if !self.members.windows(2).all(|w| w[0].profile < w[1].profile) {
             return Err(Error::Invalid("members not unique and sorted"));
         }

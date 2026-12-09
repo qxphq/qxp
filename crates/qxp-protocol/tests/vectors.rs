@@ -175,6 +175,7 @@ fn group() {
         v: 0,
         name: Some("Example Group".into()),
         owner: c.alice.profile_key,
+        avatar: None,
         members: members.iter().map(|(k, _)| Member { relay: None, profile: k.profile_key, send_token: None }).collect(),
         group_id: c.group_id,
     };
@@ -199,6 +200,9 @@ fn group() {
     };
     state1.validate().unwrap();
     same(&state1, &g["successor_state"]);
+    let state2 = GroupState { avatar: Some(h(&v["profile_update"]["avatar"])), ..state1 };
+    state2.validate().unwrap();
+    same(&state2, &g["state_with_avatar"]);
 }
 
 fn invite(c: &Ctx) -> PeerInvite {

@@ -24,6 +24,7 @@ const RECEIPT_LOG = 300;
  * @property {string} title
  * @property {Peer | null} peer
  * @property {Group | null} group
+ * @property {string | null} photo The contact's or the group's picture.
  * @property {Message | null} last
  * @property {number} unread
  * @property {Meta} meta
@@ -300,6 +301,7 @@ export class Model {
       title: group ? group.name || 'Group' : this.name(/** @type {Peer} */ (peer).profile),
       peer,
       group,
+      photo: (group ? group.avatar : peer?.avatar) ?? null,
       last: messages.at(-1) ?? null,
       unread: messages.filter((m) => m.sender !== this.me && m.received_at > lastRead).length,
       meta,

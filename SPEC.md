@@ -1010,8 +1010,11 @@ A group ID is random and is its conversation ID. Its owner emits
 { "v": 0, "group_id": h'32 bytes', "owner": h'profile_key',
   "members": [{ "profile": h'profile_key', "relay": relay_destination?,
                 "send_token": h'32 bytes'? }, ...],
-  "name": text? }
+  "name": text?, "avatar": bytes? }
 ```
+
+`avatar` is the group's picture, under the rules of a profile's (§3.2); only
+the owner sets it, like `name`.
 
 Members are unique, sorted by profile key, and include the owner. The owner
 MUST list only itself and profiles that are its peers. A member's `relay` and

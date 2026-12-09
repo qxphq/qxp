@@ -1088,7 +1088,7 @@ impl Core {
     pub fn create_group(&mut self, env: &mut Env, name: Option<String>, members: &[ProfileKey]) -> Result<Id> {
         let creds = self.ready_creds()?;
         let gid = (env.random)();
-        let st = GroupState { v: 0, name, owner: self.me(), members: self.member_list(&gid, &[], members)?, group_id: gid };
+        let st = GroupState { v: 0, name, owner: self.me(), avatar: None, members: self.member_list(&gid, &[], members)?, group_id: gid };
         st.validate()?;
         let reqs = self.publish(env, st)?;
         self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.group_token(&gid) }).then_enqueue(reqs));
@@ -1097,13 +1097,29 @@ impl Core {
 
     /// Owner: replace the member list (§5.3), keeping known entries.
     pub fn set_group_members(&mut self, env: &mut Env, gid: &Id, members: &[ProfileKey]) -> Result<()> {
+        let mut st = self.owned_group(gid)?;
+        st.members = self.member_list(gid, &st.members, members)?;
+        self.republish(env, st)
+    }
+
+    /// Owner: set or remove the group's picture (§5.3).
+    pub fn set_group_avatar(&mut self, env: &mut Env, gid: &Id, avatar: Option<Vec<u8>>) -> Result<()> {
+        let mut st = self.owned_group(gid)?;
+        st.avatar = avatar;
+        self.republish(env, st)
+    }
+
+    /// A copy of the state of a group this profile owns, to change.
+    fn owned_group(&self, gid: &Id) -> Result<GroupState> {
         self.ready_creds()?;
         let g = self.state.groups.get(gid).ok_or(ActionError::UnknownGroup)?;
         if g.state.owner != self.me() {
             return Err(ActionError::NotOwner);
         }
-        let mut st = g.state.clone();
-        st.members = self.member_list(gid, &st.members, members)?;
+        Ok(g.state.clone())
+    }
+
+    fn republish(&mut self, env: &mut Env, st: GroupState) -> Result<()> {
         st.validate()?;
         let reqs = self.publish(env, st)?;
         reqs.into_iter().for_each(|r| self.enqueue(r));

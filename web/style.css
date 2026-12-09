@@ -562,3 +562,4 @@ div.media.gif { position: relative; aspect-ratio: 16 / 9; }
 .send-tile svg { width: 28px; height: 28px; }
 .send-tile video { width: 100%; height: 100%; object-fit: cover; }
 .send-tile .label { font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--muted); }
+.photo-actions { display: flex; gap: var(--s3); align-items: center; }

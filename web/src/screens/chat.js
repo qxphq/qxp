@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
+import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -417,7 +417,7 @@ function shareContact(app, card, anchor) {
 
 /** A chat to pick in a sheet. @param {Conversation} c @param {() => unknown} pick */
 function menuItemRow(c, pick) {
-  return h('button', { class: 'row action', onclick: pick }, avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), c.title);
+  return h('button', { class: 'row action', onclick: pick }, avatar(c.title, c.peer?.profile ?? c.id, c.photo), c.title);
 }
 
 /** Messages rendered at first, and added per scroll to the top. */
@@ -1243,7 +1243,7 @@ export function chat(app, id, focus) {
             'div',
             { class: 'group' },
             targets.map((x) =>
-              h('button', { class: 'row action', onclick: () => (close(), confirmForward(msgs, x)) }, avatar(x.title, x.peer?.profile ?? x.id, x.peer?.avatar), x.title),
+              h('button', { class: 'row action', onclick: () => (close(), confirmForward(msgs, x)) }, avatar(x.title, x.peer?.profile ?? x.id, x.photo), x.title),
             ),
           )
         : h('p', { class: 'muted' }, 'No chat to forward to.'),
@@ -1815,10 +1815,10 @@ export function chat(app, id, focus) {
       app.go('#/');
       return;
     }
-    const who = JSON.stringify([c.title, c.peer?.avatar]);
+    const who = JSON.stringify([c.title, c.photo]);
     if (who !== shown) {
       shown = who;
-      title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
+      title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.photo), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
     }
     const typing = m.typing(id);
     typingLine.textContent = typing || (c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '');
@@ -1930,6 +1930,18 @@ export function info(app, id) {
   const m = app.model;
   const body = h('main', { class: 'scroll pad flow' });
   const el = h('div', { class: 'screen' }, header('Info', { back: `#/chat/${id}` }), body);
+  const groupPicker = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  groupPicker.addEventListener('change', async () => {
+    const file = groupPicker.files?.[0];
+    groupPicker.value = '';
+    if (!file) return;
+    try {
+      await app.engine.setGroupAvatar(id, await shrink(file));
+      app.toast('Photo updated. The members get it.');
+    } catch (e) {
+      app.toast(explain(e));
+    }
+  });
 
   function update() {
     const c = m.conversation(id);
@@ -2007,7 +2019,22 @@ export function info(app, id) {
       const owner = g.owner === m.me;
       fill(
         body,
-        h('div', { class: 'profile' }, avatar(c.title, g.id), h('h2', null, c.title), h('p', { class: 'muted' }, `Owner: ${m.name(g.owner)}`)),
+        h(
+          'div',
+          { class: 'profile' },
+          avatar(c.title, g.id, g.avatar),
+          // Only the owner sets the group's picture (§5.3).
+          owner &&
+            h(
+              'div',
+              { class: 'photo-actions' },
+              h('button', { class: 'text-button', onclick: () => groupPicker.click() }, g.avatar ? 'Change photo' : 'Add photo'),
+              g.avatar && actionButton(app, 'Remove', () => app.engine.setGroupAvatar(g.id, null), { class: 'text-button danger' }),
+              groupPicker,
+            ),
+          h('h2', null, c.title),
+          h('p', { class: 'muted' }, `Owner: ${m.name(g.owner)}`),
+        ),
         h(
           'section',
           { class: 'section flow' },

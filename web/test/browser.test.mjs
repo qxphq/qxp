@@ -591,6 +591,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`document.querySelector('.main .bar .title').click()`);
     await alice.until(`document.body.textContent.includes('2 members')`);
     await alice.shot('11-group-info');
+    // The owner sets the group's picture; members get it (§5.3).
+    await alice.eval(`(async () => {
+      const c = new OffscreenCanvas(300, 300);
+      const g = c.getContext('2d');
+      g.fillStyle = '#3a6'; g.fillRect(0, 0, 300, 300);
+      const dt = new DataTransfer();
+      dt.items.add(new File([await c.convertToBlob({ type: 'image/png' })], 'club.png', { type: 'image/png' }));
+      const input = document.querySelector('.profile input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await alice.until(`document.querySelector('.profile img.avatar')`, 15000);
+    await bob.until(`document.querySelector('.main .bar img.avatar')`, 15000);
+    assert.equal(await bob.eval(`document.querySelector('.profile .photo-actions')`), null, 'only the owner sets it');
     await spaced(alice);
 
     // Search.

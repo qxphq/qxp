@@ -93,7 +93,7 @@ function row(app, c, open) {
   const el = h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page' },
-    avatar(c.title, c.peer?.profile ?? c.id, c.peer?.avatar),
+    avatar(c.title, c.peer?.profile ?? c.id, c.photo),
     h(
       'div',
       { class: 'grow' },

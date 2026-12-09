@@ -2,7 +2,7 @@
 // appearance, notifications, privacy, storage, account, this device.
 
 import { h, fill } from '../dom.js';
-import { ACCENTS, audioDebug, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, switchRow, textSize } from '../ui.js';
+import { ACCENTS, audioDebug, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, shrink, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -11,29 +11,6 @@ import { ACCENTS, audioDebug, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RE
 const allIds = (app) => app.model.conversations().map((c) => c.id);
 
 /** Avatars are at most 16 KiB (§0.2), sent as 128×128 pixels (§3.2). */
-const AVATAR_MAX = 16384;
-const AVATAR_SIDE = 128;
-
-/**
- * A picture cut to a centered square and shrunk to 128×128 WebP, or JPEG
- * where the browser cannot write WebP, small enough to send.
- * @param {Blob} file
- * @returns {Promise<Uint8Array>}
- */
-async function shrink(file) {
-  const img = await createImageBitmap(file);
-  const side = Math.min(img.width, img.height);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = AVATAR_SIDE;
-  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
-  for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.85], ['image/webp', 0.6], ['image/jpeg', 0.85], ['image/jpeg', 0.6]])) {
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
-    if (blob instanceof Blob && blob.type === type && blob.size <= AVATAR_MAX) return new Uint8Array(await blob.arrayBuffer());
-  }
-  throw new Error('That picture could not be made small enough.');
-}
-
 const DAY = 86_400_000;
 /** The inactivity periods to choose from (§2.5); the relay's default is 6 months. */
 const AWAY = /** @type {[string, number][]} */ ([
