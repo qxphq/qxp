@@ -289,6 +289,8 @@ async function run(engine, persisted) {
     };
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
+    // The page's own scroll comes first: undone there, before it is drawn.
+    window.addEventListener('scroll', fit);
     fit();
   }
 

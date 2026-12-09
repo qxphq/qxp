@@ -59,9 +59,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* On the root, not body: only the root's value reaches the page itself.
    A page that bounces moves the whole app (main.js then scrolls it back). */
 html { overscroll-behavior: none; }
-/* main.js sets --app-height to what the keyboard leaves visible. The page
-   is no taller, so iOS has nothing to scroll when it follows the caret. */
-html { height: var(--app-height, 100%); }
+/* main.js sets --app-height to what the keyboard leaves visible. */
 #app { height: var(--app-height, 100dvh); }
 [hidden] { display: none !important; }
 a { color: inherit; text-decoration: none; cursor: default; }
