@@ -2,7 +2,7 @@
 // appearance, notifications, privacy, storage, account, this device.
 
 import { h, fill } from '../dom.js';
-import { ACCENTS, audioDebug, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, shrink, switchRow, textSize } from '../ui.js';
+import { ACCENTS, audioDebug, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, PUSH, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, setTextSize, shrink, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -89,6 +89,7 @@ export function settings(app) {
           switchRow('Sounds', localStorage.getItem(SOUNDS) !== '0', (on) => (on ? localStorage.removeItem(SOUNDS) : localStorage.setItem(SOUNDS, '0'))),
         ),
         h('p', { class: 'muted small' }, audioDebug()), // TEMP debug
+        h('button', { class: 'button', onclick: () => copy(app, debugLogs()) }, 'Copy logs'), // TEMP debug
         h('p', { class: 'muted small' }, 'A notification shows who wrote what. When qxp is closed, it says just "New message" if the text is turned off or the messages could not be read in time. Sounds play when you send a message and for reactions.'),
       ),
       card(

@@ -465,6 +465,16 @@ export async function exportHistory(app, ids, remove) {
   app.toast('Exported messages removed from this device.');
 }
 
+// TEMP debug: recent events, for Settings' "Copy logs".
+/** @type {string[]} */
+const debugLines = [];
+/** @param {string} what */
+export function debugLog(what) {
+  debugLines.push(`${new Date().toISOString().slice(11, 23)} ${what}`);
+  if (debugLines.length > 300) debugLines.shift();
+}
+export const debugLogs = () => debugLines.join('\n') || 'no events';
+
 /** One shared context: a page may open only a few. @type {AudioContext | null} */
 let audio = null;
 
