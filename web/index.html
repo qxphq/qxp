@@ -22,7 +22,8 @@
   <script type="module" src="src/main.js"></script>
 </head>
 <body>
-  <div id="app"></div>
+  <!-- Shown until the app draws over it: a cold start may take a moment. -->
+  <div id="app"><div class="booting" role="status" aria-label="Loading"><div class="logo"></div><div class="spinner"></div></div></div>
   <div id="toasts" aria-live="polite"></div>
 </body>
 </html>

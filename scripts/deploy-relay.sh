@@ -61,12 +61,27 @@ echo "== building"
 cargo build --release -p qxp-relay
 ./scripts/build-wasm.sh
 
-mkdir -p "$STAGE/web/pkg"
 cp deploy/* "$STAGE/"
 cp target/release/qxp-relay "$STAGE/"
-# Only the files the app serves.
-(cd web && cp -r index.html style.css icon.svg manifest.webmanifest sw.js icons src "$STAGE/web/")
-cp web/pkg/qxp_wasm.js web/pkg/qxp_wasm_bg.wasm "$STAGE/web/pkg/"
+# Only the files the app serves. The code and styles go under v/<hash of
+# their content>/, cached for good: a cold start then asks the server only
+# for index.html. A new version is a new folder, which index.html and sw.js
+# point to. Imports are relative, so they stay inside the folder.
+APP="$STAGE/app"
+mkdir -p "$APP/pkg"
+(cd web && cp -r style.css icon.svg src "$APP/")
+cp web/pkg/qxp_wasm.js web/pkg/qxp_wasm_bg.wasm "$APP/pkg/"
+APP_HASH=$(cd "$APP" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)
+mkdir -p "$STAGE/web/v"
+mv "$APP" "$STAGE/web/v/$APP_HASH"
+(cd web && cp -r icon.svg manifest.webmanifest icons "$STAGE/web/")
+sed -e "s#href=\"style.css\"#href=\"v/$APP_HASH/style.css\"#" -e "s#src=\"src/main.js\"#src=\"v/$APP_HASH/src/main.js\"#" web/index.html > "$STAGE/web/index.html"
+sed -e "s#from './pkg/#from './v/$APP_HASH/pkg/#" -e "s#from './src/#from './v/$APP_HASH/src/#" web/sw.js > "$STAGE/web/sw.js"
+grep -q "v/$APP_HASH/style.css" "$STAGE/web/index.html" && grep -q "v/$APP_HASH/src/main.js" "$STAGE/web/index.html" &&
+    [ "$(grep -c "from './v/$APP_HASH/" "$STAGE/web/sw.js")" -eq 2 ] || {
+    echo "could not point index.html and sw.js to v/$APP_HASH" >&2
+    exit 1
+}
 # The GIPHY key (§5.4) from the git-ignored .env; without one, no GIFs.
 GIPHY_KEY=$(sed -n 's/^GIPHY_KEY=//p' .env 2>/dev/null | tail -n 1)
 [ -n "$GIPHY_KEY" ] && printf '{"giphy_key":"%s"}\n' "$GIPHY_KEY" > "$STAGE/web/config.json"
@@ -118,8 +133,12 @@ $HOST {
 		root * /var/www/qxp
 		encode zstd gzip
 		header Content-Security-Policy "$CSP; frame-ancestors 'none'"
-		# Revalidate every file, so the service worker sees updates.
-		header Cache-Control no-cache
+		# Versioned files never change; everything else is revalidated, so
+		# index.html and the service worker see updates.
+		@versioned path /v/*
+		@unversioned not path /v/*
+		header @versioned Cache-Control "public, max-age=31536000, immutable"
+		header @unversioned Cache-Control no-cache
 		file_server
 	}
 }
