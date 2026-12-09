@@ -443,6 +443,31 @@ export async function exportHistory(app, ids, remove) {
 /** One shared context: a page may open only a few. @type {AudioContext | null} */
 let audio = null;
 
+// TEMP debug: what happens to the sound context, for sounds that stop on iOS.
+/** @type {string[]} */
+const audioLog = [];
+/** @param {string} what */
+export function logAudio(what) {
+  audioLog.push(`${time(Date.now())} ${what}`);
+  if (audioLog.length > 10) audioLog.shift();
+}
+/** The context, made on first use. */
+function context() {
+  if (!audio) {
+    audio = new AudioContext();
+    logAudio(`new ${audio.state}`);
+    const a = audio;
+    a.onstatechange = () => logAudio(a.state);
+  }
+  return audio;
+}
+/** TEMP debug line for Settings. */
+export function audioDebug() {
+  // @ts-ignore Safari's Audio Session API
+  const session = navigator.audioSession?.type ?? '-';
+  return `audio ${audio?.state ?? 'none'}, session ${session}, ${document.visibilityState}; ${audioLog.join('; ') || 'no events'}`;
+}
+
 /**
  * A short falling tone, made on the spot: no sound file. iOS plays sound
  * only from a context a tap started; the phone's silent switch mutes it.
@@ -452,8 +477,9 @@ let audio = null;
 function tone(from, to, length, volume, after = 0) {
   if (localStorage.getItem(SOUNDS) === '0') return;
   try {
-    audio ??= new AudioContext();
-    audio.resume().catch(() => {});
+    const audio = context();
+    if (audio.state !== 'running') logAudio(`tone while ${audio.state}`);
+    audio.resume().catch((e) => logAudio(`resume failed ${e}`));
     const t = audio.currentTime + after;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
@@ -491,7 +517,7 @@ function haptic() {
 // A hold opens its menu from a timer, not a tap, so the first tap readies
 // the sound for it.
 if (typeof document !== 'undefined' && !navigator.vibrate)
-  document.addEventListener('touchend', () => (audio ??= new AudioContext()).resume().catch(() => {}), { once: true, capture: true });
+  document.addEventListener('touchend', () => context().resume().catch(() => {}), { once: true, capture: true });
 
 /** Copies text and confirms with a toast. @param {App} app @param {string} text */
 export async function copy(app, text) {

@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
+import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, stampEl, switchRow } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -167,6 +167,8 @@ function voicePlayer(file, url, read, note) {
   if (url && !audio) {
     audio = new Audio(url);
     audio.preload = 'metadata';
+    audio.addEventListener('play', () => logAudio('voice play')); // TEMP debug
+    audio.addEventListener('error', () => logAudio('voice error')); // TEMP debug
     players.set(file.id, audio);
   }
   /** Seconds: the file's own, else what the sender said (webm often has none). */
@@ -997,6 +999,7 @@ export function chat(app, id, focus) {
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      logAudio('mic on');
     } catch {
       app.toast("Can't use the microphone. Allow it in the browser's settings.");
       return;
@@ -1019,6 +1022,7 @@ export function chat(app, id, focus) {
       if (keep && duration >= 500) sentSound();
       rec.onstop = () => {
         for (const t of stream.getTracks()) t.stop();
+        logAudio('mic off');
         if (!keep || duration < 500) return;
         const blob = new Blob(chunks, { type: rec.mimeType });
         const reply = takeReply();
