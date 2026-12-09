@@ -125,6 +125,28 @@ function notify(app, m) {
 }
 
 /**
+ * Notifies a contact request (§3.4) while qxp is in the background; a tap
+ * opens the chat list, where it is answered.
+ * @param {App} app @param {string} sender
+ */
+function notifyRequest(app, sender) {
+  if (localStorage.getItem(NOTIFY) !== '1' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (document.visibilityState === 'visible') return;
+  const r = app.model.requests().find((x) => x.profile === sender);
+  if (!r) return;
+  try {
+    const n = new Notification(r.name || 'Someone', { body: 'Wants to add you as a contact', icon: 'icons/icon-192.png' });
+    n.onclick = () => {
+      window.focus();
+      app.go('#/');
+      n.close();
+    };
+  } catch {
+    // Some browsers (iOS) only notify through a service worker.
+  }
+}
+
+/**
  * Sounds when someone reacts to one of the user's messages while qxp is in
  * view: not for removed reactions, muted chats, or the backlog of a
  * device catching up.
@@ -216,6 +238,7 @@ async function run(engine, persisted) {
   });
   engine.on((e) => {
     if (e.type === 'message') notify(app, e.message);
+    if (e.type === 'contact_request') notifyRequest(app, e.sender);
     if (e.type === 'change') reacted(app, e.change);
     if (e.type === 'request_failed' && e.contact_request && e.status === 409) toast("They have too many contact requests waiting. Try again later.");
     else if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');

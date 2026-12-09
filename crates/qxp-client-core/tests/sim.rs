@@ -1077,9 +1077,18 @@ async fn contact_requests() {
     w.settle().await;
     let card = w.devices["b1"].messages.last().unwrap().text.contact.clone().expect("a card");
 
-    // Bob asks; both of Carol's devices ask her, and Bob waits.
+    // Bob asks; a push shows it, then both of Carol's devices ask her, and
+    // Bob waits.
     w.with("b1", |c, env| c.send_request(env, &card)).unwrap();
+    for _ in 0..3 {
+        w.step("b1").await;
+    }
+    let got = peek(&w, "c1").await;
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].request);
+    assert_eq!((got[0].sender, got[0].from.as_deref(), got[0].conversation), (bob, Some("Bob"), w.dm("c1", "b1")));
     w.settle().await;
+    assert!(peek(&w, "c1").await.is_empty(), "answered requests show no more");
     for d in ["c1", "c2"] {
         assert!(w.devices[d].core.state().requests.contains_key(&bob), "{d}");
         assert!(w.devices[d].effects.contains(&Effect::ContactRequest(bob)), "{d}");

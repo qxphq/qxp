@@ -84,6 +84,8 @@ pub struct Preview {
     pub location: Option<Location>,
     /// A GIPHY animation (§5.4).
     pub gif: Option<Gif>,
+    /// A contact request (§3.4): `from` is the name they gave, `text` empty.
+    pub request: bool,
 }
 
 /// Things the adapter must persist or show.
@@ -272,7 +274,11 @@ impl Core {
             let Ok(signed) = packet::open(&item.packet, &self.keys) else { continue };
             let Ok(v) = event::verify(&signed) else { continue };
             let ev = v.event;
-            if item.request || ev.kind != kind::TEXT || ev.sender == me || self.state.seen.contains_key(&(ev.sender, ev.message_id)) {
+            if item.request {
+                out.extend(self.peek_request_item(item.position, ev));
+                continue;
+            }
+            if ev.kind != kind::TEXT || ev.sender == me || self.state.seen.contains_key(&(ev.sender, ev.message_id)) {
                 continue;
             }
             let Ok(text) = ev.body_as::<TextBody>() else { continue };
@@ -297,9 +303,35 @@ impl Core {
                 file: text.file,
                 location: text.location,
                 gif: text.gif,
+                request: false,
             });
         }
         out
+    }
+
+    /// A contact request the user will be asked about (`on_request`): not
+    /// from a blocked sender or a contact, which are answered without asking.
+    fn peek_request_item(&self, position: u64, ev: Event) -> Option<Preview> {
+        let me = self.me();
+        if ev.kind != kind::PEER_HELLO || ev.sender == me || ev.conversation_id != event::dm_conversation_id(&me, &ev.sender) {
+            return None;
+        }
+        let hello = ev.body_as::<PeerHello>().ok().filter(|h| h.secret.is_none() && h.validate().is_ok())?;
+        if self.state.peers.get(&ev.sender).is_some_and(|p| p.blocked || !p.removed) || self.state.seen.contains_key(&(ev.sender, ev.message_id)) {
+            return None;
+        }
+        Some(Preview {
+            position,
+            conversation: ev.conversation_id,
+            sender: ev.sender,
+            from: hello.name,
+            group: None,
+            text: String::new(),
+            file: None,
+            location: None,
+            gif: None,
+            request: true,
+        })
     }
 
     /// The response to `read_request`. `origin` names the relay it went to,

@@ -515,7 +515,8 @@ impl Client {
     }
 
     /// New texts in a `peek_request` response, for notifications, as JSON
-    /// `[{ position, conversation, sender, from, group, text, file?, location?, gif? }]`;
+    /// `[{ position, conversation, sender, from, group, text, file?, location?, gif?, request? }]`;
+    /// `request` marks a contact request (§3.4);
     /// `position` orders them in the mailbox; `group` is absent
     /// for a direct message and `""` for an unnamed group. Changes nothing.
     pub fn peek(&self, body: &[u8]) -> String {
@@ -534,6 +535,8 @@ impl Client {
             location: Option<LocationView>,
             #[serde(skip_serializing_if = "Option::is_none")]
             gif: Option<GifView>,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            request: bool,
         }
         let views: Vec<View> = self
             .core
@@ -549,6 +552,7 @@ impl Client {
                 file: p.file.map(FileView::from),
                 location: p.location.map(LocationView::from),
                 gif: p.gif.map(GifView::from),
+                request: p.request,
             })
             .collect();
         json(&views)

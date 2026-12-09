@@ -423,17 +423,18 @@ function menuItemRow(c, pick) {
 /** Messages rendered at first, and added per scroll to the top. */
 const PAGE = 100;
 
-/** Reactions offered before any were used. */
-const REACTIONS = ['👍', '❤️', '😂', '😮'];
+/** Reactions offered before any were used; the send panel shows one more. */
+const REACTIONS = ['👍', '❤️', '😂', '😮', '🙏'];
 /** The last reactions used, latest first. */
 const RECENT = 'qxp.recent-reactions';
-const recent = () => {
+/** The `n` latest. */
+const recent = (n = 4) => {
   /** @type {string[]} */
   let used = [];
   try {
     used = JSON.parse(localStorage.getItem(RECENT) ?? '[]');
   } catch {}
-  return [...new Set([...used, ...REACTIONS])].slice(0, REACTIONS.length);
+  return [...new Set([...used, ...REACTIONS])].slice(0, n);
 };
 /** Pictures hidden on this device, by message key. */
 const VEILED = 'qxp.hidden-pictures';
@@ -448,7 +449,7 @@ const veiled = () => {
 /** What of a message can be hidden on this device: 'picture', 'video', 'GIF', or ''. @param {Message} msg */
 const veilable = (msg) => (msg.gif ? 'GIF' : msg.file && fileKind(msg.file) === 'image' ? 'picture' : msg.file && fileKind(msg.file) === 'video' ? 'video' : '');
 /** @param {string} e */
-const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent().filter((x) => x !== e)]));
+const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent(REACTIONS.length).filter((x) => x !== e)]));
 
 /**
  * Every emoji the picker offers, by group, each with its name to search
@@ -881,11 +882,12 @@ export function chat(app, id, focus) {
         named('Location', 'place', shareLocation),
         named('Emojis', 'smile', () => allEmoji(sendEmoji)),
         gifs && named('GIFs', 'film', gifPicker),
+        named('Contact', 'person', contactPicker),
       ),
       h(
         'div',
         { class: 'send-row' },
-        recent().map((e) => button('send-tile bare', `Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
+        recent(5).map((e) => button('send-tile bare', `Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
       ),
       // The GIFs this device has, sent or received: no download to show them.
       cached.length > 0 && h('div', { class: 'gif-tiles' }, cached.map(gifTile)),
@@ -986,6 +988,48 @@ export function chat(app, id, focus) {
     } catch (e) {
       app.toast(explain(e));
     }
+  }
+
+  /** Sends a contact's card, or the user's own, to this chat (§5.4). */
+  function contactPicker() {
+    const st = app.model.state;
+    const here = app.model.conversation(id)?.peer?.profile;
+    /** @type {{ title: string, card: import('../store.js').Card, photo: string | null }[]} */
+    const people = [];
+    if (st.relay) people.push({ title: `${st.name || 'Me'} (you)`, card: { profile: st.profile, origin: st.relay.origin, mailbox: st.relay.mailbox, name: st.name ?? undefined }, photo: st.avatar });
+    for (const p of st.peers) {
+      if (p.removed || p.blocked || p.pending || !p.relay || !p.mailbox || p.profile === here) continue;
+      people.push({ title: p.name || 'Someone', card: { profile: p.profile, origin: p.relay, mailbox: p.mailbox, name: p.name ?? undefined }, photo: p.avatar });
+    }
+    people.sort((a, b) => (a.card.profile === st.profile ? -1 : b.card.profile === st.profile ? 1 : a.title.localeCompare(b.title)));
+    sheet((close) => [
+      h('h3', { class: 'section-title' }, 'Share a contact'),
+      h(
+        'div',
+        { class: 'group' },
+        people.map((x) =>
+          h(
+            'button',
+            {
+              class: 'row action',
+              onclick: async () => {
+                close();
+                sentSound();
+                const reply = takeReply();
+                try {
+                  await app.engine.sendContact(id, x.card, '', reply);
+                  toBottom();
+                } catch (e) {
+                  app.toast(explain(e));
+                }
+              },
+            },
+            avatar(x.title, x.card.profile, x.photo),
+            x.title,
+          ),
+        ),
+      ),
+    ]);
   }
 
   /** Asks the browser where the user is, then whether to send it. */

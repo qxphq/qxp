@@ -27,7 +27,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/** @typedef {{ position: number, conversation: string, sender: string, from: string | null, group?: string, text: string, file?: import('./src/store.js').FileRef, location?: object }} Preview */
+/** @typedef {{ position: number, conversation: string, sender: string, from: string | null, group?: string, text: string, file?: import('./src/store.js').FileRef, location?: object, request?: boolean }} Preview */
 
 /**
  * The texts waiting for this device from unmuted chats (`all`), and those
@@ -93,11 +93,12 @@ self.addEventListener('push', (event) => {
       // The latest text per chat.
       const latest = new Map(shown.map((p) => [p.conversation, p]));
       for (const p of latest.values()) {
+        // A contact request (§3.4) opens the chat list, where it is answered.
         await self.registration.showNotification(title(p), {
-          body: summary(p).slice(0, 200),
+          body: p.request ? 'Wants to add you as a contact' : summary(p).slice(0, 200),
           icon: 'icons/icon-192.png',
           tag: tag(p),
-          data: { conversation: p.conversation },
+          data: p.request ? {} : { conversation: p.conversation },
         });
       }
     })(),

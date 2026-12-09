@@ -315,7 +315,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.msg.theirs .media.veiled');
     await bob.until(`document.querySelector('.msg.theirs video.media.gif') && !document.querySelector('.msg.theirs .media.veiled')`);
     await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
-    // The + sheet now offers it as a still tile, after four emoji tiles.
+    // The + sheet now offers it as a still tile, after five emoji tiles.
     // On a touch screen, + opens a panel in the keyboard's place, its
     // button now a keyboard that closes it again.
     await alice.touchScreen(true);
@@ -329,7 +329,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel video').length`), 0);
     await alice.until(`document.querySelector('.composer .send-panel .gif-tile img')?.naturalWidth > 0`);
     assert.equal(await alice.eval(videosAsked), before);
-    assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .send-tile .emoji').length`), 4);
+    // Five columns: Photos, Location, Emojis, GIFs, Contact; five emojis.
+    assert.equal(await alice.eval(`document.querySelector('.composer .send-panel .send-row').children.length`), 5);
+    assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .send-tile .emoji').length`), 5);
     assert.equal(await alice.eval(`document.querySelector('button.attach').getAttribute('aria-label')`), 'Keyboard');
     await alice.shot('06d-send-panel');
     await alice.click('button.attach');
@@ -354,6 +356,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet .send-panel .send-tile .emoji')`);
     const tapped = await alice.eval(`(() => { const t = document.querySelector('.sheet .send-panel .send-tile .emoji'); const e = t.textContent; t.closest('button').click(); return e; })()`);
     await bob.until(`[...document.querySelectorAll('.msg.theirs .text.emoji')].some((t) => t.textContent === ${JSON.stringify(tapped)})`, 15000);
+    // The Contact tile offers the user's own card and other contacts'.
+    await alice.click('button.attach');
+    await alice.click('.sheet .send-panel button', 'Contact');
+    await alice.until(`document.querySelector('.sheet')?.innerText.includes('Share a contact')`);
+    assert.deepEqual(await alice.eval(`[...document.querySelectorAll('.sheet button.row')].map((b) => b.innerText.split('\\n').pop())`), ['Alice (you)', 'Carol']);
+    await alice.eval(`document.querySelector('.sheet-backdrop').click()`);
+    await alice.until(`!document.querySelector('.sheet')`);
     // Its menu also opens it on openstreetmap.org.
     await bob.eval(`document.querySelector('.msg.theirs a.map').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await bob.until(`document.querySelector('.sheet')?.innerText.includes('Open in OpenStreetMap')`);
