@@ -251,16 +251,18 @@ function stamp(ms) {
 
 /**
  * A message's `stamp`, as wide as it will ever be: the clock time and the
- * widest "min" are laid under it, unseen.
+ * widest "min" are laid under it, unseen. A prefix goes in every layer, so
+ * the spare room is left of it, not between it and the stamp.
  * @param {number} ms
+ * @param {string} [prefix]
  */
-export const stampEl = (ms) =>
+export const stampEl = (ms, prefix = '') =>
   h(
     'span',
     { class: 'stamp' },
-    h('span', { 'data-at': ms, title: time(ms) }, stamp(ms)),
-    h('span', { 'aria-hidden': 'true' }, time(ms)),
-    h('span', { 'aria-hidden': 'true' }, '59 min'),
+    h('span', {}, prefix, h('span', { 'data-at': ms, title: time(ms) }, stamp(ms))),
+    h('span', { 'aria-hidden': 'true' }, prefix + time(ms)),
+    h('span', { 'aria-hidden': 'true' }, `${prefix}59 min`),
   );
 
 /** Refreshes every `[data-at]` element's `stamp`. */

@@ -1768,8 +1768,7 @@ export function chat(app, id, focus) {
           h(
             'div',
             { class: 'meta' },
-            msg.edited_at && !msg.deleted && 'edited · ',
-            stampEl(msg.created_at),
+            stampEl(msg.created_at, msg.edited_at && !msg.deleted ? 'edited · ' : ''),
             mine && !msg.deleted && ticks(msg),
           ),
         ),
