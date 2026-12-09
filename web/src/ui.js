@@ -461,6 +461,20 @@ function context() {
   }
   return audio;
 }
+// iOS can leave a context "running" but silent after qxp was in the
+// background or the audio route changed: back in view, a fresh one is made
+// on the next sound. TEMP debug: whether the old one's clock still moved.
+document.addEventListener('visibilitychange', () => {
+  logAudio(document.visibilityState);
+  const a = audio;
+  if (document.visibilityState !== 'visible' || !a) return;
+  audio = null;
+  const t = a.currentTime;
+  setTimeout(() => {
+    logAudio(`old clock +${Math.round((a.currentTime - t) * 1000)}ms/250`);
+    a.close().catch(() => {});
+  }, 250);
+});
 /** TEMP debug line for Settings. */
 export function audioDebug() {
   // @ts-ignore Safari's Audio Session API
