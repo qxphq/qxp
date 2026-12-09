@@ -435,9 +435,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button[aria-label="Cancel edit"]');
     await bob.until(`document.querySelector('.composer textarea').value === '' && !document.body.innerText.includes('Edit message')`);
 
-    // Files (§2.4): Bob picks a picture and a web page, captioning the
-    // first; Alice sees the picture inline and the page only as a file.
-    await bob.type('.composer textarea', 'red');
+    // Files (§2.4): Bob picks a picture and a web page and drops another
+    // picture; they wait in the tray while he captions them, and go with
+    // Send. Alice sees the pictures inline and the page only as a file.
     await bob.eval(`(async () => {
       const c = document.createElement('canvas');
       c.width = 64; c.height = 48;
@@ -451,11 +451,19 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       c.width = 30; c.height = 60;
       c.getContext('2d').fillStyle = 'blue';
       c.getContext('2d').fillRect(0, 0, 30, 60);
-      dt.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], 'tall.png', { type: 'image/png' }));
+      const drop = new DataTransfer();
+      drop.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], 'tall.png', { type: 'image/png' }));
       const input = document.querySelector('.composer input[type=file]');
       input.files = dt.files;
       input.dispatchEvent(new Event('change'));
+      document.querySelector('.scroll.chat').dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }));
     })()`);
+    assert.equal(await bob.eval(`document.querySelectorAll('.tray-item').length`), 3);
+    assert.equal(await bob.eval(`document.querySelectorAll('.msg.mine img.media').length`), 0);
+    await bob.type('.composer textarea', 'red');
+    await bob.shot('07c-tray');
+    await bob.click('.composer .send');
+    await bob.until(`!document.querySelector('.tray-item') && document.querySelector('.composer textarea').value === ''`);
     await bob.until(`document.querySelector('.msg.mine img.media')?.naturalWidth === 64`, 15000);
     await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.querySelector('img.media')?.naturalWidth === 64 && m.textContent.includes('red'))`, 15000);
     await alice.until(`document.querySelector('.msg.theirs .file-row')?.textContent.includes('page.html')`, 15000);

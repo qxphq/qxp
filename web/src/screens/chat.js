@@ -606,7 +606,9 @@ export function chat(app, id, focus) {
   // with every key.
   const measure = h('textarea', { rows: 1, class: 'measure', tabindex: -1, 'aria-hidden': 'true' });
   const composeRow = h('div', { class: 'compose-row' }, attachButton, input, measure, sendButton, micButton, picker);
-  const composer = h('footer', { class: 'composer' }, replyBar, status, composeRow, recordBar, panel);
+  /** Files picked, dropped, or pasted, sent with the next Send. */
+  const tray = h('div', { class: 'tray', hidden: true });
+  const composer = h('footer', { class: 'composer' }, replyBar, status, tray, composeRow, recordBar, panel);
   // Select mode: taps pick messages to forward, copy, or delete together.
   /** The picked messages' keys; null outside select mode. @type {Set<string> | null} */
   let selected = null;
@@ -672,12 +674,14 @@ export function chat(app, id, focus) {
   );
   /** Files being uploaded. */
   let uploading = 0;
+  /** The tray's files, each with a preview URL for pictures. @type {{ file: File, url: string | null }[]} */
+  let staged = [];
   /** Ends a recording in progress, sending it or not. @type {((keep: boolean) => void) | null} */
   let stopRecording = null;
 
   input.value = m.meta(id).draft ?? '';
   const showSend = () => {
-    const empty = !input.value.trim();
+    const empty = !input.value.trim() && !staged.length;
     sendButton.hidden = empty && !editing?.file;
     micButton.hidden = !sendButton.hidden || !!editing || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined';
     attachButton.hidden = !!editing;
@@ -686,7 +690,13 @@ export function chat(app, id, focus) {
   picker.addEventListener('change', () => {
     const files = [...(picker.files ?? [])];
     picker.value = '';
-    sendFiles(files);
+    stage(files);
+  });
+  input.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault();
+    stage(files);
   });
   // Typing, or a tap on the chat, puts the keyboard back.
   input.addEventListener('focus', () => closePanel());
@@ -1073,17 +1083,63 @@ export function chat(app, id, focus) {
     );
   }
 
-  /**
-   * Uploads and sends files, the composer's text as the caption of the
-   * first. @param {File[]} files
-   */
-  async function sendFiles(files) {
+  /** Adds files to the tray. @param {File[]} files */
+  function stage(files) {
     if (!files.length) return;
     const big = files.find((f) => f.size > MAX_FILE);
     if (big) {
       app.toast(`${big.name} is larger than 64 MB.`);
       return;
     }
+    for (const file of files) staged.push({ file, url: fileKind({ type: file.type }) === 'image' ? URL.createObjectURL(file) : null });
+    closePanel();
+    showTray();
+    if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
+  }
+
+  /** Empties the tray, returning its files. */
+  function unstage() {
+    for (const s of staged) if (s.url) URL.revokeObjectURL(s.url);
+    const files = staged.map((s) => s.file);
+    staged = [];
+    showTray();
+    return files;
+  }
+
+  function showTray() {
+    fill(
+      tray,
+      staged.map((s) =>
+        h(
+          'div',
+          { class: 'tray-item', title: s.file.name },
+          s.url ? h('img', { src: s.url, alt: s.file.name }) : h('span', { class: 'tray-name' }, s.file.name),
+          h(
+            'button',
+            {
+              class: 'icon',
+              'aria-label': `Remove ${s.file.name}`,
+              onclick: () => {
+                if (s.url) URL.revokeObjectURL(s.url);
+                staged = staged.filter((x) => x !== s);
+                showTray();
+              },
+            },
+            icon('close'),
+          ),
+        ),
+      ),
+    );
+    tray.hidden = !staged.length;
+    showSend();
+  }
+
+  /**
+   * Uploads and sends files, the composer's text as the caption of the
+   * first. @param {File[]} files
+   */
+  async function sendFiles(files) {
+    if (!files.length) return;
     sentSound();
     let caption = input.value.trim();
     if (new TextEncoder().encode(caption).length > MAX_TEXT) caption = '';
@@ -1172,9 +1228,13 @@ export function chat(app, id, focus) {
 
   async function send() {
     const text = input.value.trim();
-    if (!text && !editing?.file) return;
+    if (!text && !editing?.file && !staged.length) return;
     if (new TextEncoder().encode(text).length > MAX_TEXT) {
       app.toast('That message is too long.');
+      return;
+    }
+    if (staged.length && !editing) {
+      sendFiles(unstage());
       return;
     }
     try {
@@ -1900,6 +1960,18 @@ export function chat(app, id, focus) {
     selectBar,
   );
   el.querySelector('.title')?.append(title);
+  // Files dropped anywhere on the chat go to the tray; never opened by the
+  // browser in qxp's place.
+  el.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = composer.hidden ? 'none' : 'copy';
+  });
+  el.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    if (!composer.hidden) stage([...e.dataTransfer.files]);
+  });
   update();
   queueMicrotask(() => {
     autosize();
@@ -1919,6 +1991,7 @@ export function chat(app, id, focus) {
       mediaObserver?.disconnect();
       app.engine.releaseMedia();
       clearTimeout(draftTimer);
+      unstage();
       const draft = editing ? draftBefore : input.value;
       if (draft !== (m.meta(id).draft ?? '')) m.setMeta(id, { draft });
     },
