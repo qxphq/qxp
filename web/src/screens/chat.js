@@ -797,9 +797,15 @@ export function chat(app, id, focus) {
   function autosize(text = input.value) {
     measure.style.width = `${input.offsetWidth}px`;
     measure.value = text;
-    const height = `${Math.min(measure.scrollHeight, 160)}px`;
+    fit(measure.scrollHeight);
+    // At a line's very end the copy can wrap a hair later than the composer.
+    if (text === input.value && input.scrollHeight > input.clientHeight) fit(input.scrollHeight);
+  }
+  /** @param {number} px */
+  function fit(px) {
+    const height = `${Math.min(px, 160)}px`;
     if (input.style.height !== height) input.style.height = height;
-    input.style.overflowY = measure.scrollHeight > 160 ? 'auto' : 'hidden';
+    input.style.overflowY = px > 160 ? 'auto' : 'hidden';
   }
 
   /** Shows how many files are on their way. */
