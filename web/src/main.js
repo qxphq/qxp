@@ -290,13 +290,13 @@ async function run(engine, persisted) {
     refreshStamps();
     screen?.update?.();
   }, 30000);
-  // Online status (§5.4): on coming to the foreground, every 4 minutes
+  // Online status (§5.4): on coming to the foreground, every 30 seconds
   // there, and on leaving; not when the user turned it off.
   /** @param {boolean} online */
   function present(online) {
     if (engine.state.relay?.ready && sharesPresence(engine.state)) engine.presence(online).catch(() => {});
   }
-  setInterval(() => document.visibilityState === 'visible' && present(true), 4 * 60000);
+  setInterval(() => document.visibilityState === 'visible' && present(true), 30000);
   show();
   syncUnread();
   engine.start();

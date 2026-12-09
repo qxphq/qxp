@@ -282,12 +282,12 @@ export function day(ms) {
 
 /**
  * A contact's status line from its newest presence (§5.4): online while it
- * said so less than 5 minutes ago, else when it was last seen.
+ * said so less than a minute ago, else when it was last seen.
  * @param {{ online: boolean, at: number } | undefined} p
  */
 export function seen(p) {
   if (!p) return '';
-  if (p.online && Date.now() - p.at < 5 * 60000) return 'online';
+  if (p.online && Date.now() - p.at < 60000) return 'online';
   const d = new Date(p.at).toDateString();
   const yesterday = new Date(Date.now() - 86_400_000).toDateString();
   const on = d === new Date().toDateString() ? 'today' : d === yesterday ? 'yesterday' : dateFmt.format(p.at);

@@ -1130,11 +1130,11 @@ hides read receipts should not send it either.
 ```
 
 A device sends `online: true` to every peer when it comes to the
-foreground and every 4 minutes while it stays there, and `online: false`
+foreground and every 30 seconds while it stays there, and `online: false`
 when it leaves, each `quiet` with a `ttl` of one day (86400000). A receiver
 keeps, per peer, the newest by `created_at` (§0.4), and need not remove
 repeats (§4). It shows the peer as online while the newest says `online` and is less than
-5 minutes old, else as last seen at that time. Sending it is optional; a
+1 minute old, else as last seen at that time. Sending it is optional; a
 client that does not send it should not show others' either.
 
 An event of a known kind in a conversation the table does not allow is

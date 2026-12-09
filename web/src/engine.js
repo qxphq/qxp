@@ -597,7 +597,11 @@ export class Engine {
 
   /** Tells every contact this device came to the foreground or left it (§5.4). @param {boolean} online */
   presence(online) {
-    return this.#act((c) => c.presence(online));
+    const out = this.client.presence(online);
+    // Leaving: a phone freezes the page right away, so send before storing,
+    // as requests that outlive the page.
+    if (!online) this.#pump(true);
+    return this.#persist().then(() => (this.#pump(), out));
   }
 
   /** Tells the chat's other members this profile is typing (§5.4). @param {string} conversation */
@@ -714,8 +718,8 @@ export class Engine {
     return this.opts.plainHttp ? url.replace(/^https:/, 'http:') : url;
   }
 
-  /** @param {Request} req @param {AbortSignal} [signal] @returns {Promise<Response>} */
-  async #http(req, signal) {
+  /** @param {Request} req @param {AbortSignal} [signal] @param {boolean} [keepalive] @returns {Promise<Response>} */
+  async #http(req, signal, keepalive = false) {
     const url = this.#url(req.url);
     try {
       const res = await fetch(url, {
@@ -723,6 +727,7 @@ export class Engine {
         headers: { authorization: req.authorization, ...(req.body ? { 'content-type': 'application/cbor' } : {}) },
         body: req.body ? /** @type {Uint8Array<ArrayBuffer>} */ (b64_decode(req.body)) : undefined,
         signal,
+        keepalive,
       });
       return { status: res.status, body: new Uint8Array(await res.arrayBuffer()) };
     } catch {
@@ -730,15 +735,19 @@ export class Engine {
     }
   }
 
-  /** Sends each lane's head request that is not in flight or waiting to retry. */
-  #pump() {
+  /**
+   * Sends each lane's head request that is not in flight or waiting to
+   * retry; with `keepalive`, small ones outlive the page (browsers cap
+   * those at 64 KiB in all). @param {boolean} [keepalive]
+   */
+  #pump(keepalive = false) {
     if (this.#closed) return;
     /** @type {Request[]} */
     const reqs = JSON.parse(this.client.pending());
     for (const req of reqs) {
       if (this.#inflight.has(req.id) || (this.#retry.get(req.id)?.at ?? 0) > Date.now()) continue;
       this.#inflight.add(req.id);
-      const task = this.#http(req).then(async (res) => {
+      const task = this.#http(req, undefined, keepalive && (req.body?.length ?? 0) < 16384).then(async (res) => {
         this.#inflight.delete(req.id);
         if (res.status === 0 || res.status === 429 || res.status >= 500) {
           const delay = Math.min((this.#retry.get(req.id)?.delay ?? MIN_DELAY / 2) * 2, MAX_DELAY);
