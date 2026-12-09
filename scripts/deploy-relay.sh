@@ -74,6 +74,9 @@ cp web/pkg/qxp_wasm.js web/pkg/qxp_wasm_bg.wasm "$APP/pkg/"
 APP_HASH=$(cd "$APP" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)
 mkdir -p "$STAGE/web/v"
 mv "$APP" "$STAGE/web/v/$APP_HASH"
+# Compressed ahead of time, harder than Caddy would on the fly; Caddy
+# serves these when the browser accepts them.
+find "$STAGE/web/v" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \) -exec zstd -19 -q -k {} \; -exec gzip -9 -k {} \;
 (cd web && cp -r icon.svg manifest.webmanifest icons "$STAGE/web/")
 sed -e "s#href=\"style.css\"#href=\"v/$APP_HASH/style.css\"#" -e "s#src=\"src/main.js\"#src=\"v/$APP_HASH/src/main.js\"#" web/index.html > "$STAGE/web/index.html"
 sed -e "s#from './pkg/#from './v/$APP_HASH/pkg/#" -e "s#from './src/#from './v/$APP_HASH/src/#" web/sw.js > "$STAGE/web/sw.js"
@@ -139,7 +142,9 @@ $HOST {
 		@unversioned not path /v/*
 		header @versioned Cache-Control "public, max-age=31536000, immutable"
 		header @unversioned Cache-Control no-cache
-		file_server
+		file_server {
+			precompressed zstd gzip
+		}
 	}
 }
 EOF
