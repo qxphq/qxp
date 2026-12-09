@@ -53,6 +53,11 @@ window.addEventListener('error', (e) => report(e.error ?? e.message));
 window.addEventListener('unhandledrejection', (e) => report(e.reason));
 // iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+// Right-click is a long press: what has a menu opens it (ui.js onHold); the
+// browser's own menu only in fields, for paste and spelling.
+document.addEventListener('contextmenu', (e) => {
+  if (!(e.target instanceof Element && e.target.closest('input, textarea'))) e.preventDefault();
+});
 // Like a native app: links and images don't drag. Selected text still does.
 document.addEventListener('dragstart', (e) => {
   if (e.target instanceof Element && !e.target.closest('input, textarea')) e.preventDefault();
