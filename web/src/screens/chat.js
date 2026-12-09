@@ -730,6 +730,13 @@ export function chat(app, id, focus) {
   input.addEventListener('scroll', () => debugLog(`input scroll ${box()}`));
   window.addEventListener('scroll', () => debugLog(`window scroll ${vvp()}`));
   window.visualViewport?.addEventListener('scroll', () => debugLog(`vv scroll ${vvp()}`));
+  // Grown before the text lands: iOS follows the caret by where it is on
+  // insertion, and a new line still under the composer's edge scrolled
+  // the page, then back.
+  input.addEventListener('beforeinput', (e) => {
+    const { data, inputType } = /** @type {InputEvent} */ (e);
+    if (data && inputType.startsWith('insert')) autosize(input.value.slice(0, input.selectionStart) + data + input.value.slice(input.selectionEnd));
+  });
   input.addEventListener('input', (e) => {
     debugLog(`input ${/** @type {InputEvent} */ (e).inputType} comp ${/** @type {InputEvent} */ (e).isComposing} len ${input.value.length} ${box()} ${vvp()}`);
     autosize();
@@ -786,9 +793,10 @@ export function chat(app, id, focus) {
     scroller.scrollTop = scroller.scrollHeight - fromBottom;
   });
 
-  function autosize() {
+  /** @param {string} [text] what the composer holds, or is about to */
+  function autosize(text = input.value) {
     measure.style.width = `${input.offsetWidth}px`;
-    measure.value = input.value;
+    measure.value = text;
     const height = `${Math.min(measure.scrollHeight, 160)}px`;
     if (input.style.height !== height) input.style.height = height;
     input.style.overflowY = measure.scrollHeight > 160 ? 'auto' : 'hidden';
