@@ -549,6 +549,25 @@ export function chat(app, id, focus) {
   });
   // Typing, or a tap on the chat, puts the keyboard back.
   input.addEventListener('focus', () => closePanel());
+  // On touch the screen stays on while the keyboard is up: dictation
+  // touches nothing, so the phone would sleep mid-sentence.
+  /** @type {WakeLockSentinel | null} */
+  let wakeLock = null;
+  const releaseWake = () => {
+    wakeLock?.release().catch(() => {});
+    wakeLock = null;
+  };
+  input.addEventListener('focus', () => {
+    if (wakeLock || matchMedia('(pointer: fine)').matches || !navigator.wakeLock) return;
+    navigator.wakeLock
+      .request('screen')
+      .then((l) => {
+        if (document.activeElement === input && !wakeLock) wakeLock = l;
+        else l.release().catch(() => {});
+      })
+      .catch(() => {});
+  });
+  input.addEventListener('blur', releaseWake);
   scroller.addEventListener('click', () => closePanel());
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let draftTimer;
@@ -1588,7 +1607,7 @@ export function chat(app, id, focus) {
     }
     const typing = m.typing(id);
     typingLine.textContent = typing || (c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '');
-    typingLine.classList.toggle('typing', !!typing);
+    typingLine.classList.toggle('accent', !!typing || typingLine.textContent === 'online');
     const reason = blockedReason(c);
     fill(
       banner,
@@ -1670,6 +1689,7 @@ export function chat(app, id, focus) {
       // its pictures, videos, and GIFs leave memory.
       stopRecording?.(false);
       closePanel();
+      releaseWake();
       mediaObserver?.disconnect();
       app.engine.releaseMedia();
       clearTimeout(draftTimer);

@@ -150,7 +150,7 @@ button.title { cursor: pointer; }
 .bar .who .names { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .bar .who .status { font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
 .bar .who .status:empty { display: none; }
-.bar .who .status.typing { color: var(--accent-text); }
+.bar .who .status.accent { color: var(--accent-text); }
 .bar .actions { display: flex; }
 /* Header buttons (search, settings) in the grey of the text around them. */
 .bar .actions .icon { color: var(--muted); }
@@ -202,7 +202,7 @@ a.row[aria-current] { background: var(--fill); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); }
 .name { font-weight: 600; }
 .preview { color: var(--muted); font-size: 0.9375rem; }
-.preview.typing { color: var(--accent-text); font-style: italic; }
+.preview.typing { color: var(--accent-text); }
 /* In a list, up to two lines of preview, and always room for two: a
    shorter one (a draft, "typing…") must not change the row's height. */
 .list > .row .preview { --lines: 2; flex: 1; min-width: 0; min-height: 2lh; white-space: normal; overflow-wrap: anywhere; }
