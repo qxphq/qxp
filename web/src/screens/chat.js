@@ -1577,13 +1577,36 @@ export function chat(app, id, focus) {
     if (!all.length) list.append(h('p', { class: 'empty' }, 'No messages yet.'));
   }
 
-  /** Appends new messages, or renders again if earlier ones changed. @param {Conversation} c */
+  /**
+   * Appends new messages, or renders again if earlier ones changed.
+   * Returns the appended elements, or null after rendering again.
+   * @param {Conversation} c @returns {Element[] | null}
+   */
   function sync(c) {
     const tail = start < 0 ? [] : m.messages(id).slice(start);
     const same = start >= 0 && rendered.length > 0 && rendered.length <= tail.length && rendered.every((k, i) => k === msgKey(tail[i]));
-    if (!same) return renderAll(c);
+    if (!same) {
+      renderAll(c);
+      return null;
+    }
     for (const msg of tail.slice(0, rendered.length)) if ((msg.rev ?? 0) !== revs.get(msgKey(msg))) redraw(msgKey(msg));
+    const count = list.children.length;
     for (const msg of tail.slice(rendered.length)) append(msg, c);
+    return [...list.children].slice(count);
+  }
+
+  /**
+   * New messages at the bottom grow in from nothing while they fade in;
+   * keeping the bottom in place (below) slides the feed up with them. Not
+   * a transform: that would change what the feed can scroll.
+   * @param {Element[]} added
+   */
+  function rise(added) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (const el of added) {
+      const full = /** @type {HTMLElement} */ (el).offsetHeight;
+      el.animate([{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: `${full}px`, opacity: 1, overflow: 'hidden' }], { duration: 220, easing: 'ease-out' });
+    }
   }
 
   /** @param {string} key */
@@ -1646,7 +1669,7 @@ export function chat(app, id, focus) {
 
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     const before = scroller.scrollTop;
-    sync(c);
+    const added = sync(c);
     if (first) {
       if (focus) {
         const all = m.messages(id);
@@ -1659,8 +1682,10 @@ export function chat(app, id, focus) {
       // The first render happens before the screen is on the page, where
       // nothing can scroll yet: place it once it is shown (main.js).
       queueMicrotask(() => (focus ? scrollTo(focus) : toBottom()));
-    } else if (atBottom) toBottom();
-    else scroller.scrollTop = before;
+    } else if (atBottom) {
+      toBottom();
+      if (added) rise(added);
+    } else scroller.scrollTop = before;
     first = false;
     if (document.visibilityState === 'visible') m.markRead(id);
   }
