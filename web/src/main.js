@@ -53,6 +53,10 @@ window.addEventListener('error', (e) => report(e.error ?? e.message));
 window.addEventListener('unhandledrejection', (e) => report(e.reason));
 // iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.
 document.addEventListener('gesturestart', (e) => e.preventDefault());
+// Like a native app: links and images don't drag. Selected text still does.
+document.addEventListener('dragstart', (e) => {
+  if (e.target instanceof Element && !e.target.closest('input, textarea')) e.preventDefault();
+});
 
 /** The icon with a red dot, drawn once. @type {Promise<string> | null} */
 let dotted = null;
