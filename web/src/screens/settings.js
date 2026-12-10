@@ -98,7 +98,6 @@ export function settings(app) {
           { class: 'group' },
           switchRow('Sounds', localStorage.getItem(SOUNDS) !== '0', (on) => (on ? localStorage.removeItem(SOUNDS) : localStorage.setItem(SOUNDS, '0'))),
         ),
-        h('button', { class: 'button', onclick: async () => copy(app, await debugLogs()) }, 'Copy logs'),
         h('p', { class: 'muted small' }, 'A notification shows who wrote what. When qxp is closed, it says just "New message" if the text is turned off or the messages could not be read in time. Sounds play when you send a message and for reactions.'),
       ),
       card(
@@ -160,6 +159,7 @@ export function settings(app) {
       ),
       card(
         'This device',
+        h('button', { class: 'button', onclick: async () => copy(app, await debugLogs()) }, 'Copy logs'),
         h('p', { class: 'muted small' }, 'Removes your profile, contacts, and chats from this browser. Your other devices keep them. To use the profile here again, you need your recovery phrase.'),
         actionButton(
           app,
