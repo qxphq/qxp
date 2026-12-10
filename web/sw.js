@@ -15,6 +15,19 @@
 import init, { Client } from './pkg/qxp_wasm.js';
 import { IdbStore, isMuted, summary } from './src/store.js';
 
+/**
+ * A line in the service worker's log, which Settings' Copy logs merges into
+ * the app's (ui.js debugLogs). Rare events only; never message text, names,
+ * or keys. Times are UTC, as in the app's.
+ * @param {string} what
+ */
+async function log(what) {
+  const line = `${new Date().toISOString().slice(5, 23).replace('T', ' ')} sw ${what.slice(0, 300).replace(/\n/g, ' ')}`;
+  await IdbStore.open()
+    .then((s) => s.appendLine('sw-log', line, 2000))
+    .catch(() => {});
+}
+
 self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
@@ -67,14 +80,25 @@ function title(p) {
 self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
+      // While chasing double notifications: each run, what it found, what
+      // was already shown, and what it shows.
+      const run = Math.random().toString(16).slice(2, 6);
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
+      await log(`${run} push, windows ${windows.map((w) => w.visibilityState).join(',') || 'none'}`);
       /** @type {{ all: Preview[], fresh: Preview[] }} */
       let found = { all: [], fresh: [] };
       try {
-        const timeout = new Promise((r) => setTimeout(() => r(found), 8000));
+        let late = false;
+        const timeout = new Promise((r) => setTimeout(() => ((late = true), r(found)), 8000));
         found = /** @type {typeof found} */ (await Promise.race([previews(), timeout]));
+        if (late) await log(`${run} preview timed out`);
       } catch (e) {
         console.warn('push preview', e);
+        await log(`${run} preview failed: ${e}`);
       }
+      const before = await self.registration.getNotifications().catch(() => []);
+      const at = (/** @type {Preview[]} */ ps) => ps.map((p) => p.position).join(',') || '-';
+      await log(`${run} found ${at(found.all)}, fresh ${at(found.fresh)}, already shown ${before.length}`);
       // The app icon's count: what was unread when qxp was last open, plus
       // what waits now (main.js saves the first).
       const store = await IdbStore.open().catch(() => null);
@@ -88,6 +112,7 @@ self.addEventListener('push', (event) => {
       if (!shown.length || (await store?.setting('notify-text')) === false) {
         const p = shown.at(-1);
         await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
+        await log(`${run} showed generic${p ? ` at ${p.position}` : ''}, now shown ${(await self.registration.getNotifications().catch(() => [])).length}`);
         return;
       }
       // The latest text per chat.
@@ -101,6 +126,7 @@ self.addEventListener('push', (event) => {
           data: p.request ? {} : { conversation: p.conversation },
         });
       }
+      await log(`${run} showed ${at([...latest.values()])}, now shown ${(await self.registration.getNotifications().catch(() => [])).length}`);
     })(),
   );
 });

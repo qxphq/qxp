@@ -445,6 +445,24 @@ export class IdbStore {
     return complete(tx).then(() => old);
   }
 
+  /**
+   * Adds a line to a text setting in one transaction, dropping its oldest
+   * lines beyond `cap` characters: for the service worker's log.
+   * @param {string} name @param {string} line @param {number} cap
+   */
+  appendLine(name, line, cap) {
+    const tx = this.db.transaction('core', 'readwrite');
+    const store = tx.objectStore('core');
+    const key = `setting:${name}`;
+    const get = store.get(key);
+    get.onsuccess = () => {
+      let text = `${typeof get.result === 'string' ? get.result : ''}${line}\n`;
+      while (text.length > cap) text = text.slice(text.indexOf('\n') + 1);
+      store.put(text, key);
+    };
+    return complete(tx);
+  }
+
   async metas() {
     const tx = this.db.transaction('meta');
     const [keys, values] = await Promise.all([

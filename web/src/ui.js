@@ -1,7 +1,7 @@
 // Shared UI pieces: the app context, headers, dialogs, and formatting.
 
 import { h, icon } from './dom.js';
-import { summary } from './store.js';
+import { IdbStore, summary } from './store.js';
 
 /** @typedef {import('./model.js').Model} Model */
 /** @typedef {import('./engine.js').Engine} Engine */
@@ -517,13 +517,26 @@ export function debugLog(what) {
     localStorage.setItem(LOG, log);
   } catch {}
 }
-/** The log, under a line on this app and device. Times are UTC. */
+/**
+ * The log, with the service worker's (sw.js) merged in by time, under a
+ * line on this app and device. Times are UTC.
+ */
 export async function debugLogs() {
   // @ts-ignore Safari's Audio Session API
   const session = navigator.audioSession?.type ?? '-';
   const app = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'browser';
   const head = `qxp ${(await fetchVersion()) ?? 'development'}, ${app}, audio ${audio?.state ?? 'none'}/${session}, ${navigator.userAgent}`;
-  return `${head}\n${localStorage.getItem(LOG) || 'no events\n'}`;
+  const sw = await IdbStore.open()
+    .then((s) => s.setting('sw-log'))
+    .catch(() => '');
+  /** @param {unknown} t */
+  const lines = (t) => (typeof t === 'string' ? t.split('\n').filter(Boolean) : []);
+  // Stable: lines of the same millisecond keep their order.
+  const all = [...lines(localStorage.getItem(LOG)), ...lines(sw)].sort((a, b) => (a.slice(0, 18) < b.slice(0, 18) ? -1 : a.slice(0, 18) > b.slice(0, 18) ? 1 : 0));
+  const enc = new TextEncoder();
+  let size = all.reduce((n, l) => n + enc.encode(l).length + 1, 0);
+  while (size > LOG_BYTES) size -= enc.encode(/** @type {string} */ (all.shift())).length + 1;
+  return `${head}\n${all.length ? `${all.join('\n')}\n` : 'no events\n'}`;
 }
 
 /** Pushes (§6) notify while qxp is closed too, where the browser has them. */
