@@ -668,6 +668,20 @@ export function onHold(el, run) {
 export const actionRow = (app, label, action, opts = {}) => actionButton(app, label, action, { class: `row action${opts.danger ? ' danger' : ''}`, confirm: opts.confirm });
 
 /**
+ * A tile (style.css .tile): an emoji or an icon on a disc, with its label
+ * under it if `caption`. Reactions and the send panel.
+ * @param {string} label @param {string | Element} face an emoji, or an icon
+ * @param {() => void} run @param {{ caption?: boolean, class?: string }} [opts]
+ */
+export const tile = (label, face, run, opts = {}) =>
+  h(
+    'button',
+    { class: `tile ${opts.class ?? ''}`, 'aria-label': label, title: label, onclick: run },
+    h('span', { class: 'disc' }, typeof face === 'string' ? h('span', { class: 'emoji' }, face) : face),
+    opts.caption && h('span', { class: 'label' }, label),
+  );
+
+/**
  * A menu row with an icon that closes its menu and then acts.
  * @param {App} app @param {() => void} close the menu
  * @param {string} label @param {Parameters<typeof icon>[0]} name its icon

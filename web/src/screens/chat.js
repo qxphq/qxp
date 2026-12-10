@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow } from '../ui.js';
+import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -843,7 +843,7 @@ export function chat(app, id, focus) {
     const button = (cls, label, run, ...content) =>
       h('button', { class: cls, 'aria-label': label, title: label, onclick: () => (close(), run()) }, ...content);
     /** @param {string} label @param {Parameters<typeof icon>[0]} name @param {() => void} run */
-    const named = (label, name, run) => button('send-tile', label, run, h('span', { class: 'disc' }, icon(name)), h('span', { class: 'label' }, label));
+    const named = (label, name, run) => tile(label, icon(name), () => (close(), run()), { caption: true });
     panelObserver?.disconnect();
     panelObserver = new IntersectionObserver(
       (entries) => {
@@ -891,7 +891,7 @@ export function chat(app, id, focus) {
       h(
         'div',
         { class: 'send-row' },
-        recent(5).map((e) => button('send-tile bare', `Send ${e}`, () => sendEmoji(e), h('span', { class: 'emoji' }, e))),
+        recent(5).map((e) => tile(`Send ${e}`, e, () => (close(), sendEmoji(e)))),
       ),
       // The GIFs this device has, sent or received: no download to show them.
       cached.length > 0 && h('div', { class: 'gif-tiles' }, cached.map(gifTile)),
@@ -1410,8 +1410,8 @@ export function chat(app, id, focus) {
     return h(
       'div',
       { class: 'react-pick' },
-      shown.map((e) => actionButton(app, e, () => react(e), { class: e === own ? 'on' : '' })),
-      h('button', { class: 'more', 'aria-label': 'More reactions', title: 'More reactions', onclick: () => (close(), allEmoji(react)) }, icon('plus')),
+      shown.map((e) => tile(e, e, () => react(e).catch((err) => app.toast(explain(err))), { class: e === own ? 'on' : '' })),
+      tile('More reactions', icon('plus'), () => (close(), allEmoji(react)), { class: 'muted' }),
     );
   }
 

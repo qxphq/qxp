@@ -348,7 +348,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(videosAsked), before);
     // Five columns: Photos, Location, Emojis, GIFs, Contact; five emojis.
     assert.equal(await alice.eval(`document.querySelector('.composer .send-panel .send-row').children.length`), 5);
-    assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .send-tile .emoji').length`), 5);
+    assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .tile .emoji').length`), 5);
     assert.equal(await alice.eval(`document.querySelector('button.attach').getAttribute('aria-label')`), 'Keyboard');
     await alice.shot('06d-send-panel');
     await alice.click('button.attach');
@@ -370,8 +370,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.resize(390, 844);
     // An emoji tile sends that emoji as a message of its own.
     await alice.click('button.attach');
-    await alice.until(`document.querySelector('.sheet .send-panel .send-tile .emoji')`);
-    const tapped = await alice.eval(`(() => { const t = document.querySelector('.sheet .send-panel .send-tile .emoji'); const e = t.textContent; t.closest('button').click(); return e; })()`);
+    await alice.until(`document.querySelector('.sheet .send-panel .tile .emoji')`);
+    const tapped = await alice.eval(`(() => { const t = document.querySelector('.sheet .send-panel .tile .emoji'); const e = t.textContent; t.closest('button').click(); return e; })()`);
     await bob.until(`[...document.querySelectorAll('.msg.theirs .text.emoji')].some((t) => t.textContent === ${JSON.stringify(tapped)})`, 15000);
     // The Contact tile offers the user's own card and other contacts'.
     await alice.click('button.attach');
