@@ -1,7 +1,7 @@
 // Contacts, invitations, and choosing group members.
 
 import { h, fill } from '../dom.js';
-import { actionButton, avatar, copy, disclosure, explain, field, header, linkButton, token } from '../ui.js';
+import { actionButton, avatar, copy, disclosure, explain, field, header, linkButton, token, goBack, replaceRoute } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -101,7 +101,7 @@ export function add(app) {
           async () => {
             const key = await app.engine.acceptInvite(token(input.value));
             app.toast(`Invitation accepted. Waiting for ${app.model.name(key)}.`);
-            app.go('#/contacts');
+            replaceRoute('#/contacts');
           },
           { class: 'button primary wide' },
         ),
@@ -158,7 +158,7 @@ export function newGroup(app) {
         'Create',
         async () => {
           const gid = await app.engine.createGroup(name.value.trim() || null, pick.chosen());
-          app.go(`#/chat/${gid}`);
+          replaceRoute(`#/chat/${gid}`);
         },
         { class: 'button primary wide' },
       ),
@@ -185,7 +185,7 @@ export function members(app, id) {
         'Save',
         async () => {
           await app.engine.setGroupMembers(id, pick.chosen());
-          app.go(`#/info/${id}`);
+          goBack(`#/info/${id}`);
         },
         { class: 'button primary wide' },
       ),

@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, goBack, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -214,7 +214,13 @@ async function run(engine, persisted) {
   const layout = h('div', { class: 'layout' }, h('div', { class: 'pane side' }, list.el), main);
   fill(root, layout);
 
+  // A history entry's depth in qxp (ui.js goBack): one more than the
+  // entry it was added after; kept by the entry when going back to it.
+  let depth = 0;
+  if (typeof history.state?.depth !== 'number') history.replaceState({ depth: 0 }, '');
   function show() {
+    if (typeof history.state?.depth !== 'number') history.replaceState({ depth: depth + 1 }, '');
+    depth = history.state.depth;
     closeSheet();
     screen?.dispose?.();
     try {
@@ -223,6 +229,8 @@ async function run(engine, persisted) {
       screen = null;
       report(e);
     }
+    // A screen gone since (a removed chat, say): back past it.
+    if (!screen && location.hash.replace(/^#\/?/, '') !== '') goBack('#/');
     layout.classList.toggle('detail', !!screen);
     fill(main, screen ? screen.el : h('div', { class: 'placeholder' }, 'Select a chat'));
     list.update?.();

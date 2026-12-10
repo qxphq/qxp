@@ -228,6 +228,14 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // A red dot on the tab icon while there are unread messages.
     await bob.until(`document.querySelector('link[rel=icon]').href.startsWith('data:image/png')`);
     await bob.shot('05-unread');
+    // The back link steps back in history, as a swipe does: no entry added,
+    // so going back again never returns to the chat.
+    const [entries, depth] = await bob.eval(`[history.length, history.state.depth]`);
+    await bob.click('a.row .name', 'Alice');
+    await bob.until(`document.querySelector('.main .composer')`);
+    await bob.eval(`document.querySelector('.main .bar a[aria-label=Back]').click()`);
+    await bob.until(`location.hash === '#/' && history.state?.depth === ${depth}`);
+    assert.equal(await bob.eval(`history.length`), entries + 1);
     await bob.click('a.row .name', 'Alice');
     await bob.until(`document.querySelectorAll('.msg.theirs').length === 1`);
     await bob.until(`document.querySelector('link[rel=icon]').getAttribute('href') === 'icon.svg'`);

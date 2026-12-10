@@ -21,6 +21,32 @@ import { IdbStore, summary } from './store.js';
  * @property {boolean} persisted Whether the browser agreed to keep the data.
  */
 
+// Back is one thing, whether tapped or swiped: the back link goes back in
+// the browser's history, as a swipe does, instead of adding an entry,
+// which made back and forth go in circles. Each entry's state holds its
+// depth in qxp (main.js show); at depth 0 nothing in qxp is behind it.
+let backing = false;
+addEventListener('popstate', () => (backing = false));
+
+/** Shows `target` in place of the current screen, adding no history entry. @param {string} target */
+export function replaceRoute(target) {
+  history.replaceState({ depth: history.state?.depth ?? 0 }, '', target);
+  dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
+/**
+ * Goes back, as a swipe does; with nothing in qxp behind, shows `target`
+ * in place instead. Once until the way back is done, however often called.
+ * @param {string} target
+ */
+export function goBack(target) {
+  if (backing) return;
+  if ((history.state?.depth ?? 0) > 0) {
+    backing = true;
+    history.back();
+  } else replaceRoute(target);
+}
+
 /**
  * A top bar with an optional back link and buttons.
  * @param {string} title
@@ -31,7 +57,17 @@ export function header(title, opts = {}) {
     'header',
     { class: 'bar' },
     // A back link to the chat list is hidden where the list is always shown.
-    opts.back != null && h('a', { class: opts.back === '#/' ? 'icon home' : 'icon', href: opts.back, 'aria-label': 'Back' }, icon('back')),
+    opts.back != null &&
+      h(
+        'a',
+        {
+          class: opts.back === '#/' ? 'icon home' : 'icon',
+          href: opts.back,
+          'aria-label': 'Back',
+          onclick: (/** @type {Event} */ e) => (e.preventDefault(), goBack(/** @type {string} */ (opts.back))),
+        },
+        icon('back'),
+      ),
     opts.onTitle
       ? h('button', { class: 'title', onclick: opts.onTitle }, title)
       : h('h1', { class: 'title' }, title),
