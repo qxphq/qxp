@@ -853,11 +853,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.msg-actions button[aria-label=Reply]');
     await bob.until(`!document.querySelector('.reply-bar').hidden`);
     await bob.click('button[aria-label="Cancel reply"]');
+    // React offers every emoji at once; the one chosen leads next time.
     await bob.click('.msg-actions button[aria-label=React]');
-    await bob.until(`document.querySelector('.sheet.popover .react-pick')`);
-    // The fifth button offers every emoji; the one chosen leads next time.
-    assert.equal(await bob.eval(`document.querySelectorAll('.sheet .react-pick button').length`), 5);
-    await bob.click('.react-pick button[aria-label="More reactions"]');
     await bob.until(`document.querySelector('.sheet .emoji-picker')`);
     await sleep(200);
     await bob.shot('17c-emoji-picker');
@@ -868,7 +865,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.emoji-grid button', '🦊');
     await bob.until(`document.querySelector('.msg:has(.msg-actions) .reactions')?.textContent === '🦊'`);
     await bob.click('.msg-actions button[aria-label=React]');
-    await bob.until(`document.querySelector('.sheet .react-pick button')?.textContent === '🦊'`);
+    await bob.until(`document.querySelector('.sheet .emoji-grid button')?.textContent === '🦊'`);
     await bob.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await bob.click('button.fab');
     await bob.until(`!document.querySelector('.menu').hidden`);

@@ -1389,29 +1389,29 @@ export function chat(app, id, focus) {
     );
   }
 
+  /** Reacts to a message; the reaction already given is taken back. @param {Message} msg @param {string} e */
+  async function react(msg, e) {
+    const own = msg.reactions?.[m.me]?.emoji;
+    if (e !== own) {
+      used(e);
+      reactionSound();
+    }
+    await app.engine.react(id, msg.message_id, e === own ? '' : e).catch((err) => app.toast(explain(err)));
+  }
+
   /**
-   * The last used reactions and a fifth button for any emoji; choosing the
-   * one already given takes it back.
+   * The last used reactions and a fifth button for any emoji.
    * @param {Message} msg @param {() => void} close
    */
   function reactRow(msg, close) {
     const own = msg.reactions?.[m.me]?.emoji;
-    /** @param {string} e */
-    const react = async (e) => {
-      close();
-      if (e !== own) {
-        used(e);
-        reactionSound();
-      }
-      await app.engine.react(id, msg.message_id, e === own ? '' : e);
-    };
     const shown = recent();
     if (own && !shown.includes(own)) shown[shown.length - 1] = own;
     return h(
       'div',
       { class: 'react-pick' },
-      shown.map((e) => tile(e, e, () => react(e).catch((err) => app.toast(explain(err))), { class: e === own ? 'on' : '' })),
-      tile('More reactions', icon('plus'), () => (close(), allEmoji(react)), { class: 'muted' }),
+      shown.map((e) => tile(e, e, () => (close(), react(msg, e)), { class: e === own ? 'on' : '' })),
+      tile('More reactions', icon('plus'), () => (close(), allEmoji((e) => react(msg, e))), { class: 'muted' }),
     );
   }
 
@@ -1458,9 +1458,9 @@ export function chat(app, id, focus) {
     });
   }
 
-  /** Just the reactions, next to the hovered message's quick actions. @param {Message} msg @param {Element} anchor */
-  function reactPicker(msg, anchor) {
-    sheet((close) => reactRow(msg, close), { anchor });
+  /** Every emoji to react with, from the hovered message's quick actions. @param {Message} msg */
+  function reactPicker(msg) {
+    allEmoji((e) => react(msg, e));
   }
 
   /** The message menu, next to the message. @param {Message} msg @param {Conversation} c @param {Element} anchor its bubble */
@@ -1785,7 +1785,7 @@ export function chat(app, id, focus) {
         h(
           'div',
           { class: 'msg-actions' },
-          canSend && quick('React', 'smile', (a) => reactPicker(msg, a)),
+          canSend && quick('React', 'smile', () => reactPicker(msg)),
           canSend && quick('Reply', 'reply', () => startReply(msg)),
           quick('Forward', 'forward', (a) => forward([msg], a)),
         ),
