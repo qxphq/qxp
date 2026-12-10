@@ -316,6 +316,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .select-row { align-items: center; }
 .sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 0.8125rem; font-weight: 650; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.text a { text-decoration: underline; cursor: pointer; }
 /* Messages of only 1, 2, or 3 emojis (ui.js emojiOnly). */
 .text.emoji { line-height: 1.15; }
 .text.e1 { font-size: 3.5rem; }

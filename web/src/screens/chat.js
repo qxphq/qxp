@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
+import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -1762,7 +1762,7 @@ export function chat(app, id, focus) {
           !msg.deleted && msg.contact && cardView(app, msg.contact),
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
-            : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, msg.text),
+            : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, emoji ? msg.text : linkify(msg.text)),
           h(
             'div',
             { class: 'meta' },

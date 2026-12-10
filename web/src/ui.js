@@ -61,6 +61,33 @@ export function emojiOnly(text) {
 }
 
 /**
+ * Message text with its web links (http and https only) clickable, opening
+ * in a new tab. Punctuation after a link is not part of it, nor a closing
+ * bracket without its opening one in the link.
+ * @param {string} text @returns {import('./dom.js').Child[]}
+ */
+export function linkify(text) {
+  /** @type {import('./dom.js').Child[]} */
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(/\bhttps?:\/\/[^\s<>"]+/gi)) {
+    let url = m[0];
+    /** @param {string} c @param {string} open */
+    const more = (c, open) => url.split(c).length > url.split(open).length;
+    for (;;) {
+      const last = url.at(-1) ?? '';
+      if (/[.,;:!?'*]/.test(last) || (last === ')' && more(')', '(')) || (last === ']' && more(']', '['))) url = url.slice(0, -1);
+      else break;
+    }
+    if (!URL.canParse(url)) continue;
+    out.push(text.slice(at, m.index), h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, url));
+    at = m.index + url.length;
+  }
+  out.push(text.slice(at));
+  return out;
+}
+
+/**
  * The deployed version (scripts/deploy-relay.sh writes version.txt), or
  * null in development or offline.
  * @returns {Promise<string | null>}

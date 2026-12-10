@@ -219,7 +219,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok((await alice.eval(composerHeight)) > oneLine);
     await alice.type('.composer textarea', 'x\n'.repeat(20));
     assert.equal(await alice.eval(composerHeight), 160);
-    await alice.type('.composer textarea', 'Hi Bob! 👋\nSecond line <b>not bold</b>, and it goes on long enough to be wider than any phone screen');
+    await alice.type('.composer textarea', 'Hi Bob! 👋\nSecond line <b>not bold</b>, and it goes on long enough to be wider than any phone screen (https://example.org/a_(b)).');
     await alice.click('button.send');
     await alice.until(`document.querySelectorAll('.msg.mine').length === 1`);
     assert.equal(await alice.eval(composerHeight), oneLine);
@@ -232,6 +232,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelectorAll('.msg.theirs').length === 1`);
     await bob.until(`document.querySelector('link[rel=icon]').getAttribute('href') === 'icon.svg'`);
     if (await bob.eval(`!!document.querySelector('.msg b')`)) throw new Error('HTML was rendered');
+    // Links open, without the punctuation after them.
+    assert.equal(await bob.eval(`document.querySelector('.msg .text a')?.getAttribute('href')`), 'https://example.org/a_(b)');
     await bob.click('.bubble', 'Hi Bob');
     await bob.click('.sheet button', 'Reply');
     await bob.type('.composer textarea', 'Hey Alice');
