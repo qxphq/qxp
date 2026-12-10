@@ -361,6 +361,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(`document.querySelectorAll('.composer .send-panel .tile .emoji').length`), 5);
     assert.equal(await alice.eval(`document.querySelector('button.attach').getAttribute('aria-label')`), 'Keyboard');
     await alice.shot('06d-send-panel');
+    // Carol's unread message, counted on the back arrow of Bob's chat.
+    assert.equal(await alice.eval(`document.querySelector('.main .bar a[aria-label=Back] .badge:not([hidden])')?.textContent`), '1');
     await alice.click('button.attach');
     await alice.until(`document.querySelector('.composer .send-panel').hidden && document.querySelector('button.attach').getAttribute('aria-label') === 'Attach'`);
     await alice.touchScreen(false);

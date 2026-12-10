@@ -1872,6 +1872,9 @@ export function chat(app, id, focus) {
       goBack('#/');
       return;
     }
+    const unread = m.conversations().reduce((n, x) => (x.id === id || m.isMuted(x.id) ? n : n + x.unread), 0);
+    others.hidden = !unread;
+    others.textContent = unread > 99 ? '99+' : String(unread);
     const who = JSON.stringify([c.title, c.photo]);
     if (who !== shown) {
       shown = who;
@@ -1957,6 +1960,9 @@ export function chat(app, id, focus) {
     selectBar,
   );
   el.querySelector('.title')?.append(title);
+  // The other chats' unread messages, on the back arrow (muted ones aside).
+  const others = h('span', { class: 'badge', hidden: true });
+  el.querySelector('.bar a[aria-label=Back]')?.append(others);
   // Files dropped anywhere on the chat go to the tray; never opened by the
   // browser in qxp's place.
   el.addEventListener('dragover', (e) => {

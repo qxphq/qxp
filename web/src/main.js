@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, goBack, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, goBack, messageSound, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
@@ -171,6 +171,18 @@ function reacted(app, c) {
   if (conv && !m.isMuted(conv.id)) reactionSound();
 }
 
+/**
+ * Sounds for a new message in another chat than the open one while qxp is
+ * in view: not from this profile, not in muted chats, not the backlog of a
+ * device catching up. The open chat shows it; the back arrow counts it.
+ * @param {App} app @param {import('./store.js').Message} m
+ */
+function arrived(app, m) {
+  if (document.visibilityState !== 'visible' || m.sender === app.model.me || m.notice) return;
+  if (Date.now() - m.created_at > 60000 || location.hash === `#/chat/${m.conversation}`) return;
+  if (app.model.conversation(m.conversation) && !app.model.isMuted(m.conversation)) messageSound();
+}
+
 /** The main pane's screen, or null for none. @param {App} app @param {string[]} parts @returns {Screen | null} */
 function route(app, parts) {
   const [page, id, extra] = parts;
@@ -256,7 +268,7 @@ async function run(engine, persisted) {
     syncUnread();
   });
   engine.on((e) => {
-    if (e.type === 'message') notify(app, e.message);
+    if (e.type === 'message') (notify(app, e.message), arrived(app, e.message));
     if (e.type === 'contact_request') notifyRequest(app, e.sender);
     if (e.type === 'change') reacted(app, e.change);
     if (e.type === 'request_failed') debugLog(`refused: ${e.status}${e.contact_request ? ' (contact request)' : ''}`);

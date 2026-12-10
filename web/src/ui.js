@@ -668,6 +668,12 @@ function tone(from, to, length, volume, after = 0) {
 /** A soft click for a sent message. Call it in the tap itself. */
 export const sentSound = () => tone(450, 225, 0.08, 0.15);
 
+/** Two soft notes, falling (G, then D), for a message in another chat. */
+export function messageSound() {
+  tone(784, 784, 0.08, 0.1);
+  tone(587, 587, 0.14, 0.1, 0.07);
+}
+
 /** Two bright notes, rising (C, then G), for a reaction given or received. */
 export function reactionSound() {
   tone(262, 262, 0.09, 0.12);
