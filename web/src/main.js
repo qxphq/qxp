@@ -214,9 +214,19 @@ function route(app, parts) {
   return null;
 }
 
+/**
+ * Logs a boot step and its time since the page was asked for, so a slow or
+ * stuck start shows in Copy logs (the log outlives the page).
+ * @param {string} step
+ */
+function mark(step) {
+  debugLog(`boot ${step} ${Math.round(performance.now())}ms`);
+}
+
 /** @param {Engine} engine @param {boolean} persisted */
 async function run(engine, persisted) {
   const model = await Model.load(engine);
+  mark('model');
   /** @type {App} */
   const app = { model, engine, toast, persisted, go: (path) => (location.hash = path) };
   /** @type {Screen | null} */
@@ -225,6 +235,7 @@ async function run(engine, persisted) {
   const main = h('div', { class: 'pane main' });
   const layout = h('div', { class: 'layout' }, h('div', { class: 'pane side' }, list.el), main);
   fill(root, layout);
+  mark('shown');
 
   // A history entry's depth in qxp (ui.js goBack): one more than the
   // entry it was added after; kept by the entry when going back to it.
@@ -383,20 +394,33 @@ async function run(engine, persisted) {
 }
 
 async function main() {
+  const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType('navigation')[0]);
+  mark(`script, html at ${nav ? Math.round(nav.responseEnd) : '?'}ms`);
+  // The core first: nothing before Engine.open needs it, so it downloads
+  // and compiles while the steps below run. Handled where awaited.
+  const core = init().then(() => {
+    const file = /** @type {PerformanceResourceTiming | undefined} */ (performance.getEntriesByType('resource').find((e) => e.name.endsWith('.wasm')));
+    mark(`wasm, fetched at ${file ? Math.round(file.responseEnd) : '?'}ms, ${file?.transferSize ?? '?'} bytes over the network`);
+  });
+  core.catch(() => {});
   // The service worker only receives pushes (sw.js); without pushes there
   // is none, and one an earlier version installed goes.
   if (localStorage.getItem(PUSH) !== '1')
     navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
-  await init();
   if (!(await holdLock())) {
     fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp is open in another tab'), h('p', null, 'Close it, then reload this one.')));
     return;
   }
+  mark('lock');
   const persisted = await persistStorage();
+  mark('persist');
   const store = await IdbStore.open();
+  mark('idb');
+  await core;
   // Local development: a relay on this machine speaks plain http.
   const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname), log: debugLog };
   const engine = (await Engine.open(store, opts)) ?? (await onboarding(root, store, opts));
+  mark('engine');
   const relay = engine.state.relay;
   // No relay yet, or one that refused the record with nothing left to send.
   if (!relay || (!relay.ready && !engine.state.queued)) await provision(root, engine);

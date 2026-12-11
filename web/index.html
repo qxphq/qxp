@@ -19,6 +19,8 @@
   <meta name="apple-mobile-web-app-title" content="qxp">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="style.css">
+  <!-- The core (main.js init) downloads while the scripts load. -->
+  <link rel="preload" href="pkg/qxp_wasm_bg.wasm" as="fetch" crossorigin>
   <script type="module" src="src/main.js"></script>
 </head>
 <body>
