@@ -1778,7 +1778,7 @@ export function chat(app, id, focus) {
               'aria-label': 'Reactions',
               onclick: (/** @type {Event} */ e) => details(msg, /** @type {Element} */ (e.currentTarget)),
             },
-            reactions.map((r) => h('span', { class: r.from.includes(m.me) ? 'own' : '' }, r.emoji, r.from.length > 1 && ` ${r.from.length}`)),
+            reactions.map((r) => h('span', { class: r.from.includes(m.me) ? 'own' : '' }, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`))),
           ),
       ),
       !msg.deleted &&
