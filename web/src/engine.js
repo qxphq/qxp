@@ -591,11 +591,14 @@ export class Engine {
       if (!res) throw new Error("Couldn't reach the sender's relay.");
       if (res.status === 404) throw new Error(GONE);
       if (!res.ok) throw new Error(`The relay refused the file (${res.status}).`);
+      // A transfer cut short (the relay restarting) is not a damaged file.
+      const sealed = await res.arrayBuffer().catch(() => null);
+      if (!sealed) throw new Error("Couldn't reach the sender's relay.");
       /** @type {Blob} */
       let data;
       try {
         // open_blob checks the length, then decrypts.
-        const plain = open_blob(new Uint8Array(await res.arrayBuffer()), file.key, file.size);
+        const plain = open_blob(new Uint8Array(sealed), file.key, file.size);
         data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (plain)], { type: safeType(file) });
       } catch {
         throw new Error('This file is damaged.');

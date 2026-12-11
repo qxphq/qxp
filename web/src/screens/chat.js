@@ -167,7 +167,7 @@ function voicePlayer(file, url, read, note) {
   if (url && !audio) {
     audio = new Audio(url);
     audio.preload = 'metadata';
-    audio.addEventListener('error', () => logAudio('voice message failed to play'));
+    audio.addEventListener('error', () => logAudio(`voice message failed to play: ${audio?.error?.code} ${file.type}`));
     players.set(file.id, audio);
   }
   /** Seconds: the file's own, else what the sender said (webm often has none). */
@@ -212,7 +212,7 @@ function voicePlayer(file, url, read, note) {
       stop(e);
       if (a.paused) {
         for (const other of players.values()) if (other !== a) other.pause();
-        a.play().catch(() => {});
+        a.play().catch((/** @type {unknown} */ e) => logAudio(`voice play refused: ${e instanceof Error ? e.name : e} ${file.type}`));
       } else a.pause();
     });
     canvas.addEventListener('click', (e) => {
