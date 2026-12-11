@@ -264,10 +264,12 @@ impl Core {
         }
     }
 
-    /// The long-poll read of the current mailbox, once it exists.
-    pub fn read_request(&self, wait: u64) -> Option<HttpRequest> {
+    /// The long-poll read of the current mailbox, once it exists. `device`:
+    /// this device's push ID while the user is there, so no device of this
+    /// profile is pushed meanwhile (§6).
+    pub fn read_request(&self, wait: u64, device: Option<&[u8; 32]>) -> Option<HttpRequest> {
         let relay = self.state.relay.as_ref().filter(|r| r.ready)?;
-        Some(net::read(&self.state.seed, &self.creds().ok()?.destination(), relay.cursor, wait, self.state.push_device.as_ref()))
+        Some(net::read(&self.state.seed, &self.creds().ok()?.destination(), relay.cursor, wait, device))
     }
 
     /// A read of the current mailbox for `peek`: it does not wait, and does
@@ -500,7 +502,6 @@ impl Core {
     /// or with none, stops them (§6). `device_id` is random per device.
     pub fn set_push(&mut self, device_id: [u8; 32], endpoint: Option<String>) -> Result<()> {
         let creds = self.ready_creds()?;
-        self.state.push_device = endpoint.is_some().then_some(device_id);
         self.enqueue(Request::new(creds.destination(), Op::SetPush { device_id, endpoint }));
         Ok(())
     }

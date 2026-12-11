@@ -156,6 +156,8 @@ export class Engine {
   #away = false;
   /** Ends the wait for coming back. @type {(() => void) | null} */
   #back = null;
+  /** The user is at this device: see `here`. */
+  #here = false;
   /** @type {AbortController | null} */
   #read = null;
   /** @type {string | null} */
@@ -846,7 +848,7 @@ export class Engine {
    * @param {number} wait seconds
    */
   async #readOnce(wait) {
-    const json = this.client.read_request(wait);
+    const json = this.client.read_request(wait, this.#here ? pushDevice() : undefined);
     const origin = this.client.origin();
     if (!json || !origin) return null;
     this.#read = new AbortController();
@@ -907,12 +909,23 @@ export class Engine {
   }
 
   /**
-   * Stops reading until `back`: the relay pushes a device only while it has
-   * no read in progress (§6), and the app in the background cannot show
-   * what it reads. Ending the read is what tells the relay.
+   * Stops reading until `back`: in the background, pushes notify, and the
+   * app cannot show what it reads.
    */
   away() {
     this.#away = true;
+    this.#read?.abort();
+  }
+
+  /**
+   * Whether the user is at this device. While so, reads name it, and the
+   * relay pushes none of this profile's devices (§6). A change restarts
+   * the read, as that is what tells the relay.
+   * @param {boolean} on
+   */
+  here(on) {
+    if (on === this.#here) return;
+    this.#here = on;
     this.#read?.abort();
   }
 
@@ -951,7 +964,7 @@ export class Engine {
   }
 }
 
-/** This device's push ID (§6): 32 random bytes, base64url, kept per device. */
+/** This device's push ID (§6): 32 random bytes, base64url, kept per device, pushes on or not. */
 function pushDevice() {
   const KEY = 'qxp.push-device';
   let id = localStorage.getItem(KEY);

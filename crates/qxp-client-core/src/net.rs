@@ -195,8 +195,8 @@ pub fn blob_url(file: &qxp_protocol::types::FileRef) -> String {
     format!("{}/v0/blobs/{}", file.url, b64::encode(&file.id))
 }
 
-/// `device`: this device's push ID, so the relay does not push it while it
-/// reads (§2.3).
+/// `device`: this device's push ID, so the relay pushes no device of the
+/// mailbox while it reads (§2.3, §6).
 pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64, device: Option<&[u8; 32]>) -> HttpRequest {
     let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
     let device = device.map(|d| format!("&device={}", b64::encode(d))).unwrap_or_default();

@@ -115,9 +115,6 @@ pub struct State {
     pub needs_sync_request: bool,
     pub outbox: Vec<Request>,
     pub next_request: u64,
-    /// This device's push ID while it gets pushes (§6). Never synced.
-    #[serde(default)]
-    pub push_device: Option<[u8; 32]>,
     /// The mailbox's inactivity period and last activity, as the relay last
     /// said (§2.5).
     #[serde(default)]

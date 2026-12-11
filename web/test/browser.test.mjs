@@ -967,8 +967,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     for (const p of pages) console.log(p.logs.join('\n'));
     throw e;
   } finally {
-    browser.close();
-    relay.close();
     web.close();
+    await Promise.all([browser.close(), relay.close()]);
   }
 });

@@ -250,7 +250,7 @@ impl App {
                 let out = self.send(&req);
                 self.step(|c, env| c.on_response(env, id, out))?;
             }
-            if let Some(req) = self.core.read_request(0) {
+            if let Some(req) = self.core.read_request(0, None) {
                 let origin = self.core.state().relay.as_ref().expect("ready").origin.clone();
                 let out = self.send(&req);
                 self.step(|c, env| c.on_read(env, &origin, out))?;

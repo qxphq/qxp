@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
-import { mkdtempSync, readdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -97,8 +97,15 @@ export async function startRelay() {
     origin,
     /** @param {string} [as] The origin to put in the record. */
     record: (as = origin) => execFileSync(bin, ['provision', '--db', db, '--origin', as]).toString().trim(),
-    close: () => proc.kill(),
+    close: () => stop(proc, dir),
   };
+}
+
+/** Ends `proc` and deletes its temporary `dir` once it has exited. */
+function stop(proc, dir) {
+  const gone = proc.exitCode !== null || proc.signalCode !== null ? Promise.resolve() : new Promise((r) => proc.once('exit', r));
+  proc.kill();
+  return gone.then(() => rmSync(dir, { recursive: true, force: true }));
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -224,5 +231,5 @@ export async function launch(chrome) {
     };
     return p;
   }
-  return { page, close: () => proc.kill() };
+  return { page, close: () => stop(proc, dir) };
 }

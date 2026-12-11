@@ -528,6 +528,19 @@ async fn push() {
     h.advance(PUSH_GRACE_MS);
     assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
     assert!(jobs.try_recv().is_ok());
+    // Nor while another device of the mailbox is open, even one that gets
+    // no pushes.
+    h.advance(PUSH_EVERY_MS);
+    let last = h.read(&mb, "").await.unwrap().0.last;
+    let q = format!("?device={}&after={last}&wait=5", b64::encode(&[8; 32]));
+    let poll = h.read(&mb, &q);
+    let submit = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        h.submit_raw(&mb, &token, quiet(false)).await.0
+    };
+    let (polled, submitted) = tokio::join!(poll, submit);
+    assert_eq!((polled.unwrap().0.items.len(), submitted), (1, StatusCode::OK));
+    assert!(jobs.try_recv().is_err(), "pushed while another device was open");
     // A read whose client goes away, as an app going to the background
     // does, ends at once: over a real connection, closed mid-poll.
     h.advance(PUSH_EVERY_MS);

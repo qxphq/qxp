@@ -539,8 +539,11 @@ impl Client {
 
     /// The mailbox read as JSON (with `id` 0), or `undefined` before the
     /// mailbox exists. `origin` must be passed back to `on_read`.
-    pub fn read_request(&self, wait_seconds: u32) -> Option<String> {
-        let r = self.core.read_request(wait_seconds as u64)?;
+    /// `device_id`: this device's push ID (base64url) while the user is
+    /// there, so no device of this profile is pushed meanwhile (§6).
+    pub fn read_request(&self, wait_seconds: u32, device_id: Option<String>) -> Option<String> {
+        let device = device_id.and_then(|d| decode32(&d).ok());
+        let r = self.core.read_request(wait_seconds as u64, device.as_ref())?;
         Some(json(&Request::new(0, &r)))
     }
 

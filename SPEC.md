@@ -588,9 +588,9 @@ Authorization: qxp <owner_cap>
 ```
 
 `after` is a position (absent means 0); the relay returns packets with a
-higher position. A device registered for pushes adds `&device=` and its
-`device_id` (§6) in base64url, so the relay does not push it while this
-read is in progress (§6). `wait` is a whole number of seconds from 0 through 25
+higher position. A device the user is at adds `&device=` and its
+`device_id` (§6) in base64url, so the relay pushes no device of the
+mailbox while this read is in progress (§6). `wait` is a whole number of seconds from 0 through 25
 (absent means 0). The relay answers as soon as at least one such packet
 exists, or with an empty list once `wait` has elapsed:
 
@@ -1233,7 +1233,8 @@ GET /v0/push-key
 { "key": h'65 bytes' }
 ```
 
-Each device picks a random 32-byte `device_id` and registers its Web Push
+Each device picks a random 32-byte `device_id`, whether it gets pushes or
+not. A device that wants them registers its Web Push
 subscription's endpoint (an https URL from the browser) on its mailbox:
 
 ```text
@@ -1247,14 +1248,15 @@ Registering again with the same `device_id` replaces that device's endpoint;
 a body with only `device_id` removes it. The relay MAY refuse endpoints
 outside known push services (400). For each accepted packet that is not
 `quiet`, the relay sends each registered device an empty Web Push (RFC 8030)
-signed for that key, except a device that is open or was pushed within the
-last 30 seconds. A device is open while it has a read with its `device_id`
-in progress (§2.3), and for 5 seconds after one ends, the moment between
+signed for that key, except a device pushed within the last 30 seconds,
+and none while any device of the mailbox is open: the user is reading
+there. A device is open while it has a read with its `device_id` in
+progress (§2.3), and for 5 seconds after one ends, the moment between
 long polls; a read ends when it is answered or its connection closes. A
-device that goes to the background, where it cannot show what it reads,
-SHOULD end its read and not start another until it is back, so it is
-pushed at once. The relay forgets a device whose push service answers 404
-or 410. A device that gets a push shows a notification: browsers require
+device names itself in reads only while the user is at it: shown,
+focused, and used within the last 2 minutes; when the user leaves, it
+ends its read at once and reads on without `device`. The relay forgets a
+device whose push service answers 404 or 410. A device that gets a push shows a notification: browsers require
 one per push. It MAY read its mailbox and show the new texts, decrypted on
 the device, without processing them (the app does that when it runs); else
 it shows one without content.

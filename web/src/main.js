@@ -310,6 +310,15 @@ async function run(engine, persisted) {
       checkVersion();
     }
   });
+  // The user is here while the page is shown and focused and was used in
+  // the last 2 minutes: then no device of the profile is pushed (§6).
+  let used = Date.now();
+  const here = () => engine.here(document.visibilityState === 'visible' && document.hasFocus() && Date.now() - used < 120_000);
+  for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) window.addEventListener(e, () => ((used = Date.now()), here()), { capture: true, passive: true });
+  for (const e of ['focus', 'blur']) window.addEventListener(e, here);
+  document.addEventListener('visibilitychange', here);
+  setInterval(here, 15_000);
+  here();
   window.addEventListener('online', () => (debugLog('network online'), engine.kick()));
   window.addEventListener('offline', () => debugLog('network offline'));
 

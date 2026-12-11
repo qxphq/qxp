@@ -148,7 +148,7 @@ impl World {
             let (status, body) = self.http(&req).await;
             self.with(dev, |c, env| c.on_response(env, id, Outcome::from_status(status, body)));
         }
-        let read = self.devices[dev].core.read_request(0);
+        let read = self.devices[dev].core.read_request(0, None);
         if let Some(req) = read {
             let origin = self.devices[dev].core.state().relay.as_ref().unwrap().origin.clone();
             let (status, body) = self.http(&req).await;
@@ -541,10 +541,10 @@ async fn only_text_to_others_is_worth_a_push() {
     w.with("a1", |c, env| c.react(env, conv, id, "👍".into())).unwrap();
     w.with("a1", |c, env| c.receipt(env, conv, bob, id, true)).unwrap();
     assert!(quiet(&w).iter().all(|q| *q), "only text pushes");
-    // A device with pushes on names itself when it reads.
-    w.with("a1", |c, _| c.set_push([5; 32], Some("https://fcm.googleapis.com/x".into()))).unwrap();
-    let url = w.devices["a1"].core.read_request(0).unwrap().url;
+    // A device the user is at names itself when it reads.
+    let url = w.devices["a1"].core.read_request(0, Some(&[5; 32])).unwrap().url;
     assert!(url.ends_with(&format!("&device={}", qxp_protocol::b64::encode(&[5; 32]))), "{url}");
+    assert!(!w.devices["a1"].core.read_request(0, None).unwrap().url.contains("device="));
 }
 
 #[tokio::test]
