@@ -41,7 +41,9 @@ function gradientSvg(size, y1, y2, top, bottom) {
 // Produce a `size`x`size` icon PNG buffer. `alpha:true` keeps an (opaque)
 // RGBA channel — Tauri's generate_context validates RGBA; icons need it.
 // `alpha:false` flattens to RGB — the iOS App Store rejects an alpha
-// channel on the marketing icon.
+// channel on the marketing icon. `radius` (a fraction of `size`) rounds
+// the tile's corners, transparent outside, for platforms that show the
+// icon as it is (desktop Linux, Windows).
 export async function composeIcon(svg, size, opts = {}) {
   const { gradTop, gradBottom, background, fill } = { ...BRAND, ...opts };
   const alpha = opts.alpha !== false;
@@ -98,5 +100,10 @@ export async function composeIcon(svg, size, opts = {}) {
   // Compositing over the opaque tile already makes every pixel opaque;
   // drop the channel entirely when RGB is required (iOS App Store).
   if (!alpha) out = out.flatten({ background }).removeAlpha();
+  if (alpha && opts.radius) {
+    const r = Math.round(size * opts.radius);
+    const corners = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="${size}" height="${size}" rx="${r}" fill="#fff"/></svg>`;
+    out = sharp(await out.png().toBuffer()).composite([{ input: Buffer.from(corners), blend: "dest-in" }]);
+  }
   return out.png().toBuffer();
 }

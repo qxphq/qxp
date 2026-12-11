@@ -4,8 +4,8 @@
 //   web/icon.svg               favicon and in-app logo (gradient, no tile),
 //                              framed on the mark's ink, not its viewBox
 //   web/icons/icon-180.png     iOS home screen (apple-touch-icon)
-//   web/icons/icon-192.png     manifest
-//   web/icons/icon-512.png     manifest
+//   web/icons/icon-192.png     manifest, rounded corners: shown as is on
+//   web/icons/icon-512.png     desktops, unlike iOS and Android, which round
 //   web/icons/maskable-512.png manifest, "maskable": the mark stays inside
 //                              the central safe zone when Android crops it
 //
@@ -59,7 +59,9 @@ const canonical = loadCanonical(join(ASSETS, "qxp.svg"));
 write(join(WEB, "icon.svg"), favicon(frame(inkBounds(canonical.subpaths)), canonical.combinedD));
 // iOS shows transparency as black, so its icon is flattened.
 write(join(WEB, "icons/icon-180.png"), await composeIcon(canonical.svg, 180, { alpha: false }));
-write(join(WEB, "icons/icon-192.png"), await composeIcon(canonical.svg, 192));
-write(join(WEB, "icons/icon-512.png"), await composeIcon(canonical.svg, 512));
+// The corner radius of a desktop app icon tile, 22% of its side.
+const RADIUS = 0.22;
+write(join(WEB, "icons/icon-192.png"), await composeIcon(canonical.svg, 192, { radius: RADIUS }));
+write(join(WEB, "icons/icon-512.png"), await composeIcon(canonical.svg, 512, { radius: RADIUS }));
 // The maskable safe zone is the central 80% circle.
 write(join(WEB, "icons/maskable-512.png"), await composeIcon(canonical.svg, 512, { fill: 0.5 }));

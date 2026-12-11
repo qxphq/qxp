@@ -13,7 +13,9 @@ assets/
 
 `qxp.svg` is only the shape. Colour lives in `lib/raster.mjs`: a vertical
 gradient (`#00FF9D` to `#22CCAA`) painted through the silhouette, centred
-with a margin on an opaque dark tile. Do not add colour to the SVG; to
+with a margin on an opaque dark tile. The manifest's 192 and 512 icons
+round the tile's corners (22%), as desktops show them as they are; iOS and
+Android round the others themselves. Do not add colour to the SVG; to
 change the logo, replace it and regenerate.
 
 ```sh
