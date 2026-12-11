@@ -172,14 +172,13 @@ function reacted(app, c) {
 }
 
 /**
- * Sounds for a new message in another chat than the open one while qxp is
- * in view: not from this profile, not in muted chats, not the backlog of a
- * device catching up. The open chat shows it; the back arrow counts it.
+ * Sounds for a new message while qxp is in view: not from this profile, not
+ * in muted chats, not the backlog of a device catching up.
  * @param {App} app @param {import('./store.js').Message} m
  */
 function arrived(app, m) {
   if (document.visibilityState !== 'visible' || m.sender === app.model.me || m.notice) return;
-  if (Date.now() - m.created_at > 60000 || location.hash === `#/chat/${m.conversation}`) return;
+  if (Date.now() - m.created_at > 60000) return;
   if (app.model.conversation(m.conversation) && !app.model.isMuted(m.conversation)) messageSound();
 }
 
