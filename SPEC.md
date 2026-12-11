@@ -1258,8 +1258,9 @@ focused, and used within the last 2 minutes; when the user leaves, it
 ends its read at once and reads on without `device`. The relay forgets a
 device whose push service answers 404 or 410. A device that gets a push shows a notification: browsers require
 one per push. It MAY read its mailbox and show the new texts, decrypted on
-the device, without processing them (the app does that when it runs); else
-it shows one without content.
+the device, without processing them (the app does that when it runs),
+leaving out those its own profile's receipts there mark as read (§5.4);
+else it shows one without content.
 
 QR/link formats, calls, backup, and device transfer are outside v0. An extension MAY
 add event kinds or relay endpoints, but MUST NOT change v0 identity,

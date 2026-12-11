@@ -282,18 +282,26 @@ impl Core {
     /// The new texts in a `peek_request` response, from contacts and members
     /// of joined groups, newest last, without changing any state: for a
     /// notification while the app is closed. The app reads them as usual
-    /// when it next runs.
+    /// when it next runs. Leaves out texts this profile has read on another
+    /// device since (§5.4).
     pub fn peek(&self, body: &[u8]) -> Vec<Preview> {
         let Some(resp) = cbor::from_slice::<ReadResponse>(body, bounds::READ_BODY).ok().filter(|r| r.validate().is_ok()) else { return vec![] };
         let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
         let me = self.me();
-        let mut out = vec![];
+        // Each preview with its text's message ID and `created_at`.
+        let mut out: Vec<(Preview, Id, u64)> = vec![];
+        // The messages this profile read up to on another device.
+        let mut read: Vec<Id> = vec![];
         for item in resp.items.iter().filter(|i| i.position > cursor) {
             let Ok(signed) = packet::open(&item.packet, &self.keys) else { continue };
             let Ok(v) = event::verify(&signed) else { continue };
             let ev = v.event;
             if item.request {
-                out.extend(self.peek_request_item(item.position, ev));
+                out.extend(self.peek_request_item(item.position, ev).map(|p| (p, [0; 32], 0)));
+                continue;
+            }
+            if ev.kind == kind::RECEIPT && ev.sender == me {
+                read.extend(ev.body_as::<ReceiptBody>().ok().filter(|b| b.read).map(|b| b.message));
                 continue;
             }
             if ev.kind != kind::TEXT || ev.sender == me || self.state.seen.contains_key(&(ev.sender, ev.message_id)) {
@@ -312,7 +320,7 @@ impl Core {
                 None => continue,
             };
             let from = self.state.peers.get(&ev.sender).and_then(|p| p.name.clone());
-            out.push(Preview {
+            let preview = Preview {
                 position: item.position,
                 conversation: ev.conversation_id,
                 sender: ev.sender,
@@ -323,9 +331,15 @@ impl Core {
                 location: text.location,
                 gif: text.gif,
                 request: false,
-            });
+            };
+            out.push((preview, ev.message_id, ev.created_at));
         }
-        out
+        // A read receipt covers its author's texts in the conversation up to
+        // the named one (§5.4).
+        let covered: Vec<(Id, ProfileKey, u64)> =
+            out.iter().filter(|(p, id, _)| !p.request && read.contains(id)).map(|(p, _, at)| (p.conversation, p.sender, *at)).collect();
+        out.retain(|(p, _, at)| p.request || !covered.iter().any(|(c, s, upto)| *c == p.conversation && *s == p.sender && at <= upto));
+        out.into_iter().map(|(p, _, _)| p).collect()
     }
 
     /// A contact request the user will be asked about (`on_request`): not

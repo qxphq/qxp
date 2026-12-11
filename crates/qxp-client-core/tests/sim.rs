@@ -576,6 +576,32 @@ async fn peek_previews_new_texts_without_changing_state() {
 }
 
 #[tokio::test]
+async fn peek_leaves_out_texts_read_on_another_device() {
+    let mut w = alice_and_bob().await;
+    let (alice, conv) = (w.key("a1"), w.dm("a1", "b1"));
+    w.devices.get_mut("b1").unwrap().online = false;
+    w.send("a1", conv, "one");
+    w.advance(1000);
+    w.send("a1", conv, "two");
+    w.settle().await;
+    let ids: Vec<_> = w.devices["b2"].messages.iter().map(|m| m.message_id).collect();
+    assert_eq!(w.texts("b2"), ["one", "two"]);
+    assert_eq!(peek(&w, "b1").await.len(), 2);
+    // Bob reads "one" on b2: b1's preview keeps only "two".
+    w.with("b2", |c, env| c.receipt(env, conv, alice, ids[0], true)).unwrap();
+    w.settle().await;
+    let got = peek(&w, "b1").await;
+    assert_eq!(got.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["two"]);
+    // Delivered is not read; read up to "two" covers both.
+    w.with("b2", |c, env| c.receipt(env, conv, alice, ids[1], false)).unwrap();
+    w.settle().await;
+    assert_eq!(peek(&w, "b1").await.len(), 1);
+    w.with("b2", |c, env| c.receipt(env, conv, alice, ids[1], true)).unwrap();
+    w.settle().await;
+    assert!(peek(&w, "b1").await.is_empty());
+}
+
+#[tokio::test]
 async fn handshake_race_other_devices_keep_first_messages() {
     let mut w = World::new();
     w.profile("a1", 1, R1, "Alice").await;
