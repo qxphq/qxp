@@ -1204,9 +1204,22 @@ export function chat(app, id, focus) {
     const started = Date.now();
     const elapsed = h('span', { class: 'grow' }, '● 0:00');
     const tick = setInterval(() => (elapsed.textContent = `● ${clock(Date.now() - started)}`), 500);
+    // Speaking touches nothing, so the phone would sleep and cut the mic.
+    let done = false;
+    /** @type {WakeLockSentinel | null} */
+    let recLock = null;
+    navigator.wakeLock
+      ?.request('screen')
+      .then((l) => {
+        if (done) l.release().catch(() => {});
+        else recLock = l;
+      })
+      .catch(() => {});
     /** @param {boolean} keep */
     const stop = (keep) => {
       stopRecording = null;
+      done = true;
+      recLock?.release().catch(() => {});
       clearInterval(tick);
       recordBar.hidden = true;
       composeRow.hidden = false;
