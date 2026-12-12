@@ -241,7 +241,7 @@ function voicePlayer(file, url, read, note) {
     });
   }
   queueMicrotask(audio ? show : draw);
-  return h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, rate, note)));
+  return h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note)), rate);
 }
 
 /** `m:ss` for a duration in milliseconds. @param {number} ms */
