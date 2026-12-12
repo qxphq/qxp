@@ -499,12 +499,20 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 .voice { display: flex; align-items: center; gap: var(--s3); width: 250px; max-width: 100%; padding-top: var(--s1); }
 .voice .play { width: 40px; height: 40px; }
 .mine .voice .play { background: var(--on-accent); color: var(--accent); }
-.voice .play:disabled { opacity: 0.5; }
+.voice .play:disabled, .voice .speed:disabled { opacity: 0.5; }
 .voice .play .svg-icon { width: 18px; height: 18px; fill: currentColor; stroke-width: 2.4; }
 .voice .wave { display: block; width: 144px; max-width: 100%; height: 28px; color: var(--accent-text); }
 .mine .voice .wave { color: var(--on-accent); }
 .voice-row { display: flex; gap: var(--s2); font-size: 0.75rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
-.voice .speed { flex: none; min-width: 2.5em; border: 0; padding: var(--s1); border-radius: 6px; background: color-mix(in srgb, currentColor 15%, transparent); color: inherit; font: inherit; font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A pill like .badge, in the wave's color; kept in place while idle so
+   the bubble does not change size. */
+.voice .speed {
+  flex: none; min-width: 2.75em; height: 20px; padding: 0 6px; border: 0; border-radius: 10px;
+  background: color-mix(in srgb, currentColor 15%, transparent); color: var(--accent-text);
+  font: inherit; font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.mine .voice .speed { color: var(--on-accent); }
+.voice .speed.idle { visibility: hidden; }
 .file-row { display: flex; align-items: center; gap: var(--s3); min-width: 180px; }
 .file-row .small { font-size: 0.75rem; opacity: 0.8; }
 .mine .file-row .text-button, .mine .media-note .text-button { color: inherit; text-decoration: underline; }

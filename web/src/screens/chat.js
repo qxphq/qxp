@@ -121,6 +121,11 @@ const players = new Map();
 const SPEEDS = [1, 1.5, 2];
 const SPEED = 'qxp.voice-speed';
 const speed = () => (SPEEDS.includes(Number(localStorage.getItem(SPEED))) ? Number(localStorage.getItem(SPEED)) : 1);
+/** Shows speed `n` on a speed button. @param {Element} b @param {number} n */
+const label = (b, n) => {
+  b.textContent = `${n}×`;
+  b.setAttribute('aria-label', `Playback speed ${n}×`);
+};
 
 /**
  * A sound's wave: the loudest sample in each of `BARS` equal slices,
@@ -166,7 +171,9 @@ function voicePlayer(file, url, read, note) {
   const canvas = h('canvas', { class: 'wave', width: WAVE_W * dpr, height: WAVE_H * dpr, onclick: stop });
   const button = h('button', { class: 'play', 'aria-label': 'Play', disabled: !url }, icon('play'));
   const time = h('span', null, clock(file.duration ?? 0));
-  const rate = h('button', { class: 'speed', 'aria-label': 'Playback speed', disabled: !url }, `${speed()}×`);
+  // Shown only once the sound has started, like other chat apps.
+  const rate = h('button', { class: 'speed idle', disabled: !url });
+  label(rate, speed());
   /** @type {number[]} */
   let peaks = Array(BARS).fill(0.15);
   let audio = url ? players.get(file.id) : undefined;
@@ -203,6 +210,7 @@ function voicePlayer(file, url, read, note) {
     button.replaceChildren(icon(playing ? 'pause' : 'play'));
     button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     time.textContent = clock(1000 * (playing || audio.currentTime ? audio.currentTime : total()));
+    rate.classList.toggle('idle', !playing && !audio.currentTime);
     draw();
     if (playing && canvas.isConnected) requestAnimationFrame(show);
   }
@@ -228,7 +236,7 @@ function voicePlayer(file, url, read, note) {
       const next = SPEEDS[(SPEEDS.indexOf(speed()) + 1) % SPEEDS.length];
       localStorage.setItem(SPEED, String(next));
       for (const p of players.values()) p.playbackRate = next;
-      for (const b of document.querySelectorAll('.voice .speed')) b.textContent = `${next}×`;
+      for (const b of document.querySelectorAll('.voice .speed')) label(b, next);
     });
     canvas.addEventListener('click', (e) => {
       const at = e.offsetX / canvas.getBoundingClientRect().width;
