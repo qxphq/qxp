@@ -403,7 +403,12 @@ async function run(engine, persisted) {
 
 async function main() {
   const nav = /** @type {PerformanceNavigationTiming | undefined} */ (performance.getEntriesByType('navigation')[0]);
-  mark(`script, html at ${nav ? Math.round(nav.responseEnd) : '?'}ms`);
+  // Where the HTML request spent its time: a slow cold start waits here.
+  const t = (/** @type {number} */ v) => Math.round(v);
+  const phases = nav
+    ? ` (worker ${t(nav.workerStart)}, fetch ${t(nav.fetchStart)}, dns ${t(nav.domainLookupStart)}-${t(nav.domainLookupEnd)}, connect ${t(nav.connectStart)}-${t(nav.connectEnd)}, tls ${t(nav.secureConnectionStart)}, request ${t(nav.requestStart)}, first byte ${t(nav.responseStart)}, ${nav.transferSize} bytes)`
+    : '';
+  mark(`script, html at ${nav ? t(nav.responseEnd) : '?'}ms${phases}`);
   // The core first: nothing before Engine.open needs it, so it downloads
   // and compiles while the steps below run. Handled where awaited.
   const core = init().then(() => {
