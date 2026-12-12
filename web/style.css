@@ -504,6 +504,7 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 .voice .wave { display: block; width: 144px; max-width: 100%; height: 28px; color: var(--accent-text); }
 .mine .voice .wave { color: var(--on-accent); }
 .voice-row { display: flex; gap: var(--s2); font-size: 0.75rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.voice .speed { border: 0; padding: 0 var(--s1); border-radius: 6px; background: color-mix(in srgb, currentColor 15%, transparent); color: inherit; font: inherit; font-weight: 600; }
 .file-row { display: flex; align-items: center; gap: var(--s3); min-width: 180px; }
 .file-row .small { font-size: 0.75rem; opacity: 0.8; }
 .mine .file-row .text-button, .mine .media-note .text-button { color: inherit; text-decoration: underline; }

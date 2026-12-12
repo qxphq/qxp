@@ -117,6 +117,11 @@ const waves = new Map();
 /** One player per sound file, by blob ID, kept across redraws. @type {Map<string, HTMLAudioElement>} */
 const players = new Map();
 
+/** Voice playback speeds a tap cycles through; the choice is kept. */
+const SPEEDS = [1, 1.5, 2];
+const SPEED = 'qxp.voice-speed';
+const speed = () => (SPEEDS.includes(Number(localStorage.getItem(SPEED))) ? Number(localStorage.getItem(SPEED)) : 1);
+
 /**
  * A sound's wave: the loudest sample in each of `BARS` equal slices,
  * relative to the loudest of all. Flat where the browser cannot decode it.
@@ -161,12 +166,14 @@ function voicePlayer(file, url, read, note) {
   const canvas = h('canvas', { class: 'wave', width: WAVE_W * dpr, height: WAVE_H * dpr, onclick: stop });
   const button = h('button', { class: 'play', 'aria-label': 'Play', disabled: !url }, icon('play'));
   const time = h('span', null, clock(file.duration ?? 0));
+  const rate = h('button', { class: 'speed', 'aria-label': 'Playback speed', disabled: !url }, `${speed()}×`);
   /** @type {number[]} */
   let peaks = Array(BARS).fill(0.15);
   let audio = url ? players.get(file.id) : undefined;
   if (url && !audio) {
     audio = new Audio(url);
     audio.preload = 'metadata';
+    audio.preservesPitch = true;
     audio.addEventListener('error', () => logAudio(`voice message failed to play: ${audio?.error?.code} ${file.type}`));
     players.set(file.id, audio);
   }
@@ -215,6 +222,14 @@ function voicePlayer(file, url, read, note) {
         a.play().catch((/** @type {unknown} */ e) => logAudio(`voice play refused: ${e instanceof Error ? e.name : e} ${file.type}`));
       } else a.pause();
     });
+    a.playbackRate = speed();
+    rate.addEventListener('click', (e) => {
+      stop(e);
+      const next = SPEEDS[(SPEEDS.indexOf(speed()) + 1) % SPEEDS.length];
+      localStorage.setItem(SPEED, String(next));
+      for (const p of players.values()) p.playbackRate = next;
+      for (const b of document.querySelectorAll('.voice .speed')) b.textContent = `${next}×`;
+    });
     canvas.addEventListener('click', (e) => {
       const at = e.offsetX / canvas.getBoundingClientRect().width;
       if (total()) a.currentTime = Math.max(0, Math.min(1, at)) * total();
@@ -226,7 +241,7 @@ function voicePlayer(file, url, read, note) {
     });
   }
   queueMicrotask(audio ? show : draw);
-  return h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note)));
+  return h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, rate, note)));
 }
 
 /** `m:ss` for a duration in milliseconds. @param {number} ms */
