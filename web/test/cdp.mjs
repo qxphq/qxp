@@ -197,6 +197,12 @@ export async function launch(chrome) {
         await p.until(`[...document.querySelectorAll(${JSON.stringify(sel)})].some(e => e.textContent.includes(${JSON.stringify(text)}) && !e.disabled)`);
         await p.eval(`[...document.querySelectorAll(${JSON.stringify(sel)})].find(e => e.textContent.includes(${JSON.stringify(text)}) && !e.disabled).click()`);
       },
+      /** Right-clicks the first element matching `sel` whose text includes `text`: opens its menu. */
+      async menu(sel, text = '') {
+        await p.until(`[...document.querySelectorAll(${JSON.stringify(sel)})].some(e => e.textContent.includes(${JSON.stringify(text)}))`);
+        await p.eval(`[...document.querySelectorAll(${JSON.stringify(sel)})].find(e => e.textContent.includes(${JSON.stringify(text)})).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse' }))`);
+        await p.eval(`[...document.querySelectorAll(${JSON.stringify(sel)})].find(e => e.textContent.includes(${JSON.stringify(text)})).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+      },
       /** Moves the mouse over the middle of the first element matching `sel`. */
       async hover(sel) {
         await p.until(`document.querySelector(${JSON.stringify(sel)})`);

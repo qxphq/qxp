@@ -69,7 +69,7 @@ cp target/release/qxp-relay "$STAGE/"
 # point to. Imports are relative, so they stay inside the folder.
 APP="$STAGE/app"
 mkdir -p "$APP/pkg"
-(cd web && cp -r style.css icon.svg src "$APP/")
+(cd web && cp -r style.css icon.svg src vendor "$APP/")
 cp web/pkg/qxp_wasm.js web/pkg/qxp_wasm_bg.wasm "$APP/pkg/"
 APP_HASH=$(cd "$APP" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)
 mkdir -p "$STAGE/web/v"

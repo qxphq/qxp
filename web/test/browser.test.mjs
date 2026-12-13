@@ -242,7 +242,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     if (await bob.eval(`!!document.querySelector('.msg b')`)) throw new Error('HTML was rendered');
     // Links open, without the punctuation after them.
     assert.equal(await bob.eval(`document.querySelector('.msg .text a')?.getAttribute('href')`), 'https://example.org/a_(b)');
-    await bob.click('.bubble', 'Hi Bob');
+    await bob.menu('.bubble', 'Hi Bob');
     await bob.click('.sheet button', 'Reply');
     await bob.type('.composer textarea', 'Hey Alice');
     // Alice sees Bob typing, in the chat's header and in her chat list.
@@ -430,7 +430,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await alice.until(`!document.querySelector('.sheet')`);
     // Info on her own message says when Bob got it and read it.
-    await alice.click('.msg.mine .bubble', 'Hi Bob');
+    await alice.menu('.msg.mine .bubble', 'Hi Bob');
     await alice.click('.sheet button', 'Info');
     await alice.until(`(() => { const t = document.querySelector('.sheet')?.innerText ?? ''; return t.includes('Delivered and read') && /✓✓ .*[0-9]/.test(t); })()`);
     await sleep(200);
@@ -439,7 +439,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`!document.querySelector('.sheet')`);
 
     // The message menu. Alice reacts to Bob's reply; Bob sees it.
-    await alice.click('.msg.theirs .bubble', 'Hey Alice');
+    await alice.menu('.msg.theirs .bubble', 'Hey Alice');
     await alice.until(`document.querySelector('.sheet .react-pick')`);
     await sleep(300);
     await alice.shot('07c-message-menu');
@@ -451,7 +451,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
     // Bob edits it; Alice sees the new text, marked edited.
-    await bob.click('.msg.mine .bubble', 'Hey Alice');
+    await bob.menu('.msg.mine .bubble', 'Hey Alice');
     await bob.click('.sheet button', 'Edit');
     await bob.until(`document.querySelector('.composer textarea').value === 'Hey Alice'`);
     await bob.type('.composer textarea', 'Hey Alice!');
@@ -565,7 +565,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.shot('07d-message-info');
     await alice.eval(`document.querySelector('.sheet-backdrop').click()`);
     // Forward to Carol.
-    await alice.click('.msg.theirs .bubble', 'Hey Alice!');
+    await alice.menu('.msg.theirs .bubble', 'Hey Alice!');
     await alice.click('.sheet button', 'Forward');
     await alice.click('.sheet button', 'Carol');
     // It asks first, and the message says it was forwarded.
@@ -580,7 +580,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.mine')].some((m) => m.querySelector('.forwarded') && m.textContent.includes('Hey Alice!'))`);
     await alice.go(back);
     // Select mode: picks messages with taps and forwards them together.
-    await alice.click('.msg.theirs .bubble', 'Hey Alice!');
+    await alice.menu('.msg.theirs .bubble', 'Hey Alice!');
     await alice.click('.sheet button', 'Select');
     await alice.until(`document.querySelectorAll('.msg.selected').length === 1 && document.querySelector('.composer').hidden`);
     await alice.click('.msg.theirs .bubble', 'red');
@@ -596,7 +596,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.mine')].filter((m) => m.querySelector('.forwarded')).length === 3`, 15000);
     await alice.go(back);
     // Bob deletes it for everyone.
-    await bob.click('.msg.mine .bubble', 'Hey Alice!');
+    await bob.menu('.msg.mine .bubble', 'Hey Alice!');
     await bob.click('.sheet button', 'Delete for everyone');
     await bob.click('.sheet-backdrop.center button', 'Delete for everyone');
     await alice.until(`document.querySelector('.msg.theirs .text.deleted')`, 15000);

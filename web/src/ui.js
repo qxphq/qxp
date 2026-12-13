@@ -512,6 +512,58 @@ ${body.join('\n')}
 `;
 }
 
+/** The HEIC decoder (vendor/libheif, libheif-js 1.23.7), loaded on first use. @type {Promise<any> | null} */
+let libheif = null;
+
+/**
+ * A HEIC or HEIF picture as JPEG, which every browser shows; any other file
+ * as is. Safari decodes HEIC itself; elsewhere libheif does, fetched only
+ * now. A file neither can read stays as is, sent as a plain file.
+ * @param {File | Blob} file
+ * @returns {Promise<File | Blob>}
+ */
+export async function fromHeic(file) {
+  const name = file instanceof File ? file.name : '';
+  if (!/^image\/hei[cf]/i.test(file.type) && !/\.hei[cf]$/i.test(name)) return file;
+  try {
+    const canvas = document.createElement('canvas');
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    try {
+      const img = await createImageBitmap(file);
+      canvas.width = img.width;
+      canvas.height = img.height;
+      ctx.drawImage(img, 0, 0);
+      img.close();
+    } catch {
+      libheif ??= (async () => {
+        const base = new URL('../vendor/libheif/', import.meta.url);
+        const [wasmBinary] = await Promise.all([
+          fetch(new URL('libheif.wasm', base)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`libheif.wasm: ${r.status}`)))),
+          new Promise((resolve, reject) => document.head.append(h('script', { src: new URL('libheif.js', base).href, onload: resolve, onerror: reject }))),
+        ]);
+        // Given the binary, the module is ready at once.
+        return /** @type {any} */ (globalThis).libheif({ wasmBinary });
+      })().catch((e) => {
+        libheif = null;
+        throw e;
+      });
+      const [image] = new (await libheif).HeifDecoder().decode(new Uint8Array(await file.arrayBuffer()));
+      if (!image) throw new Error('No picture in the HEIC file.');
+      canvas.width = image.get_width();
+      canvas.height = image.get_height();
+      const data = ctx.createImageData(canvas.width, canvas.height);
+      if (!(await new Promise((resolve) => image.display(data, resolve)))) throw new Error('HEIC decode failed.');
+      ctx.putImageData(data, 0, 0);
+    }
+    const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    if (!(jpeg instanceof Blob)) throw new Error('JPEG encode failed.');
+    return new File([jpeg], name.replace(/\.hei[cf]$/i, '') + '.jpg', { type: 'image/jpeg' });
+  } catch (e) {
+    debugLog(`HEIC: ${e}`);
+    return file;
+  }
+}
+
 const AVATAR_MAX = 16384;
 const AVATAR_SIDE = 128;
 
@@ -522,7 +574,7 @@ const AVATAR_SIDE = 128;
  * @returns {Promise<Uint8Array>}
  */
 export async function shrink(file) {
-  const img = await createImageBitmap(file);
+  const img = await createImageBitmap(await fromHeic(file));
   const side = Math.min(img.width, img.height);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = AVATAR_SIDE;

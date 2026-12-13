@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
+import { actionButton, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -1100,9 +1100,10 @@ export function chat(app, id, focus) {
     );
   }
 
-  /** Adds files to the tray. @param {File[]} files */
-  function stage(files) {
+  /** Adds files to the tray, HEIC pictures as JPEG. @param {File[]} files */
+  async function stage(files) {
     if (!files.length) return;
+    files = /** @type {File[]} */ (await Promise.all(files.map(fromHeic)));
     const big = files.find((f) => f.size > MAX_FILE);
     if (big) {
       app.toast(`${big.name} is larger than 64 MB.`);
@@ -1787,8 +1788,9 @@ export function chat(app, id, focus) {
             // Reached with Tab too; Enter or Space opens its menu.
             tabindex: '0',
             onclick: (/** @type {Event} */ e) => {
-              // Selecting message text is not a tap.
-              if (getSelection()?.toString()) return;
+              // Selecting message text is not a tap. On desktop the menu is
+              // on right-click only (onHold), so a click can select text.
+              if (getSelection()?.toString() || matchMedia('(pointer: fine)').matches) return;
               menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
             },
             onkeydown: (/** @type {KeyboardEvent} */ e) => {
