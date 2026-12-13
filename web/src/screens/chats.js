@@ -1,7 +1,7 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { NOTIFY, actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, onHold, setNotifications, sheet, when } from '../ui.js';
+import { NOTIFY, actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, muteMenu, onHold, setNotifications, sheet, when } from '../ui.js';
 import { summary } from '../store.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -18,16 +18,6 @@ function current() {
   const [page, id] = location.hash.replace(/^#\/?/, '').split('/');
   return page === 'chat' || page === 'info' ? id : null;
 }
-
-/** How long a chat can be muted for. */
-const MUTE = /** @type {const} */ ([
-  ['1 hour', 3600e3],
-  ['4 hours', 4 * 3600e3],
-  ['8 hours', 8 * 3600e3],
-  ['1 day', 24 * 3600e3],
-  ['1 week', 7 * 24 * 3600e3],
-  ['Always', 0],
-]);
 
 /**
  * A chat's menu, held in the list: what can be done without opening it.
@@ -71,19 +61,7 @@ function chatMenu(app, c, anchor) {
         m.messages(c.id).length > 0 && item('Clear chat', 'trash', ...a.clear),
       ),
     ];
-  }, { anchor });
-}
-
-/** For how long to mute a chat. @param {App} app @param {Conversation} c @param {Element} anchor */
-function muteMenu(app, c, anchor) {
-  sheet((close) => [
-    h('h3', { class: 'section-title' }, `Mute ${c.title}`),
-    h(
-      'div',
-      { class: 'group' },
-      MUTE.map(([label, ms]) => menuItem(app, close, label, 'muted', () => app.model.setMuted(c.id, ms ? Date.now() + ms : true))),
-    ),
-  ], { anchor });
+  }, { anchor, label: c.title });
 }
 
 /** @param {App} app @param {Conversation} c @param {string | null} open */
@@ -122,27 +100,27 @@ function row(app, c, open) {
 export function chats(app, archived = false) {
   const list = h('div', { class: 'list' });
   const notice = h('p', { class: 'notice' });
-  const menu = h(
-    'nav',
-    { class: 'menu', hidden: true },
-    h('a', { href: '#/invite' }, 'Invite someone'),
-    h('a', { href: '#/add' }, 'Add from invitation'),
-    h('a', { href: '#/new-group' }, 'New group'),
-    h('a', { href: '#/contacts' }, 'Contacts'),
-  );
   const fab = h(
     'button',
     {
       class: 'fab',
       'aria-label': 'New',
-      onclick: (/** @type {Event} */ e) => {
-        e.stopPropagation();
-        menu.hidden = !menu.hidden;
-      },
+      onclick: () =>
+        sheet((close) => {
+          /** @param {string} label @param {Parameters<typeof icon>[0]} name @param {string} path */
+          const item = (label, name, path) => menuItem(app, close, label, name, () => app.go(path));
+          return h(
+            'div',
+            { class: 'group' },
+            item('Invite someone', 'personAdd', '#/invite'),
+            item('Add from invitation', 'paste', '#/add'),
+            item('New group', 'group', '#/new-group'),
+            item('Contacts', 'person', '#/contacts'),
+          );
+        }, { anchor: fab, label: 'New' }),
     },
     icon('plus'),
   );
-  if (!archived) document.addEventListener('click', () => (menu.hidden = true));
 
   const el = h(
     'div',
@@ -157,7 +135,7 @@ export function chats(app, archived = false) {
         }),
     !archived && notice,
     h('main', { class: 'scroll' }, list),
-    !archived && [menu, fab],
+    !archived && fab,
   );
 
   function update() {

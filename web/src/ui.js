@@ -208,7 +208,7 @@ export function actionButton(app, label, action, opts = {}) {
   const b = h('button', {
     class: opts.class ?? 'button',
     onclick: async () => {
-      if (opts.confirm && !confirm(opts.confirm)) return;
+      if (opts.confirm && !(await ask(opts.confirm, label, (opts.class ?? '').includes('danger')))) return;
       b.disabled = true;
       try {
         await action();
@@ -233,33 +233,94 @@ export const closeSheet = () => openSheet?.();
  * A panel over the screen: at the bottom on phones and centered on wide
  * screens, or with `center` centered on all, or with an `anchor`, a popover
  * next to that element. Tapping outside it or Escape closes it; so does
- * opening another.
+ * opening another. It takes the focus, and gives it back when closed.
+ * Screen readers name it by `label`, else by its heading if it starts
+ * with one.
  * @param {(close: () => void) => import('./dom.js').Child} build its content
- * @param {{ anchor?: Element, center?: boolean }} [opts]
+ * @param {{ anchor?: Element, center?: boolean, label?: string, onClose?: () => void }} [opts]
  * @returns {() => void} close
  */
 export function sheet(build, opts = {}) {
   closeSheet();
+  const before = document.activeElement;
   const backdrop = h('div', { class: opts.anchor ? 'sheet-backdrop clear' : opts.center ? 'sheet-backdrop center' : 'sheet-backdrop' });
   const onKey = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && close();
   function close() {
+    if (!backdrop.isConnected) return;
     backdrop.remove();
     document.removeEventListener('keydown', onKey);
     if (openSheet === close) openSheet = null;
+    if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    opts.onClose?.();
   }
   backdrop.addEventListener('click', (e) => e.target === backdrop && close());
-  const panel = h('div', { class: opts.anchor ? 'sheet popover flow' : 'sheet flow', role: 'dialog', 'aria-modal': 'true' }, build(close));
+  const panel = h('div', { class: opts.anchor ? 'sheet popover flow' : 'sheet flow', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' }, build(close));
+  const label = opts.label ?? (panel.firstElementChild?.matches('h3') ? panel.firstElementChild.textContent : null);
+  if (label) panel.setAttribute('aria-label', label);
   backdrop.append(panel);
   document.addEventListener('keydown', onKey);
   document.body.append(backdrop);
   if (opts.anchor) place(panel, opts.anchor);
+  // The panel itself, not a field in it: that would open the keyboard.
+  panel.focus({ preventScroll: true });
   openSheet = close;
   return close;
 }
 
 /**
+ * Asks before an action, in a dialog in the middle of the screen: the
+ * question, Cancel, and a button named for the action.
+ * @param {string} question @param {string} action its button's label
+ * @param {boolean} [danger] whether the action destroys something
+ * @returns {Promise<boolean>} whether the user went ahead
+ */
+export function ask(question, action, danger = false) {
+  return new Promise((resolve) => {
+    let ok = false;
+    sheet(
+      (close) => [
+        h('p', null, question),
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+          h('button', { class: danger ? 'button grow danger' : 'button grow primary', onclick: () => ((ok = true), close()) }, action),
+        ),
+      ],
+      { center: true, label: action, onClose: () => resolve(ok) },
+    );
+  });
+}
+
+/** How long a chat can be muted for. */
+const MUTE = /** @type {const} */ ([
+  ['1 hour', 3600e3],
+  ['4 hours', 4 * 3600e3],
+  ['8 hours', 8 * 3600e3],
+  ['1 day', 24 * 3600e3],
+  ['1 week', 7 * 24 * 3600e3],
+  ['Always', 0],
+]);
+
+/**
+ * Asks for how long to mute a chat, then mutes it.
+ * @param {App} app @param {import('./model.js').Conversation} c @param {Element} [anchor]
+ */
+export function muteMenu(app, c, anchor) {
+  sheet((close) => [
+    h('h3', { class: 'section-title' }, `Mute ${c.title}`),
+    h(
+      'div',
+      { class: 'group' },
+      MUTE.map(([label, ms]) => menuItem(app, close, label, 'muted', () => app.model.setMuted(c.id, ms ? Date.now() + ms : true))),
+    ),
+  ], { anchor });
+}
+
+/**
  * Puts a popover below its anchor, or above when there is no room, on the
- * anchor's side (own messages are on the right), inside the window.
+ * anchor's side (own messages and the + button are on the right), inside
+ * the window.
  * @param {HTMLElement} panel
  * @param {Element} anchor
  */
@@ -270,7 +331,7 @@ function place(panel, anchor) {
   let top = a.bottom + gap;
   if (top + p.height > innerHeight - gap) top = a.top - gap - p.height;
   top = Math.max(gap, Math.min(top, innerHeight - gap - p.height));
-  let left = anchor.closest('.msg.mine') ? a.right - p.width : a.left;
+  let left = anchor.closest('.msg.mine, .fab') ? a.right - p.width : a.left;
   left = Math.max(gap, Math.min(left, innerWidth - gap - p.width));
   panel.style.top = `${top}px`;
   panel.style.left = `${left}px`;
@@ -527,7 +588,7 @@ export async function exportHistory(app, ids, remove) {
   }
   const count = chats.reduce((n, c) => n + c.messages.length, 0);
   if (!remove || !count) return;
-  if (!confirm(`Was the file saved? Then remove the ${count} exported messages from this device. Your contacts and other devices keep them.`)) return;
+  if (!(await ask(`Was the file saved? Then remove the ${count} exported messages from this device. Your contacts and other devices keep them.`, 'Remove', true))) return;
   for (const c of chats) await m.deleteMessages(c.id, c.messages);
   app.toast('Exported messages removed from this device.');
 }

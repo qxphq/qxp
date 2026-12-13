@@ -202,9 +202,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/');
 
     // Carol removes her profile from this browser and is back at the start.
-    await carol.eval(`window.confirm = () => true`);
     await carol.go('#/settings');
     await carol.click('button', 'Remove from this device');
+    await carol.click('.sheet-backdrop.center button', 'Remove from this device');
     await carol.until(`document.body.innerText.includes('Create a profile')`, 15000);
     // The app opened a fresh, empty database for the welcome screen.
     assert.equal(await carol.eval(`new Promise((r) => { const q = indexedDB.open('qxp'); q.onsuccess = () => { const g = q.result.transaction('core').objectStore('core').count(); g.onsuccess = () => r(g.result); }; })`), 0);
@@ -337,7 +337,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.eval(gifMenu);
     await bob.click('.sheet button', 'Hide GIF');
     await bob.until(`document.querySelector('.msg.theirs .media.veiled img')?.naturalWidth > 0 && !document.querySelector('.msg.theirs video.media.gif')`);
-    assert.equal(await bob.eval(`document.querySelector('.msg.theirs .veil-mark').getAttribute('aria-label')`), 'Hidden GIF');
+    assert.equal(await bob.eval(`document.querySelector('.msg.theirs .media.veiled').getAttribute('aria-label')`), 'Show hidden GIF');
     // A tap on it shows it again.
     await bob.click('.msg.theirs .media.veiled');
     await bob.until(`document.querySelector('.msg.theirs video.media.gif') && !document.querySelector('.msg.theirs .media.veiled')`);
@@ -596,9 +596,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.mine')].filter((m) => m.querySelector('.forwarded')).length === 3`, 15000);
     await alice.go(back);
     // Bob deletes it for everyone.
-    await bob.eval(`window.confirm = () => true`);
     await bob.click('.msg.mine .bubble', 'Hey Alice!');
     await bob.click('.sheet button', 'Delete for everyone');
+    await bob.click('.sheet-backdrop.center button', 'Delete for everyone');
     await alice.until(`document.querySelector('.msg.theirs .text.deleted')`, 15000);
     await bob.until(`document.querySelector('.msg.mine .text.deleted')`);
 
@@ -699,8 +699,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('a.row .name', 'Alice');
     await bob.until(`document.querySelector('.main .bar .title')`);
     await bob.eval(`document.querySelector('.main .bar .title').click()`);
-    await bob.eval(`window.confirm = () => true`);
     await bob.click('button', 'Block');
+    await bob.click('.sheet-backdrop.center button', 'Block');
     await bob.until(`document.body.innerText.includes('Unblock')`);
     await bob.shot('14-blocked');
     await spaced(bob);
@@ -783,8 +783,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice2.until(`${accent} === '#7c3aed'`, 15000);
     await alice.click('.swatch[aria-label=Mint]');
     await alice2.until(`${accent} === '#0b8466'`, 15000);
-    await alice.eval(`window.confirm = () => true`);
     await alice.click('button', 'Show');
+    await alice.click('.sheet-backdrop.center button', 'Show');
     await alice.until(`document.querySelectorAll('.phrase li').length === 12`);
     await spaced(alice);
     await alice.shot('16b-settings-phrase');
@@ -806,7 +806,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // No moving to another relay from the settings any more.
     assert.ok(!(await alice.eval(`document.body.innerText.includes('Move to another')`)));
     await bob.reload();
-    await bob.until(`document.querySelector('.main .bar .title')?.textContent === 'Info' && document.body.innerText.includes('Unblock')`);
+    await bob.until(`document.querySelector('.main .bar .title')?.textContent === 'Contact info' && document.body.innerText.includes('Unblock')`);
     await bob.go('#/');
     await bob.until(`document.body.innerText.includes('Club')`);
     // Holding a chat in the list opens its menu: mute it for an hour, then
@@ -868,10 +868,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelector('.sheet .emoji-grid button')?.textContent === '🦊'`);
     await bob.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await bob.click('button.fab');
-    await bob.until(`!document.querySelector('.menu').hidden`);
+    await bob.until(`document.querySelector('.sheet.popover[aria-label=New]')`);
     await bob.shot('18-menu');
-    await bob.click('.menu a', 'New group');
-    await bob.until(`location.hash === '#/new-group' && document.querySelector('.menu').hidden`);
+    await bob.click('.sheet button', 'New group');
+    await bob.until(`location.hash === '#/new-group' && !document.querySelector('.sheet')`);
     await bob.setDark(true);
     await bob.go('#/settings');
     await bob.until(`document.body.innerText.includes('Connected')`);
@@ -894,13 +894,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
 
     // Export: a readable HTML file through the share sheet (stubbed here).
     await alice.eval(`navigator.canShare = () => true;
-      navigator.share = async ({ files }) => { window.exported = { name: files[0].name, html: await files[0].text() }; };
-      window.confirm = () => true`);
+      navigator.share = async ({ files }) => { window.exported = { name: files[0].name, html: await files[0].text() }; };`);
     await alice.go('#/settings');
     // The GIF cache can be emptied; GIPHY has them all.
     const cachedGifs = `new Promise((ok) => { const r = indexedDB.open(${JSON.stringify('qxp')}); r.onsuccess = () => { const c = r.result.transaction('gifs').objectStore('gifs').count(); c.onsuccess = () => ok(c.result); }; })`;
     assert.ok((await alice.eval(cachedGifs)) > 0);
     await alice.click('button', 'Clear GIF cache');
+    await alice.click('.sheet-backdrop.center button', 'Clear GIF cache');
     await alice.until(`document.body.innerText.includes('GIF cache cleared.')`);
     assert.equal(await alice.eval(cachedGifs), 0);
     await alice.click('button', 'Export all chats');
@@ -915,6 +915,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`window.exported = null; document.querySelector('.main .bar .title').click()`);
     await alice.click('button', 'Export and remove from this device');
     await alice.until(`window.exported?.name.startsWith('qxp-Carol-')`);
+    await alice.click('.sheet-backdrop.center button', 'Remove');
     await alice.until(`document.body.innerText.includes('Exported messages removed')`);
     await alice.go('#/');
     await alice.click('a.row .name', 'Carol');
@@ -922,11 +923,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
 
     // Removing Carol: from contact info, after a confirmation. She is gone
     // from the chats and the contacts.
-    await alice.eval(`window.confirm = (q) => (window.asked = q, true)`);
     await alice.eval(`document.querySelector('.main .bar .title').click()`);
     await alice.click('button', 'Remove contact');
+    await alice.until(`document.querySelector('.sheet-backdrop.center p')?.textContent.startsWith('Remove Carol?')`);
+    await alice.click('.sheet-backdrop.center button', 'Remove contact');
     await alice.until(`location.hash === '#/'`);
-    assert.match(await alice.eval(`window.asked`), /^Remove Carol\?/);
     await alice.until(`![...document.querySelectorAll('a.row .name')].some((n) => n.textContent === 'Carol')`);
     await alice.go('#/contacts');
     await alice.until(`document.body.innerText.includes('Bob')`);
@@ -946,10 +947,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(aged > 0 && kept.length > aged);
     await alice.reload();
     await alice.go('#/settings');
-    await alice.eval(`window.confirm = (q) => (window.asked = q, true)`);
     await alice.click('[aria-label="Delete messages older than"] button', '1 day');
+    await alice.until(`document.querySelector('.sheet-backdrop.center p')`);
+    assert.equal(await alice.eval(`document.querySelector('.sheet-backdrop.center p').textContent`), `Delete ${aged} ${aged === 1 ? 'message' : 'messages'} older than 1 day on this device now? Export first to keep a copy.`);
+    await alice.click('.sheet-backdrop.center button', 'Delete');
     await alice.until(`document.body.innerText.includes('from this device.')`);
-    assert.equal(await alice.eval(`window.asked`), `Delete ${aged} ${aged === 1 ? 'message' : 'messages'} older than 1 day on this device now? Export first to keep a copy.`);
     const left = await alice.eval(stored);
     assert.equal(left.length, kept.length - aged);
     assert.ok(!left.some((t) => t.startsWith('Hi Bob')));

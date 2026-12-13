@@ -3,7 +3,7 @@
 
 import { h, fill } from '../dom.js';
 import { KEEP } from '../model.js';
-import { ACCENTS, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, shrink, switchRow, textSize } from '../ui.js';
+import { ACCENTS, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, shrink, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -228,7 +228,7 @@ export function settings(app) {
             'aria-pressed': String(ms === now),
             onclick: async () => {
               const n = ms ? app.model.older(ms).reduce((sum, [, l]) => sum + l.length, 0) : 0;
-              if (n && !confirm(`Delete ${n.toLocaleString()} ${n === 1 ? 'message' : 'messages'} older than ${label} on this device now? Export first to keep a copy.`)) return;
+              if (n && !(await ask(`Delete ${n.toLocaleString()} ${n === 1 ? 'message' : 'messages'} older than ${label} on this device now? Export first to keep a copy.`, 'Delete', true))) return;
               if (ms) localStorage.setItem(KEEP, String(ms));
               else localStorage.removeItem(KEEP);
               drawKeep();
@@ -246,8 +246,8 @@ export function settings(app) {
   fetchVersion().then((v) => (version.textContent = `Version ${v ?? 'development'}`));
 
   const hidden = () => fill(phrase, h('button', { class: 'button', onclick: show }, 'Show'));
-  function show() {
-    if (!confirm('Show your recovery phrase? Make sure nobody can see your screen.')) return;
+  async function show() {
+    if (!(await ask('Show your recovery phrase? Make sure nobody can see your screen.', 'Show'))) return;
     const words = app.engine.recoveryPhrase();
     fill(
       phrase,

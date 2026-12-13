@@ -4,7 +4,7 @@ import { h, fill, icon } from '../dom.js';
 import { MAX_FILE } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
+import { actionButton, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -828,7 +828,7 @@ export function chat(app, id, focus) {
           fillPanel(box, close, cached);
           return [box];
         },
-        { anchor: attachButton },
+        { anchor: attachButton, label: 'Attach' },
       );
       return;
     }
@@ -1002,7 +1002,7 @@ export function chat(app, id, focus) {
       scroll.append(more);
       load(false);
       return h('div', { class: 'emoji-picker gif-picker' }, search, scroll, h('div', { class: 'giphy-mark' }, 'Powered by GIPHY'));
-    });
+    }, { label: 'GIFs' });
   }
 
   /** @param {{ id: string, width?: number, height?: number }} gif */
@@ -1491,7 +1491,7 @@ export function chat(app, id, focus) {
         ),
       );
       return h('div', { class: 'emoji-picker' }, search, scroll, tabs);
-    });
+    }, { label: 'Emojis' });
   }
 
   /** Every emoji to react with, from the hovered message's quick actions. @param {Message} msg */
@@ -1531,7 +1531,7 @@ export function chat(app, id, focus) {
         h(
           'div',
           { class: 'group' },
-          item('Delete for me', 'trash', () => m.deleteMessages(id, [msg]), { danger: true }),
+          item('Delete for me', 'trash', () => m.deleteMessages(id, [msg]), { danger: true, confirm: 'Delete this message on this device?' }),
           canSend &&
             mine &&
             item('Delete for everyone', 'trash', () => app.engine.deleteForEveryone(id, msg.message_id), {
@@ -1540,7 +1540,7 @@ export function chat(app, id, focus) {
             }),
         ),
       ];
-    }, { anchor });
+    }, { anchor, label: 'Message' });
   }
 
   /** Hides a picture behind frost on this device, or shows it. @param {Message} msg @param {boolean} on */
@@ -1621,7 +1621,20 @@ export function chat(app, id, focus) {
    * @param {import('../dom.js').Child} content a picture to blur, if any
    */
   function veiledBox(width, height, what, unhide, content) {
-    const box = h('div', { ...shape('media veiled', width, height), role: 'button', title: `Show ${what}`, onclick: (/** @type {Event} */ e) => (e.stopPropagation(), unhide()) }, content, h('span', { class: 'veil-mark', 'aria-label': `Hidden ${what}` }, icon('eyeOff')));
+    const box = h(
+      'div',
+      {
+        ...shape('media veiled', width, height),
+        role: 'button',
+        tabindex: '0',
+        title: `Show ${what}`,
+        'aria-label': `Show hidden ${what}`,
+        onclick: (/** @type {Event} */ e) => (e.stopPropagation(), unhide()),
+        onkeydown: (/** @type {KeyboardEvent} */ e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), e.stopPropagation(), unhide()),
+      },
+      content,
+      h('span', { class: 'veil-mark' }, icon('eyeOff')),
+    );
     // A div ignores width and height attributes: its shape comes from here.
     if (width && height) box.style.aspectRatio = `${width} / ${height}`;
     return box;
@@ -1771,10 +1784,18 @@ export function chat(app, id, focus) {
           {
             // Only emojis: big, and without a bubble unless it quotes.
             class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
+            // Reached with Tab too; Enter or Space opens its menu.
+            tabindex: '0',
             onclick: (/** @type {Event} */ e) => {
               // Selecting message text is not a tap.
               if (getSelection()?.toString()) return;
               menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
+            },
+            onkeydown: (/** @type {KeyboardEvent} */ e) => {
+              if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+              e.preventDefault();
+              if (selected) select(key);
+              else menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
             },
           },
           c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
@@ -2041,7 +2062,7 @@ export function chat(app, id, focus) {
 export function info(app, id) {
   const m = app.model;
   const body = h('main', { class: 'scroll pad flow' });
-  const el = h('div', { class: 'screen' }, header('Info', { back: `#/chat/${id}` }), body);
+  const el = h('div', { class: 'screen' }, header(m.conversation(id)?.group ? 'Group info' : 'Contact info', { back: `#/chat/${id}` }), body);
   const groupPicker = h('input', { type: 'file', accept: 'image/*', hidden: true });
   groupPicker.addEventListener('change', async () => {
     const file = groupPicker.files?.[0];
@@ -2064,9 +2085,15 @@ export function info(app, id) {
     const switches = section(
       null,
       switchRow('Pin', m.isPinned(id), (on) => m.setPinned(id, on)),
-      switchRow('Mute', m.isMuted(id), (on) => m.setMuted(id, on)),
+      // On asks for how long, as the chat list's menu does.
+      switchRow('Mute', m.isMuted(id), (on) => {
+        if (!on) return m.setMuted(id, false);
+        muteBox().checked = false;
+        muteMenu(app, c, muteBox());
+      }),
       switchRow('Archive', m.isArchived(id), (on) => m.setArchived(id, on)),
     );
+    const muteBox = () => /** @type {HTMLInputElement} */ (switches.querySelectorAll('input')[1]);
     const exports = section(
       null,
       actionRow(app, 'Export chat', () => exportHistory(app, [id], false)),

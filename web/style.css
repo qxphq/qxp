@@ -76,7 +76,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); line-clamp: var(--lines); overflow: hidden;
 }
 /* Hover fills. */
-.icon:hover, a.row:hover, .menu a:hover { background: var(--fill); }
+.icon:hover, a.row:hover { background: var(--fill); }
 /* Over any surface, frosted or filled: a tint (--hover), mouse only. */
 @media (hover: hover) and (pointer: fine) {
   .sheet .group .row.action:hover, .emoji-grid button:hover { background: var(--hover); }
@@ -94,9 +94,9 @@ code { font-family: var(--mono); font-size: 0.82em; }
    (except the inset .notice and .banner, and margin-inline: auto for
    centering). A container that stacks things has the class .flow, and its
    kind sets the gap. Every gap, margin and region padding comes from
-   --s1 … --s6; a control's own padding (button, field, bubble, pill) sets
+   --s1 … --s7; a control's own padding (button, field, bubble, pill) sets
    its size and is its own. */
-:root { --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; }
+:root { --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; }
 .flow { display: flex; flex-direction: column; gap: var(--s3); }
 .flow > .button:not(.wide), .flow > .text-button { align-self: flex-start; }
 .pad.flow { gap: var(--s5); }
@@ -129,7 +129,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .small { font-size: 0.875rem; }
 .error { color: var(--danger); font-size: 0.9375rem; }
 .error:empty { display: none; }
-.empty { display: grid; justify-items: center; gap: var(--s4); padding: 56px var(--s5); color: var(--muted); text-align: center; }
+.empty { display: grid; justify-items: center; gap: var(--s4); padding: var(--s7) var(--s5); color: var(--muted); text-align: center; }
 
 /* Top bar */
 .bar { display: flex; align-items: center; gap: var(--s1); min-height: 56px; padding: calc(env(safe-area-inset-top) + var(--s2)) var(--s2) var(--s2); }
@@ -146,7 +146,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
 }
 .bar .title {
   flex: 1; min-width: 0; padding: 0 var(--s2); border: 0; background: none; text-align: left;
-  font-size: 1.25rem; font-weight: 650;
+  font-size: 1.25rem; font-weight: 700;
 }
 .bar .who {
   display: flex; align-items: center; gap: var(--s3); min-width: 0;
@@ -172,7 +172,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
 /* Buttons and fields */
 .button {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px;
-  border: 0; border-radius: 12px; background: var(--fill); font-weight: 550; text-align: center;
+  border: 0; border-radius: 12px; background: var(--fill); font-weight: 600; text-align: center;
 }
 .button:hover { background: var(--fill-2); }
 .button.primary { background: var(--accent); color: var(--on-accent); }
@@ -235,23 +235,17 @@ a.row[aria-current] { background: var(--fill); }
 .avatar {
   --h: 210; --size: 46px;
   display: inline-grid; place-items: center; flex-shrink: 0; width: var(--size); height: var(--size); border-radius: 50%;
-  background: hsl(var(--h) 70% var(--avatar-l)); color: hsl(var(--h) 55% var(--avatar-text-l)); font-size: calc(var(--size) * 0.4); font-weight: 650;
+  background: hsl(var(--h) 70% var(--avatar-l)); color: hsl(var(--h) 55% var(--avatar-text-l)); font-size: calc(var(--size) * 0.4); font-weight: 600;
 }
 .c0 { --h: 4; } .c1 { --h: 28; } .c2 { --h: 45; } .c3 { --h: 140; }
 .c4 { --h: 190; } .c5 { --h: 215; } .c6 { --h: 265; } .c7 { --h: 320; }
 
-/* New: floating button and its menu */
+/* New: floating button (its menu is a sheet) */
 .fab {
   position: absolute; right: var(--s4); bottom: calc(env(safe-area-inset-bottom) + var(--s4));
   width: 56px; height: 56px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 .fab .svg-icon { width: 26px; height: 26px; stroke-width: 2.2; }
-.menu {
-  position: absolute; right: var(--s4); bottom: calc(env(safe-area-inset-bottom) + 80px); z-index: 2;
-  display: flex; flex-direction: column; min-width: 220px; padding: var(--s1);
-  border: 1px solid var(--line); border-radius: 14px; background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-}
-.menu a { padding: 11px 14px; border-radius: 10px; }
 
 /* Grouped rows (info, settings) */
 .section-head { display: flex; justify-content: space-between; align-items: baseline; }
@@ -274,7 +268,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .row.photo .avatar { --size: 72px; }
 .choices { display: flex; flex-wrap: wrap; gap: var(--s2); }
 /* Settings: each section a card on the fill, its fields on the page color. */
-.card { padding: var(--s4); border-radius: 16px; background: var(--fill); }
+.card { padding: var(--s4); border-radius: 18px; background: var(--fill); }
 .card :is(input[type='text'], textarea, .phrase, .button:not(.primary, .danger)) { background: var(--bg); }
 .card .button.danger { background: var(--bg); }
 .card .group .row { border-bottom-color: color-mix(in srgb, var(--muted) 25%, transparent); }
@@ -282,7 +276,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .swatch { width: 36px; height: 36px; border: 0; border-radius: 50%; }
 .swatch.on { outline: 3px solid var(--text); outline-offset: 3px; }
 .profile .avatar { --size: 84px; }
-.profile h2 { font-size: 1.5rem; font-weight: 650; }
+.profile h2 { font-size: 1.5rem; font-weight: 700; }
 
 /* Chat */
 .chat { padding: var(--s2) var(--s3); }
@@ -304,11 +298,11 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .msg-actions:hover { opacity: 1; }
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
   .msg-actions { display: flex; visibility: hidden; }
-  .msg:hover .msg-actions, .msg-actions:focus-within { visibility: visible; }
+  .msg:hover .msg-actions, .msg:focus-within .msg-actions { visibility: visible; }
 }
 .bubble { display: flex; flex-direction: column; gap: 2px; max-width: 100%; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); }
 .mine .bubble { background: var(--accent); color: var(--on-accent); }
-.msg.focus .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.msg.focus .bubble, .bubble:focus-visible, .media.veiled:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .contact-card { display: flex; align-items: center; gap: var(--s2); min-width: min(240px, 60vw); padding: var(--s1) 0; }
 .contact-card .name { font-weight: 600; }
 .contact-card .small { opacity: 0.75; }
@@ -316,7 +310,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .selecting .msg-actions { visibility: hidden; }
 .selecting .msg:not(.selected) .bubble { opacity: 0.6; }
 .select-row { align-items: center; }
-.sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 0.8125rem; font-weight: 650; }
+.sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 0.8125rem; font-weight: 600; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .text a { text-decoration: underline; cursor: pointer; }
 /* Messages of only 1, 2, or 3 emojis (ui.js emojiOnly). */
@@ -356,7 +350,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .bubble.media-only > .forwarded { padding: 6px 12px 0; }
 .forward-preview { --lines: 4; padding: var(--s2) var(--s3); border-radius: 10px; background: var(--quote); white-space: pre-line; }
 .mine .quote { border-left-color: color-mix(in srgb, var(--on-accent) 60%, transparent); background: rgba(0, 0, 0, 0.12); }
-.quote b { display: block; font-weight: 650; }
+.quote b { display: block; font-weight: 600; }
 .text.deleted { font-style: italic; opacity: 0.7; }
 .reactions {
   display: flex; gap: var(--s2); padding: 2px var(--s2); border: 2px solid var(--bg); border-radius: 12px;
@@ -400,6 +394,8 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
   }
   .sheet .tile .disc { background: color-mix(in srgb, var(--fill) 70%, transparent); }
 }
+/* Takes the focus when opened (ui.js sheet); no ring around all of it. */
+.sheet:focus { outline: none; }
 .react-pick { display: flex; justify-content: space-between; }
 .react-pick .tile { width: 48px; }
 /* A dialog in the middle of the screen, also on phones. */
@@ -409,7 +405,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .sheet-backdrop.clear { display: block; background: transparent; }
 .sheet.popover {
   position: fixed; width: min(300px, calc(100vw - 16px)); max-height: 70vh;
-  padding: var(--s3); border-radius: 16px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.22);
+  padding: var(--s3); border-radius: 18px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.22);
 }
 .popover .react-pick .tile { width: 40px; }
 .sheet:has(.emoji-picker) { overflow: hidden; }
@@ -451,7 +447,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
   background: rgb(0 0 0 / 0.55); color: #fff;
 }
 .tray-item .icon .svg-icon { width: 12px; height: 12px; }
-.recording { align-items: center; color: #ff3b30; font-variant-numeric: tabular-nums; }
+.recording { align-items: center; color: var(--danger); font-variant-numeric: tabular-nums; }
 /* Pictures and videos: at least half the chat's width, 65% on phones,
    keeping their shape (from their width and height attributes); portrait
    ones are cropped to a square. In a bubble they reach its edges, and a
@@ -469,17 +465,19 @@ img.media { cursor: zoom-in; }
 .map .pin svg { width: 34px; height: 34px; fill: currentColor; stroke: #fff; }
 .map .attribution { position: absolute; right: 4px; bottom: 2px; font-size: 0.625rem; color: #333; background: rgb(255 255 255 / 0.7); padding: 0 3px; border-radius: 3px; }
 .coords { font-size: 0.8125rem; opacity: 0.75; font-variant-numeric: tabular-nums; }
-.location-preview { width: 100%; margin: var(--s2) 0 var(--s3); border-radius: 14px; overflow: hidden; background: var(--quote); }
+.location-preview { width: 100%; margin: var(--s2) 0 var(--s3); border-radius: 12px; overflow: hidden; background: var(--quote); }
 .location-preview .media.map { width: 100%; }
 .location-preview .coords { padding: 6px 12px; }
 .bubble.media-only { padding: 0; }
 .bubble.media-only > .media, .bubble.media-only > .media:first-child { margin: 0; }
 .bubble.media-only > .sender { padding: 6px 12px 4px; }
 .bubble.media-only .meta {
-  position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 8px;
+  position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 10px;
   background: rgba(0, 0, 0, 0.45); color: #fff;
 }
 .bubble.media-only .meta .ticks { color: inherit; }
+/* As in a bubble: unread ticks fainter than read ones. */
+.bubble.media-only .meta .ticks:not(.read) { opacity: 0.7; }
 .media.pending { position: relative; }
 .media.pending img { display: block; width: 100%; height: auto; object-fit: cover; filter: blur(6px); }
 .media.veiled { position: relative; overflow: hidden; background: var(--quote); }
@@ -528,7 +526,7 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 /* Onboarding: a centered column at every width */
 .onboarding {
   min-height: 100%; max-width: 420px; margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 48px) var(--s5) var(--s6);
+  padding: calc(env(safe-area-inset-top) + var(--s7)) var(--s5) var(--s6);
 }
 .onboarding > h1, .onboarding > p { text-align: center; }
 .onboarding h1 { font-size: 1.75rem; font-weight: 700; }
@@ -542,7 +540,7 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .phrase {
-  columns: 2; margin: 0; padding: 14px 14px 14px 40px; border-radius: 14px; background: var(--fill);
+  columns: 2; margin: 0; padding: 14px 14px 14px 40px; border-radius: 12px; background: var(--fill);
   font-family: var(--mono); font-size: 1rem; line-height: 1.9;
 }
 
@@ -565,7 +563,8 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 
 /* GIFs (§5.4): the picker's grid, GIPHY's mark, and the bubble's box. */
 .gif-grid { columns: 3 100px; column-gap: var(--s1); }
-.gif-grid button { display: block; width: 100%; margin: 0 0 var(--s1); padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--fill); break-inside: avoid; }
+/* Columns have no row gap: a margin under each is the gap. */
+.gif-grid button { display: block; width: 100%; margin: 0 0 var(--s1); padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--fill); break-inside: avoid; }
 .gif-grid img, .gif-grid video { display: block; width: 100%; height: auto; }
 .gif-picker .text-button { display: block; margin: var(--s2) auto; }
 .giphy-mark { flex: none; text-align: center; font-size: 0.75rem; color: var(--muted); }
