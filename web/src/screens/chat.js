@@ -907,9 +907,9 @@ export function chat(app, id, focus) {
         // Any file: on the iPhone its menu offers photos and files alike.
         named('Photos', 'image', () => picker.click()),
         named('Location', 'place', shareLocation),
+        named('Contact', 'person', contactPicker),
         named('Emojis', 'smile', () => allEmoji(sendEmoji)),
         gifs && named('GIFs', 'film', gifPicker),
-        named('Contact', 'person', contactPicker),
       ),
       h(
         'div',
