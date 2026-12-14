@@ -565,22 +565,98 @@ export async function fromHeic(file) {
   }
 }
 
-const AVATAR_SIDE = 128;
+const AVATAR_SIDE = 256;
 
 /**
- * A picture cut to a centered square and shrunk to 128×128 WebP, or JPEG
- * where the browser cannot write WebP, small enough to send.
- * @param {Blob} file
- * @returns {Promise<Uint8Array>}
+ * Asks which square of a picture to use: drag to move it, the slider to
+ * zoom. Resolves to the square in the picture's pixels, or null if cancelled.
+ * @param {Blob} pic @param {number} w @param {number} hgt its size in pixels
+ * @returns {Promise<{ x: number, y: number, side: number } | null>}
  */
-export async function shrink(file) {
-  const img = await createImageBitmap(await fromHeic(file));
-  const side = Math.min(img.width, img.height);
+function cropSquare(pic, w, hgt) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(pic);
+    /** @type {{ x: number, y: number, side: number } | null} */
+    let chosen = null;
+    const img = h('img', { src: url, alt: '', draggable: false });
+    const view = h('div', { class: 'crop' }, img);
+    const zoom = h('input', { type: 'range', min: 1, max: 4, step: 0.01, value: 1, 'aria-label': 'Zoom' });
+    /** The square's side on screen, the picture's scale, and where its corner is. */
+    let side = 0;
+    let scale = 0;
+    let ox = 0;
+    let oy = 0;
+    const clamp = () => {
+      ox = Math.min(0, Math.max(side - w * scale, ox));
+      oy = Math.min(0, Math.max(side - hgt * scale, oy));
+      img.style.width = `${w * scale}px`;
+      img.style.transform = `translate(${ox}px, ${oy}px)`;
+    };
+    /** Zooms around the middle of the square. */
+    const setZoom = () => {
+      const cx = (side / 2 - ox) / scale;
+      const cy = (side / 2 - oy) / scale;
+      scale = (side / Math.min(w, hgt)) * Number(zoom.value);
+      ox = side / 2 - cx * scale;
+      oy = side / 2 - cy * scale;
+      clamp();
+    };
+    zoom.addEventListener('input', setZoom);
+    let px = 0;
+    let py = 0;
+    view.addEventListener('pointerdown', (e) => {
+      view.setPointerCapture(e.pointerId);
+      px = e.clientX;
+      py = e.clientY;
+    });
+    view.addEventListener('pointermove', (e) => {
+      if (!view.hasPointerCapture(e.pointerId)) return;
+      ox += e.clientX - px;
+      oy += e.clientY - py;
+      px = e.clientX;
+      py = e.clientY;
+      clamp();
+    });
+    sheet(
+      (close) => [
+        h('h3', null, 'Choose the photo'),
+        view,
+        zoom,
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+          h('button', { class: 'button grow primary', onclick: () => ((chosen = { x: -ox / scale, y: -oy / scale, side: side / scale }), close()) }, 'Use'),
+        ),
+      ],
+      { onClose: () => (URL.revokeObjectURL(url), resolve(chosen)) },
+    );
+    // Centered, filling the square.
+    side = view.clientWidth;
+    scale = side / Math.min(w, hgt);
+    ox = (side - w * scale) / 2;
+    oy = (side - hgt * scale) / 2;
+    clamp();
+  });
+}
+
+/**
+ * A picture for a profile or group (§3.2): the user picks a square of it,
+ * then it is shrunk to 256×256 WebP, or JPEG where the browser cannot
+ * write WebP, small enough to send. Null if the user cancelled.
+ * @param {Blob} file
+ * @returns {Promise<Uint8Array | null>}
+ */
+export async function avatarFrom(file) {
+  const pic = await fromHeic(file);
+  const img = await createImageBitmap(pic);
+  const crop = await cropSquare(pic, img.width, img.height);
+  if (!crop) return null;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = AVATAR_SIDE;
   const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
-  for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.85], ['image/webp', 0.6], ['image/jpeg', 0.85], ['image/jpeg', 0.6]])) {
+  ctx.drawImage(img, crop.x, crop.y, crop.side, crop.side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.85], ['image/webp', 0.6], ['image/webp', 0.4], ['image/jpeg', 0.85], ['image/jpeg', 0.6], ['image/jpeg', 0.4]])) {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
     if (blob instanceof Blob && blob.type === type && blob.size <= bounds().avatar) return new Uint8Array(await blob.arrayBuffer());
   }

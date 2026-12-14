@@ -6,7 +6,7 @@ import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
 import { sttConfig, transcribe } from '../stt.js';
 import { canRecord, clock, record, sendVoice, toText } from '../recorder.js';
-import { actionButton, ask, blockedReason, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
+import { actionButton, ask, avatarFrom, blockedReason, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -2115,7 +2115,9 @@ export function info(app, id) {
     groupPicker.value = '';
     if (!file) return;
     try {
-      await app.engine.setGroupAvatar(id, await shrink(file));
+      const photo = await avatarFrom(file);
+      if (!photo) return;
+      await app.engine.setGroupAvatar(id, photo);
       app.toast('Photo updated. The members get it.');
     } catch (e) {
       app.toast(explain(e));

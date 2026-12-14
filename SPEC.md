@@ -791,7 +791,7 @@ initiator. An invalid `peer-hello` is discarded.
 `send_token` is the sender's `peer_token` for that peer on `relay`; the two are
 both present or both absent. `avatar` is the profile's picture: a square JPEG
 or WebP image, recognized by its first bytes (`ff d8 ff`, or `RIFF` and
-`WEBP` at offset 8); clients SHOULD send 128×128 pixels. A body whose avatar
+`WEBP` at offset 8); clients SHOULD send 256×256 pixels. A body whose avatar
 is neither is invalid. Each update is a full snapshot: an absent
 optional field clears the stored value. Because the token differs per peer, a
 profile-update is sent only to that peer, never as a self-copy; the profile's

@@ -718,6 +718,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       input.files = dt.files;
       input.dispatchEvent(new Event('change'));
     })()`);
+    await alice.until(`document.querySelector('.sheet .crop img')`);
+    await alice.click('.sheet button', 'Use');
     await alice.until(`document.querySelector('.profile img.avatar')`, 15000);
     await bob.until(`document.querySelector('.main .bar img.avatar')`, 15000);
     await bob.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.includes('changed the group photo'))`);
@@ -850,8 +852,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       input.files = dt.files;
       input.dispatchEvent(new Event('change'));
     })()`);
+    // First the square to use: zoomed in on the blue middle and dragged.
+    await alice.until(`document.querySelector('.sheet .crop img')?.complete`);
+    await alice.eval(`(() => { const z = document.querySelector('.sheet input[type=range]'); z.value = '2'; z.dispatchEvent(new Event('input')); })()`);
+    await alice.shot('16e-avatar-crop');
+    await alice.click('.sheet button', 'Use');
     await alice.until(`document.querySelector('.main .row.photo img.avatar')`, 15000);
     assert.ok((await alice.eval(`document.querySelector('.main .row.photo img.avatar').src`)).startsWith('data:image/webp;base64,'));
+    // 256 pixels square, and only the blue middle: the crop was applied.
+    await alice.until(`document.querySelector('.main .row.photo img.avatar').naturalWidth === 256`);
+    assert.deepEqual(await alice.eval(`(() => { const i = document.querySelector('.main .row.photo img.avatar'); const c = new OffscreenCanvas(256, 256).getContext('2d'); c.drawImage(i, 0, 0); return [...c.getImageData(5, 5, 1, 1).data.slice(0, 3)].map((v) => v > 128); })()`), [false, false, true]);
     // Bob has blocked Alice by now; her other device gets it by device sync.
     await alice2.go('#/settings');
     await alice2.until(`document.querySelector('.main .row.photo img.avatar')`, 15000);

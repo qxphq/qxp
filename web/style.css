@@ -622,3 +622,7 @@ div.media.gif { position: relative; aspect-ratio: 16 / 9; }
 .chat-tile .preview, .chat-tile .preview.typing { display: block; min-height: 1lh; padding-right: var(--s2); color: rgba(255, 255, 255, 0.85); font-size: 0.8125rem; }
 .chat-tile .send { width: 36px; height: 36px; pointer-events: auto; }
 .chat-tile .send .svg-icon { width: 18px; height: 18px; }
+/* Choosing a square of a photo: drag it, zoom with the slider. */
+.crop { position: relative; width: min(100%, 320px); aspect-ratio: 1; margin-inline: auto; overflow: hidden; border-radius: 12px; background: #000; touch-action: none; cursor: grab; }
+.crop img { position: absolute; left: 0; top: 0; max-width: none; pointer-events: none; }
+.sheet input[type='range'] { width: 100%; accent-color: var(--accent); }

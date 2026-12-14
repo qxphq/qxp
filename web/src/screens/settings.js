@@ -4,7 +4,7 @@
 import { h, fill } from '../dom.js';
 import { KEEP } from '../model.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
-import { ACCENTS, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, shrink, switchRow, textSize } from '../ui.js';
+import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -12,7 +12,7 @@ import { ACCENTS, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS,
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
 
-/** Avatars are at most 16 KiB (§0.2), sent as 128×128 pixels (§3.2). */
+/** Avatars are at most 16 KiB (§0.2), sent as 256×256 pixels (§3.2). */
 const DAY = 86_400_000;
 /** The inactivity periods to choose from (§2.5); the relay's default is 6 months. */
 const AWAY = /** @type {[string, number][]} */ ([
@@ -50,8 +50,10 @@ export function settings(app) {
     picker.value = '';
     if (!file) return;
     try {
+      const photo = await avatarFrom(file);
+      if (!photo) return;
       const s = app.model.state;
-      await app.engine.setProfile(s.name, s.bio, await shrink(file));
+      await app.engine.setProfile(s.name, s.bio, photo);
       app.toast('Photo updated. Your contacts get it.');
     } catch (e) {
       app.toast(explain(e));
