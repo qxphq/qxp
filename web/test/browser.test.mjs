@@ -24,7 +24,15 @@ const CRAMPED = `[...document.querySelectorAll('.flow')].flatMap((f) => {
  * Buttons whose label overflows them, and rows of buttons of uneven height,
  * as text.
  */
-const UNEVEN = `[...document.querySelectorAll('.button')].filter((b) => b.offsetHeight && b.scrollHeight > b.clientHeight + 1).map((b) => 'overflows: ' + b.textContent)
+// The label is measured, not scrollHeight: that counts the button's clear
+// tap layer (style.css) too.
+const UNEVEN = `[...document.querySelectorAll('.button')].filter((b) => {
+    if (!b.offsetHeight) return false;
+    const label = document.createRange();
+    label.selectNodeContents(b);
+    const cs = getComputedStyle(b);
+    return label.getBoundingClientRect().height + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) > b.clientHeight + 1;
+  }).map((b) => 'overflows: ' + b.textContent)
   .concat([...document.querySelectorAll('.row')].filter((r) => r.children.length > 1 && [...r.children].every((c) => c.matches('.button')))
     .filter((r) => new Set([...r.children].map((c) => c.offsetHeight)).size > 1).map((r) => 'uneven: ' + r.textContent))`;
 
@@ -770,6 +778,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`document.querySelector('.main .bar .title').click()`);
     await alice.until(`document.body.textContent.includes('2 members')`);
     await alice.shot('11-group-info');
+    // Your own row shows your initial, not the "Y" of "You".
+    assert.equal(await alice.eval(`[...document.querySelectorAll('.main .row')].find((r) => r.textContent.endsWith('You')).querySelector('.avatar').textContent`), 'A');
     // The owner sets the group's picture; members get it (§5.3).
     await alice.eval(`(async () => {
       const c = new OffscreenCanvas(300, 300);
@@ -869,6 +879,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/settings');
     await alice.until(`document.body.innerText.includes('Connected')`);
     await alice.shot('16-settings');
+    // A bio within 256 characters but over 256 bytes is refused in words,
+    // not as a code.
+    await alice.type('.main textarea', 'ä'.repeat(256));
+    await alice.click('.main button', 'Save');
+    await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent === 'That is too long.')`);
+    await alice.type('.main textarea', '');
+    // A sheet keeps the focus: the app behind it is inert until it closes.
+    await alice.eval(`void import('./src/ui.js').then((u) => u.ask('Sure?', 'Go'))`);
+    await alice.until(`document.querySelector('.sheet')`);
+    assert.ok(await alice.eval(`document.getElementById('app').inert`), 'the app behind a sheet is not inert');
+    await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await alice.until(`!document.querySelector('.sheet') && !document.getElementById('app').inert`);
     await alice.until(`document.querySelector('.main').innerText.includes('Version development')`);
     // Pushes: the relay hands out its key and the switch registers this
     // device. Headless Chrome has no push service, so subscribing is stubbed.
@@ -892,10 +914,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`performance.getEntriesByType('resource').some((e) => e.name.includes('&device='))`, 30000);
     await alice.click('label.row', 'Notify me of new messages');
     await alice.until(`localStorage.getItem('qxp.push') === null`);
-    // A failing push service leaves notifications off, not half on.
+    // A failing push service leaves notifications off, not half on, and
+    // says so in words, not in the browser's.
     await alice.eval(`PushManager.prototype.subscribe = async () => { throw new Error('no push service'); }`);
     await alice.click('label.row', 'Notify me of new messages');
-    await alice.until(`document.body.innerText.includes('no push service')`, 15000);
+    await alice.until(`document.body.innerText.includes("This browser can't deliver notifications while qxp is closed.")`, 15000);
+    assert.ok(!(await alice.eval(`document.body.innerText.includes('no push service')`)));
     assert.equal(await alice.eval(`localStorage.getItem('qxp.notify')`), null);
     // Text size scales all text, and stays after a reload.
     const bodySize = () => alice.eval(`parseFloat(getComputedStyle(document.body).fontSize)`);
@@ -1179,6 +1203,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet .react-pick button')`);
     await alice.eval(`document.querySelector('.sheet .react-pick button').click()`);
     await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Could not save on this device.'))`);
+
+    // Small buttons take taps 44px across (style.css): just past the attach
+    // button's 40px is still the button.
+    assert.ok(await alice.eval(`(() => {
+      const r = document.querySelector('.composer .attach').getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 - 21)?.closest('.attach') !== null;
+    })()`), 'a tap just past a small button misses it');
 
     // What is typed while a message is being sent stays: the box is emptied
     // before sending, not after.

@@ -133,7 +133,7 @@ function picker(app, current) {
       .map((k) => {
         const box = h('input', { type: 'checkbox', checked: current.includes(k) });
         boxes.set(k, box);
-        return h('label', { class: 'row' }, avatar(m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), box);
+        return h('label', { class: 'row' }, avatar(k === m.me ? m.state.name || 'You' : m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), box);
       }),
     !keys.size && h('p', { class: 'empty' }, 'Add contacts first.'),
   );

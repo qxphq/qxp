@@ -745,7 +745,11 @@ export class Engine {
       await sub.unsubscribe();
       sub = null;
     }
-    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    // The browser's own reason ("no push service", say) means nothing to the user.
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch((e) => {
+      this.opts.log?.(`push subscribe failed: ${e}`);
+      throw new Error("This browser can't deliver notifications while qxp is closed.");
+    });
     const endpoint = sub.endpoint;
     return this.#act((c) => c.set_push(pushDevice(), endpoint));
   }

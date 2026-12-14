@@ -185,6 +185,13 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .row:has(> :not(.button)) > .button { flex-shrink: 0; white-space: nowrap; }
 .button:disabled { opacity: 0.45; filter: none; }
 .text-button { border: 0; padding: var(--s1) 0; background: none; color: var(--accent-text); font-weight: 600; }
+/* Small buttons take taps 44px across (the platforms' minimum), drawn as
+   before: a clear layer reaching past their edges. */
+.icon, .send, .voice .play, .swatch, .button.small, .text-button { position: relative; }
+:is(.icon, .send, .voice .play, .swatch, .button.small, .text-button)::after {
+  content: ''; position: absolute;
+  inset: min(0px, (100% - 44px) / 2) min(0px, (100% - 44px) / 2);
+}
 /* After .text-button, which it recolors. */
 .danger { color: var(--danger); }
 input[type='text'], input[type='url'], input[type='search'], input[type='password'], select, textarea {

@@ -1407,7 +1407,7 @@ export function info(app, id) {
                         await app.engine.requestMember(k);
                         app.toast(`Asked ${m.name(k)} to add you.`);
                       }, { class: 'button small' });
-              return h('div', { class: 'row' }, avatar(m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), add);
+              return h('div', { class: 'row' }, avatar(k === m.me ? m.state.name || 'You' : m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), add);
             }),
           ),
         ),

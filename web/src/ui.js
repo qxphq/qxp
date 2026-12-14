@@ -231,7 +231,8 @@ export const closeSheet = () => openSheet?.();
  * A panel over the screen: at the bottom on phones and centered on wide
  * screens, or with `center` centered on all, or with an `anchor`, a popover
  * next to that element. Tapping outside it or Escape closes it; so does
- * opening another. It takes the focus, and gives it back when closed.
+ * opening another. It takes the focus, keeps it (the app behind is inert),
+ * and gives it back when closed.
  * Screen readers name it by `label`, else by its heading if it starts
  * with one.
  * @param {(close: () => void) => import('./dom.js').Child} build its content
@@ -241,12 +242,15 @@ export const closeSheet = () => openSheet?.();
 export function sheet(build, opts = {}) {
   closeSheet();
   const before = document.activeElement;
+  // What is behind takes no focus or clicks while the sheet is open.
+  const app = document.getElementById('app');
   const backdrop = h('div', { class: opts.anchor ? 'sheet-backdrop clear' : opts.center ? 'sheet-backdrop center' : 'sheet-backdrop' });
   const onKey = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && close();
   function close() {
     if (!backdrop.isConnected) return;
     backdrop.remove();
     document.removeEventListener('keydown', onKey);
+    if (app) app.inert = false;
     if (openSheet === close) openSheet = null;
     if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     opts.onClose?.();
@@ -258,6 +262,7 @@ export function sheet(build, opts = {}) {
   backdrop.append(panel);
   document.addEventListener('keydown', onKey);
   document.body.append(backdrop);
+  if (app) app.inert = true;
   if (opts.anchor) place(panel, opts.anchor);
   // The panel itself, not a field in it: that would open the keyboard.
   panel.focus({ preventScroll: true });
@@ -344,6 +349,11 @@ export function explain(e) {
   if (s.includes('own invitation')) return "That's your own invitation.";
   if (s.includes('NotOwner')) return 'Only the group owner can do that.';
   if (s.includes('AlreadyProvisioned')) return 'Already on that relay.';
+  if (s.includes('IsOwner')) return "The group's owner is always in it.";
+  if (s.includes('NotMember')) return 'You are no longer in this group.';
+  if (s.includes('UnknownGroup')) return 'This group is no longer on this device.';
+  if (s.includes('TooLarge')) return 'That is too long.';
+  if (s.includes('own contact')) return "That's your own contact.";
   if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid'))
     return "That doesn't look right. Check that you pasted all of it.";
   return s;
