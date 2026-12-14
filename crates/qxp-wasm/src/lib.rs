@@ -5,6 +5,16 @@
 //! come from the JS environment (`Date.now`, `crypto.getRandomValues`). The
 //! adapter stores `save()` and the effects from `take_effects()` in one
 //! transaction after every call that changes state.
+//!
+//! Exceptions, each for size: the saved state, response and read bodies,
+//! blobs and avatars cross as raw bytes (`Uint8Array`); request IDs and file
+//! sizes as `f64`, JS's number.
+//!
+//! JSON field names stay `snake_case` on both sides. The views have JSDoc
+//! twins that `tsc` cannot check against them, as JSON arrives untyped:
+//! `StateView` and its parts in `web/src/engine.js` (`State`, `Peer`,
+//! `Group`, `ContactRequest`), `FileView` and the other body views in
+//! `web/src/store.js` (`FileRef`, `Gif`, `Card`). Change both sides together.
 
 use qxp_client_core::net::{HttpRequest, Op, Outcome};
 use qxp_client_core::state::Id;
@@ -55,7 +65,8 @@ impl<'a> Request<'a> {
     }
 }
 
-/// A text body's `file` (§2.4, §5.4), with bytes as base64url.
+/// A text body's `file` (§2.4, §5.4), with bytes as base64url. Mirrored by
+/// `FileRef` in `web/src/store.js`.
 #[derive(Serialize, Deserialize)]
 struct FileView {
     /// The relay origin holding the blob.
@@ -287,6 +298,7 @@ impl From<GroupChange> for GroupChangeView {
     }
 }
 
+/// Mirrored by `State` in `web/src/engine.js`.
 #[derive(Serialize)]
 struct StateView {
     profile: String,
