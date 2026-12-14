@@ -679,3 +679,41 @@ async fn unused_mailboxes_are_deleted() {
     let other = h.mailbox(20).await;
     assert_eq!(h.submit(&other, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
 }
+
+/// A stranger's upload is refused before its body is read: the relay never
+/// holds 64 MiB for a request without the owner capability.
+#[tokio::test]
+async fn blob_upload_checks_the_capability_before_the_body() {
+    use http_body_util::channel::Channel;
+    let h = Harness::new();
+    let mb = h.mailbox(10).await;
+    // A body that never ends.
+    let (_sender, body) = Channel::<axum::body::Bytes>::new(1);
+    let req = Request::builder()
+        .method("PUT")
+        .uri(format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&mb.id), b64::encode(&[1; 32])))
+        .header(header::AUTHORIZATION, format!("qxp {}", b64::encode(&[0; 32])))
+        .body(Body::new(body))
+        .unwrap();
+    let resp = tokio::time::timeout(Duration::from_secs(5), router(h.relay.clone()).oneshot(req)).await.expect("answered before the body").unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[test]
+fn ban_forgets_push_registrations() {
+    use rusqlite::{Connection, OpenFlags};
+    let uri = "file:ban-push?mode=memory&cache=shared";
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_URI;
+    let mut relay = Relay::open(Connection::open_with_flags(uri, flags).unwrap(), DEFAULT_LIMITS, Arc::new(|| T0)).unwrap();
+    let _jobs = relay.enable_push([7; 32]).unwrap();
+    let admin = Connection::open_with_flags(uri, flags).unwrap();
+    let (invite, id, owner) = ([1; 32], [2; 32], [3; 32]);
+    relay.add_invite(&invite).unwrap();
+    relay.create_mailbox(&invite, &CreateMailbox { mailbox_id: id, owner_cap_hash: cap_hash(&owner) }).unwrap();
+    let reg = PushRegistration { token: Some("https://fcm.googleapis.com/fcm/send/abc".into()), provider: Some("webpush".into()), device_id: [9; 32] };
+    relay.set_push(&id, &owner, &reg).unwrap();
+    let count = || admin.query_row("SELECT count(*) FROM push", [], |r| r.get::<_, u64>(0)).unwrap();
+    assert_eq!(count(), 1);
+    assert!(relay.ban(&id).unwrap());
+    assert_eq!(count(), 0);
+}

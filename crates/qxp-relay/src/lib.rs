@@ -2,7 +2,7 @@
 //! stored in SQLite. Serves plain HTTP; TLS terminates in front of it.
 
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -422,6 +422,7 @@ impl Relay {
         }
         tx.execute("DELETE FROM packets WHERE mailbox = ?1", [mailbox])?;
         tx.execute("DELETE FROM blobs WHERE mailbox = ?1", [mailbox])?;
+        tx.execute("DELETE FROM push WHERE mailbox = ?1", [mailbox])?;
         tx.execute("DELETE FROM caps WHERE mailbox = ?1 AND kind IN ('owner', 'send')", [mailbox])?;
         tx.execute(
             "UPDATE caps SET active = 0 WHERE kind = 'invite' AND active = 1 AND mailbox IS NULL
@@ -711,7 +712,7 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route("/v0/mailboxes/{id}/push", put(set_push))
         .route("/v0/mailboxes/{id}/expiry", put(set_expiry).get(get_expiry))
         .route("/v0/push-key", get(push_key))
-        .route("/v0/mailboxes/{id}/blobs/{blob}", put(put_blob).layer(DefaultBodyLimit::max(bounds::BLOB)))
+        .route("/v0/mailboxes/{id}/blobs/{blob}", put(put_blob))
         .route("/v0/blobs/{blob}", get(get_blob))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
@@ -868,9 +869,13 @@ async fn push_key(State(relay): State<Arc<Relay>>) -> R<Response> {
     Ok(ok(&relay.push_key()?))
 }
 
-async fn put_blob(State(relay): State<Arc<Relay>>, Path((id, blob)): Path<(String, String)>, headers: HeaderMap, b: Bytes) -> R<Response> {
+/// Checks the capability before reading the body: a stranger cannot make
+/// the relay hold 64 MiB.
+async fn put_blob(State(relay): State<Arc<Relay>>, Path((id, blob)): Path<(String, String)>, headers: HeaderMap, body: Body) -> R<Response> {
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let blob = b64::decode32(&blob).ok_or(Fail::BadRequest)?;
+    relay.check_owner(&relay.db(), &mb, &cap)?;
+    let b = axum::body::to_bytes(body, bounds::BLOB).await.map_err(|_| Fail::TooLarge)?;
     Ok(ok(&relay.put_blob(&mb, &cap, &blob, &b)?))
 }
 

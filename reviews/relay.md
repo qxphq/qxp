@@ -29,7 +29,7 @@ Verify with depth — one handler at a time, from request to row:
 - Long poll: `read_wait`, the `Reading`/`ReadGuard` bookkeeping, wake-up on
   submit, timeout, and a client that disconnects mid-wait. Check two
   readers of one mailbox and a guard that leaks on an error path.
-- Request inbox (§3.4): the 3-request cap, what a fourth does, release, and
+- Request inbox (§3.4): the 7-request cap, what an eighth does, release, and
   that a blocked sender sees exactly what §7 says.
 - Blobs (§2.4): `put_blob` size limit (`DefaultBodyLimit`), ID binds content,
   overwrite and re-upload behavior, expiry with its packet, `get_blob` for

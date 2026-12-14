@@ -39,7 +39,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 ## Security
 
 - [x] [Keys and crypto](keys-and-crypto.md)
-- [ ] [Relay](relay.md)
+- [x] [Relay](relay.md)
 - [ ] [Trust and secrets](trust-and-secrets.md)
 - [ ] [Deploy hardening](deploy-hardening.md)
 
