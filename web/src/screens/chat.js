@@ -699,7 +699,7 @@ export function chat(app, id, focus) {
     if (photos.some((f) => f.size > bounds().file)) app.toast('That photo is larger than 64 MB.');
     else sendFiles(photos);
   });
-  const cameraButton = h('button', { class: 'icon', 'aria-label': 'Take a photo', onclick: () => shot.click() }, icon('camera'));
+  const cameraButton = h('button', { class: 'icon camera', 'aria-label': 'Take a photo', onclick: () => shot.click() }, icon('camera'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
   const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, cameraButton, micButton, picker, shot);

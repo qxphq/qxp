@@ -20,10 +20,20 @@ const CRAMPED = `[...document.querySelectorAll('.flow')].flatMap((f) => {
   });
 })`;
 
-/** Fails if any .flow on the page has cramped neighbors. */
+/**
+ * Buttons whose label overflows them, and rows of buttons of uneven height,
+ * as text.
+ */
+const UNEVEN = `[...document.querySelectorAll('.button')].filter((b) => b.offsetHeight && b.scrollHeight > b.clientHeight + 1).map((b) => 'overflows: ' + b.textContent)
+  .concat([...document.querySelectorAll('.row')].filter((r) => r.children.length > 1 && [...r.children].every((c) => c.matches('.button')))
+    .filter((r) => new Set([...r.children].map((c) => c.offsetHeight)).size > 1).map((r) => 'uneven: ' + r.textContent))`;
+
+/** Fails if any .flow on the page has cramped neighbors, or its buttons are uneven. */
 async function spaced(p) {
   const bad = await p.eval(CRAMPED);
   if (bad.length) throw new Error(`${p.name} ${await p.eval('location.hash')}: cramped ${JSON.stringify(bad)}`);
+  const uneven = await p.eval(UNEVEN);
+  if (uneven.length) throw new Error(`${p.name} ${await p.eval('location.hash')}: ${JSON.stringify(uneven)}`);
 }
 
 test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_CHROME' }, async () => {
@@ -368,6 +378,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // On a touch screen, the camera next to the mic sends a photo at once.
     await alice.type('.composer textarea', '');
     await alice.until(`!document.querySelector('button[aria-label="Take a photo"]').hidden`);
+    await alice.shot('06e-camera');
     const mineImages = `document.querySelectorAll('.msg.mine img.media').length`;
     const imagesBefore = await alice.eval(mineImages);
     await alice.eval(`(async () => {
@@ -645,6 +656,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.sheet button', 'Send');
     await bob.until(`!document.querySelector('.sheet')`);
     await alice.until(`[...document.querySelectorAll('.msg.theirs .text')].some((t) => t.textContent.includes('Hi as text, edited'))`);
+    // A failed transcription offers the voice message instead, its buttons even.
+    await bob.eval(`localStorage.setItem('qxp.stt-url', 'localhost:8')`);
+    await bob.click('button[aria-label="Voice message to Alice"]');
+    await bob.until(`document.querySelector('.sheet .recording button[aria-label="Transcribe"]')`);
+    await sleep(700);
+    await bob.click('.sheet button[aria-label="Transcribe"]');
+    await bob.until(`[...document.querySelectorAll('.sheet button')].some((b) => b.textContent === 'Send voice message')`, 15000);
+    await spaced(bob);
+    await bob.shot('01e-quick-failed');
+    await bob.click('.sheet button', 'Cancel');
+    await bob.until(`!document.querySelector('.sheet')`);
+    await bob.eval(`localStorage.setItem('qxp.stt-url', 'http://localhost:9')`);
     // Off a touch screen, the list again.
     await bob.touchScreen(false);
     await bob.until(`document.querySelector('.list > a.row') && !document.querySelector('.chat-grid')`);
