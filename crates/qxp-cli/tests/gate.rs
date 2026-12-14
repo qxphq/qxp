@@ -1,4 +1,4 @@
-//! Gate for step 4: two profiles with two devices each, on a local relay,
+//! End to end: two profiles with two devices each, on a local relay,
 //! complete a handshake, direct messages, a group, a block, and a recovery.
 //! Every step runs the `qxp` binary against the real relay over HTTP.
 

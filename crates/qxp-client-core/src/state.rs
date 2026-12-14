@@ -1,5 +1,9 @@
 //! Durable client state. The adapter stores `Core::save()` after every call,
 //! in the same transaction as the effects it persists.
+//!
+//! Every device's saved state is this format: a field added later needs
+//! `#[serde(default)]` so older saves still load; renaming or removing one
+//! breaks them.
 
 use crate::net::Request;
 use qxp_protocol::keys::ProfileKey;
@@ -46,8 +50,10 @@ pub struct Peer {
     /// JPEG or WebP, at most 16 KiB (§3.2).
     #[serde(default, with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
+    /// `created_at` of the profile data held (§3): newer replaces it.
     pub updated_at: u64,
     pub blocked: bool,
+    /// When blocking last changed, for device sync (§5.2).
     pub blocked_at: u64,
     /// Removed by the user (§5.2): hidden, and treated as no peer.
     #[serde(default)]
@@ -82,6 +88,7 @@ impl Peer {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Invite {
     pub invite: PeerInvite,
+    /// A hello used it: an invitation is a one-time secret (§3.1).
     pub consumed: bool,
     /// The initiator, if this device saw the hello that consumed it; cleared
     /// once the invitation token is revoked after its first ordinary event.
@@ -107,11 +114,13 @@ pub struct Group {
     /// `created_at` of that event (§0.4 capped).
     pub created_at: u64,
     pub status: GroupStatus,
+    /// When `status` last changed, for device sync (§5.2).
     pub status_at: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct State {
+    /// The profile seed (§1.1): every key derives from it.
     pub seed: [u8; 16],
     pub me: SelfProfile,
     pub relay: Option<RelayState>,
@@ -122,7 +131,9 @@ pub struct State {
     pub seen: BTreeMap<(ProfileKey, Id), u64>,
     /// Send `device-sync-request` once the mailbox has been read up to date.
     pub needs_sync_request: bool,
+    /// Requests not yet answered, in lanes (net.rs).
     pub outbox: Vec<Request>,
+    /// The next request's ID.
     pub next_request: u64,
     /// The mailbox's inactivity period and last activity, as the relay last
     /// said (§2.5).

@@ -1,4 +1,4 @@
-//! Gate for step 1: reproduce every value in `test-vectors.json` and reject
+//! Reproduces every value in `test-vectors.json` and rejects
 //! every `must_reject` input (SPEC.md §8).
 
 use qxp_protocol::Error;

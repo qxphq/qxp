@@ -1,7 +1,9 @@
 //! qxp client state machine (`ARCHITECTURE.md`). No I/O: the adapter passes
 //! in time, randomness, and relay responses, sends the `HttpRequest`s the core
 //! queues, and persists `save()` together with the drained effects, in one
-//! transaction, after every call.
+//! transaction, after every call. If that save fails, the adapter drops this
+//! `Core` and loads the last saved state: saving it later would skip the
+//! effects that were lost (web/src/engine.js `#persist`).
 
 pub mod net;
 mod recv;

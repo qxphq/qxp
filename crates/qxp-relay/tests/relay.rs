@@ -1,4 +1,4 @@
-//! Gate for step 2: every status code, idempotent retries, positions and
+//! The relay's API: every status code, idempotent retries, positions and
 //! `last`, `ttl` clamping, size bounds, and expiry (SPEC.md §2).
 
 use axum::body::Body;

@@ -1,6 +1,14 @@
-//! Gate for step 3: a deterministic simulator with several profiles and
-//! devices, in-memory relays served through the real HTTP router, and
-//! controlled clock and packet order.
+//! A deterministic simulator with several profiles and devices, in-memory
+//! relays served through the real HTTP router, and a controlled clock.
+//!
+//! A scenario: start from `alice_and_bob()` (a1, a2, b1, b2, contacts on
+//! relay one) or build one with `World::new`, `profile`, `recover` and
+//! `handshake`. Act with `send` or `with(dev, |core, env| ...)`, which saves
+//! and reloads the core after the call, as an adapter would. Deliver with
+//! `settle()` (every online device until nothing changes) or `step(dev)` (one
+//! round for one device); set `online = false` to hold a device back, and
+//! `advance(ms)` to move the clock. Check with `texts`, `peer`, `changes`,
+//! `receipts` and `failed`.
 
 use axum::body::Body;
 use axum::http::Request as HttpReq;
