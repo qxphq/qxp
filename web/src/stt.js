@@ -89,10 +89,14 @@ async function call(c, path, init = {}) {
       () => false,
     );
     debugLog(`${what} failed after ${took()}: ${why}; reachable without CORS: ${reachable ? 'yes' : 'no'}`);
+    // A CORS refusal fails at once; one that took long lost its connection.
+    const seconds = Math.round((Date.now() - started) / 1000);
     throw new Error(
-      reachable
-        ? `The transcription server at ${host} answers, but does not allow this site (CORS).`
-        : `Can't reach the transcription server at ${host}. Check the address, that this device can reach it, and its HTTPS certificate.`,
+      !reachable
+        ? `Can't reach the transcription server at ${host}. Check the address, that this device can reach it, and its HTTPS certificate.`
+        : seconds < 3
+          ? `The transcription server at ${host} answers, but does not allow this site (CORS).`
+          : `The connection to the transcription server at ${host} broke after ${seconds} s. Try again.`,
     );
   }
   if (!r.ok) {
