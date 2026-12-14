@@ -690,9 +690,19 @@ export function chat(app, id, focus) {
   // Keep the keyboard closed while the panel opens in its place.
   attachButton.addEventListener('mousedown', (e) => e.preventDefault());
   const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => recordVoice() }, icon('mic'));
+  // On a phone, a photo straight from the camera, sent as soon as it is taken.
+  const shot = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
+  shot.addEventListener('change', async () => {
+    const files = [...(shot.files ?? [])];
+    shot.value = '';
+    const photos = /** @type {File[]} */ (await Promise.all(files.map(fromHeic)));
+    if (photos.some((f) => f.size > bounds().file)) app.toast('That photo is larger than 64 MB.');
+    else sendFiles(photos);
+  });
+  const cameraButton = h('button', { class: 'icon', 'aria-label': 'Take a photo', onclick: () => shot.click() }, icon('camera'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
-  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, micButton, picker);
+  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, cameraButton, micButton, picker, shot);
   /** Files picked, dropped, or pasted, sent with the next Send. */
   const tray = h('div', { class: 'tray', hidden: true });
   const composer = h('footer', { class: 'composer' }, replyBar, status, tray, composeRow, recordBar, panel);
@@ -773,6 +783,7 @@ export function chat(app, id, focus) {
     const empty = !input.value.trim() && !staged.length;
     sendButton.hidden = empty && !editing?.file;
     micButton.hidden = !sendButton.hidden || !!editing || !canRecord();
+    cameraButton.hidden = !sendButton.hidden || !!editing || !matchMedia('(pointer: coarse)').matches;
     attachButton.hidden = !!editing;
   };
   showSend();
@@ -1716,9 +1727,8 @@ export function chat(app, id, focus) {
    * A file in a bubble: pictures, videos, and sound inline once fetched,
    * other files as a row to save; a hidden picture behind frost.
    * @param {FileRef} file @param {(() => void) | null} unhide set if hidden: shows it again
-   * @param {boolean} [theirs] from someone else: a voice message is transcribed
    */
-  function fileView(file, unhide, theirs = false) {
+  function fileView(file, unhide) {
     const url = app.engine.fileUrl(file);
     const error = url ? null : app.engine.fileError(file);
     const kind = fileKind(file);
@@ -1770,7 +1780,7 @@ export function chat(app, id, focus) {
         url,
         () => app.engine.store.getFile(file.id),
         error ? [error, ' ', retry] : file.voice ? null : file.name,
-        url && theirs && file.voice && sttConfig() ? transcriptView(app, file) : null,
+        url && file.voice && sttConfig() ? transcriptView(app, file) : null,
       );
     // The name, and under it the size and how fetching goes: never empty.
     const amount = file.duration ? clock(file.duration) : bytes(file.size);
@@ -1865,7 +1875,7 @@ export function chat(app, id, focus) {
               },
               quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
             ),
-          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null, msg.sender !== m.me),
+          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null),
           !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
           !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key) ? () => veil(msg, false) : null),
           !msg.deleted && msg.contact && cardView(app, msg.contact),

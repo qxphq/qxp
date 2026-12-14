@@ -365,6 +365,21 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(`document.querySelector('.main .bar a[aria-label=Back] .badge:not([hidden])')?.textContent`), '1');
     await alice.click('button.attach');
     await alice.until(`document.querySelector('.composer .send-panel').hidden && document.querySelector('button.attach').getAttribute('aria-label') === 'Attach'`);
+    // On a touch screen, the camera next to the mic sends a photo at once.
+    await alice.type('.composer textarea', '');
+    await alice.until(`!document.querySelector('button[aria-label="Take a photo"]').hidden`);
+    const mineImages = `document.querySelectorAll('.msg.mine img.media').length`;
+    const imagesBefore = await alice.eval(mineImages);
+    await alice.eval(`(async () => {
+      const c = new OffscreenCanvas(40, 30);
+      c.getContext('2d').fillRect(0, 0, 40, 30);
+      const dt = new DataTransfer();
+      dt.items.add(new File([await c.convertToBlob({ type: 'image/jpeg' })], 'shot.jpg', { type: 'image/jpeg' }));
+      const input = document.querySelector('.composer input[capture]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await alice.until(`${mineImages} > ${imagesBefore}`, 15000);
     await alice.touchScreen(false);
     // On a desktop, a popover of a phone's width.
     await alice.resize(1280, 800);
