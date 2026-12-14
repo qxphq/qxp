@@ -334,8 +334,19 @@ def valid_origin(s):
 # --- JSON emission -----------------------------------------------------------
 
 
+def b64url_decode32(s):
+    """Strict unpadded base64url of exactly 32 bytes (§2), else None."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]*", s) or len(s) % 4 == 1:
+        return None
+    raw = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    return raw if len(raw) == 32 and b64url(raw) == s else None
+
+
 def hx(b):
     return b.hex()
+
+
+B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
 
 def b64url(b):
@@ -362,6 +373,13 @@ ORIGINS = [
     "https://user@relay.example",
     "https://relay.example?x=1",
     "https://relay.example#frag",
+    "https://localhost",
+    "https://relay.example:65535",
+    "https://" + "a" * 63 + ".example",
+    "https://" + "a" * 64 + ".example",
+    "https://" + ".".join(["a" * 63] * 3) + "." + "a" * 61,
+    "https://" + ".".join(["a" * 63] * 3) + "." + "a" * 62,
+    "https://a..b",
 ]
 
 
@@ -475,6 +493,8 @@ def main():
         "signed_event": hx(event_b),
         "hpke_ikm_e": hx(ikm_e),
         "packets": packets,
+        # §0.1: a receiver reads null as absent.
+        "null_optionals_body": hx(cbor({"text": "hello qxp", "reply_to": None, "forwarded": None})),
     }
 
     # Group state and join (§5.3)
@@ -525,6 +545,8 @@ def main():
 
     # Contact requests (§3.4) and contact cards (§5.4).
     position = 7
+    read_item = {"position": position, "packet": bytes([1, 2, 3]), "accepted_at": created_at,
+                 "expires_at": created_at + 604800000, "request": True}
     v["contact_request"] = {
         "note": "Bob posts a contact request to Alice's inbox, a peer-hello without "
                 "secret; Alice releases it once answered. The card is Alice's, as a "
@@ -532,12 +554,21 @@ def main():
         "request_path": f"/v0/mailboxes/{b64url(alice_mb)}/requests",
         "release_path": f"/v0/mailboxes/{b64url(alice_mb)}/requests/release",
         "submit_request_body": hx(cbor({"packet": bytes([1, 2, 3])})),
-        "read_item": hx(cbor({"position": position, "packet": bytes([1, 2, 3]), "accepted_at": created_at,
-                              "expires_at": created_at + 604800000, "request": True})),
+        "read_item": hx(cbor(read_item)),
         "release_body": hx(cbor({"position": position})),
         "peer_hello_body": hx(cbor({"relay": bob_dest, "send_token": bob_to_alice_token, "name": "Bob"})),
         "text_contact_body": hx(cbor({"text": "", "contact": {"profile": A, "relay": alice_dest, "name": "Alice"}})),
     }
+    # §2.1, §2.3, §2.5, §6: response bodies and the expiry request.
+    v["relay"].update({
+        "create_mailbox_response_body": hx(cbor({"limits": {"max_packet": 66560, "max_ttl": 604800000}})),
+        "submit_response_body": hx(cbor({"position": position, "accepted_at": created_at,
+                                         "expires_at": created_at + 604800000})),
+        "read_response_body": hx(cbor({"items": [read_item], "last": position})),
+        "expiry_request_body": hx(cbor({"inactive_after": 15552000000})),
+        "expiry_response_body": hx(cbor({"active_at": created_at, "inactive_after": 15552000000})),
+        "push_key_response_body": hx(cbor({"key": bytes([4]) + bytes(range(64))})),
+    })
 
     # Device sync (§5.2): Alice's records, including the group she owns.
     state_event = cbor({
@@ -574,6 +605,8 @@ def main():
             for status in ("pending", "joined", "left")
         },
         "peer_removed_record": hx(cbor(dict(records[1], removed=True, removed_at=created_at + 1))),
+        # §5.2: the malformed peer record (name too long) is skipped, the self record kept.
+        "skip_malformed_record_body": hx(cbor({"records": [dict(records[1], name="x" * 257), records[0]]})),
     }
 
     # Profile update (§3.2) and self conversation (§5.2). The avatar is only
@@ -667,8 +700,6 @@ def main():
     except Exception:
         pass
 
-    wrong_hello = dict(hello, secret=bytes(range(0x80, 0xA0)))
-
     bad_keys = [
         ("0100000000000000000000000000000000000000000000000000000000000000", "identity point (small order)"),
         ("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", "point of order 2 (small order)"),
@@ -678,6 +709,70 @@ def main():
     for k, _ in bad_keys:
         assert not valid_profile_key(bytes.fromhex(k))
     assert valid_profile_key(A) and valid_profile_key(B)
+
+    wrong_hello = dict(hello, secret=bytes(range(0x80, 0xA0)))
+
+    # Event bodies that break one rule each (§0.2, §3.2, §5.3, §5.4).
+    gif = {"id": "qxpTestGif0"}
+    contact = {"profile": A, "relay": alice_dest}
+    location = {"lat": 141507400, "lon": 179872200}
+    up = {"relay": alice_dest, "send_token": alice_to_bob_token}
+    bad_bodies = [
+        ("text", {"text": "x" * 8193}, "text over 8192 bytes"),
+        ("text", {"text": "", "location": dict(location, lat=180000001)}, "lat over 180000000"),
+        ("text", {"text": "", "location": dict(location, lon=360000001)}, "lon over 360000000"),
+        ("text", {"text": "", "location": dict(location, accuracy=20000001)}, "accuracy over 20000000"),
+        ("text", {"text": "", "location": location, "file": photo}, "location with file"),
+        ("text", {"text": "", "gif": gif, "file": photo}, "gif with file"),
+        ("text", {"text": "", "gif": gif, "location": location}, "gif with location"),
+        ("text", {"text": "", "gif": {"id": "qxp-gif"}}, "gif id not alphanumeric"),
+        ("text", {"text": "", "gif": {"id": "a" * 65}}, "gif id over 64 characters"),
+        ("text", {"text": "", "contact": contact, "gif": gif}, "contact with gif"),
+        ("text", {"text": "", "contact": dict(contact, profile=bytes.fromhex(bad_keys[0][0]))},
+         "contact with an invalid profile key"),
+        ("text", {"text": "", "contact": dict(contact, name="x" * 257)}, "contact name over 256 bytes"),
+        ("text", {"text": "", "file": dict(photo, type="x" * 257)}, "file type over 256 bytes"),
+        ("text", {"text": "", "file": dict(photo, name="x" * 257)}, "file name over 256 bytes"),
+        ("text", {"text": "", "file": dict(photo, size=67108864 - 15)}, "file size over the blob bound"),
+        ("text", {"text": "", "file": dict(photo, thumb=b"GIF89a")}, "thumb not JPEG or WebP"),
+        ("text", {"text": "", "file": dict(photo, url="http://relay.example")}, "file url not a valid origin"),
+        ("edit", {"message": message_id, "text": "x" * 8193}, "text over 8192 bytes"),
+        ("reaction", {"message": message_id, "emoji": "x" * 65}, "emoji over 64 bytes"),
+        ("profile-update", {"relay": alice_dest}, "relay without send_token"),
+        ("profile-update", {"send_token": alice_to_bob_token}, "send_token without relay"),
+        ("profile-update", dict(up, name="x" * 257), "name over 256 bytes"),
+        ("profile-update", dict(up, bio="x" * 257), "bio over 256 bytes"),
+        ("profile-update", dict(up, avatar=b"GIF89a"), "avatar not JPEG or WebP"),
+        ("profile-update", dict(up, avatar=avatar[:3] + bytes(16382)), "avatar over 16384 bytes"),
+        ("peer-hello", dict(hello, relay=dict(bob_dest, url="https://Relay.example")), "relay url not a valid origin"),
+        ("peer-hello", dict(hello, relay=dict(bob_dest, v=1)), "destination v is not 0"),
+        ("peer-accept", dict(accept, name="x" * 257), "name over 256 bytes"),
+        ("group-state", dict(state1, v=1), "v is not 0"),
+        ("group-state", dict(state1, members=state1["members"][::-1]), "members not sorted"),
+        ("group-state", dict(state1, members=state1["members"][:1] * 2), "member repeated"),
+        ("group-state", dict(state1, owner=B, members=[m for m in state1["members"] if m["profile"] != B]),
+         "owner not a member"),
+        ("group-state", dict(state1, members=[{"profile": m["profile"], "relay": m["relay"]} for m in state1["members"]]),
+         "member relay without send_token"),
+        ("group-state", dict(state0, members=[{"profile": bytes([i]) * 32} for i in range(1, 130)]), "129 members"),
+        ("group-join", {"send_token": group_token(bob_root, group_id)}, "send_token without relay"),
+    ]
+
+    # Strings that are not the unpadded base64url of 32 bytes (§2).
+    good = b64url(alice_mb)
+    flipped = good[:-1] + B64URL[B64URL.index(good[-1]) | 1]
+    bad_b64 = [
+        (good + "=", "padded"),
+        (flipped, "non-zero trailing bits"),
+        (good[:-1] + "+", "standard alphabet"),
+        (good + " ", "trailing whitespace"),
+        (b64url(alice_mb[:31]), "31 bytes"),
+        (b64url(alice_mb + b"\x00"), "33 bytes"),
+    ]
+    assert b64url_decode32(good) == alice_mb
+    for b, _ in bad_b64:
+        assert b64url_decode32(b) is None, b
+
 
     v["must_reject"] = {
         "profile_keys": [{"key": k, "reason": why} for k, why in bad_keys],
@@ -702,6 +797,8 @@ def main():
             {"peer_hello_body": hx(cbor(wrong_hello)),
              "reason": "secret does not match the handshake peer_invite"},
         ],
+        "bodies": [{"kind": k, "body": hx(cbor(b)), "reason": why} for k, b, why in bad_bodies],
+        "base64url": [{"value": b, "reason": why} for b, why in bad_b64],
     }
 
     sys.stdout.write(json.dumps(v, indent=2, ensure_ascii=False) + "\n")

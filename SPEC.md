@@ -221,9 +221,10 @@ listed values; the quoted string is that rule's domain string. Throughout this
 document, `text`, `uint`, `bool`, and `h'...'` denote CBOR text strings,
 unsigned integers, booleans, and byte strings; `any` is any permitted CBOR
 value; a trailing `?` marks an optional key that is either present or absent
-(never `null`); and `...` in an array means repetition. `||` is byte
-concatenation. Timestamps are unsigned Unix milliseconds; random identifiers
-and capabilities are 32 random bytes; binary values are CBOR byte strings.
+(producers never write `null`; receivers read a `null` as absent); and
+`...` in an array means repetition. `||` is byte concatenation. Timestamps
+are unsigned Unix milliseconds; random identifiers and capabilities are 32
+random bytes; binary values are CBOR byte strings.
 
 All hashes, KDF `info` values, and transcripts include the domain string shown
 in their rule. HKDF is always invoked as `HKDF-SHA256(salt, ikm, info, L)`:
@@ -358,7 +359,8 @@ shown. Failures have no defined body and use these statuses:
 |---|---|---|
 | 400 | Malformed path, header, body, or parameter. | Do not retry unchanged. |
 | 401 | Missing capability, or a capability that is unknown, revoked, or not valid for the named mailbox. Also returned when the named mailbox does not exist, so callers cannot probe for mailboxes. | Do not retry; a send token that gets 401 is unusable (§7). |
-| 404 | Blob not held (§2.4), or no pushes at this relay (§6). | Do not retry unchanged. |
+| 404 | Unknown path, blob not held (§2.4), or no pushes at this relay (§6). | Do not retry unchanged. |
+| 405 | Known path, wrong method. | Do not retry unchanged. |
 | 409 | Idempotency conflict, capability hash already in use, or request inbox full (§3.4). | Do not retry unchanged; a full inbox MAY be retried later. |
 | 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry; the mailbox is gone for good. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
@@ -997,7 +999,8 @@ more. Each device learns this from its own 410; it is not synced. A
 `peer-hello`, `peer-accept`, or `profile-update` from the peer dated after
 that (§3.1, §3.2) means it lives on elsewhere and clears the mark.
 
-Records of an unknown `type` are ignored. Send tokens are derived (§2.2), so
+Records of an unknown `type`, and malformed records, are ignored; the
+other records still apply. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.
 
 A device MUST send a record whenever the item changes. A new or recovered
@@ -1104,7 +1107,7 @@ file = { "url": text, "id": h'blob_id', "key": h'blob_key', "size": uint,
          "type": text, "name": text?, "width": uint?, "height": uint?,
          "duration": uint?, "voice": bool?, "thumb": bytes? }
 
-location = { "lat": int, "lon": int, "accuracy": uint? }
+location = { "lat": uint, "lon": uint, "accuracy": uint? }
 
 gif = { "id": text, "width": uint?, "height": uint? }
 
@@ -1369,8 +1372,8 @@ reproducibility; production MUST generate them randomly.
 |---|---|
 | `origins` | which relay origins are valid (§2.1) |
 | `profiles` | profile keys from a seed (§1.1) |
-| `relay` | mailbox credentials, send tokens, and request bodies (§2.1–§2.3, §6) |
-| `direct_message` | event, signature, and delivery packets for two recipients (§4) |
+| `relay` | mailbox credentials, send tokens, and request and response bodies (§2.1–§2.5, §6) |
+| `direct_message` | event, signature, and delivery packets for two recipients (§4), and its body with `"reply_to": null`, read as without (§0.1) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `contact_request` | request and release paths and bodies, a read item marked `request`, a `peer-hello` without `secret`, and a `text` body with a `contact` (§2.3, §3.4, §5.4) |
@@ -1378,10 +1381,11 @@ reproducibility; production MUST generate them randomly.
 | `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, one with a `location`, and one with a `gif` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
-| `device_sync` | `device-sync` records of each type, group status, and a removed peer (§5.2, §5.3) |
-| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), and a `peer-hello` with the wrong secret (§3.1) |
+| `device_sync` | `device-sync` records of each type, group status, a removed peer, and a malformed record that is skipped (§5.2, §5.3) |
+| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), a `peer-hello` with the wrong secret (§3.1), invalid event bodies by kind (§0.1, §0.2, §3.2, §5.3, §5.4), and invalid base64url (§2) |
 
 The file is generated by `scripts/gen-test-vectors.py`, which first checks its
 HPKE code against RFC 9180 §A.2.1, its Ed25519-to-X25519 conversion against
 the converted private key, and every value it emits by reopening packets,
-verifying signatures, and confirming that each `must_reject` input fails.
+verifying signatures, and confirming that each `must_reject` input other
+than `bodies` fails.

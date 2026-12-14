@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 
 type B32 = [u8; 32];
 
+/// Reads a `null` as absent (§0.1) for an optional field with a default.
+fn or_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> std::result::Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
 fn check_text(s: &Option<String>, max: usize) -> Result<()> {
     match s {
         Some(s) if s.len() > max => Err(Error::TooLarge),
@@ -127,7 +132,7 @@ pub struct SendTokenBody {
 pub struct SubmitPacket {
     pub ttl: u64,
     /// The packet is not worth a push (§6).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
     #[serde(with = "serde_bytes")]
     pub packet: Vec<u8>,
@@ -201,7 +206,7 @@ pub struct ReadItem {
     #[serde(with = "serde_bytes")]
     pub packet: Vec<u8>,
     /// A contact request (§3.4).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "std::ops::Not::not")]
     pub request: bool,
     pub position: u64,
     pub expires_at: u64,
@@ -446,7 +451,7 @@ pub struct TextBody {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub reply_to: Option<B32>,
     /// Passed on from another chat; absent means false (§5.4).
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_false")]
     pub forwarded: bool,
 }
 
@@ -556,7 +561,7 @@ pub struct FileRef {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub thumb: Option<Vec<u8>>,
     /// A recorded voice message.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "std::ops::Not::not")]
     pub voice: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<u64>,
@@ -668,13 +673,12 @@ impl DeviceSync {
         DeviceSync { records: records.iter().map(SyncRecord::to_value).collect() }
     }
 
-    /// Records in order, skipping unknown types. Any malformed record fails
-    /// the whole event.
+    /// Records in order, skipping unknown types and malformed records (§5.2).
     pub fn records(&self) -> Result<Vec<SyncRecord>> {
         if self.records.len() > bounds::SYNC_RECORDS {
             return Err(Error::TooLarge);
         }
-        self.records.iter().filter_map(SyncRecord::from_value).collect()
+        Ok(self.records.iter().filter_map(|v| SyncRecord::from_value(v)?.ok()).collect())
     }
 }
 
@@ -695,7 +699,7 @@ pub struct SelfRecord {
     pub settings: Option<Vec<u8>>,
     pub updated_at: u64,
     /// When the user last changed `settings`; 0 if never.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
     pub settings_at: u64,
 }
 
@@ -719,11 +723,11 @@ pub struct PeerRecord {
     #[serde(with = "serde_bytes")]
     pub profile: ProfileKey,
     /// Removed by the user (§5.2); absent means false.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_false")]
     pub removed: bool,
     pub blocked_at: u64,
     /// When `removed` last changed; absent means 0.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
     pub removed_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub send_token: Option<B32>,

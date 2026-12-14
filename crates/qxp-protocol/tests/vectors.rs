@@ -112,6 +112,15 @@ fn relay() {
     let endpoint = "https://fcm.googleapis.com/fcm/send/abc";
     same(&PushRegistration { token: Some(endpoint.into()), provider: Some("webpush".into()), device_id: [9; 32] }, &r["push_register_body"]);
     same(&PushRegistration { token: None, provider: None, device_id: [9; 32] }, &r["push_remove_body"]);
+    let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
+    same(&CreateMailboxResponse { limits: Limits { max_ttl: 604_800_000, max_packet: 66_560 } }, &r["create_mailbox_response_body"]);
+    let expires_at = created_at + 604_800_000;
+    same(&SubmitResponse { position: 7, expires_at, accepted_at: created_at }, &r["submit_response_body"]);
+    let item = ReadItem { packet: vec![1, 2, 3], request: true, position: 7, expires_at, accepted_at: created_at };
+    same(&ReadResponse { last: 7, items: vec![item] }, &r["read_response_body"]);
+    same(&ExpiryRequest { inactive_after: 15_552_000_000 }, &r["expiry_request_body"]);
+    same(&ExpiryResponse { active_at: created_at, inactive_after: 15_552_000_000 }, &r["expiry_response_body"]);
+    same(&PushKey { key: [&[4u8][..], &(0..64).collect::<Vec<u8>>()].concat() }, &r["push_key_response_body"]);
 }
 
 #[test]
@@ -156,6 +165,9 @@ fn direct_message() {
         assert_eq!(sha2::Sha256::digest(&pkt).to_vec(), h(&p["delivery_packet_sha256"]));
         assert_eq!(packet::open(&pkt, to).unwrap(), signed);
     }
+    // §0.1: `null` reads as absent.
+    let nulls: TextBody = cbor::from_slice(&h(&d["null_optionals_body"]), usize::MAX).unwrap();
+    assert_eq!(nulls, ev.body_as::<TextBody>().unwrap());
 }
 
 #[test]
@@ -345,6 +357,30 @@ fn must_reject() {
         let hello: PeerHello = cbor::from_slice(&h(&p["peer_hello_body"]), usize::MAX).unwrap();
         assert!(!hello.matches(&inv), "{}", p["reason"]);
     }
+    for b in r["bodies"].as_array().unwrap() {
+        assert!(body_rejected(b["kind"].as_str().unwrap(), &h(&b["body"])), "{} {}", b["kind"], b["reason"]);
+    }
+    for s in r["base64url"].as_array().unwrap() {
+        assert_eq!(b64::decode32(s["value"].as_str().unwrap()), None, "{}", s["reason"]);
+    }
+}
+
+/// True if a receiver rejects `body` as the body of a `kind` event.
+fn body_rejected(kind: &str, body: &[u8]) -> bool {
+    fn bad<T: serde::de::DeserializeOwned>(b: &[u8], validate: fn(&T) -> qxp_protocol::Result<()>) -> bool {
+        cbor::from_slice::<T>(b, qxp_protocol::bounds::OBJECT).and_then(|x| validate(&x)).is_err()
+    }
+    match kind {
+        kind::TEXT => bad(body, TextBody::validate),
+        kind::EDIT => bad(body, EditBody::validate),
+        kind::REACTION => bad(body, ReactionBody::validate),
+        kind::PROFILE_UPDATE => bad(body, ProfileUpdate::validate),
+        kind::PEER_HELLO => bad(body, PeerHello::validate),
+        kind::PEER_ACCEPT => bad(body, PeerAccept::validate),
+        kind::GROUP_STATE => bad(body, GroupState::validate),
+        kind::GROUP_JOIN => bad(body, GroupJoin::validate),
+        k => panic!("no rule for kind {k}"),
+    }
 }
 
 #[test]
@@ -402,6 +438,9 @@ fn device_sync() {
     }
     let SyncRecord::Peer(bob) = &records[1] else { unreachable!() };
     same(&PeerRecord { removed: true, removed_at: created_at + 1, ..bob.clone() }, &d["peer_removed_record"]);
+    // §5.2: a malformed record is skipped; the others apply.
+    let skip: DeviceSync = cbor::from_slice(&h(&d["skip_malformed_record_body"]), usize::MAX).unwrap();
+    assert_eq!(skip.records().unwrap(), records[..1]);
 }
 
 #[test]
