@@ -191,7 +191,9 @@ impl Core {
     }
 
     pub fn load(bytes: &[u8]) -> Result<Self> {
-        let state: State = ciborium::from_reader(bytes).map_err(|_| ActionError::Invalid("state"))?;
+        let mut state: State = ciborium::from_reader(bytes).map_err(|_| ActionError::Invalid("state"))?;
+        // Groups from before derived conversation IDs (§5.3) no longer work.
+        state.groups.retain(|conv, g| *conv == event::group_conversation_id(&g.state.group_id));
         Ok(Core { keys: ProfileKeys::from_seed(state.seed), state, effects: vec![] })
     }
 
@@ -661,7 +663,7 @@ impl Core {
         let dest = new.destination();
         let mut tokens = vec![new.self_token()];
         tokens.extend(self.state.peers.iter().filter(|(_, p)| p.is_active()).map(|(k, _)| new.peer_token(k)));
-        tokens.extend(self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| new.group_token(id)));
+        tokens.extend(self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(_, g)| new.group_token(&g.state.group_id)));
         let mut regs: Vec<Request> = tokens.into_iter().map(|t| Request::new(dest.clone(), Op::Register { token: t })).collect();
         let last = regs.pop().expect("self_token").then(Followup::SwitchRelay(origin));
         regs.push(last);
@@ -702,7 +704,7 @@ impl Core {
         for gid in joined {
             if self.state.groups[&gid].state.owner == self.me() {
                 let mut st = self.state.groups[&gid].state.clone();
-                let me = self.my_member(&gid)?;
+                let me = self.my_member(&st.group_id)?;
                 if let Ok(i) = st.members.binary_search_by(|m| m.profile.cmp(&me.profile)) {
                     st.members[i] = me;
                 }
@@ -1071,10 +1073,15 @@ impl Core {
 
     // --- groups (§5.3) -------------------------------------------------------
 
-    /// This profile's own member entry for a group.
-    fn my_member(&self, gid: &Id) -> Result<Member> {
+    /// This profile's own member entry for the group `group_id`.
+    fn my_member(&self, group_id: &Id) -> Result<Member> {
         let c = self.creds()?;
-        Ok(Member { relay: Some(c.destination()), profile: self.me(), send_token: Some(c.group_token(gid)) })
+        Ok(Member { relay: Some(c.destination()), profile: self.me(), send_token: Some(c.group_token(group_id)) })
+    }
+
+    /// The real `group_id` of the group with conversation ID `conv`.
+    fn group_id(&self, conv: &Id) -> Result<Id> {
+        Ok(self.state.groups.get(conv).ok_or(ActionError::UnknownGroup)?.state.group_id)
     }
 
     pub fn create_group(&mut self, env: &mut Env, name: Option<String>, members: &[ProfileKey]) -> Result<Id> {
@@ -1084,13 +1091,13 @@ impl Core {
         st.validate()?;
         let reqs = self.publish(env, st)?;
         self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.group_token(&gid) }).then_enqueue(reqs));
-        Ok(gid)
+        Ok(event::group_conversation_id(&gid))
     }
 
     /// Owner: replace the member list (§5.3), keeping known entries.
     pub fn set_group_members(&mut self, env: &mut Env, gid: &Id, members: &[ProfileKey]) -> Result<()> {
         let mut st = self.owned_group(gid)?;
-        st.members = self.member_list(gid, &st.members, members)?;
+        st.members = self.member_list(&st.group_id, &st.members, members)?;
         self.republish(env, st)
     }
 
@@ -1119,8 +1126,8 @@ impl Core {
     }
 
     /// Sorted members: self, plus each listed peer with any entry it had.
-    fn member_list(&self, gid: &Id, old: &[Member], keys: &[ProfileKey]) -> Result<Vec<Member>> {
-        let mut out = vec![self.my_member(gid)?];
+    fn member_list(&self, group_id: &Id, old: &[Member], keys: &[ProfileKey]) -> Result<Vec<Member>> {
+        let mut out = vec![self.my_member(group_id)?];
         for k in keys.iter().filter(|k| **k != self.me()) {
             if self.state.peers.get(k).is_none_or(|p| !p.is_active()) {
                 return Err(ActionError::UnknownPeer);
@@ -1136,7 +1143,7 @@ impl Core {
     /// Owner: sign and store a new state; returns its submissions to the old
     /// and new members and self.
     fn publish(&mut self, env: &mut Env, st: GroupState) -> Result<Vec<Request>> {
-        let gid = st.group_id;
+        let gid = event::group_conversation_id(&st.group_id);
         let mut keys: Vec<ProfileKey> = st.members.iter().map(|m| m.profile).collect();
         if let Some(g) = self.state.groups.get(&gid) {
             keys.extend(g.state.members.iter().map(|m| m.profile));
@@ -1159,10 +1166,11 @@ impl Core {
         let creds = self.creds()?;
         let owner = self.state.groups.get(gid).ok_or(ActionError::UnknownGroup)?.state.owner;
         let to = self.peer_recipient(&owner).ok_or(ActionError::Unreachable)?;
-        let me = self.my_member(gid)?;
+        let group_id = self.group_id(gid)?;
+        let me = self.my_member(&group_id)?;
         let join = GroupJoin { relay: me.relay, send_token: me.send_token };
         let (_, reqs) = self.event_to(env, *gid, kind::GROUP_JOIN, &join, &[to])?;
-        Ok(vec![Request::new(creds.destination(), Op::Register { token: creds.group_token(gid) }).then_enqueue(reqs)])
+        Ok(vec![Request::new(creds.destination(), Op::Register { token: creds.group_token(&group_id) }).then_enqueue(reqs)])
     }
 
     /// Member: accept a pending group.
@@ -1175,8 +1183,8 @@ impl Core {
         g.status = GroupStatus::Joined;
         g.status_at = env.now;
         let listed = g.state.member(&self.keys.profile_key).cloned();
-        let record = Self::group_record(g);
-        if listed.is_some_and(|m| m != self.my_member(gid).expect("relay")) {
+        let (group_id, record) = (g.state.group_id, Self::group_record(g));
+        if listed.is_some_and(|m| m != self.my_member(&group_id).expect("relay")) {
             let reqs = self.join_requests(env, gid)?;
             reqs.into_iter().for_each(|r| self.enqueue(r));
         }
@@ -1193,7 +1201,7 @@ impl Core {
         g.status = GroupStatus::Left;
         g.status_at = env.now;
         let (owner, record) = (g.state.owner, Self::group_record(g));
-        self.enqueue(Request::new(creds.destination(), Op::Revoke { token: creds.group_token(gid) }));
+        self.enqueue(Request::new(creds.destination(), Op::Revoke { token: creds.group_token(&self.group_id(gid)?) }));
         if let Some(to) = self.peer_recipient(&owner) {
             let (_, reqs) = self.event_to(env, *gid, kind::GROUP_JOIN, &GroupJoin::default(), &[to])?;
             reqs.into_iter().for_each(|r| self.enqueue(r));

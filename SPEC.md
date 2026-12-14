@@ -1018,7 +1018,14 @@ records, split to stay within the bounds of §0.2.
 
 ### 5.3 Groups
 
-A group ID is random and is its conversation ID. Its owner emits
+A group ID is random. The group's conversation ID is derived from it, so
+it never equals a direct or self conversation ID:
+
+```text
+conversation_id = SHA-256("qxp-group-v0" || group_id)
+```
+
+Its owner emits
 `group-state`:
 
 ```js
@@ -1040,7 +1047,7 @@ ordinary group content, never to change a peer record. `group-state` and
 `send_token` from the sender's peer record for it (`self_token` for the
 owner's own copy).
 
-A recipient accepts a group-state, sent in the conversation `group_id`, only
+A recipient accepts a group-state, sent in the group's conversation, only
 if its `sender` is the profile named `owner`, every member key is valid
 (§0.3), and:
 
@@ -1379,7 +1386,7 @@ reproducibility; production MUST generate them randomly.
 |---|---|
 | `origins` | which relay origins are valid (§2.1) |
 | `profiles` | profile keys from a seed (§1.1) |
-| `relay` | mailbox credentials, send tokens, and request and response bodies (§2.1–§2.5, §6) |
+| `relay` | mailbox credentials, send tokens, a group's conversation ID, and request and response bodies (§2.1–§2.5, §5.3, §6) |
 | `direct_message` | event, signature, and delivery packets for two recipients (§4), and its body with `"reply_to": null`, read as without (§0.1) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |

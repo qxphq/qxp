@@ -1357,3 +1357,48 @@ async fn group_members_can_ask_each_other() {
     assert!(w.peer("b1", "c1").is_some_and(|p| p.send_token.is_some()));
     assert!(w.peer("c1", "b1").is_some_and(|p| p.send_token.is_some()));
 }
+
+#[tokio::test]
+async fn a_group_id_equal_to_a_direct_chat_does_not_take_it_over() {
+    let mut w = alice_and_bob().await;
+    w.profile("c1", 3, R1, "Carol").await;
+    w.handshake("a1", "c1").await;
+    let dm = w.dm("a1", "c1");
+    let alice = w.key("a1");
+    // Bob picks Alice's direct chat with Carol as his group's ID.
+    let conv = w
+        .with("b1", |c, env| {
+            let mut first = Some(dm);
+            let mut r = &mut *env.random;
+            let mut random = || first.take().unwrap_or_else(&mut r);
+            c.create_group(&mut Env { now: env.now, random: &mut random }, Some("Party".into()), &[alice])
+        })
+        .unwrap();
+    assert_ne!(conv, dm);
+    w.settle().await;
+    w.with("a1", |c, env| c.join_group(env, &conv)).unwrap();
+    w.settle().await;
+    w.send("c1", dm, "carol to alice");
+    w.settle().await;
+    w.send("a1", dm, "alice to carol");
+    w.settle().await;
+    assert_eq!(w.texts("a1"), ["carol to alice", "alice to carol"]);
+    assert_eq!(w.texts("c1"), ["carol to alice", "alice to carol"]);
+    assert!(w.texts("b1").is_empty());
+}
+
+#[tokio::test]
+async fn groups_from_before_derived_conversation_ids_are_dropped() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let conv = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();
+    w.settle().await;
+    // The old form: the group stored under its own group_id.
+    let mut st = w.devices["a1"].core.state().clone();
+    let g = st.groups.remove(&conv).unwrap();
+    st.groups.insert(g.state.group_id, g);
+    let mut bytes = vec![];
+    ciborium::into_writer(&st, &mut bytes).unwrap();
+    assert!(Core::load(&bytes).unwrap().state().groups.is_empty());
+    assert!(Core::load(&w.devices["a1"].core.save()).unwrap().state().groups.contains_key(&conv));
+}

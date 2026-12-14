@@ -418,6 +418,7 @@ def main():
     bob_root, bob_mb, bob_cap = relay_credentials(bob["seed"], origin)
     alice_dest, bob_dest = destination(origin, alice_mb), destination(origin, bob_mb)
     group_id = bytes(range(0x20, 0x40))
+    group_conv = sha256(b"qxp-group-v0" + group_id)
     alice_to_bob_token = peer_token(alice_root, B)
     bob_to_alice_token = peer_token(bob_root, A)
     v["relay"] = {
@@ -437,6 +438,7 @@ def main():
             )
         },
         "group_id": hx(group_id),
+        "group_conversation_id": hx(group_conv),
         "alice_peer_token_for_bob": hx(alice_to_bob_token),
         "alice_peer_token_for_bob_hash": hx(cap_hash(alice_to_bob_token)),
         "bob_peer_token_for_alice": hx(bob_to_alice_token),
@@ -573,7 +575,7 @@ def main():
     # Device sync (§5.2): Alice's records, including the group she owns.
     state_event = cbor({
         "message_id": bytes(range(0xC0, 0xE0)),
-        "conversation_id": group_id,
+        "conversation_id": group_conv,
         "sender": A,
         "created_at": created_at,
         "kind": "group-state",

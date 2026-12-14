@@ -99,6 +99,11 @@ pub fn dm_conversation_id(a: &ProfileKey, b: &ProfileKey) -> [u8; 32] {
     sha256(&[b"qxp-dm-v0", lo, hi])
 }
 
+/// §5.3: never equal to a direct or self conversation ID.
+pub fn group_conversation_id(group_id: &[u8; 32]) -> [u8; 32] {
+    sha256(&[b"qxp-group-v0", group_id])
+}
+
 /// §5.2.
 pub fn self_conversation_id(key: &ProfileKey) -> [u8; 32] {
     sha256(&[b"qxp-self-v0", key])

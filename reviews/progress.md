@@ -26,7 +26,7 @@ or document what they remove.
 
 ## Security
 
-- [ ] [Keys and crypto](keys-and-crypto.md)
+- [x] [Keys and crypto](keys-and-crypto.md)
 - [ ] [Relay](relay.md)
 - [ ] [Trust and secrets](trust-and-secrets.md)
 - [ ] [Deploy hardening](deploy-hardening.md)

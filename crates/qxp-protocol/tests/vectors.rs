@@ -106,6 +106,7 @@ fn relay() {
     assert_eq!(a2b, h32(&r["alice_peer_token_for_bob"]));
     assert_eq!(cap_hash(&a2b), h32(&r["alice_peer_token_for_bob_hash"]));
     assert_eq!(c.b_relay.peer_token(&c.alice.profile_key), h32(&r["bob_peer_token_for_alice"]));
+    assert_eq!(event::group_conversation_id(&c.group_id), h32(&r["group_conversation_id"]));
     same(&CreateMailbox { mailbox_id: c.a_relay.mailbox_id, owner_cap_hash: cap_hash(&c.a_relay.owner_cap) }, &r["alice_create_mailbox_body"]);
     same(&SendTokenBody { send_token: a2b }, &r["alice_register_send_token_body"]);
     same(&SubmitPacket { ttl: 604_800_000, quiet: true, packet: vec![1, 2, 3] }, &r["submit_quiet_body"]);
@@ -392,7 +393,8 @@ fn device_sync() {
 
     // Alice's signed group-state for the successor state.
     let successor: GroupState = cbor::from_slice(&h(&v["group"]["successor_state"]), usize::MAX).unwrap();
-    let ev = Event::new(c.alice.profile_key, c.group_id, std::array::from_fn(|i| 0xc0 + i as u8), created_at, kind::GROUP_STATE, &successor);
+    let conv = event::group_conversation_id(&c.group_id);
+    let ev = Event::new(c.alice.profile_key, conv, std::array::from_fn(|i| 0xc0 + i as u8), created_at, kind::GROUP_STATE, &successor);
     let signed = event::sign(&c.alice, &ev).unwrap();
     assert_eq!(hex(&signed), hex(&h(&d["group_state_signed_event"])));
     assert_eq!(event::verify(&signed).unwrap().event.body_as::<GroupState>().unwrap(), successor);

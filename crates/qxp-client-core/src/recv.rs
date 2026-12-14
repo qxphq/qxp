@@ -348,10 +348,10 @@ impl Core {
     pub(crate) fn accept_group_state(&mut self, env: &mut Env, signed: &[u8], ev: &Event, at: u64, from_sync: bool) {
         let me = self.me();
         let Ok(st) = ev.body_as::<GroupState>() else { return };
-        if st.validate().is_err() || ev.sender != st.owner || ev.conversation_id != st.group_id {
+        if st.validate().is_err() || ev.sender != st.owner || ev.conversation_id != event::group_conversation_id(&st.group_id) {
             return;
         }
-        let gid = st.group_id;
+        let gid = ev.conversation_id;
         let (status, status_at) = match self.state.groups.get(&gid) {
             None => {
                 let owner_ok = st.owner == me || self.state.peers.get(&st.owner).is_some_and(Peer::is_active);
@@ -386,7 +386,7 @@ impl Core {
                     && !from_sync
                     && let Ok(c) = self.creds()
                 {
-                    self.enqueue(Request::new(c.destination(), Op::Revoke { token: c.group_token(&gid) }));
+                    self.enqueue(Request::new(c.destination(), Op::Revoke { token: c.group_token(&g.state.group_id) }));
                 }
                 if at > g.status_at {
                     g.status = GroupStatus::Pending;
@@ -399,7 +399,7 @@ impl Core {
                     self.effects.push(Effect::GroupInvite(gid));
                 }
             }
-            (Some(m), GroupStatus::Joined) => join = !from_sync && self.my_member(&gid).is_ok_and(|me| me != m),
+            (Some(m), GroupStatus::Joined) => join = !from_sync && self.my_member(&g.state.group_id).is_ok_and(|me| me != m),
             (Some(_), GroupStatus::Left) => {}
         }
         self.state.groups.insert(gid, g);
@@ -426,7 +426,13 @@ impl Core {
         }
         changes.extend(old.members.iter().filter(|m| new.member(&m.profile).is_none()).map(|m| GroupChange::Gone(m.profile)));
         if !changes.is_empty() {
-            self.effects.push(Effect::GroupNotice { conversation: new.group_id, sender: ev.sender, message_id: ev.message_id, created_at: at, changes });
+            self.effects.push(Effect::GroupNotice {
+                conversation: event::group_conversation_id(&new.group_id),
+                sender: ev.sender,
+                message_id: ev.message_id,
+                created_at: at,
+                changes,
+            });
         }
     }
 
