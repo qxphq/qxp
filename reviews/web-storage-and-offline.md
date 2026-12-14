@@ -7,8 +7,7 @@ without changing anything stored.**
 
 Read first: `ARCHITECTURE.md` "Client-core boundary" (state and effects in
 one transaction) and the message-retention paragraph; `SPEC.md` §6 and §7
-"Inactivity loses everything"; `web/README.md`; `NATIVE_APP_PLAN.md` "Why"
-(storage eviction is a known pain). Then `web/src/store.js` in full
+"Inactivity loses everything"; `web/README.md`. Then `web/src/store.js` in full
 (`IdbStore`, `MemoryStore`, `commit`, `result`, `complete`, `gifsToDrop`,
 `appendLine`, `destroy`), `web/src/engine.js` (`#persist`, `holdLock`,
 `persistStorage`, `remove`, `start`, `pushOn`/`pushOff`, `#http`,

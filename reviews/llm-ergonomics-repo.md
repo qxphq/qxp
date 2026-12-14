@@ -5,7 +5,7 @@ the right document, the right layer and the right command at once, and every
 repository-level doc claim matches what exists.**
 
 Read first: `AGENTS.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`,
-`NATIVE_APP_PLAN.md`, `SPEC.md` "Overview" and "Normal implementation
+`SPEC.md` "Overview" and "Normal implementation
 order", every `README.md` (`crates/*/`, `web/`, `assets/`), `.gitignore`,
 `Cargo.toml` (workspace), `rustfmt.toml`, every script in `scripts/` (their
 header comments), `.agents/skills/*/SKILL.md`, and `reviews/` itself. This
