@@ -587,13 +587,18 @@ impl Core {
         out
     }
 
-    /// `device-sync` events for `records`, split to stay within §0.2.
+    /// `device-sync` events for `records`, split to stay within §0.2. A
+    /// record too large for an event of its own is left out, not the rest:
+    /// only a group's can be, and every device gets that from its owner.
     fn sync(&mut self, env: &mut Env, records: Vec<SyncRecord>) -> Result<Vec<Request>> {
         let mut out = vec![];
         let mut chunk: Vec<SyncRecord> = vec![];
         let mut size = 0;
         for r in records {
             let n = cbor::to_vec(&DeviceSync::new(std::slice::from_ref(&r))).len();
+            if n > SYNC_CHUNK {
+                continue;
+            }
             if !chunk.is_empty() && (size + n > SYNC_CHUNK || chunk.len() == bounds::SYNC_RECORDS) {
                 out.extend(self.self_event(env, kind::DEVICE_SYNC, &DeviceSync::new(&chunk))?);
                 chunk.clear();

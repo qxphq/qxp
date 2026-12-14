@@ -1376,8 +1376,10 @@ that content. A sender whose group state is stale may send content to a member
 that was just removed; that member can decrypt it but its clients discard it.
 
 **Clocks.** Newer-wins rules use sender clocks. A device whose clock runs
-behind can lose an update it should have won; one that runs ahead is capped at
-the receiver's clock (§0.4). Either way the next change settles it.
+behind can lose an update it should have won, and the next change settles it.
+One that runs ahead is capped at the receiver's clock (§0.4), but keeps its
+own changes against later ones from other devices until real time catches
+up.
 
 ## 8. Test vectors
 

@@ -677,6 +677,25 @@ async fn a_device_offline_longer_than_packets_live_asks_for_a_sync() {
     assert!(w.peer("a2", "c1").is_some_and(|p| p.send_token.is_some()));
 }
 
+/// A group record too large to sync is left out of a sync answer, not the
+/// whole answer: a new device still learns the contacts.
+#[tokio::test]
+async fn an_oversized_group_record_does_not_stop_a_sync() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("big".into()), &[bob])).unwrap();
+    w.settle().await;
+    // The handshake's packets expire, so a new device needs the sync answer.
+    w.advance(8 * 86_400_000);
+    w.relays[R1].relay.purge_expired().unwrap();
+    let mut st = w.devices["a1"].core.state().clone();
+    st.groups.get_mut(&gid).unwrap().signed = vec![0; 65_400];
+    w.devices.get_mut("a1").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
+    w.devices.get_mut("a2").unwrap().online = false;
+    w.recover("a3", 1, R1).await;
+    assert!(w.peer("a3", "b1").is_some_and(|p| p.send_token.is_some()));
+}
+
 #[tokio::test]
 async fn simultaneous_mutual_scan() {
     let mut w = World::new();
