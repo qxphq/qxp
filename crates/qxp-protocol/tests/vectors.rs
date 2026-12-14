@@ -480,6 +480,9 @@ fn blobs() {
     same(&forwarded, &b["text_forwarded_photo_body"]);
     // London: 51.5074 N, 0.1278 W.
     let place = Location { lat: 141_507_400, lon: 179_872_200, accuracy: Some(12) };
+    assert_eq!(Location::from_degrees(51.5074, -0.1278, Some(12)), place);
+    let (lat, lon) = place.degrees();
+    assert!((lat - 51.5074).abs() < 1e-9 && (lon + 0.1278).abs() < 1e-9);
     let here = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: Some(place.clone()), gif: None, contact: None };
     here.validate().unwrap();
     same(&here, &b["text_location_body"]);

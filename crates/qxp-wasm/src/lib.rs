@@ -126,7 +126,8 @@ struct LocationView {
 
 impl From<Location> for LocationView {
     fn from(l: Location) -> Self {
-        LocationView { lat: l.lat as f64 / 1e6 - 90.0, lon: l.lon as f64 / 1e6 - 180.0, accuracy: l.accuracy }
+        let (lat, lon) = l.degrees();
+        LocationView { lat, lon, accuracy: l.accuracy }
     }
 }
 
@@ -728,8 +729,7 @@ impl Client {
     ) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        let micro = |deg: f64, off: f64| ((deg + off) * 1e6).round().max(0.0) as u64;
-        let location = Location { lat: micro(lat, 90.0), lon: micro(lon, 180.0), accuracy: accuracy.map(u64::from) };
+        let location = Location::from_degrees(lat, lon, accuracy.map(u64::from));
         let body = TextBody { file: None, text, reply_to, forwarded, location: Some(location), gif: None, contact: None };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
@@ -937,8 +937,21 @@ pub fn bounds() -> String {
     format!(r#"{{"text":{},"avatar":{},"thumb":{},"file":{}}}"#, b::TEXT, b::AVATAR, b::THUMB, blob::MAX_PLAINTEXT)
 }
 
-/// Decodes unpadded base64url (request bodies from `pending()`).
+/// Decodes unpadded base64url.
 #[wasm_bindgen]
 pub fn b64_decode(s: &str) -> Result<Vec<u8>, JsError> {
     decode(s)
+}
+
+/// Encodes as unpadded base64url.
+#[wasm_bindgen]
+pub fn b64_encode(bytes: &[u8]) -> String {
+    b64::encode(bytes)
+}
+
+/// Whether a request that ended with `status` (0: no answer) stays queued
+/// to be sent again later (§2), so the adapter waits before retrying.
+#[wasm_bindgen]
+pub fn retryable(status: u16) -> bool {
+    outcome(status, &[]) == Outcome::Retry
 }

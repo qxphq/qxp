@@ -515,6 +515,20 @@ pub struct Location {
     pub accuracy: Option<u64>,
 }
 
+impl Location {
+    /// A place from degrees, rounded to millionths; south of -90 or west
+    /// of -180 becomes the limit, past +90 or +180 fails `validate`.
+    pub fn from_degrees(lat: f64, lon: f64, accuracy: Option<u64>) -> Self {
+        let micro = |deg: f64, off: f64| ((deg + off) * 1e6).round().max(0.0) as u64;
+        Location { lat: micro(lat, 90.0), lon: micro(lon, 180.0), accuracy }
+    }
+
+    /// Latitude and longitude in degrees.
+    pub fn degrees(&self) -> (f64, f64) {
+        (self.lat as f64 / 1e6 - 90.0, self.lon as f64 / 1e6 - 180.0)
+    }
+}
+
 impl TextBody {
     pub fn validate(&self) -> Result<()> {
         if self.text.len() > bounds::TEXT {

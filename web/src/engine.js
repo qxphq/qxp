@@ -2,7 +2,7 @@
 // long-polls the mailbox, and stores every change through a Store.
 // The WASM module must be initialized before an Engine is created.
 
-import { Client, b64_decode, blob_url, bounds as coreBounds, gif_url, open_blob, push_key, seal_blob } from '../pkg/qxp_wasm.js';
+import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, gif_url, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
 import { fileKind } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
@@ -281,7 +281,7 @@ export class Engine {
    * @param {Uint8Array | null} [avatar] JPEG or WebP, at most 16 KiB
    */
   setProfile(name, bio, avatar) {
-    const keep = avatar === undefined ? fromB64url(this.state.avatar) : avatar;
+    const keep = avatar === undefined ? (this.state.avatar ? b64_decode(this.state.avatar) : null) : avatar;
     return this.#act((c) => c.set_profile(name ?? undefined, bio ?? undefined, keep ?? undefined));
   }
 
@@ -382,7 +382,7 @@ export class Engine {
     if (info.width) file.width = Math.round(info.width);
     if (info.height) file.height = Math.round(info.height);
     if (info.duration) file.duration = Math.round(info.duration);
-    if (info.thumb) file.thumb = toB64url(info.thumb);
+    if (info.thumb) file.thumb = b64_encode(info.thumb);
     sealed.free();
     await this.#keepFile(file, data);
     return this.#sendRef(conversation, file, caption, replyTo, forwarded);
@@ -554,8 +554,7 @@ export class Engine {
     if (!kept) return this.#sendRef(conversation, file, caption, null, true);
     /** @type {FileInfo} */
     const info = { type: file.type, voice: file.voice, name: file.name, width: file.width, height: file.height, duration: file.duration };
-    const thumb = fromB64url(file.thumb ?? null);
-    if (thumb) info.thumb = thumb;
+    if (file.thumb) info.thumb = b64_decode(file.thumb);
     return this.sendFile(conversation, kept, info, caption, null, true);
   }
 
@@ -826,7 +825,7 @@ export class Engine {
 
   /** Logs the relay going down or coming back. @param {number} status @param {string} url */
   #note(status, url) {
-    const down = status === 0 || status === 429 || status >= 500;
+    const down = retryable(status);
     if (down === this.#down) return;
     this.#down = down;
     this.opts.log?.(down ? `relay down: ${status || 'no answer'} on /${new URL(url).pathname.split('/')[1]}` : 'relay back');
@@ -846,7 +845,7 @@ export class Engine {
       this.#inflight.add(req.id);
       const task = this.#http(req, undefined, keepalive && (req.body?.length ?? 0) < 16384).then(async (res) => {
         this.#inflight.delete(req.id);
-        if (res.status === 0 || res.status === 429 || res.status >= 500) {
+        if (retryable(res.status)) {
           const delay = Math.min((this.#retry.get(req.id)?.delay ?? MIN_DELAY / 2) * 2, MAX_DELAY);
           this.#retry.set(req.id, { delay, at: Date.now() + delay });
           setTimeout(() => this.#pump(), delay);
@@ -994,17 +993,10 @@ function pushDevice() {
   const KEY = 'qxp.push-device';
   let id = localStorage.getItem(KEY);
   if (!id) {
-    id = toB64url(crypto.getRandomValues(new Uint8Array(32)));
+    id = b64_encode(crypto.getRandomValues(new Uint8Array(32)));
     localStorage.setItem(KEY, id);
   }
   return id;
-}
-
-/** @param {Uint8Array} b @returns {string} base64url */
-function toB64url(b) {
-  let bin = '';
-  for (const x of b) bin += String.fromCharCode(x);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 /**
@@ -1014,13 +1006,6 @@ function toB64url(b) {
  */
 function safeType(file) {
   return fileKind(file) === 'file' ? 'application/octet-stream' : file.type.split(';')[0].trim().toLowerCase();
-}
-
-/** @param {string | null} s base64url @returns {Uint8Array | null} */
-function fromB64url(s) {
-  if (!s) return null;
-  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
 /**
