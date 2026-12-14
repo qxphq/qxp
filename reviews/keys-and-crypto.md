@@ -36,8 +36,8 @@ Verify with depth — follow every key from seed to use:
   to 64 MiB, `blob_id` binding the ciphertext, the declared `size` checked
   before trusting the plaintext, truncation and tampering rejected.
 - Capabilities: `cap_hash`, `ct_eq` used for every secret comparison
-  (relay included), and no capability logged, put in a URL, or kept in plain
-  text where a hash would do.
+  (relay included), and no capability kept in plain text where a hash would
+  do. Leaks through logs, URLs and the UI are `trust-and-secrets.md`.
 - Randomness: every random input the protocol needs comes from the
   platform CSPRNG via the adapter; none is reused across calls; none is
   derived from time. Check the web `crypto.getRandomValues` path and the

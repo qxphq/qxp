@@ -22,7 +22,7 @@ Verify with depth:
 - Operator surface: every subcommand and flag in `main.rs` (`serve`,
   `provision`, `mailboxes`, `ban`) appears in the README with its
   real spelling and defaults, and every README command runs as written.
-- `lib.rs` size (about 900 lines): handlers, storage, long-poll bookkeeping
+- `lib.rs` size: handlers, storage, long-poll bookkeeping
   and push in one file. Report a split only where it would let a reader
   hold one invariant at a time (e.g. push, read-wait), with the seam.
 - Tests: `tests/relay.rs` is organized so a reader finds the test for a

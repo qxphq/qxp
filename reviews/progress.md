@@ -7,9 +7,20 @@ confirmed fixes shipped. The `next-review` skill
 Starting a new round: bump the round number in the heading and uncheck every
 box.
 
-## Spec and interop
+Simplicity and deslopification run early so later reviews do not fix, test
+or document what they remove.
+
+## Spec
 
 - [ ] [Spec coherence](spec-coherence.md)
+
+## Removal
+
+- [ ] [Simplicity](simplicity.md)
+- [ ] [Deslopification](deslopification.md)
+
+## Interop
+
 - [ ] [Encoding and test vectors](encoding-and-vectors.md)
 - [ ] [Spec conformance](spec-conformance.md)
 
@@ -36,10 +47,8 @@ box.
 - [ ] [Web storage, offline, and push worker](web-storage-and-offline.md)
 - [ ] [Media and blobs](media-and-blobs.md)
 
-## Quality
+## Tests
 
-- [ ] [Simplicity](simplicity.md)
-- [ ] [Deslopification](deslopification.md)
 - [ ] [Test coverage and test quality](test-coverage.md)
 
 ## LLM ergonomics

@@ -7,7 +7,8 @@ Read first: `AGENTS.md` (design principle; "Be terse. A justification or
 rationale is one short clause"), the crates' `README.md`s and
 `web/README.md` ("no framework and no bundler"), then scan all of
 `crates/*/src`, `crates/*/tests`, `web/src`, `web/sw.js`, `web/test`,
-`scripts/`, `deploy/`, and `assets/scripts`.
+`scripts/`, `deploy/`, and `assets/scripts` (tracked files only; skip
+`node_modules/`).
 
 Definition: slop is code, comment, test, or doc text whose deletion or
 collapse changes nothing a user, a test, an interop rule, or an `AGENTS.md`
@@ -37,8 +38,8 @@ below), then judge each hit, do not skim. Every tree gets every category:
   their module or only in tests, parameters every caller passes the same
   value, unreachable branches, half-removed features (an `Effect` or
   `EffectView` variant nothing handles, a CSS class nothing uses, an icon
-  nothing references, a `localStorage` key nothing reads, a CLI command the
-  README does not list), `#[allow(dead_code)]`, and test-only helpers that
+  nothing references, a `localStorage` key nothing reads),
+  `#[allow(dead_code)]`, and test-only helpers that
   exist only to be tested.
 - No duplicated facts or logic: the same literal (a bound, a path, a
   timeout, a key name) or near-identical body in two places — across

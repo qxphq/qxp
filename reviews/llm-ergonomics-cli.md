@@ -21,7 +21,7 @@ Verify with depth:
   handling, blob upload before send) and that those parts are easy to find.
 - Errors: what a user sees for a bad argument, a missing profile, a relay
   error; one error style throughout.
-- `main.rs` size (about 570 lines): report a split only where it hides the
+- `main.rs` size: report a split only where it hides the
   adapter pattern.
 - Gate test: `tests/gate.rs` header says what it proves and what it needs.
 

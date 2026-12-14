@@ -40,8 +40,6 @@ Verify with depth — follow every secret and every foreign string:
   secret anyone relies on, and that OSM map links or tiles (`osmUrl`,
   `mapView`) leak only what the user chose to share. No other third-party
   request at boot or idle.
-- Profile lock: one tab per profile (`holdLock`); check a second tab cannot
-  write the same state, and a crashed tab does not lock the user out.
 - Notifications and push: notification text when the screen is locked
   (`NOTIFY_TEXT`), the service worker decrypting with stored keys, and what
   the push service learns.
@@ -54,5 +52,6 @@ sink, the attacker (a peer, a group member, a relay, a third party, someone
 with the device), and what they gain.
 
 Out of scope: protocol-level key handling (see `keys-and-crypto.md`), relay
-authorization (see `relay.md`), and the server host (see
+authorization (see `relay.md`), the profile lock (see
+`web-storage-and-offline.md`), and the server host (see
 `deploy-hardening.md`).

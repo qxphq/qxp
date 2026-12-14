@@ -23,9 +23,6 @@ Verify with depth — map invariants to tests:
   what its tests cover and what they do not. A rule tested only through the
   browser that a unit or `sim.rs` test could pin is a finding (slow, flaky,
   skipped without Chromium).
-- Vectors: every `test-vectors.json` key and `must_reject` entry is consumed
-  by `vectors.rs`; the web client is checked against them where it encodes
-  or decodes itself.
 - Relay: every route × every failure status, idempotent re-submit, cursor
   edges, the 256-item and size bounds, the request inbox cap, expiry and
   purge, blob put/get, push registration. List the missing cells.
@@ -53,5 +50,5 @@ Verify with depth — map invariants to tests:
 Per finding, also: the missing or weak test, the layer it belongs at, and
 the regression it would let through.
 
-Out of scope: test slop as a cleanup category (see `deslopification.md`)
-and performance measurements (see `web-performance-and-snappiness.md`).
+Out of scope: test slop as a cleanup category (see `deslopification.md`),
+vector coverage (see `encoding-and-vectors.md`), and performance measurements (see `web-performance-and-snappiness.md`).

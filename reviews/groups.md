@@ -42,13 +42,12 @@ Verify with depth — one group, all of its lifetimes:
   get stuck retrying.
 - Bounds: 128 members, the state's size bound with long names and avatars,
   and what the UI does when a change would exceed them.
-- Device sync: group status in `device-sync` records — a group joined or
-  left on one device ends the same on the others.
 
 Per finding, also: the actors (owner, members, devices), the event order,
 and the lasting outcome (a member who keeps reading after removal, a group
 split into two views, a member who can never rejoin).
 
-Out of scope: peer handshake (see `peer-trust.md`), generic receive steps
+Out of scope: peer handshake (see `peer-trust.md`), group status across
+one's own devices (see `device-sync.md`), generic receive steps
 (see `events-and-receive.md`), and the trust the owner is given by design
 (§7).

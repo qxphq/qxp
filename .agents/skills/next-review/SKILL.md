@@ -55,11 +55,15 @@ brief. Defaults for every review:
   map. Treat them as the map, but verify the code; a doc/code mismatch is
   itself a finding, so say which side is wrong.
 - Do not modify any file. Read, and run only commands that change nothing in
-  the tree. A run that writes only under the system temp dir may run (a
-  scratch relay database, a `cargo test` with its target dir already built
-  counts as read-only only if nothing in the tree changes). Anything else —
-  a build into `target/` or `web/pkg/`, a deploy, a message from the `.qxp`
-  test profile — is named as the exact `!cmd` for the user's shell.
+  the tree; a run that writes only under the system temp dir may run (a
+  scratch relay database, a `cdp.mjs` session). Anything else — `cargo
+  build`/`test` (both write `target/`), `scripts/build-wasm.sh` or
+  `scripts/test-web.sh` (write `web/pkg/`), a deploy, a message from the
+  `.qxp` test profile — is named as the exact `!cmd` for the user's shell.
+- A brief that measures or drives the app runs the existing
+  `target/debug/qxp-relay` and `web/pkg/`. Before the first run, ask the
+  user to run `!scripts/test-web.sh` so the build matches the source; never
+  measure a build of unknown age.
 - Never read or print `.env` or anything under `.qxp/`.
 - Every finding needs `file:line` (both sides where applicable, including the
   `SPEC.md` § and line), the invariant or contract it violates, and a concrete
@@ -98,19 +102,20 @@ the brief's own:
 
 - README as the local contract: scope (in/out), layout, build and test
   commands, every limit and path it names. Each claim must match the code.
-- Module headers: each file opens with a header naming its responsibility,
-  the invariants it owns, its `SPEC.md` § where it implements one, and its
-  collaborators. Flag a header that restates the filename, a file with no
-  header, and a claim the code no longer makes.
+- Module headers: each source module (not tests) opens with a header
+  naming its responsibility, the invariants it owns, its `SPEC.md` § where
+  it implements one, and its collaborators. Flag a header that restates the
+  filename, a module with no header, and a claim the code no longer makes.
 - Comments at the point of enforcement: a subtle rule (a bound, an order, a
   transaction, a constant-time compare, a field order) has a one-clause
   "why" where it is enforced, citing the `§`. A comment that contradicts the
   code is a finding.
-- One term per concept, matching the `SPEC.md` glossary: identifiers and
-  user-visible strings use the spec's words (profile, peer, mailbox,
-  capability, send token, relay, conversation, event, packet, blob). Flag a
-  concept with two names and a name reused for two concepts, especially
-  across the Rust/JS boundary.
+- One term per concept, matching `SPEC.md`'s terms (its glossary and the
+  sections that define them): identifiers and user-visible strings use the
+  spec's words (profile, profile key, peer, mailbox, destination, request
+  inbox, capability, send token, relay, conversation, event, delivery
+  packet, blob, device sync). Flag a concept with two names and a name
+  reused for two concepts, especially across the Rust/JS boundary.
 - Navigability: entry points obvious from the README; a newcomer can answer
   "where does X enter, where is it decided, where is it stored" from docs
   alone; no doc link or path is dead.
@@ -151,12 +156,14 @@ Only after the user asks.
    the change, and every `§n.n` cross-reference correct.
 5. Tick the review's `[x]` entry in `reviews/progress.md` only after the fixes
    and checks pass.
-6. Commit with the subject `Close <concern> review findings`, then deploy and
-   report as the project's workflow says. Never push to GitHub unasked.
+6. Commit with the subject `Close <title> review findings`, `<title>` being
+   the brief's entry in `reviews/progress.md`. If the change touches
+   `crates/qxp-relay/`, `web/` or `deploy/`, deploy with
+   `scripts/deploy-relay.sh <host> <user>`. Never push to GitHub unasked.
 7. If any question is still unanswered, do not tick, do not commit; report
    what remains and wait.
 
 When the review had no findings, or the user declines every finding, there is
 nothing to fix: once the user confirms, tick the entry and commit
-`reviews/progress.md` alone as `Close <concern> review, no findings to fix`.
+`reviews/progress.md` alone as `Close <title> review, no findings to fix`.
 Otherwise the entry stays unchecked and the next run repeats this review.

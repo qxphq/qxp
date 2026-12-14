@@ -30,7 +30,7 @@ Verify with depth:
 - Receive path: `recv.rs` reads in the §4 step order with each step
   labeled; `is_content`/`is_bootstrap` and the per-kind handlers are
   findable from the §5.4 table.
-- `lib.rs` size (about 1.2k lines): actions, sync, relay moves and groups
+- `lib.rs` size: actions, sync, relay moves and groups
   in one file. Report a split only where it lets a reader hold one
   invariant at a time (e.g. groups, device sync), with the seam.
 - Simulator: `sim.rs` header explains how to add a scenario (profiles,

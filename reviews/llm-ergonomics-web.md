@@ -2,7 +2,7 @@
 
 qxp review prompt — one concern: **an agent can go from a screen, a button or
 a setting to the code that owns it in one hop, trust the module headers, and
-change the UI without reading 2 000 lines first.**
+change the UI without reading a whole module first.**
 
 Read first: `web/README.md`, `web/index.html`, `web/tsconfig.json`,
 `web/manifest.webmanifest`, every module in `web/src/` and
@@ -32,7 +32,7 @@ Verify with depth:
   sections in `style.css` follow the screens so a reader finds a rule
   quickly; design tokens (colors, accents, sizes) are variables in one
   place.
-- `chat.js` (2.2k lines): flag for findability only — sections a reader
+- `chat.js` (the largest module): flag for findability only — sections a reader
   cannot locate (composer, message row, media, menus, info screen) without
   scrolling; the split itself is judged in `web-architecture.md`.
 - Debugging: the `debugLog` / Settings "Copy logs" path is documented where

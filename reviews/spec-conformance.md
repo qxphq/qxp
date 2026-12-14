@@ -21,7 +21,8 @@ Verify with depth:
 
 - Relay rules (§2): each endpoint's authorization, idempotency, ordering,
   cursor semantics, TTL, inactivity, request inbox, blob storage and
-  retrieval, and push (§6). Check status codes for every failure path.
+  retrieval, and push (§6). Status codes are owned by
+  `encoding-and-vectors.md`.
 - Peer rules (§3): invitation, handshake retries, profile update, relay
   loss, contact requests — each step's checks happen before any state
   change.
@@ -36,14 +37,14 @@ Verify with depth:
   (an extra endpoint, an extra field, a status code, a retry that changes
   observable state). Either the spec misses it or the code must drop it —
   say which.
-- Adapters: the CLI and the web client must not reimplement a protocol rule
-  the core owns; where they do, check they agree with the core.
 
 Per finding, also: the interop or integrity failure it causes (a peer that
 rejects our packet, a state two devices disagree on forever, a lost
 message).
 
-Out of scope: byte encoding and vectors (see `encoding-and-vectors.md`),
+Out of scope: byte encoding, status codes and vectors (see
+`encoding-and-vectors.md`), protocol rules re-implemented in adapters (see
+`layer-boundaries.md`),
 the spec's internal consistency (see `spec-coherence.md`), and the deep
 semantics of each area, which their own briefs own (`peer-trust.md`,
 `device-sync.md`, `groups.md`, `events-and-receive.md`, `relay.md`).

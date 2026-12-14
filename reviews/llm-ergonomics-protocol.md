@@ -20,8 +20,8 @@ Verify with depth:
 - Field order: `types.rs` and `cbor.rs` warn that struct field order is
   the encoding; check every struct that is encoded carries that warning or
   sits under it, and that a test or vector would catch a reorder.
-- Bounds: the §0.2 limits live as named constants in one place (`bounds`?),
-  each cited by `§`, and no literal copy exists elsewhere in the crate.
+- Bounds: the §0.2 limits live as named constants in one place (`bounds`),
+  each cited by `§`. Literal copies are `deslopification.md`.
 - Errors: the `Error` enum's variants map to spec outcomes; a variant name
   that hides which check failed, or one used for two meanings, is a finding.
 - Public API: every `pub` item is used by another crate or a test, has a

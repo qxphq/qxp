@@ -42,7 +42,7 @@ Verify with depth — follow the data, then the code shape:
 - Rendering model: `h`/`fill` rebuild DOM; check where whole lists are
   rebuilt on every change, where element identity matters (focus, scroll
   position, a playing voice message, an open menu) and how it is kept.
-- Cohesion: `screens/chat.js` (2.2k lines) holds the conversation, composer,
+- Cohesion: `screens/chat.js` (the largest module) holds the conversation, composer,
   media viewer, voice player, map view, menus and the info screen; `ui.js`
   and `engine.js` are the next largest. Report a split only where mixing
   forces a reader to hold two invariants at once or a change must touch
@@ -52,9 +52,9 @@ Verify with depth — follow the data, then the code shape:
   of module boundaries (`@typedef`s for engine events, model views, store
   rows), `any` escapes, and platform APIs used directly where a standard one
   exists (Web Locks, `navigator.storage`, `AbortController`, `IntersectionObserver`).
-- Configuration: `localStorage` keys (`qxp.*`) are defined once and read
-  through one helper; per-device settings versus synced settings
-  (`setSetting` in the core) are not confused.
+- Configuration: per-device settings (`localStorage`) versus synced
+  settings (`setSetting` in the core) are not confused; where the keys are
+  defined is `llm-ergonomics-web.md`.
 - Test seams: `MemoryStore`, the engine options, and what `web/test/` can
   drive without a browser; logic that only the browser test can reach but
   could be pure is a finding.

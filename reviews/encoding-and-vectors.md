@@ -34,9 +34,9 @@ Verify with depth — enumerate, then probe:
   receive path, web upload). List every limit with its enforcement site; a
   limit enforced after the allocation it guards is a finding. Count limits
   (128 members, 256 items, 3 requests, 256 records) too.
-- Status codes: every status the relay can return per endpoint against §2;
-  every status the core's `Outcome::from_status` interprets. A status the
-  spec names that the code never sends, or the reverse, is a finding.
+- Status codes: every status the relay can return per endpoint against §2.
+  A status the spec names that the code never sends, or the reverse, is a
+  finding. How the core acts on each status is `events-and-receive.md`.
 - Vector coverage: for every encoding rule, bound, and `must_reject` class
   in the spec, name the vector that pins it, or report it missing. Each
   §5.4 kind and each §2 request body needs at least one positive vector.
