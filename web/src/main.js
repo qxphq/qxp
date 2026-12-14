@@ -271,6 +271,21 @@ async function run(engine, persisted) {
     if (e.type === 'contact_request') notifyRequest(app, e.sender);
     if (e.type === 'change') reacted(app, e.change);
     if (e.type === 'request_failed') debugLog(`refused: ${e.status}${e.contact_request ? ' (contact request)' : ''}`);
+    // Nothing more is saved or read (engine.js #persist): the user must
+    // reload, from the last good save.
+    if (e.type === 'save_failed') {
+      closeSheet();
+      fill(
+        root,
+        h(
+          'main',
+          { class: 'onboarding' },
+          h('h1', null, 'qxp could not save on this device'),
+          h('p', null, 'Free up some space on this device, then reload. Messages not saved yet are read again.'),
+          h('button', { class: 'button primary', onclick: () => location.reload() }, 'Reload'),
+        ),
+      );
+    }
     if (e.type === 'request_failed' && e.contact_request && e.status === 409) toast("They have too many contact requests waiting. Try again later.");
     else if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
   });

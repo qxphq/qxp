@@ -162,7 +162,8 @@ export function summary(m) {
  *   Saves the state, adds the new messages, and replaces the changed ones
  *   in one transaction. The
  *   transaction must start before `commit` returns its promise, so commits
- *   land in call order.
+ *   land in call order. Once one fails, those after it must not land: each
+ *   holds the state of the one before, without its messages.
  * @property {() => Promise<void>} [destroy] Deletes everything stored.
  * @property {(name: string, value: unknown) => Promise<void>} [setSetting]
  *   Keeps a device setting where the service worker can read it.
@@ -347,6 +348,9 @@ function complete(tx) {
 
 /** @implements {Store} */
 export class IdbStore {
+  /** Commits not finished yet, in call order. @type {Set<IDBTransaction>} */
+  #commits = new Set();
+
   /** @param {IDBDatabase} db @param {string} name */
   constructor(db, name) {
     this.db = db;
@@ -414,7 +418,24 @@ export class IdbStore {
       };
     }
     for (const m of changed) store.put(m);
-    return complete(tx);
+    this.#commits.add(tx);
+    const done = complete(tx);
+    tx.addEventListener('complete', () => this.#commits.delete(tx));
+    // At once, in the event: the ones queued behind have not run yet.
+    const stop = () => {
+      this.#commits.delete(tx);
+      for (const t of this.#commits) {
+        try {
+          t.abort();
+        } catch {
+          // Finished already.
+        }
+      }
+      this.#commits.clear();
+    };
+    tx.addEventListener('abort', stop);
+    tx.addEventListener('error', stop);
+    return done;
   }
 
   /** @param {string} conversation */

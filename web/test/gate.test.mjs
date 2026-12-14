@@ -101,6 +101,38 @@ test('a transcript finished after its file was dropped is not kept', async () =>
   assert.equal(await store.getTranscript('v'), undefined);
 });
 
+test('a failed save stops the engine, so no message is skipped', async () => {
+  await waitForRelay();
+  const a1 = await Device.create();
+  await a1.engine.provision(record());
+  await a1.sync();
+  const b1 = await Device.create();
+  await b1.engine.provision(record());
+  await b1.sync();
+  await a1.engine.createInvite();
+  await a1.sync();
+  await b1.engine.acceptInvite(a1.invite);
+  await b1.sync();
+  await a1.sync();
+  await b1.sync();
+  const dm = a1.state.peers[0].conversation;
+  await b1.engine.sendText(dm, 'one');
+  await b1.sync();
+  await a1.sync();
+  await b1.engine.sendText(dm, 'two');
+  await b1.sync();
+  // Alice's next save fails, as on a full disk; then she sends.
+  const commit = a1.store.commit.bind(a1.store);
+  let fail = true;
+  a1.store.commit = (...args) => (fail ? ((fail = false), Promise.reject(new Error('QuotaExceededError'))) : commit(...args));
+  await assert.rejects(a1.engine.sync());
+  await assert.rejects(a1.engine.sendText(dm, 'three'));
+  // A reload starts from the last good save and reads "two" again.
+  a1.attach(await Engine.open(a1.store, opts));
+  await a1.sync();
+  assert.deepEqual((await a1.store.messages(dm)).map((m) => m.text), ['one', 'two']);
+});
+
 test('two profiles with two devices each', async () => {
   await waitForRelay();
 

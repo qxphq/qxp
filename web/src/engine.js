@@ -97,7 +97,8 @@ import { fileKind } from './store.js';
  *   | { type: 'presence', sender: string, online: boolean, at: number }
  *   | { type: 'seen', sender: string, at: number }
  *   | { type: 'file', id: string }
- *   | { type: 'gif', id: string }} EngineEvent
+ *   | { type: 'gif', id: string }
+ *   | { type: 'save_failed' }} EngineEvent
  */
 
 /**
@@ -161,6 +162,8 @@ export class Engine {
   #closed = false;
   /** Set by `remove`. */
   #removed = false;
+  /** Why a save failed, once one has: see `#persist`. @type {unknown} */
+  #failed = null;
   /** Not reading while the app is in the background, so the relay pushes. */
   #away = false;
   /** Ends the wait for coming back. @type {(() => void) | null} */
@@ -805,6 +808,9 @@ export class Engine {
   #persist() {
     // Removed: the store is gone; work still in flight has nothing to save.
     if (this.#removed) return Promise.resolve();
+    // The core in memory is past the failed save: saving it now would skip
+    // what that one held, for good. A reload starts from the last good one.
+    if (this.#failed) return Promise.reject(this.#failed);
     const now = Date.now();
     /** @type {EngineEvent[]} */
     const events = JSON.parse(this.client.take_effects()).map((/** @type {any} */ e) => {
@@ -823,6 +829,7 @@ export class Engine {
     this.state = JSON.parse(this.client.state());
     if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
     return saved.then(() => {
+      if (this.#failed) throw this.#failed;
       // Blobs expire like packets: fetch received files now (§2.4).
       for (const m of messages) if (m.file && m.sender !== this.state.profile) this.loadFile(m.file).catch(() => {});
       // GIFs too, so they show offline; the sender's own go into its cache.
@@ -830,6 +837,14 @@ export class Engine {
       for (const e of events) this.#emit(e);
       this.#emit({ type: 'changed' });
       this.#wake();
+    }, (e) => {
+      if (!this.#failed) {
+        this.#failed = e;
+        this.opts.log?.(`save failed: ${e}`);
+        this.close();
+        this.#emit({ type: 'save_failed' });
+      }
+      throw e;
     });
   }
 
@@ -955,7 +970,8 @@ export class Engine {
         await new Promise((resolve) => (this.#back = () => resolve(undefined)));
         continue;
       }
-      const ok = await this.#readOnce(WAIT);
+      // A failed save closes the engine (#persist): it ends the loop here.
+      const ok = await this.#readOnce(WAIT).catch(() => false);
       if (this.#closed) break;
       if (ok === null) {
         await this.#sleep(MAX_DELAY);

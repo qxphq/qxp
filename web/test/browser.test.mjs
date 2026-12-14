@@ -1203,6 +1203,30 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet .react-pick button')`);
     await alice.eval(`document.querySelector('.sheet .react-pick button').click()`);
     await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Could not save on this device.'))`);
+    // And stops the app until a reload: saving on past a failed save would
+    // skip what it held.
+    await alice.until(`document.body.innerText.includes('qxp could not save on this device')`);
+    await alice.reload();
+    // A commit queued behind a failed one does not land: it holds the state
+    // the failed one advanced to, without its messages.
+    const queued = await alice.eval(`(async () => {
+      const { IdbStore } = await import('./src/store.js');
+      const s = await IdbStore.open('qxp-commit-test');
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (v, k) {
+        return v?.fail ? (this.transaction.abort(), {}) : put.call(this, v, k);
+      };
+      const first = s.commit(new Uint8Array([1]), [], [{ conversation: 'c', sender: 's', message_id: 'm', created_at: 0, fail: true }]).then(() => 'saved', () => 'failed');
+      const second = s.commit(new Uint8Array([2]), []).then(() => 'saved', () => 'failed');
+      const out = JSON.stringify([await first, await second, [...((await s.load()) ?? [])]]);
+      IDBObjectStore.prototype.put = put;
+      await s.destroy();
+      return out;
+    })()`);
+    assert.equal(queued, '["failed","failed",[]]');
+    await alice.until(`document.querySelector('.bar .title')`);
+    await alice.click('a.row .name', 'Bob');
+    await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
 
     // Small buttons take taps 44px across (style.css): just past the attach
     // button's 40px is still the button.
