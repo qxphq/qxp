@@ -853,8 +853,38 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const shown = `navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((ns) => ns.map((n) => n.title + ': ' + n.body))`;
     await bob.until(`${shown}.then((t) => t.length > 0)`, 15000);
     assert.deepEqual(await bob.eval(shown), ['Alice: Are you there?']);
+    // A second push finds the same text: it replaces its notification, not
+    // adds one (iOS can run two at once).
+    const runs = `new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => {
+      const g = r.result.transaction('core').objectStore('core').get('setting:sw-log');
+      g.onsuccess = () => (r.result.close(), ok((g.result ?? '').split(' showed ').length - 1)); }; })`;
+    const ranBefore = await bob.eval(runs);
+    await bob.push();
+    await bob.until(`${runs}.then((n) => n > ${ranBefore})`, 15000);
+    assert.deepEqual(await bob.eval(shown), ['Alice: Are you there?']);
     await bob.open(web.url);
     await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
+    // A muted chat's text is not shown, only that something came.
+    const aliceTile = `[...document.querySelectorAll('a.row')].find((r) => r.textContent.includes('Alice'))`;
+    await bob.eval(`${aliceTile}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Mute');
+    await bob.click('.sheet button', 'Always');
+    await bob.until(`${aliceTile}.querySelector('[title=Muted]')`);
+    await bob.eval(`navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((ns) => ns.forEach((n) => n.close()))`);
+    await bob.until(`${shown}.then((t) => t.length === 0)`);
+    await bob.open(new URL('icon.svg', web.url).href);
+    await alice.type('.main .composer textarea', 'Muted?');
+    await alice.click('button.send');
+    await alice.until(`document.querySelector('.main .composer textarea').value === ''`);
+    await sleep(1000);
+    await bob.push();
+    await bob.until(`${shown}.then((t) => t.length > 0)`, 15000);
+    assert.deepEqual(await bob.eval(shown), ['qxp: New message']);
+    await bob.open(web.url);
+    await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
+    await bob.eval(`${aliceTile}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Unmute');
+    await bob.until(`!${aliceTile}.querySelector('[title=Muted]')`);
 
     // Block: Bob blocks Alice; Alice's next message is refused.
     await bob.go('#/contacts');
@@ -1224,6 +1254,39 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       return out;
     })()`);
     assert.equal(queued, '["failed","failed",[]]');
+    // A database from the first version (1) upgrades to this one keeping
+    // what it holds, and takes what the later versions store.
+    const upgraded = await alice.eval(`(async () => {
+      await new Promise((ok, fail) => {
+        const r = indexedDB.open('qxp-upgrade-test', 1);
+        r.onupgradeneeded = () => {
+          const db = r.result;
+          db.createObjectStore('core').put(new Uint8Array([7]), 'state');
+          db.createObjectStore('meta');
+          const messages = db.createObjectStore('messages', { keyPath: ['sender', 'message_id'] });
+          messages.createIndex('conversation', ['conversation', 'created_at']);
+          messages.put({ conversation: 'c', sender: 's', message_id: 'm', created_at: 1, received_at: 1, text: 'kept', reply_to: null });
+        };
+        r.onsuccess = () => (r.result.close(), ok());
+        r.onerror = () => fail(r.error);
+      });
+      const { IdbStore } = await import('./src/store.js');
+      const s = await IdbStore.open('qxp-upgrade-test');
+      await s.putFile('f', new Blob(['file']));
+      await s.putTranscript('f', 'words');
+      await s.putGif('g', new Blob(['gif']));
+      await s.putGifThumb('g', new Blob(['still']));
+      const out = JSON.stringify([
+        [...((await s.load()) ?? [])],
+        (await s.messages('c')).map((m) => m.text),
+        await s.getTranscript('f'),
+        await s.gifIds(),
+        !!(await s.getGifThumb('g')),
+      ]);
+      await s.destroy();
+      return out;
+    })()`);
+    assert.equal(upgraded, '[[7],["kept"],"words",["g"],true]');
     await alice.until(`document.querySelector('.bar .title')`);
     await alice.click('a.row .name', 'Bob');
     await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);

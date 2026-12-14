@@ -66,7 +66,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## Tests
 
-- [ ] [Test coverage and test quality](test-coverage.md)
+- [x] [Test coverage and test quality](test-coverage.md)
 
 ## LLM ergonomics
 

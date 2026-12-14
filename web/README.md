@@ -37,8 +37,9 @@ scripts/build-wasm.sh   # writes web/pkg/
 scripts/test-web.sh     # relay + bindings, tsc, Node and browser tests
 ```
 
-The browser test needs Chromium (`QXP_CHROME`, or a Playwright cache) and
-is skipped without it. `QXP_SHOTS=<dir>` saves a screenshot of each step.
+The browser test needs Chromium (`QXP_CHROME`, or a Playwright cache).
+Without it, it is skipped, which fails `scripts/test-web.sh`.
+`QXP_SHOTS=<dir>` saves a screenshot of each step.
 
 ## Run locally
 

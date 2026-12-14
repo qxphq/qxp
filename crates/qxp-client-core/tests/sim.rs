@@ -370,6 +370,31 @@ async fn profile_recovery_handshake_and_direct_messages() {
 }
 
 #[tokio::test]
+async fn a_packet_delivered_twice_or_read_again_after_a_crash_is_one_message() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    w.send("b1", conv, "once");
+    // Bob's sends reach the relay, but their answers are lost: each is sent
+    // again, and the relay keeps both copies (§2.3).
+    for (id, req) in w.devices["b1"].core.pending() {
+        w.http(&req).await;
+        let (status, body) = w.http(&req).await;
+        w.with("b1", |c, env| c.on_response(env, id, Outcome::from_status(status, body)));
+    }
+    let saved = w.devices["a1"].core.save();
+    w.step("a1").await;
+    assert_eq!(w.texts("a1"), ["once"]);
+    // Alice crashes before her save lands: she reads again from the last one.
+    let a1 = w.devices.get_mut("a1").unwrap();
+    a1.core = Core::load(&saved).unwrap();
+    a1.messages.clear();
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2"] {
+        assert_eq!(w.texts(d), ["once"], "{d}");
+    }
+}
+
+#[tokio::test]
 async fn reactions_edits_and_deletes() {
     let mut w = alice_and_bob().await;
     let conv = w.dm("a1", "b1");
