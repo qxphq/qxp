@@ -110,17 +110,23 @@ function row(app, c, open) {
 
 /** A chat on a phone: a tile that opens it, with a mic for a quick voice message. @param {App} app @param {Conversation} c */
 function tile(app, c) {
+  // The link covers the tile; taps on the caption go through to it, but the mic's.
   const el = h(
     'div',
     { class: 'chat-tile' },
+    h('a', { href: `#/chat/${c.id}`, 'aria-label': c.title }, avatar(c.title, c.peer?.profile ?? c.id, c.photo)),
     h(
-      'a',
-      { href: `#/chat/${c.id}` },
-      avatar(c.title, c.peer?.profile ?? c.id, c.photo),
-      h('span', { class: 'line' }, h('span', { class: 'name' }, c.title), flags(app, c)),
+      'div',
+      { class: 'caption' },
+      h(
+        'div',
+        { class: 'line' },
+        h('span', { class: 'name' }, c.title),
+        flags(app, c),
+        canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': `Voice message to ${c.title}`, onclick: () => quickVoice(app, c) }, icon('mic')),
+      ),
       preview(app, c),
     ),
-    canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': `Voice message to ${c.title}`, onclick: () => quickVoice(app, c) }, icon('mic')),
   );
   onHold(el, () => chatMenu(app, c, el));
   return el;
