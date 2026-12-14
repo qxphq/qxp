@@ -93,7 +93,6 @@ self.addEventListener('push', (event) => {
         found = /** @type {typeof found} */ (await Promise.race([previews(), timeout]));
         if (late) await log(`${run} preview timed out`);
       } catch (e) {
-        console.warn('push preview', e);
         await log(`${run} preview failed: ${e}`);
       }
       const before = await self.registration.getNotifications().catch(() => []);

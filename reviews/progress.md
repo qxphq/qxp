@@ -17,7 +17,7 @@ or document what they remove.
 ## Removal
 
 - [x] [Simplicity](simplicity.md)
-- [ ] [Deslopification](deslopification.md)
+- [x] [Deslopification](deslopification.md)
 
 ## Interop
 

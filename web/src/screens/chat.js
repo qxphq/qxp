@@ -1,7 +1,7 @@
 // A conversation, and its info screen.
 
 import { h, fill, icon } from '../dom.js';
-import { MAX_FILE } from '../engine.js';
+import { bounds } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
 import { actionButton, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
@@ -14,7 +14,6 @@ import { actionButton, fromHeic, logAudio, actionRow, avatar, chatActions, copy,
 /** @typedef {import('../engine.js').FileInfo} FileInfo */
 
 /** Previews are at most 16 KiB (§0.2); their longer side has this many pixels. */
-const THUMB_MAX = 16384;
 const THUMB_SIDE = 160;
 
 /**
@@ -31,7 +30,7 @@ async function thumbnail(src, w, hgt) {
   /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d')).drawImage(src, 0, 0, canvas.width, canvas.height);
   for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.7], ['image/jpeg', 0.7], ['image/jpeg', 0.4]])) {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
-    if (blob instanceof Blob && blob.type === type && blob.size <= THUMB_MAX) return new Uint8Array(await blob.arrayBuffer());
+    if (blob instanceof Blob && blob.type === type && blob.size <= bounds().thumb) return new Uint8Array(await blob.arrayBuffer());
   }
   return undefined;
 }
@@ -363,8 +362,6 @@ function viewer(url) {
   document.body.append(el);
 }
 
-/** `text` bodies are at most 8192 bytes (§5.4). */
-const MAX_TEXT = 8192;
 
 /** Why the user cannot send here, or null. @param {Conversation} c */
 function blockedReason(c) {
@@ -1110,7 +1107,7 @@ export function chat(app, id, focus) {
   async function stage(files) {
     if (!files.length) return;
     files = /** @type {File[]} */ (await Promise.all(files.map(fromHeic)));
-    const big = files.find((f) => f.size > MAX_FILE);
+    const big = files.find((f) => f.size > bounds().file);
     if (big) {
       app.toast(`${big.name} is larger than 64 MB.`);
       return;
@@ -1166,7 +1163,7 @@ export function chat(app, id, focus) {
     if (!files.length) return;
     sentSound();
     let caption = input.value.trim();
-    if (new TextEncoder().encode(caption).length > MAX_TEXT) caption = '';
+    if (new TextEncoder().encode(caption).length > bounds().text) caption = '';
     else if (caption) {
       input.value = '';
       autosize();
@@ -1266,7 +1263,7 @@ export function chat(app, id, focus) {
   async function send() {
     const text = input.value.trim();
     if (!text && !editing?.file && !staged.length) return;
-    if (new TextEncoder().encode(text).length > MAX_TEXT) {
+    if (new TextEncoder().encode(text).length > bounds().text) {
       app.toast('That message is too long.');
       return;
     }

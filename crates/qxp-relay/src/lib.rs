@@ -85,13 +85,14 @@ CREATE TABLE IF NOT EXISTS caps (
   active  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS caps_mailbox ON caps (mailbox, kind);
+-- `active_at` and `inactive_after` (NULL: the default): inactivity (§2.5).
 CREATE TABLE IF NOT EXISTS mailboxes (
-  id         BLOB PRIMARY KEY,
-  owner_hash BLOB NOT NULL,
-  last       INTEGER NOT NULL
+  id             BLOB PRIMARY KEY,
+  owner_hash     BLOB NOT NULL,
+  last           INTEGER NOT NULL,
+  active_at      INTEGER NOT NULL DEFAULT 0,
+  inactive_after INTEGER
 );
--- Inactivity (§2.5): when the owner last used each mailbox, and how long it
--- may go unused (NULL: the default). Added to mailboxes by `open`.
 -- Mailboxes deleted for inactivity: their IDs answer 410 from then on.
 CREATE TABLE IF NOT EXISTS gone (
   id         BLOB PRIMARY KEY,
@@ -123,7 +124,6 @@ CREATE TABLE IF NOT EXISTS invites_issued (
   issuer BLOB NOT NULL
 );
 -- Push (§6): each device's push endpoint, and when it was last pushed.
--- (Databases from before keep an unused last_read column.)
 CREATE TABLE IF NOT EXISTS push (
   mailbox   BLOB NOT NULL,
   device_id BLOB NOT NULL,
@@ -230,20 +230,6 @@ impl Relay {
         assert!(limits.max_packet as usize <= bounds::READ_BODY - READ_OVERHEAD - ITEM_OVERHEAD, "max_packet does not fit a read response");
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         conn.execute_batch(SCHEMA)?;
-        // Inactivity columns, for databases from before: their mailboxes
-        // count as active now.
-        let has = conn.prepare("SELECT 1 FROM pragma_table_info('mailboxes') WHERE name = 'active_at'")?.exists([])?;
-        if !has {
-            conn.execute_batch(
-                "ALTER TABLE mailboxes ADD COLUMN active_at INTEGER NOT NULL DEFAULT 0;
-                 ALTER TABLE mailboxes ADD COLUMN inactive_after INTEGER;",
-            )?;
-            conn.execute("UPDATE mailboxes SET active_at = ?1", [clock()])?;
-        }
-        // Contact requests (§3.4), for databases from before.
-        if !conn.prepare("SELECT 1 FROM pragma_table_info('packets') WHERE name = 'request'")?.exists([])? {
-            conn.execute_batch("ALTER TABLE packets ADD COLUMN request INTEGER NOT NULL DEFAULT 0;")?;
-        }
         Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default() })
     }
 
@@ -414,7 +400,12 @@ impl Relay {
         let rows = stmt.query_map([], |r| {
             let id: Vec<u8> = r.get(0)?;
             let by: Option<Vec<u8>> = r.get(2)?;
-            Ok(Member { mailbox: id.try_into().unwrap_or_default(), joined_at: r.get(1)?, invited_by: by.and_then(|b| b.try_into().ok()), banned: r.get(3)? })
+            Ok(Member {
+                mailbox: id.try_into().expect("mailbox IDs are 32 bytes"),
+                joined_at: r.get(1)?,
+                invited_by: by.and_then(|b| b.try_into().ok()),
+                banned: r.get(3)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

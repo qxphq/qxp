@@ -1094,6 +1094,37 @@ async fn relay_move() {
     let _ = bob;
 }
 
+#[tokio::test]
+async fn relay_move_reaches_groups_after_one_whose_owner_is_blocked() {
+    let mut w = alice_and_bob().await;
+    w.profile("c1", 3, R1, "Carol").await;
+    w.handshake("a1", "c1").await;
+    let alice = w.key("a1");
+    let mut carols = vec![];
+    for i in 0..3 {
+        for owner in ["b1", "c1"] {
+            let gid = w.with(owner, |c, env| c.create_group(env, Some(format!("{owner} {i}")), &[alice])).unwrap();
+            w.settle().await;
+            w.with("a1", |c, env| c.join_group(env, &gid)).unwrap();
+            w.settle().await;
+            if owner == "c1" {
+                carols.push(gid);
+            }
+        }
+    }
+    let bob = w.key("b1");
+    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.settle().await;
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+    for gid in &carols {
+        let member = w.devices["c1"].core.state().groups[gid].state.member(&alice).unwrap().clone();
+        assert_eq!(member.relay.unwrap().url, R2);
+    }
+}
+
 fn w_key_dummy() -> ProfileKey {
     qxp_protocol::keys::ProfileKeys::from_seed([99; 16]).profile_key
 }

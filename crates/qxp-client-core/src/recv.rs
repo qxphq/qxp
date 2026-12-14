@@ -219,19 +219,9 @@ impl Core {
             p.removed = false;
             p.removed_at = at;
         }
-        // Heard from since its mailbox went: it lives on elsewhere.
-        if p.gone && at > p.gone_at {
-            p.gone = false;
-            p.gone_at = at;
-        }
-        if at >= p.updated_at {
-            p.relay = Some(hello.relay.clone());
-            p.send_token = Some(hello.send_token);
-            p.name = hello.name;
-            p.bio = hello.bio;
-            p.avatar = hello.avatar;
-            p.updated_at = at;
-        }
+        let data =
+            ProfileUpdate { bio: hello.bio, name: hello.name, relay: Some(hello.relay.clone()), avatar: hello.avatar, send_token: Some(hello.send_token) };
+        p.apply_profile(at, data);
         let Ok(creds) = self.creds() else { return };
         let me = &self.state.me;
         let accept =
@@ -255,17 +245,10 @@ impl Core {
         if accept.validate().is_err() {
             return;
         }
-        if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| p.is_active() && at >= p.updated_at) {
-            if p.gone && at > p.gone_at {
-                p.gone = false;
-                p.gone_at = at;
-            }
-            p.relay = Some(accept.relay);
-            p.send_token = Some(accept.send_token);
-            p.name = accept.name;
-            p.bio = accept.bio;
-            p.avatar = accept.avatar;
-            p.updated_at = at;
+        if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| p.is_active()) {
+            let data =
+                ProfileUpdate { bio: accept.bio, name: accept.name, relay: Some(accept.relay), avatar: accept.avatar, send_token: Some(accept.send_token) };
+            p.apply_profile(at, data);
         }
     }
 
@@ -274,18 +257,8 @@ impl Core {
         if up.validate().is_err() {
             return;
         }
-        if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| at >= p.updated_at) {
-            // Heard from since its mailbox went: it lives on elsewhere.
-            if p.gone && at > p.gone_at {
-                p.gone = false;
-                p.gone_at = at;
-            }
-            p.relay = up.relay;
-            p.send_token = up.send_token;
-            p.name = up.name;
-            p.bio = up.bio;
-            p.avatar = up.avatar;
-            p.updated_at = at;
+        if let Some(p) = self.state.peers.get_mut(&ev.sender) {
+            p.apply_profile(at, up);
         }
     }
 

@@ -160,7 +160,8 @@ export class Model {
     const file = m.deleted ? m.file?.id : undefined;
     if (m.deleted) delete m.file;
     m.rev = (m.rev ?? 0) + 1;
-    this.store.putMessages([m]).catch(() => {});
+    // A failed write reaches the app's error report (main.js).
+    this.store.putMessages([m]);
     this.#dropUnused([file]);
   }
 

@@ -3,7 +3,7 @@
 
 use crate::net::Request;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{Destination, GroupState, GroupStatus, PeerHello, PeerInvite};
+use qxp_protocol::types::{Destination, GroupState, GroupStatus, PeerHello, PeerInvite, ProfileUpdate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -65,6 +65,17 @@ impl Peer {
     /// Neither blocked nor removed.
     pub fn is_active(&self) -> bool {
         !self.blocked && !self.removed
+    }
+
+    /// Takes signed profile data dated `at` (§3.1, §3.2) unless it holds
+    /// newer. Heard from after its mailbox went, it lives on elsewhere (§5.2).
+    pub(crate) fn apply_profile(&mut self, at: u64, up: ProfileUpdate) {
+        if self.gone && at > self.gone_at {
+            (self.gone, self.gone_at) = (false, at);
+        }
+        if at >= self.updated_at {
+            (self.relay, self.send_token, self.name, self.bio, self.avatar, self.updated_at) = (up.relay, up.send_token, up.name, up.bio, up.avatar, at);
+        }
     }
 }
 

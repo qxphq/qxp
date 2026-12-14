@@ -151,7 +151,6 @@ export function provision(root, engine) {
         const n = name.value.trim();
         Promise.resolve(n ? engine.setProfile(n, null) : null)
           .then(() => invite && engine.acceptInvite(invite))
-          .catch(() => {})
           .finally(() => resolve());
       }
     });

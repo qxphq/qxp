@@ -966,6 +966,25 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.bar .title')`);
     await alice.until(`navigator.serviceWorker.getRegistrations().then((r) => r.length === 0)`);
     assert.equal(await alice.eval(`caches.keys().then((k) => k.length)`), 0);
+
+    // A reaction this device fails to store shows an error, not silence.
+    await alice.click('a.row .name', 'Bob');
+    await alice.until(`document.querySelector('.msg.theirs .bubble')`);
+    await alice.eval(`(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (v, k) {
+        if (Object.keys(v?.reactions ?? {}).length) return (this.transaction.abort(), {});
+        return put.call(this, v, k);
+      };
+    })()`);
+    await alice.eval(`(() => {
+      const b = [...document.querySelectorAll('.msg.theirs .bubble')].find((e) => !e.innerText.includes('Message deleted'));
+      b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse' }));
+      b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    })()`);
+    await alice.until(`document.querySelector('.sheet .react-pick button')`);
+    await alice.eval(`document.querySelector('.sheet .react-pick button').click()`);
+    await alice.until(`document.querySelector('.error-toast')?.textContent.startsWith('Something went wrong')`);
   } catch (e) {
     for (const p of pages) console.log(p.logs.join('\n'));
     throw e;

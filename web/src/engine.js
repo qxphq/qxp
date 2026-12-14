@@ -2,7 +2,7 @@
 // long-polls the mailbox, and stores every change through a Store.
 // The WASM module must be initialized before an Engine is created.
 
-import { Client, b64_decode, blob_url, gif_url, open_blob, push_key, seal_blob } from '../pkg/qxp_wasm.js';
+import { Client, b64_decode, blob_url, bounds as coreBounds, gif_url, open_blob, push_key, seal_blob } from '../pkg/qxp_wasm.js';
 import { fileKind } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
@@ -121,8 +121,13 @@ const RECENT_GIFS = 24;
 /** localStorage key of the recent GIFs. */
 const RECENT_GIFS_KEY = 'qxp.recent-gifs';
 
-/** The largest file: a 64 MiB blob less its 16-byte tag (§0.2, §2.4). */
-export const MAX_FILE = 64 * 1024 * 1024 - 16;
+/** @type {{ text: number, avatar: number, thumb: number, file: number } | null} */
+let known = null;
+/**
+ * The bounds (§0.2) to check before calling the core, in bytes: `file` is
+ * the largest file. Call once the WASM module is initialized.
+ */
+export const bounds = () => (known ??= JSON.parse(coreBounds()));
 
 /**
  * @typedef {object} Options
@@ -346,7 +351,7 @@ export class Engine {
    * @param {boolean} [forwarded] passed on from another chat (§5.4)
    */
   async sendFile(conversation, data, info, caption = '', replyTo = null, forwarded = false) {
-    if (data.size > MAX_FILE) throw new Error('Files can be at most 64 MB.');
+    if (data.size > bounds().file) throw new Error('Files can be at most 64 MB.');
     const sealed = seal_blob(new Uint8Array(await data.arrayBuffer()));
     const id = sealed.id;
     /** @type {{ method: string, url: string, authorization: string, origin: string }} */

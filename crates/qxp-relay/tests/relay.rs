@@ -679,19 +679,3 @@ async fn unused_mailboxes_are_deleted() {
     let other = h.mailbox(20).await;
     assert_eq!(h.submit(&other, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
 }
-
-#[test]
-fn mailboxes_from_before_inactivity_count_as_active_now() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    let (id, owner) = ([1u8; 32], [2u8; 32]);
-    conn.execute_batch(
-        "CREATE TABLE mailboxes (id BLOB PRIMARY KEY, owner_hash BLOB NOT NULL, last INTEGER NOT NULL);
-         CREATE TABLE caps (hash BLOB PRIMARY KEY, kind TEXT NOT NULL, mailbox BLOB, active INTEGER NOT NULL);",
-    )
-    .unwrap();
-    conn.execute("INSERT INTO mailboxes VALUES (?1, ?2, 0)", rusqlite::params![id, cap_hash(&owner)]).unwrap();
-    conn.execute("INSERT INTO caps VALUES (?1, 'owner', ?2, 1)", rusqlite::params![cap_hash(&owner), id]).unwrap();
-    let relay = Relay::open(conn, DEFAULT_LIMITS, Arc::new(|| T0)).unwrap();
-    assert_eq!(relay.purge_expired().unwrap(), 0);
-    assert_eq!(relay.expiry(&id, &owner).unwrap(), ExpiryResponse { active_at: T0, inactive_after: INACTIVE_DEFAULT });
-}

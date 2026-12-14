@@ -1,6 +1,7 @@
 // Shared UI pieces: the app context, headers, dialogs, and formatting.
 
 import { h, icon } from './dom.js';
+import { bounds } from './engine.js';
 import { IdbStore, summary } from './store.js';
 
 /** @typedef {import('./model.js').Model} Model */
@@ -564,7 +565,6 @@ export async function fromHeic(file) {
   }
 }
 
-const AVATAR_MAX = 16384;
 const AVATAR_SIDE = 128;
 
 /**
@@ -582,7 +582,7 @@ export async function shrink(file) {
   ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
   for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.85], ['image/webp', 0.6], ['image/jpeg', 0.85], ['image/jpeg', 0.6]])) {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
-    if (blob instanceof Blob && blob.type === type && blob.size <= AVATAR_MAX) return new Uint8Array(await blob.arrayBuffer());
+    if (blob instanceof Blob && blob.type === type && blob.size <= bounds().avatar) return new Uint8Array(await blob.arrayBuffer());
   }
   throw new Error('That picture could not be made small enough.');
 }

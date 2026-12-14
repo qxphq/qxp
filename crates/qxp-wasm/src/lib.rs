@@ -409,7 +409,7 @@ impl Client {
             settings: self.core.settings().into_iter().filter_map(|(k, v)| Some((k.into_text().ok()?, v.into_text().ok()?))).collect(),
             relay: s.relay.as_ref().map(|r| RelayView {
                 origin: r.origin.clone(),
-                mailbox: RelayCredentials::derive(&s.seed, &r.origin).map(|c| key(&c.mailbox_id)).unwrap_or_default(),
+                mailbox: key(&RelayCredentials::derive(&s.seed, &r.origin).expect("stored origins are valid").mailbox_id),
                 ready: r.ready,
                 gone: s.mailbox_gone,
                 inactive_after: s.expiry.as_ref().map(|e| e.inactive_after),
@@ -924,6 +924,14 @@ pub fn gif_url(id: String) -> Result<String, JsError> {
     let g = Gif { id, width: None, height: None };
     g.validate().map_err(err)?;
     Ok(g.url())
+}
+
+/// The bounds (§0.2) the app checks before calling the core, as JSON:
+/// `text`, `avatar`, `thumb`, and `file` (a blob's plaintext), in bytes.
+#[wasm_bindgen]
+pub fn bounds() -> String {
+    use qxp_protocol::bounds as b;
+    format!(r#"{{"text":{},"avatar":{},"thumb":{},"file":{}}}"#, b::TEXT, b::AVATAR, b::THUMB, blob::MAX_PLAINTEXT)
 }
 
 /// Decodes unpadded base64url (request bodies from `pending()`).

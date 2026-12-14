@@ -699,8 +699,9 @@ impl Core {
                 }
                 let reqs = self.publish(env, st)?;
                 reqs.into_iter().for_each(|r| self.enqueue(r));
-            } else {
-                let reqs = self.join_requests(env, &gid)?;
+            } else if let Ok(reqs) = self.join_requests(env, &gid) {
+                // An owner this profile cannot reach (blocked, removed, gone)
+                // is skipped; the other groups still learn the new relay.
                 reqs.into_iter().for_each(|r| self.enqueue(r));
             }
         }
@@ -798,36 +799,12 @@ impl Core {
         if k == self.me() {
             return Err(ActionError::Invalid("own invitation"));
         }
-        // An invitation is not signed, so it never changes a known peer's
-        // data: the signed peer-accept does (§3.1). This is also how a peer
-        // that lost track of the inviter's relay finds it again (§3.3).
-        match self.state.peers.get_mut(&k) {
-            Some(p) if p.blocked => return Err(ActionError::Unreachable),
-            // Removed: added again, through this new handshake.
-            Some(p) if p.removed => {
-                p.removed = false;
-                p.removed_at = env.now;
-            }
-            Some(_) => {}
-            None => {
-                let p = Peer { relay: Some(inv.relay.clone()), name: inv.name.clone(), bio: inv.bio.clone(), ..Peer::default() };
-                self.state.peers.insert(k, p);
-            }
-        }
-        let record = self.peer_record(&k).expect("just stored");
-        let sync = self.sync(env, vec![record])?;
-        sync.into_iter().for_each(|r| self.enqueue(r));
-        let hello = PeerHello {
-            bio: self.state.me.bio.clone(),
-            name: self.state.me.name.clone(),
-            relay: creds.destination(),
-            avatar: self.state.me.avatar.clone(),
-            secret: Some(inv.secret),
-            send_token: creds.peer_token(&k),
-        };
+        // This is also how a peer that lost track of the inviter's relay
+        // finds it again (§3.3).
+        let hello = self.hello_for(env, &k, &inv.relay, inv.name.clone(), inv.bio.clone(), Some(inv.secret))?;
         let to = [(k, inv.relay, inv.send_token)];
         let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello, &to)?;
-        self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.peer_token(&k) }).then_enqueue(reqs));
+        self.enqueue(Request::new(creds.destination(), Op::Register { token: hello.send_token }).then_enqueue(reqs));
         Ok(k)
     }
 
@@ -840,9 +817,29 @@ impl Core {
         if k == self.me() {
             return Err(ActionError::Invalid("own contact"));
         }
-        // As for an invitation: a card is not signed, so it never changes a
-        // known peer's data (§3.1).
-        match self.state.peers.get_mut(&k) {
+        let hello = self.hello_for(env, &k, &contact.relay, contact.name.clone(), None, None)?;
+        let (_, signed) = self.sign(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello)?;
+        let packet = packet::seal(&signed, &k, (env.random)())?;
+        let submit = Request::new(contact.relay.clone(), Op::SubmitRequest { packet });
+        self.enqueue(Request::new(creds.destination(), Op::Register { token: hello.send_token }).then_enqueue(vec![submit]));
+        Ok(k)
+    }
+
+    /// The initiator's side of §3.1 Hello, before sending: stores `k` as a
+    /// peer and syncs it, then returns the hello. An invitation or a card is
+    /// not signed, so it never changes a known peer's data: only a new peer
+    /// takes its `relay`, `name`, and `bio`; a removed one is added again.
+    fn hello_for(
+        &mut self,
+        env: &mut Env,
+        k: &ProfileKey,
+        relay: &Destination,
+        name: Option<String>,
+        bio: Option<String>,
+        secret: Option<Id>,
+    ) -> Result<PeerHello> {
+        let creds = self.ready_creds()?;
+        match self.state.peers.get_mut(k) {
             Some(p) if p.blocked => return Err(ActionError::Unreachable),
             Some(p) if p.removed => {
                 p.removed = false;
@@ -850,26 +847,20 @@ impl Core {
             }
             Some(_) => {}
             None => {
-                let p = Peer { relay: Some(contact.relay.clone()), name: contact.name.clone(), ..Peer::default() };
-                self.state.peers.insert(k, p);
+                self.state.peers.insert(*k, Peer { relay: Some(relay.clone()), name, bio, ..Peer::default() });
             }
         }
-        let record = self.peer_record(&k).expect("just stored");
-        let sync = self.sync(env, vec![record])?;
-        sync.into_iter().for_each(|r| self.enqueue(r));
-        let hello = PeerHello {
-            bio: self.state.me.bio.clone(),
-            name: self.state.me.name.clone(),
+        let record = self.peer_record(k).expect("just stored");
+        self.sync_now(env, vec![record])?;
+        let me = &self.state.me;
+        Ok(PeerHello {
+            bio: me.bio.clone(),
+            name: me.name.clone(),
             relay: creds.destination(),
-            avatar: self.state.me.avatar.clone(),
-            secret: None,
-            send_token: creds.peer_token(&k),
-        };
-        let (_, signed) = self.sign(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello)?;
-        let packet = packet::seal(&signed, &k, (env.random)())?;
-        let submit = Request::new(contact.relay.clone(), Op::SubmitRequest { packet });
-        self.enqueue(Request::new(creds.destination(), Op::Register { token: hello.send_token }).then_enqueue(vec![submit]));
-        Ok(k)
+            avatar: me.avatar.clone(),
+            secret,
+            send_token: creds.peer_token(k),
+        })
     }
 
     /// A contact card for this profile or a peer, to send in a `text` (§5.4).
