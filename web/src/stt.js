@@ -14,9 +14,8 @@ const TIMEOUT = 120_000;
 
 /** The saved setup, or null when there is none. @returns {SttConfig | null} */
 export function sttConfig() {
-  const url = localStorage.getItem(URL_KEY) ?? '';
-  const model = localStorage.getItem(MODEL_KEY) ?? '';
-  return url && model ? { url, key: localStorage.getItem(API_KEY) ?? '', model } : null;
+  const c = sttSaved();
+  return c.url && c.model ? c : null;
 }
 
 /** What is saved, possibly incomplete, for the settings form. */
@@ -119,7 +118,8 @@ async function call(c, path, init = {}) {
 export async function listModels(c) {
   /** @type {{ data?: { id?: unknown }[] }} */
   const body = await call(c, '/models');
-  return (body.data ?? []).map((m) => m.id).filter((id) => typeof id === 'string').sort();
+  if (!Array.isArray(body.data)) throw new Error("The transcription server's answer has no model list.");
+  return body.data.map((m) => m.id).filter((id) => typeof id === 'string').sort();
 }
 
 /** File extensions servers use to tell the format. */
@@ -136,5 +136,6 @@ export async function transcribe(c, audio, type) {
   form.append('model', c.model);
   /** @type {{ text?: unknown }} */
   const body = await call(c, '/audio/transcriptions', { method: 'POST', body: form });
-  return typeof body.text === 'string' ? body.text.trim() : '';
+  if (typeof body.text !== 'string') throw new Error("The transcription server's answer has no text.");
+  return body.text.trim();
 }

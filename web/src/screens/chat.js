@@ -324,7 +324,6 @@ function transcriptView(app, file) {
         label.onclick = (e) => (e.stopPropagation(), toggle());
       },
       (e) => {
-        logAudio(`transcription failed: ${e instanceof Error ? e.message : e}`);
         label.disabled = false;
         label.textContent = 'Transcription failed · Retry';
         label.title = explain(e);

@@ -13,7 +13,6 @@ import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, RE
 /** Every chat in the list, archived ones too. @param {App} app */
 const allIds = (app) => app.model.conversations().map((c) => c.id);
 
-/** Avatars are at most 16 KiB (§0.2), sent as 256×256 pixels (§3.2). */
 const DAY = 86_400_000;
 /** The inactivity periods to choose from (§2.5); the relay's default is 6 months. */
 const AWAY = /** @type {[string, number][]} */ ([

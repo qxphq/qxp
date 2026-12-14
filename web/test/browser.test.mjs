@@ -604,7 +604,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       window.fetch = (u, i) => {
         const s = String(u);
         if (!s.startsWith('http://localhost:9/')) return f(u, i);
-        const body = s.endsWith('/v1/models') ? { data: [{ id: 'llama' }, { id: 'whisper-1' }] } : { text: ${JSON.stringify(text)} };
+        const body = s.endsWith('/v1/models') ? { data: [{ id: 'llama' }, { id: 'whisper-1' }] } : ${text === undefined ? '{}' : `{ text: ${JSON.stringify(text)} }`};
         return Promise.resolve(new Response(JSON.stringify(body)));
       };
     })()`;
@@ -639,6 +639,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.go('#/');
     await bob.until(`document.querySelector('.chat-grid .chat-tile') && !document.querySelector('.list > a.row')`);
     await bob.shot('01b-chats-grid');
+    await alice.eval(stubStt());
     await bob.click('button[aria-label="Voice message to Alice"]');
     await bob.until(`document.querySelector('.sheet .recording button[aria-label="Send voice message"]')`);
     await sleep(700);
@@ -646,6 +647,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.sheet button[aria-label="Send voice message"]');
     await bob.until(`!document.querySelector('.sheet')`, 15000);
     await alice.until(`${voices} === ${heard + 1}`, 15000);
+    // An answer without text is a failure to retry, not a transcript.
+    await alice.until(`[...document.querySelectorAll('.msg.theirs .voice-row .text-button')].at(-1)?.textContent === 'Transcription failed · Retry'`, 15000);
     await bob.click('button[aria-label="Voice message to Alice"]');
     await bob.until(`document.querySelector('.sheet .recording button[aria-label="Transcribe"]')`);
     await sleep(700);
