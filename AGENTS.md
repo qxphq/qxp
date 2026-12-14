@@ -36,6 +36,8 @@ vectors, status codes.
   The generator needs the `cryptography` Python package.
 - `scripts/github-push.sh` force-pushes a single squashed commit to the public
   repo. Run it only when asked.
+- `reviews/` holds one brief per review concern and `progress.md`, the queue.
+  On "next review", follow `.agents/skills/next-review/SKILL.md`.
 
 ## Manual testing
 

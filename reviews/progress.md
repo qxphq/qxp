@@ -1,0 +1,53 @@
+# Review progress — round 1
+
+Check off each review once it has been run, its findings triaged, and its
+confirmed fixes shipped. The `next-review` skill
+(`.agents/skills/next-review/SKILL.md`) runs the first unchecked one.
+
+Starting a new round: bump the round number in the heading and uncheck every
+box.
+
+## Spec and interop
+
+- [ ] [Spec coherence](spec-coherence.md)
+- [ ] [Encoding and test vectors](encoding-and-vectors.md)
+- [ ] [Spec conformance](spec-conformance.md)
+
+## Security
+
+- [ ] [Keys and crypto](keys-and-crypto.md)
+- [ ] [Relay](relay.md)
+- [ ] [Trust and secrets](trust-and-secrets.md)
+- [ ] [Deploy hardening](deploy-hardening.md)
+
+## Protocol state
+
+- [ ] [Peer trust](peer-trust.md)
+- [ ] [Device sync and recovery](device-sync.md)
+- [ ] [Groups](groups.md)
+- [ ] [Events and receiving](events-and-receive.md)
+- [ ] [Layer boundaries](layer-boundaries.md)
+
+## Web client
+
+- [ ] [Web architecture](web-architecture.md)
+- [ ] [Web performance and snappiness](web-performance-and-snappiness.md)
+- [ ] [Web UX and UI](web-ux-ui.md)
+- [ ] [Web storage, offline, and push worker](web-storage-and-offline.md)
+- [ ] [Media and blobs](media-and-blobs.md)
+
+## Quality
+
+- [ ] [Simplicity](simplicity.md)
+- [ ] [Deslopification](deslopification.md)
+- [ ] [Test coverage and test quality](test-coverage.md)
+
+## LLM ergonomics
+
+- [ ] [Repository](llm-ergonomics-repo.md)
+- [ ] [qxp-protocol](llm-ergonomics-protocol.md)
+- [ ] [qxp-relay](llm-ergonomics-relay.md)
+- [ ] [qxp-client-core](llm-ergonomics-client-core.md)
+- [ ] [qxp-cli](llm-ergonomics-cli.md)
+- [ ] [qxp-wasm](llm-ergonomics-wasm.md)
+- [ ] [Web client](llm-ergonomics-web.md)
