@@ -213,6 +213,15 @@ function route(app, parts) {
   return null;
 }
 
+/** Open now, or opened from one: the push notifications have done their job. */
+function closeNotifications() {
+  navigator.serviceWorker
+    ?.getRegistration()
+    .then((r) => r?.getNotifications())
+    .then((ns) => ns?.forEach((n) => n.close()))
+    .catch(() => {});
+}
+
 /** @param {Engine} engine @param {boolean} persisted */
 async function run(engine, persisted) {
   const model = await Model.load(engine);
@@ -299,12 +308,7 @@ async function run(engine, persisted) {
     }
     if (document.visibilityState === 'visible') {
       model.prune().catch(report);
-      // Open now: the push notifications have done their job.
-      navigator.serviceWorker
-        ?.getRegistration()
-        .then((r) => r?.getNotifications())
-        .then((ns) => ns?.forEach((n) => n.close()))
-        .catch(() => {});
+      closeNotifications();
       engine.back();
       engine.kick();
       present(true);
@@ -390,7 +394,7 @@ async function run(engine, persisted) {
   show();
   syncUnread();
   engine.start();
-  if (document.visibilityState === 'visible') present(true);
+  if (document.visibilityState === 'visible') (present(true), closeNotifications());
   // Pushes on: register the endpoint again once connected, as the browser
   // may have renewed it.
   if (localStorage.getItem(PUSH) === '1' && 'serviceWorker' in navigator) {

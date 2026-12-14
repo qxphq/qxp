@@ -870,7 +870,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.sheet button', 'Mute');
     await bob.click('.sheet button', 'Always');
     await bob.until(`${aliceTile}.querySelector('[title=Muted]')`);
-    await bob.eval(`navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((ns) => ns.forEach((n) => n.close()))`);
+    // Opening the app closes the notifications it was opened for.
     await bob.until(`${shown}.then((t) => t.length === 0)`);
     await bob.open(new URL('icon.svg', web.url).href);
     await alice.type('.main .composer textarea', 'Muted?');
