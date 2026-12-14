@@ -652,6 +652,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.sheet button[aria-label="Transcribe"]');
     await bob.until(`document.querySelector('.sheet textarea')?.value === 'Hi as text'`);
     await bob.shot('01d-quick-transcript');
+    // With the keyboard up (the app fits what it leaves), the sheet sits above it.
+    await bob.eval(`document.documentElement.style.setProperty('--app-height', '420px')`);
+    assert.ok(await bob.eval(`document.querySelector('.sheet').getBoundingClientRect().bottom <= 420`), 'the sheet is under the keyboard');
+    await bob.eval(`window.visualViewport.dispatchEvent(new Event('resize'))`);
     await bob.type('.sheet textarea', 'Hi as text, edited');
     await bob.click('.sheet button', 'Send');
     await bob.until(`!document.querySelector('.sheet')`);
