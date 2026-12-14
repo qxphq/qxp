@@ -446,6 +446,30 @@ async fn presence_reaches_contacts_not_blocked_ones() {
 }
 
 #[tokio::test]
+async fn presence_heartbeats_expire_after_a_minute() {
+    let mut w = alice_and_bob().await;
+    let alice = w.key("a1");
+    for d in ["b1", "b2"] {
+        w.devices.get_mut(d).unwrap().online = false;
+    }
+    // A heartbeat matters only while fresh (§5.4): read 2 minutes later, it is gone.
+    w.with("a1", |c, env| c.presence(env, true)).unwrap();
+    w.settle().await;
+    w.advance(120_000);
+    w.devices.get_mut("b1").unwrap().online = true;
+    w.settle().await;
+    assert!(w.presence("b1").is_empty());
+    // A leave stays a day, for last seen.
+    w.devices.get_mut("b1").unwrap().online = false;
+    w.with("a1", |c, env| c.presence(env, false)).unwrap();
+    w.settle().await;
+    w.advance(3_600_000);
+    w.devices.get_mut("b1").unwrap().online = true;
+    w.settle().await;
+    assert_eq!(w.presence("b1"), vec![(alice, false)]);
+}
+
+#[tokio::test]
 async fn any_event_from_a_contact_says_when_last_seen() {
     let mut w = alice_and_bob().await;
     let alice = w.key("a1");
@@ -631,7 +655,7 @@ async fn handshake_race_other_devices_keep_first_messages() {
 
     // The invitation token was revoked after Bob's first ordinary event.
     let inv = w.devices["a1"].core.state().invites.values().next().unwrap().clone();
-    assert!(inv.consumed && inv.retired);
+    assert!(inv.consumed && inv.consumed_by.is_none());
     let mb = w.devices["a1"].core.state().invites.values().next().unwrap().invite.relay.mailbox_id;
     let r = &w.relays[R1].relay;
     let res = r.submit(&mb, &inv.invite.send_token, &qxp_protocol::types::SubmitPacket { ttl: 1, quiet: false, packet: vec![1] });
@@ -849,9 +873,12 @@ async fn a_mailbox_unused_for_months_is_gone_for_everyone() {
     w.send("a1", conv, "are you there?");
     w.settle().await;
     assert!(w.failed("a1").contains(&410));
-    for d in ["a1", "a2"] {
-        assert!(w.peer(d, "b1").unwrap().gone, "{d}");
-    }
+    assert!(w.peer("a1", "b1").unwrap().gone);
+    // Not synced: a2 learns it from its own 410 (§5.2).
+    assert!(!w.peer("a2", "b1").unwrap().gone);
+    w.send("a2", conv, "hello?");
+    w.settle().await;
+    assert!(w.peer("a2", "b1").unwrap().gone);
     let body = TextBody { file: None, text: "no".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     assert_eq!(w.with("a1", |c, env| c.send_text(env, conv, body)), Err(ActionError::Unreachable));
     // Bob's app, back, learns its mailbox is gone.

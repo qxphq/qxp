@@ -116,8 +116,10 @@ const BLOB_LIFE = 7 * 24 * 3600 * 1000;
 const GONE = 'This file is no longer on the relay.';
 /** The largest GIF fetched and cached, in bytes; a 200-pixel MP4 is far smaller. */
 const MAX_GIF = 16 * 1024 * 1024;
-/** How many recent GIFs the picker offers, synced in the settings (§5.2). */
+/** How many recent GIFs the picker offers, kept on this device. */
 const RECENT_GIFS = 24;
+/** localStorage key of the recent GIFs. */
+const RECENT_GIFS_KEY = 'qxp.recent-gifs';
 
 /** The largest file: a 64 MiB blob less its 16-byte tag (§0.2, §2.4). */
 export const MAX_FILE = 64 * 1024 * 1024 - 16;
@@ -387,21 +389,21 @@ export class Engine {
     /** @param {number | undefined} n */
     const px = (n) => (n && n > 0 ? Math.round(n) : undefined);
     const sent = await this.#act((c) => c.send_gif(conversation, caption, replyTo ?? undefined, gif.id, px(gif.width), px(gif.height), forwarded));
-    // First in the recent ones on all the user's devices (§5.2).
+    // First in the recent ones on this device.
     const rest = this.recentGifs().filter((g) => g.id !== gif.id);
     const list = [{ ...gif, width: px(gif.width), height: px(gif.height) }, ...rest].slice(0, RECENT_GIFS);
-    await this.setSetting('gifs', list.map((g) => [g.id, g.width ?? 0, g.height ?? 0].join(':')).join(' ')).catch(() => {});
+    localStorage.setItem(RECENT_GIFS_KEY, list.map((g) => [g.id, g.width ?? 0, g.height ?? 0].join(':')).join(' '));
     return sent;
   }
 
   /**
-   * The GIFs the user sent lately, the latest first, from the synced
-   * `gifs` setting: `id:width:height` separated by spaces.
+   * The GIFs sent lately from this device, the latest first: `id:width:height`
+   * separated by spaces, in localStorage.
    * @returns {Gif[]}
    */
   recentGifs() {
-    const text = this.state.settings?.gifs;
-    if (typeof text !== 'string') return [];
+    const text = localStorage.getItem(RECENT_GIFS_KEY);
+    if (!text) return [];
     return text.split(' ').flatMap((entry) => {
       const [id, w, hgt] = entry.split(':');
       try {

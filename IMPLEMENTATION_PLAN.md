@@ -75,7 +75,7 @@ rejects every `must_reject` input.
 
 ### 2. `qxp-relay`
 
-The relay of `SPEC.md` §2: create mailbox, register, revoke, and revoke-all
+The relay of `SPEC.md` §2: create mailbox, register and revoke
 send tokens, add packet, long-poll read with `last`. SQLite storage; one
 table per log with position, packet, and expiry. An admin command creates
 provisioning records. Push (§6) comes later.

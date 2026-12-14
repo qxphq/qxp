@@ -25,7 +25,6 @@ pub enum Op {
         #[serde(with = "serde_bytes")]
         token: [u8; 32],
     },
-    RevokeAll,
     /// Lets one new profile create a mailbox here (§2.1).
     AddInvite {
         #[serde(with = "serde_bytes")]
@@ -49,9 +48,7 @@ pub enum Op {
         packet: Vec<u8>,
     },
     /// Frees a contact request's place in this profile's inbox (§3.4).
-    ReleaseRequest {
-        position: u64,
-    },
+    ReleaseRequest { position: u64 },
     /// Registers this device for pushes at `endpoint`, or with none,
     /// removes it (§6).
     SetPush {
@@ -63,9 +60,7 @@ pub enum Op {
     /// (§2.5).
     GetExpiry,
     /// Sets how long the mailbox may go unused (§2.5).
-    SetExpiry {
-        inactive_after: u64,
-    },
+    SetExpiry { inactive_after: u64 },
 }
 
 /// What happens after a request succeeds.
@@ -138,7 +133,6 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
         Op::Revoke { token } => {
             HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens/revoke"), authorization: auth(&owner()), body: token_body(token) }
         }
-        Op::RevokeAll => HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens/revoke-all"), authorization: auth(&owner()), body: None },
         Op::AddInvite { cap_hash } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/invites"),

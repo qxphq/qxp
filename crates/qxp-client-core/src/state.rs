@@ -3,7 +3,7 @@
 
 use crate::net::Request;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{Destination, GroupState, GroupStatus, Limits, PeerHello, PeerInvite};
+use qxp_protocol::types::{Destination, GroupState, GroupStatus, PeerHello, PeerInvite};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -72,10 +72,9 @@ impl Peer {
 pub struct Invite {
     pub invite: PeerInvite,
     pub consumed: bool,
-    /// The initiator, if this device saw the hello that consumed it.
+    /// The initiator, if this device saw the hello that consumed it; cleared
+    /// once the invitation token is revoked after its first ordinary event.
     pub consumed_by: Option<ProfileKey>,
-    /// Invitation token revoked after the initiator's first ordinary event.
-    pub retired: bool,
 }
 
 /// A contact request waiting for the user's answer (§3.4). Never synced.
@@ -105,7 +104,6 @@ pub struct State {
     pub seed: [u8; 16],
     pub me: SelfProfile,
     pub relay: Option<RelayState>,
-    pub limits: BTreeMap<String, Limits>,
     pub peers: BTreeMap<ProfileKey, Peer>,
     pub invites: BTreeMap<Id, Invite>,
     pub groups: BTreeMap<Id, Group>,

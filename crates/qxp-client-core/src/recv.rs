@@ -147,8 +147,8 @@ impl Core {
         let Ok(creds) = self.creds() else { return };
         let mut tokens = vec![];
         for inv in self.state.invites.values_mut() {
-            if inv.consumed_by.as_ref() == Some(sender) && !inv.retired {
-                inv.retired = true;
+            if inv.consumed_by.as_ref() == Some(sender) {
+                inv.consumed_by = None;
                 tokens.push(inv.invite.send_token);
             }
         }
@@ -342,18 +342,12 @@ impl Core {
                         p.removed = r.removed;
                         p.removed_at = at;
                     }
-                    let at = r.gone_at.min(now);
-                    if at > p.gone_at {
-                        p.gone = r.gone;
-                        p.gone_at = at;
-                    }
                 }
                 SyncRecord::Invite(r) => {
                     if r.invite.profile != self.me() {
                         continue;
                     }
-                    let inv =
-                        self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None, retired: false });
+                    let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None });
                     inv.consumed |= r.consumed;
                 }
                 SyncRecord::Group(r) => {

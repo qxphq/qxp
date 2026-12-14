@@ -261,22 +261,6 @@ async fn send_tokens() {
     // Registering a revoked token makes it active again.
     assert_eq!(h.token_op(&a, "", &a.owner, &t1).await, StatusCode::OK);
     assert!(h.submit(&a, &t1, vec![1], DAY).await.is_ok());
-
-    // Revoke-all, idempotently, and only for this mailbox.
-    let tb = [102; 32];
-    assert_eq!(h.token_op(&b, "", &b.owner, &tb).await, StatusCode::OK);
-    let path = format!("/v0/mailboxes/{}/send-tokens/revoke-all", b64::encode(&a.id));
-    assert_eq!(h.call("POST", &path, Some(&b.owner), vec![]).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(h.call("POST", &path, Some(&a.owner), vec![]).await.0, StatusCode::OK);
-    assert_eq!(h.call("POST", &path, Some(&a.owner), vec![]).await.0, StatusCode::OK);
-    assert_eq!(h.submit(&a, &t1, vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
-    assert_eq!(h.submit(&a, &t2, vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
-    assert!(h.submit(&b, &tb, vec![1], DAY).await.is_ok());
-    assert_eq!(h.token_op(&a, "", &a.owner, &t2).await, StatusCode::OK);
-    assert!(h.submit(&a, &t2, vec![1], DAY).await.is_ok());
-
-    // The owner capability still reads after revoke-all.
-    assert!(h.read(&a, "").await.is_ok());
 }
 
 #[tokio::test]
@@ -360,14 +344,17 @@ async fn contact_requests() {
     assert_eq!(r.items.iter().map(|i| (i.position, i.request)).collect::<Vec<_>>(), [(1, true), (2, false), (3, true), (4, true)]);
     assert_eq!(r.items[0].expires_at, T0 + REQUEST_TTL);
 
-    // Three at once: then 409 until one is released or expires.
+    // Seven at once (§0.2): then 409 until one is released or expires.
+    for n in 10..14 {
+        assert_eq!(h.call("POST", &path, None, request(n)).await.0, StatusCode::OK);
+    }
     assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::CONFLICT);
     assert_eq!(release(2).await.0, StatusCode::OK); // not a request: nothing happens
     assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::CONFLICT);
     assert_eq!(release(3).await.0, StatusCode::OK);
     assert_eq!(release(3).await.0, StatusCode::OK);
     let (r, _) = h.read(&a, "").await.unwrap();
-    assert_eq!(r.items.iter().map(|i| i.position).collect::<Vec<_>>(), [1, 2, 4]);
+    assert_eq!(r.items.iter().map(|i| i.position).collect::<Vec<_>>(), [1, 2, 4, 5, 6, 7, 8]);
     assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::OK);
     assert_eq!(h.call("POST", &path, None, request(5)).await.0, StatusCode::CONFLICT);
     h.advance(REQUEST_TTL);

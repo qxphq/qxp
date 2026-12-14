@@ -33,7 +33,7 @@ Verify with depth — enumerate, then probe:
   allocating, at the right layer (relay `body`, `DefaultBodyLimit`, core
   receive path, web upload). List every limit with its enforcement site; a
   limit enforced after the allocation it guards is a finding. Count limits
-  (128 members, 256 items, 3 requests, 256 records) too.
+  (128 members, 256 items, 7 requests, 256 records) too.
 - Status codes: every status the relay can return per endpoint against §2.
   A status the spec names that the code never sends, or the reverse, is a
   finding. How the core acts on each status is `events-and-receive.md`.

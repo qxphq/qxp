@@ -516,14 +516,6 @@ impl Relay {
         Ok(())
     }
 
-    /// `POST .../send-tokens/revoke-all` (§2.2).
-    pub fn revoke_all(&self, mailbox: &MailboxId, owner_cap: &Capability) -> R<()> {
-        let db = self.db();
-        self.check_owner(&db, mailbox, owner_cap)?;
-        db.execute("UPDATE caps SET active = 0 WHERE kind = 'send' AND mailbox = ?1", [mailbox])?;
-        Ok(())
-    }
-
     /// `POST .../packets` (§2.3).
     pub fn submit(&self, mailbox: &MailboxId, send_token: &Capability, req: &SubmitPacket) -> R<SubmitResponse> {
         if req.ttl == 0 {
@@ -558,7 +550,7 @@ impl Relay {
         Ok(out)
     }
 
-    /// `POST .../requests` (§3.4): no capability, at most 3 held at once.
+    /// `POST .../requests` (§3.4): no capability, at most 7 held at once.
     pub fn submit_request(&self, mailbox: &MailboxId, req: &SubmitRequest) -> R<()> {
         if req.packet.len() > bounds::PACKET || req.packet.len() as u64 > self.limits.max_packet {
             return Err(Fail::TooLarge);
@@ -722,7 +714,6 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route("/v0/mailboxes/{id}/invites", post(add_invite))
         .route("/v0/mailboxes/{id}/send-tokens", post(register))
         .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
-        .route("/v0/mailboxes/{id}/send-tokens/revoke-all", post(revoke_all))
         .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
         .route("/v0/mailboxes/{id}/requests", post(submit_request))
         .route("/v0/mailboxes/{id}/requests/release", post(release_request))
@@ -834,11 +825,6 @@ async fn revoke(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let req: SendTokenBody = body(&b, bounds::OBJECT)?;
     relay.revoke(&mb, &cap, &req.send_token)?;
-    Ok(ok(&Empty {}))
-}
-
-async fn revoke_all(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap) -> R<Response> {
-    relay.revoke_all(&mailbox(&id)?, &auth(&headers)?)?;
     Ok(ok(&Empty {}))
 }
 

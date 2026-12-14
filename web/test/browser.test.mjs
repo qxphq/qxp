@@ -372,7 +372,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet .send-panel .gif-tile img')`);
     await alice.shot('06e-send-popover-desktop');
     // Opened again, the empty search shows the GIF just sent first, from
-    // the synced recent ones (§5.2), then trending ones not already shown.
+    // this device's recent ones (not synced), then trending ones not already shown.
+    assert.ok(await alice.eval(`localStorage.getItem('qxp.recent-gifs')?.length > 0`));
     await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="GIFs"]').click()`);
     await alice.until(`document.querySelector('.gif-grid > button:first-child video')`);
     await alice.until(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?')).length === 2`);

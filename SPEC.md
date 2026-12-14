@@ -253,7 +253,7 @@ reject oversized input before parsing, decrypting, or allocating for it.
 
 A group-state (§5.3) MUST NOT list more than 128 members, a read response
 (§2.3) MUST NOT hold more than 256 items, a request inbox (§3.4) holds at
-most 3 requests, and a `device-sync` event (§5.2)
+most 7 requests, and a `device-sync` event (§5.2)
 MUST NOT hold more than 256 records. Each of these objects also obeys its size
 bound; a count limit is a ceiling, not a target.
 
@@ -336,7 +336,7 @@ device sees recent history up to the relay's `max_ttl` (§2.1). Contacts,
 invitations, and groups older than that reach it only through device sync from
 another device of the profile. If no other device remains, that state is lost
 and the profile re-invites the peers it wants back. Peers it no longer knows
-still hold valid tokens; it MAY revoke all send tokens (§2.2) to cut them off.
+still hold valid tokens, but their events are discarded (§5.1).
 
 ## 2. Relay
 
@@ -542,15 +542,7 @@ Authorization: qxp <owner_cap>
 ```
 
 Revoking is idempotent; revoking a token the relay does not know has no
-effect. The owner can also revoke every send token of the mailbox at once:
-
-```text
-POST /v0/mailboxes/{mailbox_id}/send-tokens/revoke-all
-Authorization: qxp <owner_cap>
-```
-
-This also revokes `self_token` and group tokens; the profile then registers
-again those it still uses.
+effect.
 
 Blocking a peer revokes its `peer_token`; unblocking registers it again. A
 send token is a bearer secret: possessing it authorizes adding packets to this
@@ -827,7 +819,7 @@ POST /v0/mailboxes/{mailbox_id}/requests
 { "packet": h'opaque delivery-packet bytes' }
 ```
 
-The relay answers 409 if the mailbox already holds 3 requests. Otherwise it
+The relay answers 409 if the mailbox already holds 7 requests. Otherwise it
 appends the packet to the mailbox log (§2.3) as an item with `request: true`
 and `expires_at` 7 days (604800000) after `accepted_at`, and returns `{}`. A
 request counts until it expires or the owner releases it, which deletes it
@@ -963,7 +955,7 @@ Each record is a snapshot of one item:
 { "type": "peer", "profile": h'profile_key', "relay": relay_destination?,
   "send_token": h'32 bytes'?, "name": text?, "bio": text?, "avatar": bytes?,
   "updated_at": uint, "blocked": bool, "blocked_at": uint,
-  "removed": bool?, "removed_at": uint?, "gone": bool?, "gone_at": uint? }
+  "removed": bool?, "removed_at": uint? }
 
 { "type": "invite", "invite": peer_invite, "consumed": bool }
 
@@ -980,8 +972,8 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
 - `peer`, keyed by profile key: `relay`, `send_token`, `name`, `bio`, and
   `avatar` are the profile data, dated by `updated_at`, the `created_at` they came with
   (§3.1, §3.2). `blocked` is dated by `blocked_at`, when the user last
-  changed it (0 if never), `removed` by `removed_at`, and `gone` by
-  `gone_at` (absent means false and 0).
+  changed it (0 if never), and `removed` by `removed_at` (absent means false
+  and 0).
 - `invite`, keyed by `secret`: the invitation never changes, and once
   `consumed` is true it stays true.
 - `group`: the device verifies the owner's original event and applies it
@@ -999,11 +991,11 @@ Removing a peer revokes the send token issued to it, as blocking does
 and ignores its direct messages. It stays a member of shared groups. A new
 handshake with it (§3.1) adds it again, setting `removed` to false.
 
-A device that gets 410 when sending to a peer marks it `gone`: its mailbox
+A device that gets 410 when sending to a peer marks it gone: its mailbox
 was deleted (§2.5), so it is shown as a deleted account and sent nothing
-more. A `peer-hello`, `peer-accept`, or `profile-update` from the peer dated
-after `gone_at` (§3.1, §3.2) means it lives on elsewhere and sets `gone` to
-false.
+more. Each device learns this from its own 410; it is not synced. A
+`peer-hello`, `peer-accept`, or `profile-update` from the peer dated after
+that (§3.1, §3.2) means it lives on elsewhere and clears the mark.
 
 Records of an unknown `type` are ignored. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.
@@ -1208,8 +1200,9 @@ hides read receipts should not send it either.
 ```
 
 A device sends `online: true` to every peer when it comes to the
-foreground and every 30 seconds while it stays there, and `online: false`
-when it leaves, each `quiet` with a `ttl` of one day (86400000). A receiver
+foreground and every 30 seconds while it stays there, `quiet` with a `ttl`
+of one minute (60000), and `online: false` when it leaves, `quiet` with a
+`ttl` of one day (86400000), so last seen outlives the heartbeats. A receiver
 keeps, per peer, the newest by `created_at` (§0.4), and need not remove
 repeats (§4). It shows the peer as online while the newest says `online` and is less than
 1 minute old, else as last seen at that time. Any other event from the
@@ -1301,8 +1294,7 @@ manage its tokens. Derived tokens cannot be rotated: a peer's token is the
 same until revoked. An invitation leaked before use lets its finder race the
 intended peer; after a completed handshake the invitation token is revoked
 (§3.1). An invitation also lets one new profile join the inviter's relay;
-the operator can remove a mailbox that misuses this (§2.1). Relays SHOULD limit sends, reads, retained bytes,
-and provisioning attempts.
+the operator can remove a mailbox that misuses this (§2.1).
 
 **One key for signing and encryption.** The profile's Ed25519 key is also used,
 converted, for X25519 encryption (§1.1). This combination is analyzed in the
@@ -1386,7 +1378,7 @@ reproducibility; production MUST generate them randomly.
 | `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, one with a `location`, and one with a `gif` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
-| `device_sync` | `device-sync` records of each type, group status, and a removed and a gone peer (§5.2, §5.3) |
+| `device_sync` | `device-sync` records of each type, group status, and a removed peer (§5.2, §5.3) |
 | `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), and a `peer-hello` with the wrong secret (§3.1) |
 
 The file is generated by `scripts/gen-test-vectors.py`, which first checks its

@@ -641,7 +641,9 @@ pub struct PresenceBody {
 }
 
 /// How long a `presence` event lives on the relay, in milliseconds (§5.4):
-/// long enough to say when a contact was last seen.
+/// an `online` heartbeat only while it counts, a leave long enough to say
+/// when a contact was last seen.
+pub const PRESENCE_ONLINE_TTL: u64 = 60_000;
 pub const PRESENCE_TTL: u64 = 86_400_000;
 
 /// How long a `typing` event lives on the relay, and how old one may be
@@ -705,9 +707,6 @@ fn is_zero(n: &u64) -> bool {
 pub struct PeerRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bio: Option<String>,
-    /// Its mailbox was deleted for inactivity (§2.5, §5.2); absent means false.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub gone: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub r#type: String,
@@ -717,9 +716,6 @@ pub struct PeerRecord {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
     pub blocked: bool,
-    /// When `gone` last changed; absent means 0.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub gone_at: u64,
     #[serde(with = "serde_bytes")]
     pub profile: ProfileKey,
     /// Removed by the user (§5.2); absent means false.

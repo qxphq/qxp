@@ -18,7 +18,7 @@ Verify with depth — one handler at a time, from request to row:
   how `auth` parses it, how it is matched (`cap_hash`, constant time), and
   what a missing, malformed, revoked or wrong-mailbox capability returns.
   Check every owner-only handler (`add_invite`, `register`, `revoke`,
-  `revoke_all`, `set_push`, `set_expiry`, `get_expiry`, `read`, `put_blob`,
+  `set_push`, `set_expiry`, `get_expiry`, `read`, `put_blob`,
   `release_request`) cannot be reached with a send token, and `get_blob`
   needs nothing but the ID by design.
 - The log (§2.3): `submit` is idempotent as specified; sequence numbers are

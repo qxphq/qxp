@@ -162,7 +162,7 @@ pub(crate) type Recipient = (ProfileKey, Destination, [u8; 32]);
 
 /// Device-sync event bodies stay below this many bytes of records.
 const SYNC_CHUNK: usize = 60_000;
-/// Seen-event entries outlive the longest relay retention by this much.
+/// Seen-event entries outlive `PACKET_TTL` by this much.
 const SEEN_MARGIN: u64 = 86_400_000;
 
 pub struct Core {
@@ -243,13 +243,10 @@ impl Core {
         if let Op::GetExpiry = req.op {
             self.state.expiry = cbor::from_slice(&body, bounds::OBJECT).ok();
         }
-        if let Op::CreateMailbox { .. } = req.op {
-            if let Ok(r) = cbor::from_slice::<CreateMailboxResponse>(&body, bounds::OBJECT) {
-                self.state.limits.insert(req.dest.url.clone(), r.limits);
-            }
-            if let Some(relay) = self.state.relay.as_mut().filter(|r| r.origin == req.dest.url) {
-                relay.ready = true;
-            }
+        if let Op::CreateMailbox { .. } = req.op
+            && let Some(relay) = self.state.relay.as_mut().filter(|r| r.origin == req.dest.url)
+        {
+            relay.ready = true;
         }
         for f in req.then {
             match f {
@@ -402,7 +399,8 @@ impl Core {
     }
 
     /// A relay said a mailbox was deleted for inactivity (§2.5): this
-    /// profile's own, or a peer's, which every device then shows as gone.
+    /// profile's own, or a peer's. Not synced: each device learns it from
+    /// its own 410 (§5.2).
     fn on_gone(&mut self, env: &mut Env, dest: &Destination) {
         if self.creds().is_ok_and(|c| c.destination() == *dest) {
             self.state.mailbox_gone = true;
@@ -413,9 +411,6 @@ impl Core {
             let p = self.state.peers.get_mut(&k).expect("listed");
             p.gone = true;
             p.gone_at = env.now;
-            if let Some(record) = self.peer_record(&k) {
-                let _ = self.sync_now(env, vec![record]);
-            }
         }
     }
 
@@ -445,9 +440,10 @@ impl Core {
         }
     }
 
+    /// Our senders keep packets `PACKET_TTL` (§2.3), so older repeats
+    /// cannot arrive.
     fn prune_seen(&mut self, now: u64) {
-        let keep = self.state.limits.values().map(|l| l.max_ttl).max().unwrap_or(net::PACKET_TTL).max(net::PACKET_TTL);
-        let cutoff = now.saturating_sub(keep.saturating_add(SEEN_MARGIN));
+        let cutoff = now.saturating_sub(net::PACKET_TTL + SEEN_MARGIN);
         self.state.seen.retain(|_, at| *at >= cutoff);
     }
 
@@ -549,13 +545,11 @@ impl Core {
         let p = self.state.peers.get(key)?;
         Some(SyncRecord::Peer(PeerRecord {
             bio: p.bio.clone(),
-            gone: p.gone,
             name: p.name.clone(),
             r#type: PeerRecord::TYPE.into(),
             relay: p.relay.clone(),
             avatar: p.avatar.clone(),
             blocked: p.blocked,
-            gone_at: p.gone_at,
             profile: *key,
             removed: p.removed,
             blocked_at: p.blocked_at,
@@ -783,7 +777,7 @@ impl Core {
             send_token: (env.random)(),
         };
         let secret = invite.secret;
-        let inv = Invite { invite, consumed: false, consumed_by: None, retired: false };
+        let inv = Invite { invite, consumed: false, consumed_by: None };
         let record = Self::invite_record(&inv);
         let token = inv.invite.send_token;
         self.state.invites.insert(secret, inv);
@@ -1043,7 +1037,8 @@ impl Core {
     }
 
     /// Tells every contact this device came to the foreground or left it
-    /// (§5.4): quiet, kept a day, and not kept as seen.
+    /// (§5.4): quiet, kept a minute (online) or a day (left), and not kept
+    /// as seen.
     pub fn presence(&mut self, env: &mut Env, online: bool) -> Result<()> {
         let to: Vec<Recipient> = self.state.peers.keys().filter_map(|k| self.peer_recipient(k)).collect();
         for (key, dest, token) in to {
@@ -1051,7 +1046,7 @@ impl Core {
             let ev = Event::new(self.me(), conv, (env.random)(), env.now, kind::PRESENCE, &PresenceBody { online });
             let signed = event::sign(&self.keys, &ev)?;
             let packet = packet::seal(&signed, &key, (env.random)())?;
-            self.enqueue(Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(PRESENCE_TTL) }));
+            self.enqueue(Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(if online { PRESENCE_ONLINE_TTL } else { PRESENCE_TTL }) }));
         }
         Ok(())
     }
