@@ -30,9 +30,28 @@ export function setSttConfig(c) {
   }
 }
 
-/** The base URL without a trailing slash, `/v1` added if missing. @param {string} url */
+/** Hosts a browser lets an HTTPS page reach over plain HTTP. */
+const LOCAL = /^(localhost|127\.0\.0\.1)$/i;
+
+/**
+ * The base URL: HTTPS unless given, HTTP for localhost, no trailing slash,
+ * `/v1` added if missing. Throws for plain HTTP elsewhere, which browsers
+ * block from an HTTPS page.
+ * @param {string} url
+ */
 function base(url) {
-  const u = url.trim().replace(/\/+$/, '');
+  let u = url.trim().replace(/\/+$/, '');
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = `${LOCAL.test(u.split(/[:/]/)[0]) ? 'http' : 'https'}://${u}`;
+  /** @type {URL} */
+  let parsed;
+  try {
+    parsed = new URL(u);
+  } catch {
+    throw new Error('That server address is not valid.');
+  }
+  if (parsed.protocol === 'http:' && !LOCAL.test(parsed.hostname))
+    throw new Error('Use HTTPS: browsers block plain HTTP from this site except for localhost.');
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('That server address is not valid.');
   return /\/v\d+$/.test(u) ? u : `${u}/v1`;
 }
 
@@ -41,10 +60,11 @@ function base(url) {
  * @param {{ url: string, key: string }} c @param {string} path @param {RequestInit} [init]
  */
 async function call(c, path, init = {}) {
+  const url = base(c.url) + path;
   /** @type {Response} */
   let r;
   try {
-    r = await fetch(base(c.url) + path, {
+    r = await fetch(url, {
       ...init,
       headers: c.key ? { Authorization: `Bearer ${c.key}` } : {},
       signal: AbortSignal.timeout(TIMEOUT),

@@ -587,7 +587,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const chatHash = await alice.eval(`location.hash`);
     await alice.go('#/settings');
     await alice.until(`document.querySelector('input[type=url]')`);
-    await alice.eval(`(() => { const u = document.querySelector('input[type=url]'); u.value = 'http://localhost:9'; u.dispatchEvent(new Event('change')); })()`);
+    await alice.eval(`(() => { const u = document.querySelector('input[type=url]'); u.value = 'localhost:9'; u.dispatchEvent(new Event('change')); })()`);
     await alice.click('button', 'Load models');
     await alice.until(`document.querySelector('select[aria-label="Speech to text model"]').value === 'whisper-1' && localStorage.getItem('qxp.stt-model') === 'whisper-1'`);
     await alice.eval(`document.querySelector('input[type=url]').closest('section').scrollIntoView()`);

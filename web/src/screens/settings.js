@@ -59,7 +59,7 @@ export function settings(app) {
   });
   const version = h('p', { class: 'muted small' });
   const saved = sttSaved();
-  const sttUrl = h('input', { type: 'url', value: saved.url, placeholder: 'http://localhost:8000', autocapitalize: 'none', spellcheck: 'false' });
+  const sttUrl = h('input', { type: 'url', value: saved.url, placeholder: 'llm.example.ts.net', autocapitalize: 'none', spellcheck: 'false' });
   const sttKey = h('input', { type: 'password', value: saved.key, placeholder: 'Optional', autocomplete: 'off' });
   const sttModel = h('select', { 'aria-label': 'Speech to text model' });
   /** Fills the model list, keeping the saved one even if not listed. @param {string[]} ids */
@@ -157,7 +157,7 @@ export function settings(app) {
         h(
           'p',
           { class: 'muted small' },
-          'Transcribes voice messages with your own speech to text server, OpenAI-compatible. Voice messages are sent to it. A phone needs an HTTPS address that allows this site (CORS); localhost works on a computer. On this device only.',
+          'Transcribes voice messages with your own speech to text server, OpenAI-compatible. Voice messages are sent to it. It needs HTTPS and must allow this site (CORS); plain HTTP works only for localhost on a computer. On this device only.',
         ),
         field('Server address', sttUrl),
         field('API key', sttKey),
