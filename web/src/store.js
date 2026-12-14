@@ -178,6 +178,10 @@ export function summary(m) {
  *   A file's contents, by blob ID, if this device has it.
  * @property {(id: string, data: Blob) => Promise<void>} putFile
  * @property {(ids: string[]) => Promise<void>} deleteFiles
+ *   Deletes files and their transcripts.
+ * @property {(id: string) => Promise<string | undefined>} getTranscript
+ *   A voice message's transcript (§7), by blob ID, if made on this device.
+ * @property {(id: string, text: string) => Promise<void>} putTranscript
  * @property {(id: string) => Promise<Blob | undefined>} getGif
  *   A GIF's MP4, by GIPHY ID, if cached; marks it as just used.
  * @property {(id: string, data: Blob, cap?: number) => Promise<void>} putGif
@@ -209,6 +213,8 @@ export class MemoryStore {
   gifs = new Map();
   /** @type {Map<string, Blob>} */
   thumbs = new Map();
+  /** @type {Map<string, string>} */
+  transcripts = new Map();
 
   async load() {
     return this.state;
@@ -264,7 +270,20 @@ export class MemoryStore {
 
   /** @param {string[]} ids */
   async deleteFiles(ids) {
-    for (const id of ids) this.files.delete(id);
+    for (const id of ids) {
+      this.files.delete(id);
+      this.transcripts.delete(id);
+    }
+  }
+
+  /** @param {string} id */
+  async getTranscript(id) {
+    return this.transcripts.get(id);
+  }
+
+  /** @param {string} id @param {string} text */
+  async putTranscript(id, text) {
+    this.transcripts.set(id, text);
   }
 
   /** @param {string} id */
@@ -346,7 +365,7 @@ export class IdbStore {
 
   /** @param {string} name */
   static async open(name = 'qxp') {
-    const req = indexedDB.open(name, 6);
+    const req = indexedDB.open(name, 7);
     req.onupgradeneeded = (e) => {
       const db = req.result;
       if (e.oldVersion < 1) {
@@ -365,6 +384,8 @@ export class IdbStore {
       // Version 5: each cached GIF's still first frame, its bytes, by GIPHY ID.
       if (e.oldVersion < 5) db.createObjectStore('gif-thumbs');
       // Version 6 emptied the GIF cache once, for a test; it changes nothing now.
+      // Version 7: voice message transcripts by blob ID (§7).
+      if (e.oldVersion < 7) db.createObjectStore('transcripts');
     };
     return new IdbStore(await result(req), name);
   }
@@ -500,8 +521,23 @@ export class IdbStore {
 
   /** @param {string[]} ids */
   deleteFiles(ids) {
-    const tx = this.db.transaction('files', 'readwrite');
-    for (const id of ids) tx.objectStore('files').delete(id);
+    const tx = this.db.transaction(['files', 'transcripts'], 'readwrite');
+    for (const id of ids) {
+      tx.objectStore('files').delete(id);
+      tx.objectStore('transcripts').delete(id);
+    }
+    return complete(tx);
+  }
+
+  /** @param {string} id @returns {Promise<string | undefined>} */
+  getTranscript(id) {
+    return result(this.db.transaction('transcripts').objectStore('transcripts').get(id));
+  }
+
+  /** @param {string} id @param {string} text */
+  putTranscript(id, text) {
+    const tx = this.db.transaction('transcripts', 'readwrite');
+    tx.objectStore('transcripts').put(text, id);
     return complete(tx);
   }
 

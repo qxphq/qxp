@@ -183,7 +183,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .text-button { border: 0; padding: var(--s1) 0; background: none; color: var(--accent-text); font-weight: 600; }
 /* After .text-button, which it recolors. */
 .danger { color: var(--danger); }
-input[type='text'], input[type='url'], input[type='search'], textarea {
+input[type='text'], input[type='url'], input[type='search'], input[type='password'], select, textarea {
   display: block; width: 100%; padding: 11px 14px; border: 0; border-radius: 12px;
   background: var(--fill); color: var(--text); font: inherit; resize: none;
 }
@@ -269,7 +269,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .choices { display: flex; flex-wrap: wrap; gap: var(--s2); }
 /* Settings: each section a card on the fill, its fields on the page color. */
 .card { padding: var(--s4); border-radius: 18px; background: var(--fill); }
-.card :is(input[type='text'], textarea, .phrase, .button:not(.primary, .danger)) { background: var(--bg); }
+.card :is(input[type='text'], input[type='url'], input[type='password'], select, textarea, .phrase, .button:not(.primary, .danger)) { background: var(--bg); }
 .card .button.danger { background: var(--bg); }
 .card .group .row { border-bottom-color: color-mix(in srgb, var(--muted) 25%, transparent); }
 .swatches { display: flex; flex-wrap: wrap; gap: var(--s3); }
@@ -502,6 +502,8 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 .voice .wave { display: block; width: 144px; max-width: 100%; height: 28px; color: var(--accent-text); }
 .mine .voice .wave { color: var(--on-accent); }
 .voice-row { display: flex; gap: var(--s2); font-size: 0.75rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.voice-row .text-button { padding: 0; font-size: inherit; }
+.transcript { margin: var(--s2) 0 0; max-width: 250px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 /* A pill like .badge, in the wave's color; kept in place while idle so
    the bubble does not change size. */
 .voice .speed {

@@ -4,7 +4,8 @@ import { h, fill, icon } from '../dom.js';
 import { bounds } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
-import { actionButton, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
+import { sttConfig, transcribe } from '../stt.js';
+import { actionButton, ask, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -163,8 +164,9 @@ function wave(id, read) {
  * @param {FileRef} file @param {string | null} url
  * @param {() => Promise<Blob | undefined>} read the file's contents
  * @param {import('../dom.js').Child} note shown under it
+ * @param {[HTMLElement, HTMLElement] | null} [transcript] its label and text
  */
-function voicePlayer(file, url, read, note) {
+function voicePlayer(file, url, read, note, transcript = null) {
   const stop = (/** @type {Event} */ e) => e.stopPropagation();
   const dpr = devicePixelRatio || 1;
   const canvas = h('canvas', { class: 'wave', width: WAVE_W * dpr, height: WAVE_H * dpr, onclick: stop });
@@ -254,7 +256,83 @@ function voicePlayer(file, url, read, note) {
     });
   }
   queueMicrotask(audio ? show : draw);
-  return h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note)), rate);
+  const player = h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note, transcript?.[0])), rate);
+  return transcript ? h('div', null, player, transcript[1]) : player;
+}
+
+/** Transcripts by blob ID, read or being made; a failed one is dropped. @type {Map<string, Promise<string>>} */
+const transcripts = new Map();
+/** Transcripts shown open, by blob ID, kept across redraws. */
+const opened = new Set();
+/** The end of the queue: one transcription at a time. @type {Promise<unknown>} */
+let queue = Promise.resolve();
+
+/**
+ * A voice message's transcript: kept on this device, else made through the
+ * endpoint in Settings (§7), after those already queued.
+ * @param {App} app @param {FileRef} file
+ */
+function transcriptOf(app, file) {
+  let t = transcripts.get(file.id);
+  if (!t) {
+    const store = app.engine.store;
+    t = store.getTranscript(file.id).then((kept) => {
+      if (kept !== undefined) return kept;
+      const run = queue.then(async () => {
+        const c = sttConfig();
+        const data = await store.getFile(file.id);
+        if (!c || !data) throw new Error('Transcription is not set up.');
+        const text = await transcribe(c, data, file.type);
+        await store.putTranscript(file.id, text);
+        return text;
+      });
+      queue = run.catch(() => {});
+      return run;
+    });
+    t.catch(() => transcripts.delete(file.id));
+    transcripts.set(file.id, t);
+  }
+  return t;
+}
+
+/**
+ * A voice message's transcript as a label that opens it under the player.
+ * @param {App} app @param {FileRef} file
+ * @returns {[HTMLElement, HTMLElement]} the label and the text
+ */
+function transcriptView(app, file) {
+  const text = h('p', { class: 'transcript', hidden: !opened.has(file.id) });
+  const label = h('button', { class: 'text-button', disabled: true }, 'Transcribing…');
+  const toggle = () => {
+    const open = !opened.delete(file.id);
+    if (open) opened.add(file.id);
+    text.hidden = !open;
+    label.textContent = open ? 'Hide text' : 'Show text';
+  };
+  const start = () =>
+    transcriptOf(app, file).then(
+      (t) => {
+        text.textContent = t || '(No speech)';
+        label.disabled = false;
+        label.textContent = opened.has(file.id) ? 'Hide text' : 'Show text';
+        label.onclick = (e) => (e.stopPropagation(), toggle());
+      },
+      (e) => {
+        logAudio(`transcription failed: ${e instanceof Error ? e.message : e}`);
+        label.disabled = false;
+        label.textContent = 'Transcription failed · Retry';
+        label.title = explain(e);
+        label.onclick = (ev) => {
+          ev.stopPropagation();
+          label.disabled = true;
+          label.textContent = 'Transcribing…';
+          label.onclick = null;
+          start();
+        };
+      },
+    );
+  start();
+  return [label, text];
 }
 
 /** `m:ss` for a duration in milliseconds. @param {number} ms */
@@ -696,6 +774,8 @@ export function chat(app, id, focus) {
   );
   /** Files being uploaded. */
   let uploading = 0;
+  /** Recordings being turned into text for the message box. */
+  let transcribing = 0;
   /** The tray's files, each with a preview URL for pictures. @type {{ file: File, url: string | null }[]} */
   let staged = [];
   /** Ends a recording in progress, sending it or not. @type {((keep: boolean) => void) | null} */
@@ -805,8 +885,8 @@ export function chat(app, id, focus) {
 
   /** Shows how many files are on their way. */
   function showStatus() {
-    status.hidden = !uploading;
-    status.textContent = uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
+    status.hidden = !uploading && !transcribing;
+    status.textContent = transcribing ? 'Transcribing…' : uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
   }
 
   /** How tall the keyboard was last, for the panel to take its place. */
@@ -1220,8 +1300,8 @@ export function chat(app, id, focus) {
         else recLock = l;
       })
       .catch(() => {});
-    /** @param {boolean} keep */
-    const stop = (keep) => {
+    /** @param {boolean} keep @param {boolean} [asText] into the message box, not sent */
+    const stop = (keep, asText = false) => {
       stopRecording = null;
       done = true;
       recLock?.release().catch(() => {});
@@ -1229,12 +1309,31 @@ export function chat(app, id, focus) {
       recordBar.hidden = true;
       composeRow.hidden = false;
       const duration = Date.now() - started;
-      if (keep && duration >= 500) sentSound();
-      rec.onstop = () => {
+      if (keep && !asText && duration >= 500) sentSound();
+      rec.onstop = async () => {
         for (const t of stream.getTracks()) t.stop();
         logAudio('mic off');
         if (!keep || duration < 500) return;
         const blob = new Blob(chunks, { type: rec.mimeType });
+        const c = sttConfig();
+        if (asText && c) {
+          transcribing++;
+          showStatus();
+          try {
+            const text = await transcribe(c, blob, rec.mimeType);
+            if (!text) throw new Error('No speech found.');
+            input.value = input.value.trim() ? `${input.value.trimEnd()} ${text}` : text;
+            input.dispatchEvent(new Event('input'));
+            input.focus();
+            return;
+          } catch (e) {
+            if (!(await ask(`${explain(e)} Send it as a voice message instead?`, 'Send voice message'))) return;
+            sentSound();
+          } finally {
+            transcribing--;
+            showStatus();
+          }
+        }
         const reply = takeReply();
         uploading++;
         showStatus();
@@ -1253,6 +1352,7 @@ export function chat(app, id, focus) {
       recordBar,
       h('button', { class: 'icon', 'aria-label': 'Cancel recording', onclick: () => stop(false) }, icon('close')),
       elapsed,
+      sttConfig() && h('button', { class: 'icon', 'aria-label': 'Transcribe into the message box', title: 'Transcribe', onclick: () => stop(true, true) }, icon('text')),
       h('button', { class: 'send', 'aria-label': 'Send voice message', onclick: () => stop(true) }, icon('send')),
     );
     composeRow.hidden = true;
@@ -1677,8 +1777,9 @@ export function chat(app, id, focus) {
    * A file in a bubble: pictures, videos, and sound inline once fetched,
    * other files as a row to save; a hidden picture behind frost.
    * @param {FileRef} file @param {(() => void) | null} unhide set if hidden: shows it again
+   * @param {boolean} [theirs] from someone else: a voice message is transcribed
    */
-  function fileView(file, unhide) {
+  function fileView(file, unhide, theirs = false) {
     const url = app.engine.fileUrl(file);
     const error = url ? null : app.engine.fileError(file);
     const kind = fileKind(file);
@@ -1725,7 +1826,13 @@ export function chat(app, id, focus) {
     }
     const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, 'Retry');
     if (kind === 'audio')
-      return voicePlayer(file, url, () => app.engine.store.getFile(file.id), error ? [error, ' ', retry] : file.voice ? null : file.name);
+      return voicePlayer(
+        file,
+        url,
+        () => app.engine.store.getFile(file.id),
+        error ? [error, ' ', retry] : file.voice ? null : file.name,
+        url && theirs && file.voice && sttConfig() ? transcriptView(app, file) : null,
+      );
     // The name, and under it the size and how fetching goes: never empty.
     const amount = file.duration ? clock(file.duration) : bytes(file.size);
     const note = error ?? (url ? amount : `${amount} · Loading…`);
@@ -1819,7 +1926,7 @@ export function chat(app, id, focus) {
               },
               quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
             ),
-          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null),
+          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null, msg.sender !== m.me),
           !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
           !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key) ? () => veil(msg, false) : null),
           !msg.deleted && msg.contact && cardView(app, msg.contact),

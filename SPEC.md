@@ -1369,6 +1369,12 @@ cannot make it fetch anything else.
 which sees the viewer's IP address, when it looked, and roughly where the
 place is.
 
+**Transcription.** A client MAY turn voice messages into text through a
+speech-to-text server the user sets up. The client sends the audio there in
+plaintext, so it is only as private as that server. Nothing about it goes on
+the wire: a transcript stays on the device, and a recording turned into
+text is sent as an ordinary text body.
+
 **Groups trust the owner.** The owner decides membership and sees every
 member's group token. A removed member still knows the other members' group
 tokens and can still add packets to their mailboxes; their clients discard

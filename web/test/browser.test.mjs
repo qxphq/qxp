@@ -570,6 +570,41 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.msg.theirs .voice .play');
     await alice.until(`document.querySelector('.msg.theirs .voice .play').getAttribute('aria-label') === 'Pause'`);
     await alice.shot('07e-voice');
+    // Transcription through a (stubbed) OpenAI-compatible endpoint: set up in
+    // Settings, a received voice message gets a transcript, and a recording
+    // can go into the message box as text.
+    const stubStt = (text) => `(() => {
+      const f = window.fetch;
+      window.fetch = (u, i) => {
+        const s = String(u);
+        if (!s.startsWith('http://localhost:9/')) return f(u, i);
+        const body = s.endsWith('/v1/models') ? { data: [{ id: 'llama' }, { id: 'whisper-1' }] } : { text: ${JSON.stringify(text)} };
+        return Promise.resolve(new Response(JSON.stringify(body)));
+      };
+    })()`;
+    await alice.eval(stubStt('Hello from Bob'));
+    await bob.eval(stubStt('Hi as text'));
+    const chatHash = await alice.eval(`location.hash`);
+    await alice.go('#/settings');
+    await alice.until(`document.querySelector('input[type=url]')`);
+    await alice.eval(`(() => { const u = document.querySelector('input[type=url]'); u.value = 'http://localhost:9'; u.dispatchEvent(new Event('change')); })()`);
+    await alice.click('button', 'Load models');
+    await alice.until(`document.querySelector('select[aria-label="Speech to text model"]').value === 'whisper-1' && localStorage.getItem('qxp.stt-model') === 'whisper-1'`);
+    await alice.eval(`document.querySelector('input[type=url]').closest('section').scrollIntoView()`);
+    await alice.shot('16c-settings-transcription');
+    await alice.go(chatHash);
+    await alice.until(`document.querySelector('.msg.theirs .voice-row .text-button')?.textContent === 'Show text'`);
+    await alice.click('.msg.theirs .voice-row .text-button');
+    await alice.until(`document.querySelector('.msg.theirs .transcript:not([hidden])')?.textContent === 'Hello from Bob'`);
+    await alice.shot('07e-voice-transcript');
+    await bob.eval(`localStorage.setItem('qxp.stt-url', 'http://localhost:9'); localStorage.setItem('qxp.stt-model', 'whisper-1')`);
+    await bob.click('button[aria-label="Record a voice message"]');
+    await bob.until(`document.querySelector('.recording:not([hidden])')`);
+    await sleep(700);
+    await bob.click('button[aria-label="Transcribe into the message box"]');
+    await bob.until(`document.querySelector('.composer textarea').value === 'Hi as text'`);
+    await bob.type('.composer textarea', '');
+    for (const p of [alice, bob]) await p.eval(`['qxp.stt-url', 'qxp.stt-model'].forEach((k) => localStorage.removeItem(k))`);
     // Tapping the reactions shows the details.
     await alice.click('.msg.theirs .reactions');
     await alice.until(`document.querySelector('.sheet')?.innerText.includes('Reactions')`);

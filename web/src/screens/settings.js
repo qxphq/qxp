@@ -3,6 +3,7 @@
 
 import { h, fill } from '../dom.js';
 import { KEEP } from '../model.js';
+import { listModels, setSttConfig, sttSaved } from '../stt.js';
 import { ACCENTS, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, shrink, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -57,6 +58,21 @@ export function settings(app) {
     }
   });
   const version = h('p', { class: 'muted small' });
+  const saved = sttSaved();
+  const sttUrl = h('input', { type: 'url', value: saved.url, placeholder: 'http://localhost:8000', autocapitalize: 'none', spellcheck: 'false' });
+  const sttKey = h('input', { type: 'password', value: saved.key, placeholder: 'Optional', autocomplete: 'off' });
+  const sttModel = h('select', { 'aria-label': 'Speech to text model' });
+  /** Fills the model list, keeping the saved one even if not listed. @param {string[]} ids */
+  const models = (ids) => {
+    const now = sttSaved().model;
+    const all = now && !ids.includes(now) ? [now, ...ids] : ids;
+    fill(sttModel, h('option', { value: '' }, all.length ? 'None' : 'Load the models first'), all.map((id) => h('option', { value: id, selected: id === now }, id)));
+  };
+  models([]);
+  const saveStt = () => setSttConfig({ url: sttUrl.value.trim(), key: sttKey.value.trim(), model: sttModel.value });
+  sttUrl.addEventListener('change', saveStt);
+  sttKey.addEventListener('change', saveStt);
+  sttModel.addEventListener('change', saveStt);
 
   /** A setting with its name above it. @param {string} label @param {import('../dom.js').Child} what */
   const labeled = (label, what) => h('div', { class: 'field' }, h('span', null, label), what);
@@ -135,6 +151,26 @@ export function settings(app) {
             confirm: 'Clear the GIFs kept on this device? They are fetched from GIPHY again when shown.',
           }),
         ),
+      ),
+      card(
+        'Transcription',
+        h(
+          'p',
+          { class: 'muted small' },
+          'Transcribes voice messages with your own speech to text server, OpenAI-compatible. Voice messages are sent to it. A phone needs an HTTPS address that allows this site (CORS); localhost works on a computer. On this device only.',
+        ),
+        field('Server address', sttUrl),
+        field('API key', sttKey),
+        labeled('Speech to text model', h('div', { class: 'row' }, h('div', { class: 'grow' }, sttModel), actionButton(app, 'Load models', async () => {
+          saveStt();
+          const ids = await listModels({ url: sttUrl.value.trim(), key: sttKey.value.trim() });
+          if (!sttModel.value) {
+            const guess = ids.find((id) => /whisper|stt|transcri|speech/i.test(id));
+            if (guess) setSttConfig({ ...sttSaved(), model: guess });
+          }
+          models(ids);
+          app.toast(ids.length ? `${ids.length} models found.` : 'The server lists no models.');
+        }))),
       ),
       card(
         'Account',
