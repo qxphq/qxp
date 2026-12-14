@@ -5,12 +5,11 @@ code's shape, which call handles a user action, which handles a relay
 response, where each piece of durable state lives, and which `SPEC.md` rule
 each decision implements.**
 
-Read first: `reviews/llm-ergonomics-repo.md` "Per-component checks" (apply
-all of them here), `crates/qxp-client-core/README.md`, `Cargo.toml`,
+Read first: `crates/qxp-client-core/README.md`, `Cargo.toml`,
 `ARCHITECTURE.md` "Client-core boundary", every file in `src/` (`lib`,
 `recv`, `net`, `state`), and `tests/sim.rs`.
 
-Verify with depth, beyond the per-component checks:
+Verify with depth:
 
 - The contract an adapter needs: `Env`, `Core` construction (`create`,
   `recover`, `load`, `save`), the call/effect cycle (`take_effects`,
@@ -37,10 +36,6 @@ Verify with depth, beyond the per-component checks:
 - Simulator: `sim.rs` header explains how to add a scenario (profiles,
   devices, clock, order); a reader can write a regression test without
   reverse-engineering the harness.
-
-For each finding give the doc line and the code line, which side is wrong,
-and the cost (an adapter persists effects wrongly, an agent adds a rule in
-`lib.rs` that `recv.rs` already enforces).
 
 Out of scope: core correctness (the protocol-state briefs), the layer
 contract itself (see `layer-boundaries.md`), and repository-level docs

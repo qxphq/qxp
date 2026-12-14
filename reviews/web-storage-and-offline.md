@@ -53,9 +53,9 @@ Verify with depth:
 - Remove profile: `remove`/`destroy` deletes every store and the lock; a
   half-finished removal leaves no profile that half works.
 
-For each finding give the sequence (tab, worker, crash, update, quota
-event), `file:line`, the rule it breaks, and the lasting outcome: lost
-messages, a lost profile, a duplicate, an app that will not start.
+Per finding, also: the sequence (tab, worker, crash, update, quota event)
+and the lasting outcome: lost messages, a lost profile, a duplicate, an app
+that will not start.
 
 Out of scope: blob transfer and media formats (see `media-and-blobs.md`),
 secret exposure in storage (see `trust-and-secrets.md`), and the receive

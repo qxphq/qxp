@@ -43,10 +43,9 @@ Verify with depth — follow each dependency edge:
 - Dependency direction: no crate depends on a higher layer; the relay uses
   `qxp-protocol` only; the CLI and wasm depend on core, not the reverse.
 
-For each finding give both `file:line` sides (the rule's owner and the
-copy), the boundary crossed, and the concrete cost: two clients that
-disagree, a core path that a test cannot reach, a change that must be made
-twice.
+Per finding, also: the boundary crossed, which side owns the rule, and the
+cost: two clients that disagree, a core path that a test cannot reach, a
+change that must be made twice.
 
 Out of scope: web module structure within the adapter (see
 `web-architecture.md`), whether a rule itself is right (the domain briefs),

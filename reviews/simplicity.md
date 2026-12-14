@@ -46,10 +46,9 @@ Verify with depth:
 - Counter-check: a removal must not reintroduce a lasting loss. For every
   "remove" verdict, name the scenario that would still be safe.
 
-For each finding give the mechanism's homes, what removing or deriving it
-changes for interop (a spec change is needs-input), the net lines and
-state removed, and the transient effect users would see (and why nobody
-cares).
+Per finding, also: the mechanism's homes, what removing or deriving it
+changes for interop (a spec change is needs-input), the net lines and state
+removed, and the transient effect users would see (and why nobody cares).
 
 Out of scope: code-level slop with no protocol or state cost (see
 `deslopification.md`), and correctness of mechanisms that must stay (the

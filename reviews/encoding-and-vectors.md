@@ -48,9 +48,8 @@ Verify with depth — enumerate, then probe:
   and fail loudly. Check the regeneration is byte-identical:
   `!python3 -I scripts/gen-test-vectors.py | diff - test-vectors.json`.
 
-For each finding give the rule (`SPEC.md` §, line), the code site, the
-input that two implementations would treat differently, and whether a vector
-would have caught it.
+Per finding, also: the input that two implementations would treat
+differently, and whether a vector would have caught it.
 
 Out of scope: key derivation and AEAD/HPKE soundness (see
 `keys-and-crypto.md`), whether request handlers follow the spec beyond

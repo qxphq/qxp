@@ -4,13 +4,12 @@ qxp review prompt — one concern: **an agent can find where each `SPEC.md`
 rule lives in `qxp-protocol`, trust that the code says what it does, and
 change one primitive without breaking another.**
 
-Read first: `reviews/llm-ergonomics-repo.md` "Per-component checks" (apply
-all of them here), `crates/qxp-protocol/README.md`, `Cargo.toml`, every file
+Read first: `crates/qxp-protocol/README.md`, `Cargo.toml`, every file
 in `crates/qxp-protocol/src/` (`lib`, `b64`, `blob`, `cbor`, `event`, `keys`,
 `origin`, `packet`, `relay`, `types`), `tests/vectors.rs`, `ARCHITECTURE.md`
 "Crate boundaries", and `scripts/gen-test-vectors.py`.
 
-Verify with depth, beyond the per-component checks:
+Verify with depth:
 
 - Spec map: every module header cites the `§` it implements, and every
   primitive the `ARCHITECTURE.md` list assigns to this crate (deterministic
@@ -32,10 +31,6 @@ Verify with depth, beyond the per-component checks:
 - Generator parity: the generator and the crate use the same names for the
   same values, so a reader can match a vector to the function that makes
   it.
-
-For each finding give the doc line and the code line, which side is wrong,
-and the cost (an agent edits the wrong primitive, misses a field-order
-constraint, duplicates a bound).
 
 Out of scope: protocol correctness (see `encoding-and-vectors.md`,
 `keys-and-crypto.md`) and repository-level docs (see

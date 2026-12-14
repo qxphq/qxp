@@ -41,10 +41,9 @@ Verify with depth — read as the attacker and as the operator:
 - Supply chain: the Caddy key and repository pin, the Rust build happening
   on the operator's machine, and what the upload trusts.
 
-For each finding give the file and line, the failure (a lost database, a
-host that keeps serving the old version, an exposed port, a secret in a
-log), and how it is triggered (a re-run, a crash, a reboot, an attacker on
-the network).
+Per finding, also: how it is triggered (a re-run, a crash, a reboot, an
+attacker on the network) and the failure (a lost database, a host that keeps
+serving the old version, an exposed port, a secret in a log).
 
 Out of scope: relay request handling (see `relay.md`) and the web app's own
 security (see `trust-and-secrets.md`).

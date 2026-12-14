@@ -59,10 +59,9 @@ Verify with depth — follow the data, then the code shape:
   drive without a browser; logic that only the browser test can reach but
   could be pure is a finding.
 
-For each finding give `file:line` (both sides for duplication), the
-ownership or layering rule it breaks, and the cost: a stale view, a lost
-update, a change that must be made in two places, a bug class a test
-cannot reach.
+Per finding, also: the ownership or layering rule it breaks, and the cost: a
+stale view, a lost update, a change that must be made in two places, a bug
+class a test cannot reach.
 
 Out of scope: protocol rules duplicated in JS (see `layer-boundaries.md`),
 speed (see `web-performance-and-snappiness.md`), look and feel (see

@@ -51,10 +51,9 @@ Verify with depth — one file through every state:
 - Retention: files deleted with their messages by `prune`, object URLs
   revoked (`releaseMedia`), and storage that cannot grow without bound.
 
-For each finding give the media type, the sequence, `file:line`, the bound
-or rule (`SPEC.md` § and line where it applies), and the outcome: a lost or
-corrupt file, a message that points at nothing, an unplayable voice
-message, a frozen tab, storage that only grows.
+Per finding, also: the media type, the sequence, and the outcome: a lost or
+corrupt file, a message that points at nothing, an unplayable voice message,
+a frozen tab, storage that only grows.
 
 Out of scope: blob crypto (see `keys-and-crypto.md`), relay blob storage
 (see `relay.md`), and general storage durability (see

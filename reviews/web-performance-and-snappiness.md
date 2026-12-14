@@ -17,8 +17,7 @@ Read first: `web/README.md`, `web/index.html`, `web/sw.js`, then
 Measure, do not only read. Use `node web/test/scale.mjs` for the model and
 a `cdp.mjs`-driven script under the system temp dir for the browser
 (Performance timeline, `Runtime.evaluate` timings, CPU throttling 4×,
-mobile viewport). A run that needs `scripts/build-wasm.sh` or writes in the
-tree is given as `!cmd`. Label an estimate when no run is possible.
+mobile viewport).
 
 Verify with depth — time the journeys a user repeats:
 
@@ -54,12 +53,12 @@ Verify with depth — time the journeys a user repeats:
 - Persistence: size of each `commit` (whole core state every call?) and its
   frequency during a burst; IndexedDB transaction count per user action.
 
-For each finding give the journey, the measured or labelled time, CPU or
-memory, `file:line`, the operation that scales (with what), and the
-user-visible symptom: a slow first paint, typing lag, scroll jank, a burst
-that freezes the UI, battery drain. No micro-optimization without a
-measurement; never trade the one-transaction persistence rule
-(`ARCHITECTURE.md`) for speed without saying so.
+Per finding, also: the journey, the measured or labelled time, CPU or
+memory, the operation that scales (with what), and the user-visible symptom:
+a slow first paint, typing lag, scroll jank, a burst that freezes the UI,
+battery drain. No micro-optimization without a measurement; never trade the
+one-transaction persistence rule (`ARCHITECTURE.md`) for speed without
+saying so.
 
 Out of scope: relay-side performance (see `relay.md`), module structure as
 such (see `web-architecture.md`), and visual design (see `web-ux-ui.md`).

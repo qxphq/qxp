@@ -39,9 +39,9 @@ Verify with depth:
 - Adapters: the CLI and the web client must not reimplement a protocol rule
   the core owns; where they do, check they agree with the core.
 
-For each finding give the rule's `SPEC.md:line`, the code `file:line`, which
-side is wrong, and the interop or integrity failure it causes (a peer that
-rejects our packet, a state two devices disagree on forever, a lost message).
+Per finding, also: the interop or integrity failure it causes (a peer that
+rejects our packet, a state two devices disagree on forever, a lost
+message).
 
 Out of scope: byte encoding and vectors (see `encoding-and-vectors.md`),
 the spec's internal consistency (see `spec-coherence.md`), and the deep

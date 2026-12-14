@@ -50,9 +50,9 @@ Verify with depth — one packet from read to effect:
 - Admitted loss: TTL expiry and lost packets are not detected (§5, "What
   qxp does not do"); a finding here is only a loss the spec does not admit.
 
-For each finding give the packet (kind, sender, order), `file:line`, the
-`SPEC.md` § and line, and the result: a message applied twice, a message
-lost, a stalled lane or cursor, a forged event accepted.
+Per finding, also: the packet (kind, sender, order) and the result: a
+message applied twice, a message lost, a stalled lane or cursor, a forged
+event accepted.
 
 Out of scope: the semantics of handshake, sync and group kinds beyond the
 generic pipeline (see `peer-trust.md`, `device-sync.md`, `groups.md`), and

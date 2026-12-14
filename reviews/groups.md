@@ -45,10 +45,9 @@ Verify with depth — one group, all of its lifetimes:
 - Device sync: group status in `device-sync` records — a group joined or
   left on one device ends the same on the others.
 
-For each finding give the actors (owner, members, devices), the event
-order, `file:line`, the `SPEC.md` § and line, and the lasting outcome (a
-member who keeps reading after removal, a group split into two views, a
-member who can never rejoin).
+Per finding, also: the actors (owner, members, devices), the event order,
+and the lasting outcome (a member who keeps reading after removal, a group
+split into two views, a member who can never rejoin).
 
 Out of scope: peer handshake (see `peer-trust.md`), generic receive steps
 (see `events-and-receive.md`), and the trust the owner is given by design

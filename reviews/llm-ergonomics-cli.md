@@ -4,12 +4,11 @@ qxp review prompt — one concern: **the reference client reads as the model
 adapter its README says it is, and every command an agent or a user is told
 to run exists with that spelling and does what the docs say.**
 
-Read first: `reviews/llm-ergonomics-repo.md` "Per-component checks" (apply
-all of them here), `crates/qxp-cli/README.md`, `Cargo.toml`, `src/main.rs`
+Read first: `crates/qxp-cli/README.md`, `Cargo.toml`, `src/main.rs`
 (`App`, `run`, `command`, the sync loop, storage), `tests/gate.rs`, and the
 CLI commands quoted in `AGENTS.md` "Manual testing".
 
-Verify with depth, beyond the per-component checks:
+Verify with depth:
 
 - Command table: every command and flag in `command` appears in the README
   and in `--help` (or the usage text), with arguments in the same order and
@@ -25,10 +24,6 @@ Verify with depth, beyond the per-component checks:
 - `main.rs` size (about 570 lines): report a split only where it hides the
   adapter pattern.
 - Gate test: `tests/gate.rs` header says what it proves and what it needs.
-
-For each finding give the doc line and the code line, which side is wrong,
-and the cost (a quoted command fails, an adapter author copies the wrong
-pattern).
 
 Out of scope: core and protocol behavior (their briefs), and
 repository-level docs (see `llm-ergonomics-repo.md`).

@@ -48,10 +48,9 @@ Verify with depth — follow every key from seed to use:
 - Dependencies: the crypto crates, versions, and features in `Cargo.toml`;
   a crate doing crypto by hand where a reviewed one exists is a finding.
 
-For each finding give the key or primitive, `file:line`, the property it
-breaks (confidentiality, authenticity, domain separation, nonce
-uniqueness), and a concrete attack or failure: who can do what with which
-input.
+Per finding, also: the key or primitive, the property it breaks
+(confidentiality, authenticity, domain separation, nonce uniqueness), and a
+concrete attack: who can do what with which input.
 
 Out of scope: the properties §7 and "What qxp does not do" deliberately give
 up (forward secrecy, post-compromise security, deniability); byte encoding

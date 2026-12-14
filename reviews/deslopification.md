@@ -78,9 +78,9 @@ Coverage table (required in the report, after the checks): one row per tree
 × category with the sites enumerated and the findings, so a thin row is
 visible before triage.
 
-Per finding, beyond the common fields: the category, what deleting or
-collapsing it changes ("nothing" or "surfaces a failure", and to whom), and
-the net lines it removes.
+Per finding, also: the category, what deleting or collapsing it changes
+("nothing" or "surfaces a failure", and to whom), and the net lines it
+removes.
 
 Fix rule: a deslop fix removes or collapses code. Collapsing repetition
 into one small private helper in the owning module is a collapse; a new

@@ -65,7 +65,8 @@ brief. Defaults for every review:
   `SPEC.md` § and line), the invariant or contract it violates, and a concrete
   failure scenario (inputs → wrong outcome, or what breaks or degrades). No
   style nits and no speculation; drop a concern that is demonstrably handled
-  elsewhere.
+  elsewhere. A brief's "Per finding, also:" line adds fields to these; it
+  never replaces them.
 - For every required check, state whether it holds everywhere or where it
   breaks.
 - Report findings by severity (critical / major / minor), most severe first,
@@ -85,8 +86,44 @@ brief. Defaults for every review:
 - Close with one verdict line: `No findings.`, `All findings objectively
   fixable — no input needed.`, or `Input needed — N finding(s); questions
   above.` Describe fixes, no patch code.
-- If a claim needs a measurement or a run the review cannot make, say so and
-  give the exact `!` command; never guess a number.
+- When a brief says measure or drive the app, run it where the rules above
+  allow; otherwise give the exact `!` command. Label every number that was
+  not measured as an estimate; never guess one.
+
+### LLM ergonomics briefs
+
+For every `llm-ergonomics-*` brief, apply all of these checks to the brief's
+component (for `-repo`: the repository-level docs, scripts and skills), then
+the brief's own:
+
+- README as the local contract: scope (in/out), layout, build and test
+  commands, every limit and path it names. Each claim must match the code.
+- Module headers: each file opens with a header naming its responsibility,
+  the invariants it owns, its `SPEC.md` § where it implements one, and its
+  collaborators. Flag a header that restates the filename, a file with no
+  header, and a claim the code no longer makes.
+- Comments at the point of enforcement: a subtle rule (a bound, an order, a
+  transaction, a constant-time compare, a field order) has a one-clause
+  "why" where it is enforced, citing the `§`. A comment that contradicts the
+  code is a finding.
+- One term per concept, matching the `SPEC.md` glossary: identifiers and
+  user-visible strings use the spec's words (profile, peer, mailbox,
+  capability, send token, relay, conversation, event, packet, blob). Flag a
+  concept with two names and a name reused for two concepts, especially
+  across the Rust/JS boundary.
+- Navigability: entry points obvious from the README; a newcomer can answer
+  "where does X enter, where is it decided, where is it stored" from docs
+  alone; no doc link or path is dead.
+- Size and cohesion for a reader: report a file only where mixing forces a
+  reader to hold two invariants at once; propose a seam, not a line count.
+- Hygiene: `TODO`/`FIXME`/`HACK`, comments naming removed functions,
+  fixtures the docs do not explain, generated output (`target/`,
+  `web/pkg/`) and vendored code (`web/vendor/`) that a search will walk.
+
+The failure scenario of an ergonomics finding is its cost to the next
+reader: an agent edits the wrong place, runs a command that fails, trusts a
+stale doc or header, duplicates a rule, or two docs disagree and neither can
+be trusted.
 
 ## 3. Stop for triage
 

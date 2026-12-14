@@ -50,9 +50,9 @@ Verify with depth — one handler at a time, from request to row:
 - Hot paths: per-request queries and indexes for `submit`, `read`,
   `read_wait`; a full-table scan on a path every client hits.
 
-For each finding give the route, the request (capability, body, ordering),
-`file:line`, the rule (`SPEC.md` §, line), and the result: data served to
-the wrong party, an acknowledged packet lost, a stuck reader, a crash.
+Per finding, also: the route, the request (capability, body, ordering), and
+the result: data served to the wrong party, an acknowledged packet lost, a
+stuck reader, a crash.
 
 Out of scope: encoding and status-code tables as such (see
 `encoding-and-vectors.md`), the host and TLS in front of the relay (see

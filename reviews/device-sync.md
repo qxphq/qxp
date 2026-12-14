@@ -46,9 +46,8 @@ Verify with depth — model two and three devices:
   sooner on something that would heal on its own is a finding against the
   code (see `simplicity.md` for the general audit).
 
-For each finding give the device timeline (device, action, clock, event
-read order), `file:line`, the `SPEC.md` § and line, and the end state on
-each device.
+Per finding, also: the device timeline (device, action, clock, event read
+order) and the end state on each device.
 
 Out of scope: peer handshake semantics (see `peer-trust.md`), group-state
 rules (see `groups.md`), and the receive pipeline's generic steps (see

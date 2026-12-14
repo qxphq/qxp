@@ -48,8 +48,8 @@ Verify with depth — walk the spec in order, do not skim:
   normative rule differently, name a removed field or section, or describe
   as future work what already exists.
 
-For each finding give both `SPEC.md:line` sides (or spec and doc), the rule
-or term involved, and what an implementer would get wrong.
+Per finding, also: the rule or term involved, and what an implementer would
+get wrong.
 
 Out of scope: whether the code follows the spec (see `spec-conformance.md`),
 byte encoding and vectors (see `encoding-and-vectors.md`), and the soundness

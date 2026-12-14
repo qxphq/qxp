@@ -49,9 +49,9 @@ Verify with depth — follow every secret and every foreign string:
   ignored; no secret, real key or user name is committed (grep history
   with `git log -p` filtered, not printed).
 
-For each finding give the secret or the foreign input, its path
-(`file:line` from source to sink), the attacker (a peer, a group member, a
-relay, a third party, someone with the device), and what they gain.
+Per finding, also: the secret or foreign input, its path from source to
+sink, the attacker (a peer, a group member, a relay, a third party, someone
+with the device), and what they gain.
 
 Out of scope: protocol-level key handling (see `keys-and-crypto.md`), relay
 authorization (see `relay.md`), and the server host (see

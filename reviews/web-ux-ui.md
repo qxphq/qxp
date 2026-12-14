@@ -15,8 +15,8 @@ desktop menus on right-click only, consistent UI.
 Drive the app, do not only read: run it with `cdp.mjs` (or the steps in
 `web/README.md` "Run locally") in a phone viewport (390×844, touch) and a
 desktop viewport (1440×900), light and dark, and take screenshots of every
-screen and sheet into the system temp dir. A step that needs a build or the
-`.qxp` test profile is given as `!cmd`.
+screen and sheet into the system temp dir. Steps that need the `.qxp` test
+profile are `!cmd`s.
 
 Verify with depth — screen by screen, then across screens:
 
@@ -54,10 +54,9 @@ Verify with depth — screen by screen, then across screens:
   permission asked in context, notification text and grouping, badge and
   favicon unread count (`favicon`).
 
-For each finding give the screen and viewport, a screenshot path or the
-exact steps, `file:line`, the platform convention or internal pattern it
-breaks, and who is hurt (a phone user, a keyboard user, a screen-reader
-user, everyone).
+Per finding, also: the screen and viewport, a screenshot path or the exact
+steps, the platform convention or internal pattern it breaks, and who is
+hurt (a phone user, a keyboard user, a screen-reader user, everyone).
 
 Out of scope: speed (see `web-performance-and-snappiness.md`), module
 structure (see `web-architecture.md`), and media mechanics (see

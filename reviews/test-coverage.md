@@ -14,9 +14,8 @@ device sync, group-state decisions); `SPEC.md` §8. Then every test:
 `browser.test.mjs`, `gif-cache.test.mjs`, `cdp.mjs`, `scale.mjs`, and
 `scripts/test-web.sh`, `scripts/gen-test-vectors.py`.
 
-Run what is read-only: `!cargo test --locked` and `!scripts/test-web.sh`
-build into the tree, so give them as commands; read their output if the
-user pastes it. Coverage tools that write into the tree are named, not run.
+`cargo test --locked` and `scripts/test-web.sh` build into the tree, so they
+are `!cmd`s; read their output if the user pastes it.
 
 Verify with depth — map invariants to tests:
 
@@ -51,9 +50,8 @@ Verify with depth — map invariants to tests:
   docs say; nothing is excluded silently (ignored tests, `skip`, a test
   file not matched by the runner glob).
 
-For each finding give the invariant or journey (`SPEC.md` §, `AGENTS.md` or
-`ARCHITECTURE.md` line), the code `file:line`, the missing or weak test,
-the layer it belongs at, and the regression it would let through.
+Per finding, also: the missing or weak test, the layer it belongs at, and
+the regression it would let through.
 
 Out of scope: test slop as a cleanup category (see `deslopification.md`)
 and performance measurements (see `web-performance-and-snappiness.md`).

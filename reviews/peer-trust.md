@@ -47,11 +47,11 @@ Verify with depth — walk each state of a peer:
   more leaks.
 - Lasting-loss scenarios: name every sequence (crash, retry, relay error,
   concurrent device action) that leaves a contact permanently one-way or
-  gone. Transient states that the next update fixes are not findings.
+  gone.
 
-For each finding give the sequence (who sends what, in which order, which
-step fails), `file:line`, the `SPEC.md` § and line, and the lasting outcome
-(a one-way peer, a lost contact, a stranger treated as a peer).
+Per finding, also: the sequence (who sends what, in which order, which step
+fails) and the lasting outcome (a one-way peer, a lost contact, a stranger
+treated as a peer).
 
 Out of scope: how peer records sync across one's own devices (see
 `device-sync.md`), group membership (see `groups.md`), and the HTTP layer
