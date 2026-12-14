@@ -1249,6 +1249,24 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(`document.querySelector('.composer textarea').value`), 'typed meanwhile');
     await alice.type('.composer textarea', '');
 
+    // A file that fails to upload is kept, and the user asked to try again:
+    // a recording exists nowhere else.
+    await alice.eval(`(() => {
+      const real = window.fetch;
+      let fail = true;
+      window.fetch = (url, init) => (fail && init?.method === 'PUT' && String(url).includes('/blobs/') ? ((fail = false), Promise.reject(new TypeError('offline'))) : real(url, init));
+      const dt = new DataTransfer();
+      dt.items.add(new File(['retry me'], 'retry.txt', { type: 'text/plain' }));
+      const input = document.querySelector('.composer input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await alice.until(`document.querySelector('.tray-item')`);
+    await alice.click('.composer .send');
+    await alice.until(`document.querySelector('.sheet')?.textContent.includes('Try again?')`);
+    await alice.click('.sheet button', 'Try again');
+    await alice.until(`[...document.querySelectorAll('.msg.mine .file-row')].some((e) => e.textContent.includes('retry.txt'))`);
+
     // A large file is sealed off the page's thread: the page keeps drawing.
     await alice.eval(`(() => {
       window.gap = 0;

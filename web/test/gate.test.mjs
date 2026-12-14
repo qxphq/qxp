@@ -101,7 +101,8 @@ test('a transcript finished after its file was dropped is not kept', async () =>
   assert.equal(await store.getTranscript('v'), undefined);
 });
 
-test('a failed save stops the engine, so no message is skipped', async () => {
+/** Two new profiles, contacts of each other, and their conversation. */
+async function pair() {
   await waitForRelay();
   const a1 = await Device.create();
   await a1.engine.provision(record());
@@ -115,7 +116,41 @@ test('a failed save stops the engine, so no message is skipped', async () => {
   await b1.sync();
   await a1.sync();
   await b1.sync();
-  const dm = a1.state.peers[0].conversation;
+  return /** @type {const} */ ([a1, b1, a1.state.peers[0].conversation]);
+}
+
+test('a long file name is cut before the upload, and a damaged file is fetched once', async () => {
+  const [a1, b1, dm] = await pair();
+  // 264 bytes: over the bound (§0.2), so cut, keeping the extension.
+  await b1.engine.sendFile(dm, new Blob([new Uint8Array(100)]), { type: 'application/pdf', name: 'é'.repeat(130) + '.pdf' });
+  await b1.sync();
+  const [sent] = (await b1.store.messages(dm)).map((m) => m.file);
+  assert.ok(sent.name.endsWith('….pdf') && new TextEncoder().encode(sent.name).length <= 256, sent.name);
+  // Bob passes on a reference of the wrong size: Alice's copy is damaged.
+  await b1.store.deleteFiles([sent.id]);
+  await b1.engine.forwardFile(dm, { ...sent, size: sent.size + 1 });
+  await b1.sync();
+  const fetches = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, init) => (String(url).includes('/v0/blobs/') && fetches.push(url), real(url, init));
+  try {
+    await a1.sync();
+    // Alice kept the good copy, under the same blob ID: drop it.
+    await a1.store.deleteFiles([sent.id]);
+    const damaged = (await a1.store.messages(dm)).at(-1).file;
+    await a1.engine.loadFile(damaged).catch(() => {});
+    assert.equal(a1.engine.fileError(damaged), 'This file is damaged.');
+    const before = fetches.length;
+    a1.engine.kick();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(fetches.length, before, 'a damaged file was fetched again');
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('a failed save stops the engine, so no message is skipped', async () => {
+  const [a1, b1, dm] = await pair();
   await b1.engine.sendText(dm, 'one');
   await b1.sync();
   await a1.sync();

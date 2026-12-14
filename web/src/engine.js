@@ -117,6 +117,7 @@ import { fileKind } from './store.js';
 const BLOB_LIFE = 7 * 24 * 3600 * 1000;
 /** Why a file whose blob has expired cannot be fetched. */
 const GONE = 'This file is no longer on the relay.';
+const DAMAGED = 'This file is damaged.';
 /** The largest GIF fetched and cached, in bytes; a 200-pixel MP4 is far smaller. */
 const MAX_GIF = 16 * 1024 * 1024;
 /** How many recent GIFs the picker offers, kept on this device. */
@@ -124,7 +125,7 @@ const RECENT_GIFS = 24;
 /** localStorage key of the recent GIFs. */
 const RECENT_GIFS_KEY = 'qxp.recent-gifs';
 
-/** @type {{ text: number, avatar: number, thumb: number, file: number } | null} */
+/** @type {{ text: number, avatar: number, thumb: number, file: number, file_name: number } | null} */
 let known = null;
 /**
  * The bounds (§0.2) to check before calling the core, in bytes: `file` is
@@ -369,6 +370,8 @@ export class Engine {
    */
   async sendFile(conversation, data, info, caption = '', replyTo = null, forwarded = false) {
     if (data.size > bounds().file) throw new Error('Files can be at most 64 MB.');
+    // Cut before the upload: the core refuses a longer name only after it.
+    if (info.name) info = { ...info, name: fitName(info.name, bounds().file_name) };
     const sealed = await sealBlob(new Uint8Array(await data.arrayBuffer()));
     const id = sealed.id;
     /** @type {{ method: string, url: string, authorization: string, origin: string }} */
@@ -578,7 +581,9 @@ export class Engine {
     const since = Date.now() - BLOB_LIFE;
     for (const m of await this.store.allMessages()) {
       if (!m.file || m.deleted || m.sender === this.state.profile || m.created_at < since) continue;
-      if (this.#fileUrls.has(m.file.id) || this.#fileErrors.get(m.file.id) === GONE) continue;
+      // Gone or damaged is final: fetching again gets the same.
+      const failed = this.#fileErrors.get(m.file.id);
+      if (this.#fileUrls.has(m.file.id) || failed === GONE || failed === DAMAGED) continue;
       if (!(await this.store.getFile(m.file.id))) this.loadFile(m.file).catch(() => {});
     }
   }
@@ -623,7 +628,7 @@ export class Engine {
         const plain = await openBlob(new Uint8Array(sealed), file.key, file.size);
         data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (plain)], { type: safeType(file) });
       } catch {
-        throw new Error('This file is damaged.');
+        throw new Error(DAMAGED);
       }
       return this.#keepFile(file, data);
     })();
@@ -1113,6 +1118,20 @@ async function sealBlob(plain) {
 async function openBlob(sealed, key, size) {
   if (typeof Worker === 'undefined') return open_blob(sealed, key, size);
   return /** @type {Uint8Array} */ ((await toWorker({ op: 'open', sealed, key, size }, [/** @type {ArrayBuffer} */ (sealed.buffer)])).plain);
+}
+
+/**
+ * A file name cut to `max` UTF-8 bytes on a character boundary, keeping a
+ * short extension. @param {string} name @param {number} max
+ */
+export function fitName(name, max) {
+  const size = (/** @type {string} */ s) => new TextEncoder().encode(s).length;
+  if (size(name) <= max) return name;
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
+  const stem = [...name.slice(0, name.length - ext.length)];
+  while (stem.length && size(`${stem.join('')}…${ext}`) > max) stem.pop();
+  return `${stem.join('')}…${ext}`;
 }
 
 /**

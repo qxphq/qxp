@@ -588,19 +588,37 @@ export function composer(app, id, toBottom) {
     }
     let reply = takeReply();
     for (const file of files) {
+      /** @type {import('../engine.js').FileInfo | undefined} */
+      let info;
+      const [c, r] = [caption, reply];
+      await retrying(async () => app.engine.sendFile(id, file, (info ??= await describe(file)), c, r));
+      caption = '';
+      reply = null;
+    }
+  }
+
+  /**
+   * Uploads and sends, asking to try again when that fails: the file, a
+   * recording say, is only in memory, and would be lost.
+   * @param {() => Promise<unknown>} upload
+   */
+  async function retrying(upload) {
+    for (;;) {
       uploading++;
       showStatus();
+      /** @type {unknown} */
+      let failed;
       try {
-        await app.engine.sendFile(id, file, await describe(file), caption, reply);
+        await upload();
         toBottom();
+        return;
       } catch (e) {
-        app.toast(explain(e));
+        failed = e;
       } finally {
         uploading--;
         showStatus();
       }
-      caption = '';
-      reply = null;
+      if (!(await ask(`${explain(failed)} Try again?`, 'Try again'))) return;
     }
   }
 
@@ -629,15 +647,8 @@ export function composer(app, id, toBottom) {
             showStatus();
           }
         }
-        uploading++;
-        showStatus();
-        sendVoice(app, id, r, takeReply())
-          .then(toBottom)
-          .catch((e) => app.toast(explain(e)))
-          .finally(() => {
-            uploading--;
-            showStatus();
-          });
+        const reply = takeReply();
+        retrying(() => sendVoice(app, id, r, reply));
       });
     } catch (e) {
       app.toast(explain(e));
