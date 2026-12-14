@@ -1,4 +1,15 @@
-// A conversation, and its info screen.
+// A conversation, and its info screen. The composer is in composer.js.
+//
+// Contents, top to bottom:
+// - Media pieces, outside any chat: `shape`/`reshape` (layout before
+//   loading), `wave` and `voicePlayer` (voice messages), `transcriptView`,
+//   `viewer` (full-screen pictures), `cardView`/`shareContact` (contacts).
+// - `chat`: selection (`select`, `deleteSelected`), forwarding, message
+//   details and receipts (`details`, `ticks`), reactions, the message menu
+//   (`menu`), media in a message (`watch`, `gifView`, `fileView`), the
+//   message row (`bubble`), and rendering and scrolling (`renderAll`,
+//   `append`, `older`, `sync`, `update`).
+// - `info`: the contact's or group's info screen.
 
 import { h, fill, icon } from '../dom.js';
 import { fileKind, summary } from '../store.js';
