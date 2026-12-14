@@ -21,6 +21,11 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
   `web/src/model.js` `#dropRemoved`, the rule for conversations that are
   neither a contact's nor a group's, and its step in
   `web/test/browser.test.mjs`.
+- Once silent voice playback on iOS is fixed: remove its debug logs in
+  `web/src/screens/chat.js` `voicePlayer`, the `state` helper and the
+  `voice play`, `voice +1.5s` and `voice seek` lines (c1c62a2, 0f31a5b).
+  Keep the `stt` request lines in `web/src/stt.js`: they explain
+  transcription failures to the user.
 
 ## Spec
 
