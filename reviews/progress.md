@@ -34,7 +34,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 ## Removal
 
 - [x] [Simplicity](simplicity.md)
-- [x] [Deslopification](deslopification.md)
+- [ ] [Deslopification](deslopification.md)
 
 ## Interop
 
@@ -45,7 +45,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 - [x] [Keys and crypto](keys-and-crypto.md)
 - [x] [Relay](relay.md)
-- [x] [Trust and secrets](trust-and-secrets.md)
+- [ ] [Trust and secrets](trust-and-secrets.md)
 - [x] [Deploy hardening](deploy-hardening.md)
 
 ## Protocol state
