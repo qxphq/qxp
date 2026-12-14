@@ -229,7 +229,13 @@ function voicePlayer(file, url, read, note) {
       stop(e);
       if (a.paused) {
         for (const other of players.values()) if (other !== a) other.pause();
-        a.play().catch((/** @type {unknown} */ e) => logAudio(`voice play refused: ${e instanceof Error ? e.name : e} ${file.type}`));
+        // iOS's lock screen player: our opaque icon, else it shows one on white.
+        if ('mediaSession' in navigator)
+          navigator.mediaSession.metadata = new MediaMetadata({ title: file.voice ? 'Voice message' : file.name, artist: 'qxp', artwork: [{ src: 'icons/icon-180.png', sizes: '180x180', type: 'image/png' }] });
+        a.play()
+          // iOS can play silently until a seek: seek to where it is.
+          .then(() => (a.currentTime = a.currentTime))
+          .catch((/** @type {unknown} */ e) => logAudio(`voice play refused: ${e instanceof Error ? e.name : e} ${file.type}`));
       } else a.pause();
     });
     a.playbackRate = speed();
