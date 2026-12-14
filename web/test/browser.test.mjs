@@ -975,6 +975,26 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('[aria-label="Delete messages older than"] [aria-pressed=true]')?.textContent === 'Never'`);
     await alice.go('#/');
 
+    // Bob leaves the group; the owner drops him, and he is not offered to
+    // join again until a state lists him (§5.3). He unblocks Alice first, so
+    // she hears that he left.
+    await bob.go('#/');
+    await bob.until(aliceRow);
+    await bob.eval(`${aliceRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Unblock');
+    await bob.until(`!document.querySelector('.sheet')`);
+    await bob.click('a.row .name', 'Club');
+    await bob.until(`document.querySelector('.main .bar .title')`);
+    await bob.eval(`document.querySelector('.main .bar .title').click()`);
+    await bob.click('button.row', 'Leave group');
+    await bob.click('.sheet button', 'Leave group');
+    await bob.eval(`history.back()`);
+    await bob.until(`document.body.innerText.includes('You are no longer in this group.')`, 15000);
+    assert.equal(await bob.eval(`document.querySelector('.banner button')`), null, 'no Join');
+    await bob.go('#/');
+    await bob.until(`document.body.innerText.includes('Club')`);
+    assert.equal(await bob.eval(`document.querySelector('.invitation')`), null, 'no invitation');
+
     // No offline caching: pushes are off again, so after a reload no
     // service worker, and no caches.
     await alice.reload();

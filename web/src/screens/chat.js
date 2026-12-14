@@ -366,6 +366,7 @@ function viewer(url) {
 /** Why the user cannot send here, or null. @param {Conversation} c */
 function blockedReason(c) {
   if (c.group) {
+    if (!c.group.listed) return c.group.status === 'left' ? 'You left this group.' : 'You are no longer in this group.';
     if (c.group.status === 'pending') return 'Join the group to send messages.';
     if (c.group.status === 'left') return 'You left this group.';
     return null;
@@ -1948,12 +1949,12 @@ export function chat(app, id, focus) {
     const reason = blockedReason(c);
     fill(
       banner,
-      c.group?.status === 'pending' && [
+      c.group?.status === 'pending' && c.group.listed && [
         h('span', null, `${m.name(c.group.owner)} added you to this group.`),
         actionButton(app, 'Join', () => app.engine.joinGroup(id), { class: 'button small primary' }),
         actionButton(app, 'Decline', () => app.engine.leaveGroup(id), { class: 'button small' }),
       ],
-      c.group?.status !== 'pending' && reason,
+      !(c.group?.status === 'pending' && c.group.listed) && reason,
     );
     banner.hidden = !banner.childNodes.length;
     composer.hidden = !!reason || !!selected;
@@ -2210,7 +2211,7 @@ export function info(app, id) {
           !owner &&
             (g.status === 'joined'
               ? actionRow(app, 'Leave group', ...a.leave)
-              : actionRow(app, 'Join group', () => app.engine.joinGroup(id))),
+              : g.listed && actionRow(app, 'Join group', () => app.engine.joinGroup(id))),
           clear,
         ),
       );

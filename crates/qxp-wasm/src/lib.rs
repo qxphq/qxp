@@ -362,6 +362,8 @@ struct GroupView {
     avatar: Option<String>,
     /// `pending`, `joined`, or `left`.
     status: GroupStatus,
+    /// Its current state lists this profile, so it may join.
+    listed: bool,
 }
 
 #[wasm_bindgen]
@@ -442,6 +444,7 @@ impl Client {
                     members: g.state.members.iter().map(|m| key(&m.profile)).collect(),
                     avatar: g.state.avatar.as_ref().map(|a| b64::encode(a)),
                     status: g.status,
+                    listed: g.state.member(&me).is_some(),
                 })
                 .collect(),
             requests: s

@@ -387,9 +387,9 @@ export class Model {
     return this.engine.setSetting(key, tokens.length ? tokens.join(' ') : null);
   }
 
-  /** Groups waiting for the user to join or decline. */
+  /** Groups waiting for the user to join or decline: pending and listing them. */
   invitations() {
-    return this.state.groups.filter((g) => g.status === 'pending');
+    return this.state.groups.filter((g) => g.status === 'pending' && g.listed);
   }
 
   /** People asking to become contacts (§3.4). */

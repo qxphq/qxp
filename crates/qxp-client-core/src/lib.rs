@@ -145,6 +145,8 @@ pub enum ActionError {
     UnknownGroup,
     NotOwner,
     IsOwner,
+    /// The group's current state does not list this profile.
+    NotMember,
     Invalid(&'static str),
     Protocol(qxp_protocol::Error),
 }
@@ -1213,11 +1215,12 @@ impl Core {
         if g.state.owner == self.keys.profile_key {
             return Err(ActionError::IsOwner);
         }
+        // Removed or left: only a new state listing it lets it back (§5.3).
+        let listed = g.state.member(&self.keys.profile_key).cloned().ok_or(ActionError::NotMember)?;
         g.status = GroupStatus::Joined;
         g.status_at = env.now;
-        let listed = g.state.member(&self.keys.profile_key).cloned();
         let (group_id, record) = (g.state.group_id, Self::group_record(g));
-        if listed.is_some_and(|m| m != self.my_member(&group_id).expect("relay")) {
+        if listed != self.my_member(&group_id).expect("relay") {
             let reqs = self.join_requests(env, gid)?;
             reqs.into_iter().for_each(|r| self.enqueue(r));
         }

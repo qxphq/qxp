@@ -34,6 +34,7 @@ import { fileKind } from './store.js';
  * @property {string[]} members
  * @property {string | null} avatar Its picture, base64url (§5.3).
  * @property {'pending' | 'joined' | 'left'} status
+ * @property {boolean} listed Its current state lists this profile, so it may join.
  */
 
 /**

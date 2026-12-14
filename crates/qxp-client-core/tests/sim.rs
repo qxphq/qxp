@@ -1023,6 +1023,8 @@ async fn groups_join_leave_and_readd() {
     for d in ["b1", "b2"] {
         assert_eq!(w.devices[d].core.state().groups[&gid].status, GroupStatus::Pending, "{d}");
     }
+    // Not listed any more: he cannot join on his own.
+    assert!(matches!(w.with("b1", |c, env| c.join_group(env, &gid)), Err(ActionError::NotMember)));
     w.send("c1", gid, "bob gone");
     w.settle().await;
     assert!(!w.texts("b1").contains(&"bob gone".to_string()));
