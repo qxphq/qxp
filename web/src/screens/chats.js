@@ -79,15 +79,22 @@ function preview(app, c) {
   return h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : last);
 }
 
+/** Pinned and muted marks. @param {App} app @param {Conversation} c */
+function marks(app, c) {
+  const m = app.model;
+  return [
+    m.isPinned(c.id) && h('span', { title: 'Pinned' }, icon('pin')),
+    m.isMuted(c.id) && h('span', { title: 'Muted' }, icon('muted')),
+  ];
+}
+
 /** Pinned, muted, and the unread count. @param {App} app @param {Conversation} c */
 function flags(app, c) {
-  const m = app.model;
   return h(
     'span',
     { class: 'flags' },
-    m.isPinned(c.id) && h('span', { title: 'Pinned' }, icon('pin')),
-    m.isMuted(c.id) && h('span', { title: 'Muted' }, icon('muted')),
-    c.unread > 0 && h('span', { class: m.isMuted(c.id) ? 'badge muted' : 'badge' }, c.unread),
+    ...marks(app, c),
+    c.unread > 0 && h('span', { class: app.model.isMuted(c.id) ? 'badge muted' : 'badge' }, c.unread),
   );
 }
 
@@ -111,10 +118,12 @@ function row(app, c, open) {
 /** A chat on a phone: a tile that opens it, with a mic for a quick voice message. @param {App} app @param {Conversation} c */
 function tile(app, c) {
   // The link covers the tile; taps on the caption go through to it, but the mic's.
+  const pinMute = marks(app, c).filter(Boolean);
   const el = h(
     'div',
     { class: 'chat-tile' },
     h('a', { href: `#/chat/${c.id}`, 'aria-label': c.title }, avatar(c.title, c.peer?.profile ?? c.id, c.photo)),
+    c.unread > 0 && h('span', { class: 'tile-badge' }, c.unread),
     h(
       'div',
       { class: 'caption' },
@@ -122,7 +131,7 @@ function tile(app, c) {
         'div',
         { class: 'line' },
         h('span', { class: 'name' }, c.title),
-        flags(app, c),
+        pinMute.length > 0 && h('span', { class: 'flags' }, ...pinMute),
         canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': `Voice message to ${c.title}`, onclick: () => quickVoice(app, c) }, icon('mic')),
       ),
       preview(app, c),
