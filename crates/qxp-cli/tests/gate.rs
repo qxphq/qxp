@@ -1,6 +1,7 @@
 //! End to end: two profiles with two devices each, on a local relay,
 //! complete a handshake, direct messages, a group, a block, and a recovery.
-//! Every step runs the `qxp` binary against the real relay over HTTP.
+//! Every step runs the `qxp` binary cargo built against the real relay
+//! router, served in-process over local HTTP.
 
 use qxp_protocol::types::ProvisioningRecord;
 use qxp_protocol::{b64, cbor};

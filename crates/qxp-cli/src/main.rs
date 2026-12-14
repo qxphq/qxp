@@ -3,6 +3,15 @@
 //!
 //! Each command loads the profile, runs its action, then syncs: it sends the
 //! queued requests and reads the mailbox until nothing changes.
+//!
+//! What another adapter copies (qxp-client-core's contract):
+//! - `App::step`: every core call, then `persist`: the state and the
+//!   drained effects in one transaction. A failed save ends the command, so
+//!   the next one starts from the last good save.
+//! - `App::sync`: each lane's head (`pending`), then one read, until a round
+//!   changes nothing.
+//! - `App::upload`: a file is sealed and uploaded before the message that
+//!   names it is sent (§2.4).
 
 use qxp_client_core::net::blob_url;
 use qxp_client_core::net::{HttpRequest, Outcome};
