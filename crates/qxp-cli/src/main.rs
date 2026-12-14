@@ -31,6 +31,7 @@ const USAGE: &str = "usage: qxp --dir DIR COMMAND
   accept INVITE                scan an invitation
   peers                        list peers
   block PEER | unblock PEER
+  remove PEER                  remove a contact on all this profile's devices
   send TARGET TEXT             TARGET is a peer or a group
   share-contact TARGET PEER    send a contact card of PEER, or of me
   add-contact KEY ORIGIN MAILBOX [NAME]
@@ -400,6 +401,10 @@ fn command(app: &mut App, cmd: &str, args: &[String]) -> Res<()> {
         "block" | "unblock" => {
             let k = app.peer(arg(0)?)?;
             app.step(|c, env| c.set_blocked(env, &k, cmd == "block").map_err(err))??;
+        }
+        "remove" => {
+            let k = app.peer(arg(0)?)?;
+            app.step(|c, env| c.remove_peer(env, &k).map_err(err))??;
         }
         "send" => {
             let conv = app.conversation(arg(0)?)?;
