@@ -616,6 +616,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`(() => { const u = document.querySelector('input[type=url]'); u.value = 'localhost:9'; u.dispatchEvent(new Event('change')); })()`);
     await alice.click('button', 'Load models');
     await alice.until(`document.querySelector('select[aria-label="Speech to text model"]').value === 'whisper-1' && localStorage.getItem('qxp.stt-model') === 'whisper-1'`);
+    // A password in the address is refused before any request, so no log keeps it.
+    await alice.eval(`(() => { const u = document.querySelector('input[type=url]'); u.value = 'https://u:secret@localhost:9'; u.dispatchEvent(new Event('change')); })()`);
+    await alice.click('button', 'Load models');
+    await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Put the key in the API key field'))`);
+    assert.ok(!(await alice.eval(`localStorage.getItem('qxp.log') ?? ''`)).includes('secret'), 'the password stays out of the log');
+    await alice.eval(`(() => { const u = document.querySelector('input[type=url]'); u.value = 'localhost:9'; u.dispatchEvent(new Event('change')); })()`);
     await alice.eval(`document.querySelector('input[type=url]').closest('section').scrollIntoView()`);
     await alice.shot('16c-settings-transcription');
     await alice.go(chatHash);

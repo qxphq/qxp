@@ -53,6 +53,8 @@ function base(url) {
   if (parsed.protocol === 'http:' && !LOCAL.test(parsed.hostname))
     throw new Error('Use HTTPS: browsers block plain HTTP from this site except for localhost.');
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('That server address is not valid.');
+  // Browsers refuse such URLs, and the log would keep the password.
+  if (parsed.username || parsed.password) throw new Error('Put the key in the API key field, not in the address.');
   return /\/v\d+$/.test(u) ? u : `${u}/v1`;
 }
 
