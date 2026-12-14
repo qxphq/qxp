@@ -488,7 +488,9 @@ packet fits. It MUST reject a mailbox ID that already exists under a different
 `owner_cap_hash`, a capability hash already in use, and malformed fields.
 Re-creating an existing mailbox with the same `owner_cap_hash` and the invite
 that created it is idempotent and returns success, even though the invite is
-consumed; an invite is consumed only after successful creation.
+consumed; an invite is consumed only after successful creation. With any
+other invite it is rejected (409), so a profile cannot move back to a relay
+it left; recovering there (§1.2) still works.
 
 An operator MAY remove a mailbox. Afterwards its blobs (§2.4) are gone, its
 `owner_cap` and send tokens fail with 401, invites it registered and nobody
@@ -973,14 +975,17 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
   dated by `settings_at` (0 or absent if never).
 - `peer`, keyed by profile key: `relay`, `send_token`, `name`, `bio`, and
   `avatar` are the profile data, dated by `updated_at`, the `created_at` they came with
-  (§3.1, §3.2). `blocked` is dated by `blocked_at`, when the user last
+  (§3.1, §3.2). A record dated 0, for a peer that has not answered yet
+  (§3.1, §3.4), still fills a stored peer that has no profile data.
+  `blocked` is dated by `blocked_at`, when the user last
   changed it (0 if never), and `removed` by `removed_at` (absent means false
   and 0).
 - `invite`, keyed by `secret`: the invitation never changes, and once
   `consumed` is true it stays true.
 - `group`: the device verifies the owner's original event and applies it
-  exactly as if it had arrived from the owner (§5.3). `status` (§5.3) is
-  dated by `status_at`.
+  as if it had arrived from the owner (§5.3), except for relay work
+  (registering or revoking tokens, sending `group-join`): the device that
+  sent the record did it. `status` (§5.3) is dated by `status_at`.
 
 `settings` holds the clients' preferences for the user's own devices, such
 as a color; it is never sent to peers and the protocol does not read it. It
@@ -1003,7 +1008,9 @@ Records of an unknown `type`, and malformed records, are ignored; the
 other records still apply. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.
 
-A device MUST send a record whenever the item changes. A new or recovered
+A device MUST send a record whenever its user changes an item. A change
+that comes from an event every device receives, such as a `profile-update`
+or a `group-state`, needs no record. A new or recovered
 device sends `device-sync-request` content (body `{}`) to the self
 conversation after it first reads its mailbox; every other device that
 receives it MUST answer with `device-sync` events holding all of its

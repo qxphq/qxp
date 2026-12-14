@@ -134,4 +134,7 @@ pub struct State {
     /// Contact requests waiting for the user, by sender (§3.4).
     #[serde(default)]
     pub requests: BTreeMap<ProfileKey, PendingRequest>,
+    /// When this device last read its mailbox, to the hour; 0 if never.
+    #[serde(default)]
+    pub read_at: u64,
 }

@@ -663,6 +663,21 @@ async fn handshake_race_other_devices_keep_first_messages() {
 }
 
 #[tokio::test]
+async fn a_device_offline_longer_than_packets_live_asks_for_a_sync() {
+    let mut w = alice_and_bob().await;
+    w.profile("c1", 3, R1, "Carol").await;
+    // a2 misses the handshake with Carol, and its packets expire meanwhile.
+    w.devices.get_mut("a2").unwrap().online = false;
+    w.handshake("a1", "c1").await;
+    w.advance(8 * 86_400_000);
+    w.relays[R1].relay.purge_expired().unwrap();
+    w.devices.get_mut("a2").unwrap().online = true;
+    w.settle().await;
+    assert_eq!(w.peer("a2", "c1"), w.peer("a1", "c1"));
+    assert!(w.peer("a2", "c1").is_some_and(|p| p.send_token.is_some()));
+}
+
+#[tokio::test]
 async fn simultaneous_mutual_scan() {
     let mut w = World::new();
     w.profile("a1", 1, R1, "Alice").await;

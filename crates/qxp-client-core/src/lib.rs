@@ -375,6 +375,15 @@ impl Core {
             return;
         }
         let Some(resp) = cbor::from_slice::<ReadResponse>(&body, bounds::READ_BODY).ok().filter(|r| r.validate().is_ok()) else { return };
+        // Offline longer than packets live: the other devices fill the gap (§7).
+        let since = env.now.saturating_sub(self.state.read_at);
+        if self.state.read_at != 0 && since > net::PACKET_TTL {
+            self.state.needs_sync_request = true;
+        }
+        // Hourly is close enough, and an idle read changes no state.
+        if since > 3_600_000 {
+            self.state.read_at = env.now;
+        }
         let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
         if resp.last < cursor {
             // The relay lost part of its log (§2.3); repeats are ignored.
