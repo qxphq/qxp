@@ -794,7 +794,7 @@ impl Core {
         map.sort_by_cached_key(|(k, _)| cbor::to_vec(k));
         let bytes = cbor::to_vec(&cbor::Value::Map(map));
         if bytes.len() > bounds::SETTINGS {
-            return Err(qxp_protocol::Error::TooLarge.into());
+            return Err(qxp_protocol::Error::TooLarge("settings").into());
         }
         self.state.me.settings = Some(bytes);
         self.state.me.settings_at = env.now;

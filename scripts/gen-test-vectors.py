@@ -246,7 +246,7 @@ def valid_profile_key(b):
     return ed_mul(L_ORDER, pt) == (0, 1)
 
 
-def ed_to_x25519_public(b):
+def encrypt_key(b):
     assert valid_profile_key(b)
     _, y = ed_decode(b)
     return ((1 + y) * pow(1 - y, P - 2, P) % P).to_bytes(32, "little")
@@ -275,15 +275,15 @@ def profile_keys(seed):
     h[31] &= 127
     h[31] |= 64
     decrypt_key = bytes(h)  # clamped, as crypto_sign_ed25519_sk_to_curve25519 returns it
-    encrypt_key = ed_to_x25519_public(profile_key)
+    ek = encrypt_key(profile_key)
     # the converted public key must match the converted private key
-    assert x25519_pub(decrypt_key) == encrypt_key, "Ed25519 -> X25519 conversion mismatch"
+    assert x25519_pub(decrypt_key) == ek, "Ed25519 -> X25519 conversion mismatch"
     return {
         "seed": seed,
         "sign_seed": sign_seed,
         "profile_key": profile_key,
         "decrypt_key": decrypt_key,
-        "encrypt_key": encrypt_key,
+        "encrypt_key": ek,
     }
 
 
@@ -310,7 +310,7 @@ def self_token(relay_root):
     return hkdf(b"", relay_root, b"qxp-self-token-v0", 32)
 
 
-def conversation_id(a, b):
+def dm_conversation_id(a, b):
     lo, hi = (a, b) if a < b else (b, a)
     return sha256(b"qxp-dm-v0" + lo + hi)
 
@@ -454,7 +454,7 @@ def main():
     # Direct message (§4, §5.1)
     message_id = bytes(range(0x40, 0x60))
     created_at = int(datetime.datetime(2026, 10, 12, tzinfo=datetime.timezone.utc).timestamp() * 1000)
-    conv = conversation_id(A, B)
+    conv = dm_conversation_id(A, B)
     event = {
         "message_id": message_id,
         "conversation_id": conv,

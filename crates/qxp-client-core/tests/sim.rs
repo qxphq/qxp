@@ -414,7 +414,7 @@ async fn reactions_edits_and_deletes() {
             assert!(got.contains(c), "{d} misses {c:?}: {got:?}");
         }
     }
-    assert_eq!(w.with("a1", |c, env| c.react(env, conv, id, "x".repeat(65))), Err(ActionError::Protocol(qxp_protocol::Error::TooLarge)));
+    assert_eq!(w.with("a1", |c, env| c.react(env, conv, id, "x".repeat(65))), Err(ActionError::Protocol(qxp_protocol::Error::TooLarge("emoji"))));
 
     // In a group, members see reactions too.
     let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();

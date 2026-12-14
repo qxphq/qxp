@@ -40,8 +40,8 @@ pub mod bounds {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// Input exceeds a §0.2 bound.
-    TooLarge,
+    /// Input exceeds a §0.2 bound, named as in `bounds` ("bio", "file name").
+    TooLarge(&'static str),
     /// Not decodable CBOR, wrong shape, duplicate key, or trailing bytes.
     Decode(String),
     /// A field violates a rule (`v`, `type`, both-or-neither, ordering, ...).
@@ -59,7 +59,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::TooLarge => f.write_str("input exceeds bound"),
+            Error::TooLarge(b) => write!(f, "input exceeds bound: {b}"),
             Error::Decode(e) => write!(f, "decode: {e}"),
             Error::Invalid(e) => write!(f, "invalid: {e}"),
             Error::InvalidKey => f.write_str("invalid profile key"),
@@ -75,7 +75,7 @@ impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Constant-time equality for secrets (§3.1).
-pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }

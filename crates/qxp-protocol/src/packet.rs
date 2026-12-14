@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 type Kem = X25519HkdfSha256;
 
+/// Field order is the encoding (§0.1): shorter keys first, then bytewise. Do
+/// not reorder.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Packet {
     pub v: u64,
@@ -25,7 +27,7 @@ pub fn info(recipient: &ProfileKey) -> Vec<u8> {
 /// the HPKE ephemeral key input (RFC 9180 DeriveKeyPair).
 pub fn seal(signed_event: &[u8], recipient: &ProfileKey, ikm_e: [u8; 32]) -> Result<Vec<u8>> {
     if signed_event.len() > bounds::OBJECT {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge("object"));
     }
     let pk = <Kem as hpke::Kem>::PublicKey::from_bytes(&keys::encrypt_key(recipient)?).map_err(|_| Error::Crypto)?;
     let (enc, sealed) =

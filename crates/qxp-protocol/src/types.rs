@@ -15,9 +15,9 @@ fn or_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(d
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
-fn check_text(s: &Option<String>, max: usize) -> Result<()> {
+fn check_text(s: &Option<String>, max: usize, bound: &'static str) -> Result<()> {
     match s {
-        Some(s) if s.len() > max => Err(Error::TooLarge),
+        Some(s) if s.len() > max => Err(Error::TooLarge(bound)),
         _ => Ok(()),
     }
 }
@@ -26,7 +26,7 @@ fn check_text(s: &Option<String>, max: usize) -> Result<()> {
 pub fn check_avatar(a: &Option<Vec<u8>>) -> Result<()> {
     match a {
         None => Ok(()),
-        Some(b) if b.len() > bounds::AVATAR => Err(Error::TooLarge),
+        Some(b) if b.len() > bounds::AVATAR => Err(Error::TooLarge("avatar")),
         Some(b) if b.starts_with(&[0xff, 0xd8, 0xff]) || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP") => Ok(()),
         Some(_) => Err(Error::Invalid("avatar is not JPEG or WebP")),
     }
@@ -223,7 +223,7 @@ impl ReadResponse {
     /// §0.2: at most 256 items.
     pub fn validate(&self) -> Result<()> {
         if self.items.len() > bounds::READ_ITEMS {
-            return Err(Error::TooLarge);
+            return Err(Error::TooLarge("read items"));
         }
         Ok(())
     }
@@ -261,8 +261,8 @@ impl PeerInvite {
         }
         validate_profile_key(&self.profile)?;
         self.relay.validate()?;
-        check_text(&self.name, bounds::NAME)?;
-        check_text(&self.bio, bounds::BIO)
+        check_text(&self.name, bounds::NAME, "name")?;
+        check_text(&self.bio, bounds::BIO, "bio")
     }
 
     pub fn decode(b: &[u8]) -> Result<Self> {
@@ -292,8 +292,8 @@ pub struct PeerHello {
 impl PeerHello {
     pub fn validate(&self) -> Result<()> {
         self.relay.validate()?;
-        check_text(&self.name, bounds::NAME)?;
-        check_text(&self.bio, bounds::BIO)?;
+        check_text(&self.name, bounds::NAME, "name")?;
+        check_text(&self.bio, bounds::BIO, "bio")?;
         check_avatar(&self.avatar)
     }
 
@@ -322,8 +322,8 @@ pub struct PeerAccept {
 impl PeerAccept {
     pub fn validate(&self) -> Result<()> {
         self.relay.validate()?;
-        check_text(&self.name, bounds::NAME)?;
-        check_text(&self.bio, bounds::BIO)?;
+        check_text(&self.name, bounds::NAME, "name")?;
+        check_text(&self.bio, bounds::BIO, "bio")?;
         check_avatar(&self.avatar)
     }
 }
@@ -347,8 +347,8 @@ impl ProfileUpdate {
     pub fn validate(&self) -> Result<()> {
         both_or_neither(&self.relay, &self.send_token)?;
         check_dest(&self.relay)?;
-        check_text(&self.name, bounds::NAME)?;
-        check_text(&self.bio, bounds::BIO)?;
+        check_text(&self.name, bounds::NAME, "name")?;
+        check_text(&self.bio, bounds::BIO, "bio")?;
         check_avatar(&self.avatar)
     }
 }
@@ -388,9 +388,9 @@ impl GroupState {
             return Err(Error::Invalid("v"));
         }
         if self.members.len() > bounds::GROUP_MEMBERS {
-            return Err(Error::TooLarge);
+            return Err(Error::TooLarge("group members"));
         }
-        check_text(&self.name, bounds::NAME)?;
+        check_text(&self.name, bounds::NAME, "name")?;
         check_avatar(&self.avatar)?;
         if !self.members.windows(2).all(|w| w[0].profile < w[1].profile) {
             return Err(Error::Invalid("members not unique and sorted"));
@@ -470,7 +470,7 @@ impl Contact {
     pub fn validate(&self) -> Result<()> {
         validate_profile_key(&self.profile)?;
         self.relay.validate()?;
-        check_text(&self.name, bounds::NAME)
+        check_text(&self.name, bounds::NAME, "name")
     }
 }
 
@@ -532,7 +532,7 @@ impl Location {
 impl TextBody {
     pub fn validate(&self) -> Result<()> {
         if self.text.len() > bounds::TEXT {
-            return Err(Error::TooLarge);
+            return Err(Error::TooLarge("text"));
         }
         if let Some(l) = &self.location
             && (self.file.is_some() || l.lat > 180_000_000 || l.lon > 360_000_000 || l.accuracy.is_some_and(|a| a > 20_000_000))
@@ -591,10 +591,13 @@ impl FileRef {
         if !is_valid_origin(&self.url) {
             return Err(Error::InvalidOrigin);
         }
-        if self.size > crate::blob::MAX_PLAINTEXT as u64 || self.r#type.len() > bounds::FILE_TYPE {
-            return Err(Error::TooLarge);
+        if self.size > crate::blob::MAX_PLAINTEXT as u64 {
+            return Err(Error::TooLarge("blob"));
         }
-        check_text(&self.name, bounds::FILE_NAME)?;
+        if self.r#type.len() > bounds::FILE_TYPE {
+            return Err(Error::TooLarge("file type"));
+        }
+        check_text(&self.name, bounds::FILE_NAME, "file name")?;
         check_avatar(&self.thumb)
     }
 }
@@ -618,7 +621,7 @@ pub struct ReactionBody {
 impl ReactionBody {
     pub fn validate(&self) -> Result<()> {
         if self.emoji.len() > bounds::EMOJI {
-            return Err(Error::TooLarge);
+            return Err(Error::TooLarge("emoji"));
         }
         Ok(())
     }
@@ -634,7 +637,7 @@ pub struct EditBody {
 impl EditBody {
     pub fn validate(&self) -> Result<()> {
         if self.text.len() > bounds::TEXT {
-            return Err(Error::TooLarge);
+            return Err(Error::TooLarge("text"));
         }
         Ok(())
     }
@@ -690,7 +693,7 @@ impl DeviceSync {
     /// Records in order, skipping unknown types and malformed records (§5.2).
     pub fn records(&self) -> Result<Vec<SyncRecord>> {
         if self.records.len() > bounds::SYNC_RECORDS {
-            return Err(Error::TooLarge);
+            return Err(Error::TooLarge("sync records"));
         }
         Ok(self.records.iter().filter_map(|v| SyncRecord::from_value(v)?.ok()).collect())
     }
@@ -797,10 +800,10 @@ impl SyncRecord {
         Some(match ty {
             "self" => cbor::from_value::<SelfRecord>(v).and_then(|r| {
                 check_dest(&r.relay)?;
-                check_text(&r.name, bounds::NAME)?;
-                check_text(&r.bio, bounds::BIO)?;
+                check_text(&r.name, bounds::NAME, "name")?;
+                check_text(&r.bio, bounds::BIO, "bio")?;
                 if r.settings.as_ref().is_some_and(|s| s.len() > bounds::SETTINGS) {
-                    return Err(Error::TooLarge);
+                    return Err(Error::TooLarge("settings"));
                 }
                 check_avatar(&r.avatar)?;
                 Ok(SyncRecord::Profile(r))
@@ -808,8 +811,8 @@ impl SyncRecord {
             "peer" => cbor::from_value::<PeerRecord>(v).and_then(|r| {
                 validate_profile_key(&r.profile)?;
                 check_dest(&r.relay)?;
-                check_text(&r.name, bounds::NAME)?;
-                check_text(&r.bio, bounds::BIO)?;
+                check_text(&r.name, bounds::NAME, "name")?;
+                check_text(&r.bio, bounds::BIO, "bio")?;
                 check_avatar(&r.avatar)?;
                 Ok(SyncRecord::Peer(r))
             }),

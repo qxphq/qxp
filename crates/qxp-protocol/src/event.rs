@@ -23,6 +23,8 @@ pub mod kind {
     pub const PRESENCE: &str = "presence";
 }
 
+/// Field order is the encoding (§0.1): shorter keys first, then bytewise. Do
+/// not reorder.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Event {
     pub body: Value,
@@ -46,6 +48,8 @@ impl Event {
     }
 }
 
+/// Field order is the encoding (§0.1): shorter keys first, then bytewise. Do
+/// not reorder.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SignedEvent {
     pub v: u64,
@@ -69,7 +73,7 @@ pub fn sign(keys: &ProfileKeys, event: &Event) -> Result<Vec<u8>> {
     let signature = keys.sign(&signature_transcript(&event_bytes));
     let out = cbor::to_vec(&SignedEvent { v: 0, event: event_bytes, signature });
     if out.len() > bounds::OBJECT {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge("object"));
     }
     Ok(out)
 }

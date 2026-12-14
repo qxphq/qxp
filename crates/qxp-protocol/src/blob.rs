@@ -22,7 +22,7 @@ pub fn blob_id(ciphertext: &[u8]) -> BlobId {
 /// Returns the blob's ID and ciphertext.
 pub fn seal(plaintext: &[u8], key: &[u8; 32]) -> Result<(BlobId, Vec<u8>)> {
     if plaintext.len() > MAX_PLAINTEXT {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge("blob"));
     }
     let ct =
         ChaCha20Poly1305::new(Key::from_slice(key)).encrypt(Nonce::from_slice(&[0; 12]), Payload { msg: plaintext, aad: AAD }).map_err(|_| Error::Crypto)?;
@@ -32,7 +32,7 @@ pub fn seal(plaintext: &[u8], key: &[u8; 32]) -> Result<(BlobId, Vec<u8>)> {
 /// Decrypts a fetched blob of a file with `size` plaintext bytes.
 pub fn open(ciphertext: &[u8], key: &[u8; 32], size: u64) -> Result<Vec<u8>> {
     if ciphertext.len() > bounds::BLOB {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge("blob"));
     }
     if ciphertext.len() as u64 != size.saturating_add(TAG as u64) {
         return Err(Error::Invalid("blob length does not match size"));

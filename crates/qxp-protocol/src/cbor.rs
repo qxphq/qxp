@@ -22,7 +22,7 @@ pub fn to_vec<T: Serialize + ?Sized>(v: &T) -> Vec<u8> {
 /// Decodes `bytes` as `T`, rejecting input longer than `max`.
 pub fn from_slice<T: DeserializeOwned>(bytes: &[u8], max: usize) -> Result<T> {
     if bytes.len() > max {
-        return Err(Error::TooLarge);
+        return Err(Error::TooLarge("input"));
     }
     let mut rest = bytes;
     let v = ciborium::de::from_reader(&mut rest).map_err(|e: ciborium::de::Error<std::io::Error>| Error::Decode(e.to_string()))?;
