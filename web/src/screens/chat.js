@@ -1,12 +1,11 @@
 // A conversation, and its info screen.
 
 import { h, fill, icon } from '../dom.js';
-import { bounds } from '../engine.js';
 import { fileKind, summary } from '../store.js';
-import { giphyKey, searchGifs } from '../giphy.js';
 import { sttConfig, transcribe } from '../stt.js';
-import { canRecord, clock, record, sendVoice, toText } from '../recorder.js';
-import { actionButton, ask, avatarFrom, blockedReason, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { clock } from '../recorder.js';
+import { composer } from './composer.js';
+import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -14,78 +13,7 @@ import { actionButton, ask, avatarFrom, blockedReason, fromHeic, logAudio, actio
 /** @typedef {import('../model.js').Conversation} Conversation */
 /** @typedef {import('../store.js').FileRef} FileRef */
 /** @typedef {import('../engine.js').FileInfo} FileInfo */
-
-/** Previews are at most 16 KiB (§0.2); their longer side has this many pixels. */
-const THUMB_SIDE = 160;
-
-/**
- * A small JPEG or WebP preview of a picture or video frame, or undefined
- * if it cannot be made small enough.
- * @param {CanvasImageSource} src @param {number} w @param {number} hgt
- * @returns {Promise<Uint8Array | undefined>}
- */
-async function thumbnail(src, w, hgt) {
-  const scale = Math.min(1, THUMB_SIDE / Math.max(w, hgt));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(w * scale));
-  canvas.height = Math.max(1, Math.round(hgt * scale));
-  /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d')).drawImage(src, 0, 0, canvas.width, canvas.height);
-  for (const [type, quality] of /** @type {const} */ ([['image/webp', 0.7], ['image/jpeg', 0.7], ['image/jpeg', 0.4]])) {
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
-    if (blob instanceof Blob && blob.type === type && blob.size <= bounds().thumb) return new Uint8Array(await blob.arrayBuffer());
-  }
-  return undefined;
-}
-
-/**
- * What a picked file says about itself: type, name, and for pictures and
- * videos their size, length, and a preview. Unreadable media is sent as is.
- * @param {File} file
- * @returns {Promise<FileInfo>}
- */
-async function describe(file) {
-  /** @type {FileInfo} */
-  const info = { type: file.type || 'application/octet-stream', name: file.name };
-  const kind = fileKind(info);
-  try {
-    if (kind === 'image') {
-      const img = await createImageBitmap(file);
-      Object.assign(info, { width: img.width, height: img.height, thumb: await thumbnail(img, img.width, img.height) });
-      img.close();
-    } else if (kind === 'video') {
-      const url = URL.createObjectURL(file);
-      const v = h('video', { muted: true, playsinline: true, preload: 'auto', src: url });
-      try {
-        await new Promise((resolve, reject) => {
-          v.onloadeddata = resolve;
-          v.onerror = reject;
-          setTimeout(reject, 10000);
-        });
-        Object.assign(info, { width: v.videoWidth, height: v.videoHeight });
-        if (Number.isFinite(v.duration)) info.duration = v.duration * 1000;
-        info.thumb = await thumbnail(v, v.videoWidth, v.videoHeight);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    } else if (kind === 'audio') {
-      const url = URL.createObjectURL(file);
-      const a = h('audio', { preload: 'metadata', src: url });
-      try {
-        await new Promise((resolve, reject) => {
-          a.onloadedmetadata = resolve;
-          a.onerror = reject;
-          setTimeout(reject, 10000);
-        });
-        if (Number.isFinite(a.duration)) info.duration = a.duration * 1000;
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    }
-  } catch {
-    // Sent without the hints.
-  }
-  return info;
-}
+/** @typedef {import('../ui.js').Place} Place */
 
 /**
  * A picture's or video's element attributes: its pixel size, which sets its
@@ -266,40 +194,8 @@ function voicePlayer(file, url, read, note, transcript = null) {
   return transcript ? h('div', null, player, transcript[1]) : player;
 }
 
-/** Transcripts by blob ID, read or being made; a failed one is dropped. @type {Map<string, Promise<string>>} */
-const transcripts = new Map();
 /** Transcripts shown open, by blob ID, kept across redraws. */
 const opened = new Set();
-/** The end of the queue: one transcription at a time. @type {Promise<unknown>} */
-let queue = Promise.resolve();
-
-/**
- * A voice message's transcript: kept on this device, else made through the
- * endpoint in Settings (§7), after those already queued.
- * @param {App} app @param {FileRef} file
- */
-function transcriptOf(app, file) {
-  let t = transcripts.get(file.id);
-  if (!t) {
-    const store = app.engine.store;
-    t = store.getTranscript(file.id).then((kept) => {
-      if (kept !== undefined) return kept;
-      const run = queue.then(async () => {
-        const c = sttConfig();
-        const data = await store.getFile(file.id);
-        if (!c || !data) throw new Error('Transcription is not set up.');
-        const text = await transcribe(c, data, file.type);
-        await store.putTranscript(file.id, text);
-        return text;
-      });
-      queue = run.catch(() => {});
-      return run;
-    });
-    t.catch(() => transcripts.delete(file.id));
-    transcripts.set(file.id, t);
-  }
-  return t;
-}
 
 /**
  * A voice message's transcript as a label that opens it under the player.
@@ -316,26 +212,32 @@ function transcriptView(app, file) {
     label.textContent = open ? 'Hide text' : 'Show text';
   };
   const start = () =>
-    transcriptOf(app, file).then(
-      (t) => {
-        text.textContent = t || '(No speech)';
-        label.disabled = false;
-        label.textContent = opened.has(file.id) ? 'Hide text' : 'Show text';
-        label.onclick = (e) => (e.stopPropagation(), toggle());
-      },
-      (e) => {
-        label.disabled = false;
-        label.textContent = 'Transcription failed · Retry';
-        label.title = explain(e);
-        label.onclick = (ev) => {
-          ev.stopPropagation();
-          label.disabled = true;
-          label.textContent = 'Transcribing…';
-          label.onclick = null;
-          start();
-        };
-      },
-    );
+    app.engine
+      .transcript(file, async (data) => {
+        const c = sttConfig();
+        if (!c) throw new Error('Transcription is not set up.');
+        return transcribe(c, data, file.type);
+      })
+      .then(
+        (t) => {
+          text.textContent = t || '(No speech)';
+          label.disabled = false;
+          label.textContent = opened.has(file.id) ? 'Hide text' : 'Show text';
+          label.onclick = (e) => (e.stopPropagation(), toggle());
+        },
+        (e) => {
+          label.disabled = false;
+          label.textContent = 'Transcription failed · Retry';
+          label.title = explain(e);
+          label.onclick = (ev) => {
+            ev.stopPropagation();
+            label.disabled = true;
+            label.textContent = 'Transcribing…';
+            label.onclick = null;
+            start();
+          };
+        },
+      );
   start();
   return [label, text];
 }
@@ -515,19 +417,6 @@ function menuItemRow(c, pick) {
 /** Messages rendered at first, and added per scroll to the top. */
 const PAGE = 100;
 
-/** Reactions offered before any were used; the send panel shows one more. */
-const REACTIONS = ['👍', '❤️', '😂', '😮', '🙏'];
-/** The last reactions used, latest first. */
-const RECENT = 'qxp.recent-reactions';
-/** The `n` latest. */
-const recent = (n = 4) => {
-  /** @type {string[]} */
-  let used = [];
-  try {
-    used = JSON.parse(localStorage.getItem(RECENT) ?? '[]');
-  } catch {}
-  return [...new Set([...used, ...REACTIONS])].slice(0, n);
-};
 /** Pictures hidden on this device, by message key. */
 const VEILED = 'qxp.hidden-pictures';
 const veiled = () => {
@@ -540,90 +429,11 @@ const veiled = () => {
 };
 /** What of a message can be hidden on this device: 'picture', 'video', 'GIF', or ''. @param {Message} msg */
 const veilable = (msg) => (msg.gif ? 'GIF' : msg.file && fileKind(msg.file) === 'image' ? 'picture' : msg.file && fileKind(msg.file) === 'video' ? 'video' : '');
-/** @param {string} e */
-const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent(REACTIONS.length).filter((x) => x !== e)]));
 
-/**
- * Every emoji the picker offers, by group, each with its name to search
- * ("😀 grinning face;…"): Unicode's emoji-test.txt, fully qualified, up to
- * Emoji 15.0 so that phones a few years old show them, without skin tones.
- */
-const EMOJI = [
-  ['Smileys', '😀 grinning face;😃 grinning face with big eyes;😄 grinning face with smiling eyes;😁 beaming face with smiling eyes;😆 grinning squinting face;😅 grinning face with sweat;🤣 rolling on the floor laughing;😂 face with tears of joy;🙂 slightly smiling face;🙃 upside-down face;🫠 melting face;😉 winking face;😊 smiling face with smiling eyes;😇 smiling face with halo;🥰 smiling face with hearts;😍 smiling face with heart-eyes;🤩 star-struck;😘 face blowing a kiss;😗 kissing face;☺️ smiling face;😚 kissing face with closed eyes;😙 kissing face with smiling eyes;🥲 smiling face with tear;😋 face savoring food;😛 face with tongue;😜 winking face with tongue;🤪 zany face;😝 squinting face with tongue;🤑 money-mouth face;🤗 smiling face with open hands;🤭 face with hand over mouth;🫢 face with open eyes and hand over mouth;🫣 face with peeking eye;🤫 shushing face;🤔 thinking face;🫡 saluting face;🤐 zipper-mouth face;🤨 face with raised eyebrow;😐 neutral face;😑 expressionless face;😶 face without mouth;🫥 dotted line face;😶‍🌫️ face in clouds;😏 smirking face;😒 unamused face;🙄 face with rolling eyes;😬 grimacing face;😮‍💨 face exhaling;🤥 lying face;🫨 shaking face;😌 relieved face;😔 pensive face;😪 sleepy face;🤤 drooling face;😴 sleeping face;😷 face with medical mask;🤒 face with thermometer;🤕 face with head-bandage;🤢 nauseated face;🤮 face vomiting;🤧 sneezing face;🥵 hot face;🥶 cold face;🥴 woozy face;😵 face with crossed-out eyes;😵‍💫 face with spiral eyes;🤯 exploding head;🤠 cowboy hat face;🥳 partying face;🥸 disguised face;😎 smiling face with sunglasses;🤓 nerd face;🧐 face with monocle;😕 confused face;🫤 face with diagonal mouth;😟 worried face;🙁 slightly frowning face;☹️ frowning face;😮 face with open mouth;😯 hushed face;😲 astonished face;😳 flushed face;🥺 pleading face;🥹 face holding back tears;😦 frowning face with open mouth;😧 anguished face;😨 fearful face;😰 anxious face with sweat;😥 sad but relieved face;😢 crying face;😭 loudly crying face;😱 face screaming in fear;😖 confounded face;😣 persevering face;😞 disappointed face;😓 downcast face with sweat;😩 weary face;😫 tired face;🥱 yawning face;😤 face with steam from nose;😡 enraged face;😠 angry face;🤬 face with symbols on mouth;😈 smiling face with horns;👿 angry face with horns;💀 skull;☠️ skull and crossbones;💩 pile of poo;🤡 clown face;👹 ogre;👺 goblin;👻 ghost;👽 alien;👾 alien monster;🤖 robot;😺 grinning cat;😸 grinning cat with smiling eyes;😹 cat with tears of joy;😻 smiling cat with heart-eyes;😼 cat with wry smile;😽 kissing cat;🙀 weary cat;😿 crying cat;😾 pouting cat;🙈 see-no-evil monkey;🙉 hear-no-evil monkey;🙊 speak-no-evil monkey;💌 love letter;💘 heart with arrow;💝 heart with ribbon;💖 sparkling heart;💗 growing heart;💓 beating heart;💞 revolving hearts;💕 two hearts;💟 heart decoration;❣️ heart exclamation;💔 broken heart;❤️‍🔥 heart on fire;❤️‍🩹 mending heart;❤️ red heart;🩷 pink heart;🧡 orange heart;💛 yellow heart;💚 green heart;💙 blue heart;🩵 light blue heart;💜 purple heart;🤎 brown heart;🖤 black heart;🩶 grey heart;🤍 white heart;💋 kiss mark;💯 hundred points;💢 anger symbol;💥 collision;💫 dizzy;💦 sweat droplets;💨 dashing away;🕳️ hole;💬 speech balloon;👁️‍🗨️ eye in speech bubble;🗨️ left speech bubble;🗯️ right anger bubble;💭 thought balloon;💤 zzz'],
-  ['People', '👋 waving hand;🤚 raised back of hand;🖐️ hand with fingers splayed;✋ raised hand;🖖 vulcan salute;🫱 rightwards hand;🫲 leftwards hand;🫳 palm down hand;🫴 palm up hand;🫷 leftwards pushing hand;🫸 rightwards pushing hand;👌 ok hand;🤌 pinched fingers;🤏 pinching hand;✌️ victory hand;🤞 crossed fingers;🫰 hand with index finger and thumb crossed;🤟 love-you gesture;🤘 sign of the horns;🤙 call me hand;👈 backhand index pointing left;👉 backhand index pointing right;👆 backhand index pointing up;🖕 middle finger;👇 backhand index pointing down;☝️ index pointing up;🫵 index pointing at the viewer;👍 thumbs up;👎 thumbs down;✊ raised fist;👊 oncoming fist;🤛 left-facing fist;🤜 right-facing fist;👏 clapping hands;🙌 raising hands;🫶 heart hands;👐 open hands;🤲 palms up together;🤝 handshake;🙏 folded hands;✍️ writing hand;💅 nail polish;🤳 selfie;💪 flexed biceps;🦾 mechanical arm;🦿 mechanical leg;🦵 leg;🦶 foot;👂 ear;🦻 ear with hearing aid;👃 nose;🧠 brain;🫀 anatomical heart;🫁 lungs;🦷 tooth;🦴 bone;👀 eyes;👁️ eye;👅 tongue;👄 mouth;🫦 biting lip;👶 baby;🧒 child;👦 boy;👧 girl;🧑 person;👱 person: blond hair;👨 man;🧔 person: beard;🧔‍♂️ man: beard;🧔‍♀️ woman: beard;👨‍🦰 man: red hair;👨‍🦱 man: curly hair;👨‍🦳 man: white hair;👨‍🦲 man: bald;👩 woman;👩‍🦰 woman: red hair;🧑‍🦰 person: red hair;👩‍🦱 woman: curly hair;🧑‍🦱 person: curly hair;👩‍🦳 woman: white hair;🧑‍🦳 person: white hair;👩‍🦲 woman: bald;🧑‍🦲 person: bald;👱‍♀️ woman: blond hair;👱‍♂️ man: blond hair;🧓 older person;👴 old man;👵 old woman;🙍 person frowning;🙍‍♂️ man frowning;🙍‍♀️ woman frowning;🙎 person pouting;🙎‍♂️ man pouting;🙎‍♀️ woman pouting;🙅 person gesturing no;🙅‍♂️ man gesturing no;🙅‍♀️ woman gesturing no;🙆 person gesturing ok;🙆‍♂️ man gesturing ok;🙆‍♀️ woman gesturing ok;💁 person tipping hand;💁‍♂️ man tipping hand;💁‍♀️ woman tipping hand;🙋 person raising hand;🙋‍♂️ man raising hand;🙋‍♀️ woman raising hand;🧏 deaf person;🧏‍♂️ deaf man;🧏‍♀️ deaf woman;🙇 person bowing;🙇‍♂️ man bowing;🙇‍♀️ woman bowing;🤦 person facepalming;🤦‍♂️ man facepalming;🤦‍♀️ woman facepalming;🤷 person shrugging;🤷‍♂️ man shrugging;🤷‍♀️ woman shrugging;🧑‍⚕️ health worker;👨‍⚕️ man health worker;👩‍⚕️ woman health worker;🧑‍🎓 student;👨‍🎓 man student;👩‍🎓 woman student;🧑‍🏫 teacher;👨‍🏫 man teacher;👩‍🏫 woman teacher;🧑‍⚖️ judge;👨‍⚖️ man judge;👩‍⚖️ woman judge;🧑‍🌾 farmer;👨‍🌾 man farmer;👩‍🌾 woman farmer;🧑‍🍳 cook;👨‍🍳 man cook;👩‍🍳 woman cook;🧑‍🔧 mechanic;👨‍🔧 man mechanic;👩‍🔧 woman mechanic;🧑‍🏭 factory worker;👨‍🏭 man factory worker;👩‍🏭 woman factory worker;🧑‍💼 office worker;👨‍💼 man office worker;👩‍💼 woman office worker;🧑‍🔬 scientist;👨‍🔬 man scientist;👩‍🔬 woman scientist;🧑‍💻 technologist;👨‍💻 man technologist;👩‍💻 woman technologist;🧑‍🎤 singer;👨‍🎤 man singer;👩‍🎤 woman singer;🧑‍🎨 artist;👨‍🎨 man artist;👩‍🎨 woman artist;🧑‍✈️ pilot;👨‍✈️ man pilot;👩‍✈️ woman pilot;🧑‍🚀 astronaut;👨‍🚀 man astronaut;👩‍🚀 woman astronaut;🧑‍🚒 firefighter;👨‍🚒 man firefighter;👩‍🚒 woman firefighter;👮 police officer;👮‍♂️ man police officer;👮‍♀️ woman police officer;🕵️ detective;🕵️‍♂️ man detective;🕵️‍♀️ woman detective;💂 guard;💂‍♂️ man guard;💂‍♀️ woman guard;🥷 ninja;👷 construction worker;👷‍♂️ man construction worker;👷‍♀️ woman construction worker;🫅 person with crown;🤴 prince;👸 princess;👳 person wearing turban;👳‍♂️ man wearing turban;👳‍♀️ woman wearing turban;👲 person with skullcap;🧕 woman with headscarf;🤵 person in tuxedo;🤵‍♂️ man in tuxedo;🤵‍♀️ woman in tuxedo;👰 person with veil;👰‍♂️ man with veil;👰‍♀️ woman with veil;🤰 pregnant woman;🫃 pregnant man;🫄 pregnant person;🤱 breast-feeding;👩‍🍼 woman feeding baby;👨‍🍼 man feeding baby;🧑‍🍼 person feeding baby;👼 baby angel;🎅 santa claus;🤶 mrs. claus;🧑‍🎄 mx claus;🦸 superhero;🦸‍♂️ man superhero;🦸‍♀️ woman superhero;🦹 supervillain;🦹‍♂️ man supervillain;🦹‍♀️ woman supervillain;🧙 mage;🧙‍♂️ man mage;🧙‍♀️ woman mage;🧚 fairy;🧚‍♂️ man fairy;🧚‍♀️ woman fairy;🧛 vampire;🧛‍♂️ man vampire;🧛‍♀️ woman vampire;🧜 merperson;🧜‍♂️ merman;🧜‍♀️ mermaid;🧝 elf;🧝‍♂️ man elf;🧝‍♀️ woman elf;🧞 genie;🧞‍♂️ man genie;🧞‍♀️ woman genie;🧟 zombie;🧟‍♂️ man zombie;🧟‍♀️ woman zombie;🧌 troll;💆 person getting massage;💆‍♂️ man getting massage;💆‍♀️ woman getting massage;💇 person getting haircut;💇‍♂️ man getting haircut;💇‍♀️ woman getting haircut;🚶 person walking;🚶‍♂️ man walking;🚶‍♀️ woman walking;🧍 person standing;🧍‍♂️ man standing;🧍‍♀️ woman standing;🧎 person kneeling;🧎‍♂️ man kneeling;🧎‍♀️ woman kneeling;🧑‍🦯 person with white cane;👨‍🦯 man with white cane;👩‍🦯 woman with white cane;🧑‍🦼 person in motorized wheelchair;👨‍🦼 man in motorized wheelchair;👩‍🦼 woman in motorized wheelchair;🧑‍🦽 person in manual wheelchair;👨‍🦽 man in manual wheelchair;👩‍🦽 woman in manual wheelchair;🏃 person running;🏃‍♂️ man running;🏃‍♀️ woman running;💃 woman dancing;🕺 man dancing;🕴️ person in suit levitating;👯 people with bunny ears;👯‍♂️ men with bunny ears;👯‍♀️ women with bunny ears;🧖 person in steamy room;🧖‍♂️ man in steamy room;🧖‍♀️ woman in steamy room;🧗 person climbing;🧗‍♂️ man climbing;🧗‍♀️ woman climbing;🤺 person fencing;🏇 horse racing;⛷️ skier;🏂 snowboarder;🏌️ person golfing;🏌️‍♂️ man golfing;🏌️‍♀️ woman golfing;🏄 person surfing;🏄‍♂️ man surfing;🏄‍♀️ woman surfing;🚣 person rowing boat;🚣‍♂️ man rowing boat;🚣‍♀️ woman rowing boat;🏊 person swimming;🏊‍♂️ man swimming;🏊‍♀️ woman swimming;⛹️ person bouncing ball;⛹️‍♂️ man bouncing ball;⛹️‍♀️ woman bouncing ball;🏋️ person lifting weights;🏋️‍♂️ man lifting weights;🏋️‍♀️ woman lifting weights;🚴 person biking;🚴‍♂️ man biking;🚴‍♀️ woman biking;🚵 person mountain biking;🚵‍♂️ man mountain biking;🚵‍♀️ woman mountain biking;🤸 person cartwheeling;🤸‍♂️ man cartwheeling;🤸‍♀️ woman cartwheeling;🤼 people wrestling;🤼‍♂️ men wrestling;🤼‍♀️ women wrestling;🤽 person playing water polo;🤽‍♂️ man playing water polo;🤽‍♀️ woman playing water polo;🤾 person playing handball;🤾‍♂️ man playing handball;🤾‍♀️ woman playing handball;🤹 person juggling;🤹‍♂️ man juggling;🤹‍♀️ woman juggling;🧘 person in lotus position;🧘‍♂️ man in lotus position;🧘‍♀️ woman in lotus position;🛀 person taking bath;🛌 person in bed;🧑‍🤝‍🧑 people holding hands;👭 women holding hands;👫 woman and man holding hands;👬 men holding hands;💏 kiss;👩‍❤️‍💋‍👨 kiss: woman, man;👨‍❤️‍💋‍👨 kiss: man, man;👩‍❤️‍💋‍👩 kiss: woman, woman;💑 couple with heart;👩‍❤️‍👨 couple with heart: woman, man;👨‍❤️‍👨 couple with heart: man, man;👩‍❤️‍👩 couple with heart: woman, woman;👨‍👩‍👦 family: man, woman, boy;👨‍👩‍👧 family: man, woman, girl;👨‍👩‍👧‍👦 family: man, woman, girl, boy;👨‍👩‍👦‍👦 family: man, woman, boy, boy;👨‍👩‍👧‍👧 family: man, woman, girl, girl;👨‍👨‍👦 family: man, man, boy;👨‍👨‍👧 family: man, man, girl;👨‍👨‍👧‍👦 family: man, man, girl, boy;👨‍👨‍👦‍👦 family: man, man, boy, boy;👨‍👨‍👧‍👧 family: man, man, girl, girl;👩‍👩‍👦 family: woman, woman, boy;👩‍👩‍👧 family: woman, woman, girl;👩‍👩‍👧‍👦 family: woman, woman, girl, boy;👩‍👩‍👦‍👦 family: woman, woman, boy, boy;👩‍👩‍👧‍👧 family: woman, woman, girl, girl;👨‍👦 family: man, boy;👨‍👦‍👦 family: man, boy, boy;👨‍👧 family: man, girl;👨‍👧‍👦 family: man, girl, boy;👨‍👧‍👧 family: man, girl, girl;👩‍👦 family: woman, boy;👩‍👦‍👦 family: woman, boy, boy;👩‍👧 family: woman, girl;👩‍👧‍👦 family: woman, girl, boy;👩‍👧‍👧 family: woman, girl, girl;🗣️ speaking head;👤 bust in silhouette;👥 busts in silhouette;🫂 people hugging;👪 family;👣 footprints'],
-  ['Nature', '🐵 monkey face;🐒 monkey;🦍 gorilla;🦧 orangutan;🐶 dog face;🐕 dog;🦮 guide dog;🐕‍🦺 service dog;🐩 poodle;🐺 wolf;🦊 fox;🦝 raccoon;🐱 cat face;🐈 cat;🐈‍⬛ black cat;🦁 lion;🐯 tiger face;🐅 tiger;🐆 leopard;🐴 horse face;🫎 moose;🫏 donkey;🐎 horse;🦄 unicorn;🦓 zebra;🦌 deer;🦬 bison;🐮 cow face;🐂 ox;🐃 water buffalo;🐄 cow;🐷 pig face;🐖 pig;🐗 boar;🐽 pig nose;🐏 ram;🐑 ewe;🐐 goat;🐪 camel;🐫 two-hump camel;🦙 llama;🦒 giraffe;🐘 elephant;🦣 mammoth;🦏 rhinoceros;🦛 hippopotamus;🐭 mouse face;🐁 mouse;🐀 rat;🐹 hamster;🐰 rabbit face;🐇 rabbit;🐿️ chipmunk;🦫 beaver;🦔 hedgehog;🦇 bat;🐻 bear;🐻‍❄️ polar bear;🐨 koala;🐼 panda;🦥 sloth;🦦 otter;🦨 skunk;🦘 kangaroo;🦡 badger;🐾 paw prints;🦃 turkey;🐔 chicken;🐓 rooster;🐣 hatching chick;🐤 baby chick;🐥 front-facing baby chick;🐦 bird;🐧 penguin;🕊️ dove;🦅 eagle;🦆 duck;🦢 swan;🦉 owl;🦤 dodo;🪶 feather;🦩 flamingo;🦚 peacock;🦜 parrot;🪽 wing;🐦‍⬛ black bird;🪿 goose;🐸 frog;🐊 crocodile;🐢 turtle;🦎 lizard;🐍 snake;🐲 dragon face;🐉 dragon;🦕 sauropod;🦖 t-rex;🐳 spouting whale;🐋 whale;🐬 dolphin;🦭 seal;🐟 fish;🐠 tropical fish;🐡 blowfish;🦈 shark;🐙 octopus;🐚 spiral shell;🪸 coral;🪼 jellyfish;🦀 crab;🦞 lobster;🦐 shrimp;🦑 squid;🦪 oyster;🐌 snail;🦋 butterfly;🐛 bug;🐜 ant;🐝 honeybee;🪲 beetle;🐞 lady beetle;🦗 cricket;🪳 cockroach;🕷️ spider;🕸️ spider web;🦂 scorpion;🦟 mosquito;🪰 fly;🪱 worm;🦠 microbe;💐 bouquet;🌸 cherry blossom;💮 white flower;🪷 lotus;🏵️ rosette;🌹 rose;🥀 wilted flower;🌺 hibiscus;🌻 sunflower;🌼 blossom;🌷 tulip;🪻 hyacinth;🌱 seedling;🪴 potted plant;🌲 evergreen tree;🌳 deciduous tree;🌴 palm tree;🌵 cactus;🌾 sheaf of rice;🌿 herb;☘️ shamrock;🍀 four leaf clover;🍁 maple leaf;🍂 fallen leaf;🍃 leaf fluttering in wind;🪹 empty nest;🪺 nest with eggs;🍄 mushroom'],
-  ['Food', '🍇 grapes;🍈 melon;🍉 watermelon;🍊 tangerine;🍋 lemon;🍌 banana;🍍 pineapple;🥭 mango;🍎 red apple;🍏 green apple;🍐 pear;🍑 peach;🍒 cherries;🍓 strawberry;🫐 blueberries;🥝 kiwi fruit;🍅 tomato;🫒 olive;🥥 coconut;🥑 avocado;🍆 eggplant;🥔 potato;🥕 carrot;🌽 ear of corn;🌶️ hot pepper;🫑 bell pepper;🥒 cucumber;🥬 leafy green;🥦 broccoli;🧄 garlic;🧅 onion;🥜 peanuts;🫘 beans;🌰 chestnut;🫚 ginger root;🫛 pea pod;🍞 bread;🥐 croissant;🥖 baguette bread;🫓 flatbread;🥨 pretzel;🥯 bagel;🥞 pancakes;🧇 waffle;🧀 cheese wedge;🍖 meat on bone;🍗 poultry leg;🥩 cut of meat;🥓 bacon;🍔 hamburger;🍟 french fries;🍕 pizza;🌭 hot dog;🥪 sandwich;🌮 taco;🌯 burrito;🫔 tamale;🥙 stuffed flatbread;🧆 falafel;🥚 egg;🍳 cooking;🥘 shallow pan of food;🍲 pot of food;🫕 fondue;🥣 bowl with spoon;🥗 green salad;🍿 popcorn;🧈 butter;🧂 salt;🥫 canned food;🍱 bento box;🍘 rice cracker;🍙 rice ball;🍚 cooked rice;🍛 curry rice;🍜 steaming bowl;🍝 spaghetti;🍠 roasted sweet potato;🍢 oden;🍣 sushi;🍤 fried shrimp;🍥 fish cake with swirl;🥮 moon cake;🍡 dango;🥟 dumpling;🥠 fortune cookie;🥡 takeout box;🍦 soft ice cream;🍧 shaved ice;🍨 ice cream;🍩 doughnut;🍪 cookie;🎂 birthday cake;🍰 shortcake;🧁 cupcake;🥧 pie;🍫 chocolate bar;🍬 candy;🍭 lollipop;🍮 custard;🍯 honey pot;🍼 baby bottle;🥛 glass of milk;☕ hot beverage;🫖 teapot;🍵 teacup without handle;🍶 sake;🍾 bottle with popping cork;🍷 wine glass;🍸 cocktail glass;🍹 tropical drink;🍺 beer mug;🍻 clinking beer mugs;🥂 clinking glasses;🥃 tumbler glass;🫗 pouring liquid;🥤 cup with straw;🧋 bubble tea;🧃 beverage box;🧉 mate;🧊 ice;🥢 chopsticks;🍽️ fork and knife with plate;🍴 fork and knife;🥄 spoon;🔪 kitchen knife;🫙 jar;🏺 amphora'],
-  ['Travel', '🌍 globe showing europe-africa;🌎 globe showing americas;🌏 globe showing asia-australia;🌐 globe with meridians;🗺️ world map;🗾 map of japan;🧭 compass;🏔️ snow-capped mountain;⛰️ mountain;🌋 volcano;🗻 mount fuji;🏕️ camping;🏖️ beach with umbrella;🏜️ desert;🏝️ desert island;🏞️ national park;🏟️ stadium;🏛️ classical building;🏗️ building construction;🧱 brick;🪨 rock;🪵 wood;🛖 hut;🏘️ houses;🏚️ derelict house;🏠 house;🏡 house with garden;🏢 office building;🏣 japanese post office;🏤 post office;🏥 hospital;🏦 bank;🏨 hotel;🏩 love hotel;🏪 convenience store;🏫 school;🏬 department store;🏭 factory;🏯 japanese castle;🏰 castle;💒 wedding;🗼 tokyo tower;🗽 statue of liberty;⛪ church;🕌 mosque;🛕 hindu temple;🕍 synagogue;⛩️ shinto shrine;🕋 kaaba;⛲ fountain;⛺ tent;🌁 foggy;🌃 night with stars;🏙️ cityscape;🌄 sunrise over mountains;🌅 sunrise;🌆 cityscape at dusk;🌇 sunset;🌉 bridge at night;♨️ hot springs;🎠 carousel horse;🛝 playground slide;🎡 ferris wheel;🎢 roller coaster;💈 barber pole;🎪 circus tent;🚂 locomotive;🚃 railway car;🚄 high-speed train;🚅 bullet train;🚆 train;🚇 metro;🚈 light rail;🚉 station;🚊 tram;🚝 monorail;🚞 mountain railway;🚋 tram car;🚌 bus;🚍 oncoming bus;🚎 trolleybus;🚐 minibus;🚑 ambulance;🚒 fire engine;🚓 police car;🚔 oncoming police car;🚕 taxi;🚖 oncoming taxi;🚗 automobile;🚘 oncoming automobile;🚙 sport utility vehicle;🛻 pickup truck;🚚 delivery truck;🚛 articulated lorry;🚜 tractor;🏎️ racing car;🏍️ motorcycle;🛵 motor scooter;🦽 manual wheelchair;🦼 motorized wheelchair;🛺 auto rickshaw;🚲 bicycle;🛴 kick scooter;🛹 skateboard;🛼 roller skate;🚏 bus stop;🛣️ motorway;🛤️ railway track;🛢️ oil drum;⛽ fuel pump;🛞 wheel;🚨 police car light;🚥 horizontal traffic light;🚦 vertical traffic light;🛑 stop sign;🚧 construction;⚓ anchor;🛟 ring buoy;⛵ sailboat;🛶 canoe;🚤 speedboat;🛳️ passenger ship;⛴️ ferry;🛥️ motor boat;🚢 ship;✈️ airplane;🛩️ small airplane;🛫 airplane departure;🛬 airplane arrival;🪂 parachute;💺 seat;🚁 helicopter;🚟 suspension railway;🚠 mountain cableway;🚡 aerial tramway;🛰️ satellite;🚀 rocket;🛸 flying saucer;🛎️ bellhop bell;🧳 luggage;⌛ hourglass done;⏳ hourglass not done;⌚ watch;⏰ alarm clock;⏱️ stopwatch;⏲️ timer clock;🕰️ mantelpiece clock;🕛 twelve o’clock;🕧 twelve-thirty;🕐 one o’clock;🕜 one-thirty;🕑 two o’clock;🕝 two-thirty;🕒 three o’clock;🕞 three-thirty;🕓 four o’clock;🕟 four-thirty;🕔 five o’clock;🕠 five-thirty;🕕 six o’clock;🕡 six-thirty;🕖 seven o’clock;🕢 seven-thirty;🕗 eight o’clock;🕣 eight-thirty;🕘 nine o’clock;🕤 nine-thirty;🕙 ten o’clock;🕥 ten-thirty;🕚 eleven o’clock;🕦 eleven-thirty;🌑 new moon;🌒 waxing crescent moon;🌓 first quarter moon;🌔 waxing gibbous moon;🌕 full moon;🌖 waning gibbous moon;🌗 last quarter moon;🌘 waning crescent moon;🌙 crescent moon;🌚 new moon face;🌛 first quarter moon face;🌜 last quarter moon face;🌡️ thermometer;☀️ sun;🌝 full moon face;🌞 sun with face;🪐 ringed planet;⭐ star;🌟 glowing star;🌠 shooting star;🌌 milky way;☁️ cloud;⛅ sun behind cloud;⛈️ cloud with lightning and rain;🌤️ sun behind small cloud;🌥️ sun behind large cloud;🌦️ sun behind rain cloud;🌧️ cloud with rain;🌨️ cloud with snow;🌩️ cloud with lightning;🌪️ tornado;🌫️ fog;🌬️ wind face;🌀 cyclone;🌈 rainbow;🌂 closed umbrella;☂️ umbrella;☔ umbrella with rain drops;⛱️ umbrella on ground;⚡ high voltage;❄️ snowflake;☃️ snowman;⛄ snowman without snow;☄️ comet;🔥 fire;💧 droplet;🌊 water wave'],
-  ['Activities', '🎃 jack-o-lantern;🎄 christmas tree;🎆 fireworks;🎇 sparkler;🧨 firecracker;✨ sparkles;🎈 balloon;🎉 party popper;🎊 confetti ball;🎋 tanabata tree;🎍 pine decoration;🎎 japanese dolls;🎏 carp streamer;🎐 wind chime;🎑 moon viewing ceremony;🧧 red envelope;🎀 ribbon;🎁 wrapped gift;🎗️ reminder ribbon;🎟️ admission tickets;🎫 ticket;🎖️ military medal;🏆 trophy;🏅 sports medal;🥇 1st place medal;🥈 2nd place medal;🥉 3rd place medal;⚽ soccer ball;⚾ baseball;🥎 softball;🏀 basketball;🏐 volleyball;🏈 american football;🏉 rugby football;🎾 tennis;🥏 flying disc;🎳 bowling;🏏 cricket game;🏑 field hockey;🏒 ice hockey;🥍 lacrosse;🏓 ping pong;🏸 badminton;🥊 boxing glove;🥋 martial arts uniform;🥅 goal net;⛳ flag in hole;⛸️ ice skate;🎣 fishing pole;🤿 diving mask;🎽 running shirt;🎿 skis;🛷 sled;🥌 curling stone;🎯 bullseye;🪀 yo-yo;🪁 kite;🔫 water pistol;🎱 pool 8 ball;🔮 crystal ball;🪄 magic wand;🎮 video game;🕹️ joystick;🎰 slot machine;🎲 game die;🧩 puzzle piece;🧸 teddy bear;🪅 piñata;🪩 mirror ball;🪆 nesting dolls;♠️ spade suit;♥️ heart suit;♦️ diamond suit;♣️ club suit;♟️ chess pawn;🃏 joker;🀄 mahjong red dragon;🎴 flower playing cards;🎭 performing arts;🖼️ framed picture;🎨 artist palette;🧵 thread;🪡 sewing needle;🧶 yarn;🪢 knot'],
-  ['Objects', '👓 glasses;🕶️ sunglasses;🥽 goggles;🥼 lab coat;🦺 safety vest;👔 necktie;👕 t-shirt;👖 jeans;🧣 scarf;🧤 gloves;🧥 coat;🧦 socks;👗 dress;👘 kimono;🥻 sari;🩱 one-piece swimsuit;🩲 briefs;🩳 shorts;👙 bikini;👚 woman’s clothes;🪭 folding hand fan;👛 purse;👜 handbag;👝 clutch bag;🛍️ shopping bags;🎒 backpack;🩴 thong sandal;👞 man’s shoe;👟 running shoe;🥾 hiking boot;🥿 flat shoe;👠 high-heeled shoe;👡 woman’s sandal;🩰 ballet shoes;👢 woman’s boot;🪮 hair pick;👑 crown;👒 woman’s hat;🎩 top hat;🎓 graduation cap;🧢 billed cap;🪖 military helmet;⛑️ rescue worker’s helmet;📿 prayer beads;💄 lipstick;💍 ring;💎 gem stone;🔇 muted speaker;🔈 speaker low volume;🔉 speaker medium volume;🔊 speaker high volume;📢 loudspeaker;📣 megaphone;📯 postal horn;🔔 bell;🔕 bell with slash;🎼 musical score;🎵 musical note;🎶 musical notes;🎙️ studio microphone;🎚️ level slider;🎛️ control knobs;🎤 microphone;🎧 headphone;📻 radio;🎷 saxophone;🎺 trumpet;🪗 accordion;🎸 guitar;🎹 musical keyboard;🎻 violin;🪕 banjo;🥁 drum;🪘 long drum;🪇 maracas;🪈 flute;📱 mobile phone;📲 mobile phone with arrow;☎️ telephone;📞 telephone receiver;📟 pager;📠 fax machine;🔋 battery;🪫 low battery;🔌 electric plug;💻 laptop;🖥️ desktop computer;🖨️ printer;⌨️ keyboard;🖱️ computer mouse;🖲️ trackball;💽 computer disk;💾 floppy disk;💿 optical disk;📀 dvd;🧮 abacus;🎥 movie camera;🎞️ film frames;📽️ film projector;🎬 clapper board;📺 television;📷 camera;📸 camera with flash;📹 video camera;📼 videocassette;🔍 magnifying glass tilted left;🔎 magnifying glass tilted right;🕯️ candle;💡 light bulb;🔦 flashlight;🏮 red paper lantern;🪔 diya lamp;📔 notebook with decorative cover;📕 closed book;📖 open book;📗 green book;📘 blue book;📙 orange book;📚 books;📓 notebook;📒 ledger;📃 page with curl;📜 scroll;📄 page facing up;📰 newspaper;🗞️ rolled-up newspaper;📑 bookmark tabs;🔖 bookmark;🏷️ label;🪙 coin;💰 money bag;💴 yen banknote;💵 dollar banknote;💶 euro banknote;💷 pound banknote;💸 money with wings;💳 credit card;🧾 receipt;💹 chart increasing with yen;✉️ envelope;📧 e-mail;📨 incoming envelope;📩 envelope with arrow;📤 outbox tray;📥 inbox tray;📦 package;📫 closed mailbox with raised flag;📪 closed mailbox with lowered flag;📬 open mailbox with raised flag;📭 open mailbox with lowered flag;📮 postbox;🗳️ ballot box with ballot;✏️ pencil;✒️ black nib;🖋️ fountain pen;🖊️ pen;🖌️ paintbrush;🖍️ crayon;📝 memo;💼 briefcase;📁 file folder;📂 open file folder;🗂️ card index dividers;📅 calendar;📆 tear-off calendar;🗒️ spiral notepad;🗓️ spiral calendar;📇 card index;📈 chart increasing;📉 chart decreasing;📊 bar chart;📋 clipboard;📌 pushpin;📍 round pushpin;📎 paperclip;🖇️ linked paperclips;📏 straight ruler;📐 triangular ruler;✂️ scissors;🗃️ card file box;🗄️ file cabinet;🗑️ wastebasket;🔒 locked;🔓 unlocked;🔏 locked with pen;🔐 locked with key;🔑 key;🗝️ old key;🔨 hammer;🪓 axe;⛏️ pick;⚒️ hammer and pick;🛠️ hammer and wrench;🗡️ dagger;⚔️ crossed swords;💣 bomb;🪃 boomerang;🏹 bow and arrow;🛡️ shield;🪚 carpentry saw;🔧 wrench;🪛 screwdriver;🔩 nut and bolt;⚙️ gear;🗜️ clamp;⚖️ balance scale;🦯 white cane;🔗 link;⛓️ chains;🪝 hook;🧰 toolbox;🧲 magnet;🪜 ladder;⚗️ alembic;🧪 test tube;🧫 petri dish;🧬 dna;🔬 microscope;🔭 telescope;📡 satellite antenna;💉 syringe;🩸 drop of blood;💊 pill;🩹 adhesive bandage;🩼 crutch;🩺 stethoscope;🩻 x-ray;🚪 door;🛗 elevator;🪞 mirror;🪟 window;🛏️ bed;🛋️ couch and lamp;🪑 chair;🚽 toilet;🪠 plunger;🚿 shower;🛁 bathtub;🪤 mouse trap;🪒 razor;🧴 lotion bottle;🧷 safety pin;🧹 broom;🧺 basket;🧻 roll of paper;🪣 bucket;🧼 soap;🫧 bubbles;🪥 toothbrush;🧽 sponge;🧯 fire extinguisher;🛒 shopping cart;🚬 cigarette;⚰️ coffin;🪦 headstone;⚱️ funeral urn;🧿 nazar amulet;🪬 hamsa;🗿 moai;🪧 placard;🪪 identification card'],
-  ['Symbols', '🏧 atm sign;🚮 litter in bin sign;🚰 potable water;♿ wheelchair symbol;🚹 men’s room;🚺 women’s room;🚻 restroom;🚼 baby symbol;🚾 water closet;🛂 passport control;🛃 customs;🛄 baggage claim;🛅 left luggage;⚠️ warning;🚸 children crossing;⛔ no entry;🚫 prohibited;🚳 no bicycles;🚭 no smoking;🚯 no littering;🚱 non-potable water;🚷 no pedestrians;📵 no mobile phones;🔞 no one under eighteen;☢️ radioactive;☣️ biohazard;⬆️ up arrow;↗️ up-right arrow;➡️ right arrow;↘️ down-right arrow;⬇️ down arrow;↙️ down-left arrow;⬅️ left arrow;↖️ up-left arrow;↕️ up-down arrow;↔️ left-right arrow;↩️ right arrow curving left;↪️ left arrow curving right;⤴️ right arrow curving up;⤵️ right arrow curving down;🔃 clockwise vertical arrows;🔄 counterclockwise arrows button;🔙 back arrow;🔚 end arrow;🔛 on! arrow;🔜 soon arrow;🔝 top arrow;🛐 place of worship;⚛️ atom symbol;🕉️ om;✡️ star of david;☸️ wheel of dharma;☯️ yin yang;✝️ latin cross;☦️ orthodox cross;☪️ star and crescent;☮️ peace symbol;🕎 menorah;🔯 dotted six-pointed star;🪯 khanda;♈ aries;♉ taurus;♊ gemini;♋ cancer;♌ leo;♍ virgo;♎ libra;♏ scorpio;♐ sagittarius;♑ capricorn;♒ aquarius;♓ pisces;⛎ ophiuchus;🔀 shuffle tracks button;🔁 repeat button;🔂 repeat single button;▶️ play button;⏩ fast-forward button;⏭️ next track button;⏯️ play or pause button;◀️ reverse button;⏪ fast reverse button;⏮️ last track button;🔼 upwards button;⏫ fast up button;🔽 downwards button;⏬ fast down button;⏸️ pause button;⏹️ stop button;⏺️ record button;⏏️ eject button;🎦 cinema;🔅 dim button;🔆 bright button;📶 antenna bars;🛜 wireless;📳 vibration mode;📴 mobile phone off;♀️ female sign;♂️ male sign;⚧️ transgender symbol;✖️ multiply;➕ plus;➖ minus;➗ divide;🟰 heavy equals sign;♾️ infinity;‼️ double exclamation mark;⁉️ exclamation question mark;❓ red question mark;❔ white question mark;❕ white exclamation mark;❗ red exclamation mark;〰️ wavy dash;💱 currency exchange;💲 heavy dollar sign;⚕️ medical symbol;♻️ recycling symbol;⚜️ fleur-de-lis;🔱 trident emblem;📛 name badge;🔰 japanese symbol for beginner;⭕ hollow red circle;✅ check mark button;☑️ check box with check;✔️ check mark;❌ cross mark;❎ cross mark button;➰ curly loop;➿ double curly loop;〽️ part alternation mark;✳️ eight-spoked asterisk;✴️ eight-pointed star;❇️ sparkle;©️ copyright;®️ registered;™️ trade mark;#️⃣ keycap: #;*️⃣ keycap: *;0️⃣ keycap: 0;1️⃣ keycap: 1;2️⃣ keycap: 2;3️⃣ keycap: 3;4️⃣ keycap: 4;5️⃣ keycap: 5;6️⃣ keycap: 6;7️⃣ keycap: 7;8️⃣ keycap: 8;9️⃣ keycap: 9;🔟 keycap: 10;🔠 input latin uppercase;🔡 input latin lowercase;🔢 input numbers;🔣 input symbols;🔤 input latin letters;🅰️ a button (blood type);🆎 ab button (blood type);🅱️ b button (blood type);🆑 cl button;🆒 cool button;🆓 free button;ℹ️ information;🆔 id button;Ⓜ️ circled m;🆕 new button;🆖 ng button;🅾️ o button (blood type);🆗 ok button;🅿️ p button;🆘 sos button;🆙 up! button;🆚 vs button;🈁 japanese “here” button;🈂️ japanese “service charge” button;🈷️ japanese “monthly amount” button;🈶 japanese “not free of charge” button;🈯 japanese “reserved” button;🉐 japanese “bargain” button;🈹 japanese “discount” button;🈚 japanese “free of charge” button;🈲 japanese “prohibited” button;🉑 japanese “acceptable” button;🈸 japanese “application” button;🈴 japanese “passing grade” button;🈳 japanese “vacancy” button;㊗️ japanese “congratulations” button;㊙️ japanese “secret” button;🈺 japanese “open for business” button;🈵 japanese “no vacancy” button;🔴 red circle;🟠 orange circle;🟡 yellow circle;🟢 green circle;🔵 blue circle;🟣 purple circle;🟤 brown circle;⚫ black circle;⚪ white circle;🟥 red square;🟧 orange square;🟨 yellow square;🟩 green square;🟦 blue square;🟪 purple square;🟫 brown square;⬛ black large square;⬜ white large square;◼️ black medium square;◻️ white medium square;◾ black medium-small square;◽ white medium-small square;▪️ black small square;▫️ white small square;🔶 large orange diamond;🔷 large blue diamond;🔸 small orange diamond;🔹 small blue diamond;🔺 red triangle pointed up;🔻 red triangle pointed down;💠 diamond with a dot;🔘 radio button;🔳 white square button;🔲 black square button'],
-  ['Flags', '🏁 chequered flag;🚩 triangular flag;🎌 crossed flags;🏴 black flag;🏳️ white flag;🏳️‍🌈 rainbow flag;🏳️‍⚧️ transgender flag;🏴‍☠️ pirate flag;🇦🇨 ascension island;🇦🇩 andorra;🇦🇪 united arab emirates;🇦🇫 afghanistan;🇦🇬 antigua & barbuda;🇦🇮 anguilla;🇦🇱 albania;🇦🇲 armenia;🇦🇴 angola;🇦🇶 antarctica;🇦🇷 argentina;🇦🇸 american samoa;🇦🇹 austria;🇦🇺 australia;🇦🇼 aruba;🇦🇽 åland islands;🇦🇿 azerbaijan;🇧🇦 bosnia & herzegovina;🇧🇧 barbados;🇧🇩 bangladesh;🇧🇪 belgium;🇧🇫 burkina faso;🇧🇬 bulgaria;🇧🇭 bahrain;🇧🇮 burundi;🇧🇯 benin;🇧🇱 st. barthélemy;🇧🇲 bermuda;🇧🇳 brunei;🇧🇴 bolivia;🇧🇶 caribbean netherlands;🇧🇷 brazil;🇧🇸 bahamas;🇧🇹 bhutan;🇧🇻 bouvet island;🇧🇼 botswana;🇧🇾 belarus;🇧🇿 belize;🇨🇦 canada;🇨🇨 cocos (keeling) islands;🇨🇩 congo - kinshasa;🇨🇫 central african republic;🇨🇬 congo - brazzaville;🇨🇭 switzerland;🇨🇮 côte d’ivoire;🇨🇰 cook islands;🇨🇱 chile;🇨🇲 cameroon;🇨🇳 china;🇨🇴 colombia;🇨🇵 clipperton island;🇨🇷 costa rica;🇨🇺 cuba;🇨🇻 cape verde;🇨🇼 curaçao;🇨🇽 christmas island;🇨🇾 cyprus;🇨🇿 czechia;🇩🇪 germany;🇩🇬 diego garcia;🇩🇯 djibouti;🇩🇰 denmark;🇩🇲 dominica;🇩🇴 dominican republic;🇩🇿 algeria;🇪🇦 ceuta & melilla;🇪🇨 ecuador;🇪🇪 estonia;🇪🇬 egypt;🇪🇭 western sahara;🇪🇷 eritrea;🇪🇸 spain;🇪🇹 ethiopia;🇪🇺 european union;🇫🇮 finland;🇫🇯 fiji;🇫🇰 falkland islands;🇫🇲 micronesia;🇫🇴 faroe islands;🇫🇷 france;🇬🇦 gabon;🇬🇧 united kingdom;🇬🇩 grenada;🇬🇪 georgia;🇬🇫 french guiana;🇬🇬 guernsey;🇬🇭 ghana;🇬🇮 gibraltar;🇬🇱 greenland;🇬🇲 gambia;🇬🇳 guinea;🇬🇵 guadeloupe;🇬🇶 equatorial guinea;🇬🇷 greece;🇬🇸 south georgia & south sandwich islands;🇬🇹 guatemala;🇬🇺 guam;🇬🇼 guinea-bissau;🇬🇾 guyana;🇭🇰 hong kong sar china;🇭🇲 heard & mcdonald islands;🇭🇳 honduras;🇭🇷 croatia;🇭🇹 haiti;🇭🇺 hungary;🇮🇨 canary islands;🇮🇩 indonesia;🇮🇪 ireland;🇮🇱 israel;🇮🇲 isle of man;🇮🇳 india;🇮🇴 british indian ocean territory;🇮🇶 iraq;🇮🇷 iran;🇮🇸 iceland;🇮🇹 italy;🇯🇪 jersey;🇯🇲 jamaica;🇯🇴 jordan;🇯🇵 japan;🇰🇪 kenya;🇰🇬 kyrgyzstan;🇰🇭 cambodia;🇰🇮 kiribati;🇰🇲 comoros;🇰🇳 st. kitts & nevis;🇰🇵 north korea;🇰🇷 south korea;🇰🇼 kuwait;🇰🇾 cayman islands;🇰🇿 kazakhstan;🇱🇦 laos;🇱🇧 lebanon;🇱🇨 st. lucia;🇱🇮 liechtenstein;🇱🇰 sri lanka;🇱🇷 liberia;🇱🇸 lesotho;🇱🇹 lithuania;🇱🇺 luxembourg;🇱🇻 latvia;🇱🇾 libya;🇲🇦 morocco;🇲🇨 monaco;🇲🇩 moldova;🇲🇪 montenegro;🇲🇫 st. martin;🇲🇬 madagascar;🇲🇭 marshall islands;🇲🇰 north macedonia;🇲🇱 mali;🇲🇲 myanmar (burma);🇲🇳 mongolia;🇲🇴 macao sar china;🇲🇵 northern mariana islands;🇲🇶 martinique;🇲🇷 mauritania;🇲🇸 montserrat;🇲🇹 malta;🇲🇺 mauritius;🇲🇻 maldives;🇲🇼 malawi;🇲🇽 mexico;🇲🇾 malaysia;🇲🇿 mozambique;🇳🇦 namibia;🇳🇨 new caledonia;🇳🇪 niger;🇳🇫 norfolk island;🇳🇬 nigeria;🇳🇮 nicaragua;🇳🇱 netherlands;🇳🇴 norway;🇳🇵 nepal;🇳🇷 nauru;🇳🇺 niue;🇳🇿 new zealand;🇴🇲 oman;🇵🇦 panama;🇵🇪 peru;🇵🇫 french polynesia;🇵🇬 papua new guinea;🇵🇭 philippines;🇵🇰 pakistan;🇵🇱 poland;🇵🇲 st. pierre & miquelon;🇵🇳 pitcairn islands;🇵🇷 puerto rico;🇵🇸 palestinian territories;🇵🇹 portugal;🇵🇼 palau;🇵🇾 paraguay;🇶🇦 qatar;🇷🇪 réunion;🇷🇴 romania;🇷🇸 serbia;🇷🇺 russia;🇷🇼 rwanda;🇸🇦 saudi arabia;🇸🇧 solomon islands;🇸🇨 seychelles;🇸🇩 sudan;🇸🇪 sweden;🇸🇬 singapore;🇸🇭 st. helena;🇸🇮 slovenia;🇸🇯 svalbard & jan mayen;🇸🇰 slovakia;🇸🇱 sierra leone;🇸🇲 san marino;🇸🇳 senegal;🇸🇴 somalia;🇸🇷 suriname;🇸🇸 south sudan;🇸🇹 são tomé & príncipe;🇸🇻 el salvador;🇸🇽 sint maarten;🇸🇾 syria;🇸🇿 eswatini;🇹🇦 tristan da cunha;🇹🇨 turks & caicos islands;🇹🇩 chad;🇹🇫 french southern territories;🇹🇬 togo;🇹🇭 thailand;🇹🇯 tajikistan;🇹🇰 tokelau;🇹🇱 timor-leste;🇹🇲 turkmenistan;🇹🇳 tunisia;🇹🇴 tonga;🇹🇷 türkiye;🇹🇹 trinidad & tobago;🇹🇻 tuvalu;🇹🇼 taiwan;🇹🇿 tanzania;🇺🇦 ukraine;🇺🇬 uganda;🇺🇲 u.s. outlying islands;🇺🇳 united nations;🇺🇸 united states;🇺🇾 uruguay;🇺🇿 uzbekistan;🇻🇦 vatican city;🇻🇨 st. vincent & grenadines;🇻🇪 venezuela;🇻🇬 british virgin islands;🇻🇮 u.s. virgin islands;🇻🇳 vietnam;🇻🇺 vanuatu;🇼🇫 wallis & futuna;🇼🇸 samoa;🇽🇰 kosovo;🇾🇪 yemen;🇾🇹 mayotte;🇿🇦 south africa;🇿🇲 zambia;🇿🇼 zimbabwe;🏴󠁧󠁢󠁥󠁮󠁧󠁿 england;🏴󠁧󠁢󠁳󠁣󠁴󠁿 scotland;🏴󠁧󠁢󠁷󠁬󠁳󠁿 wales'],
-];
 
-/** Map tiles: their size in pixels, and the zoom shown (streets). */
-const TILE = 256;
-const ZOOM = 16;
 
-/**
- * A place as a small map from OpenStreetMap tiles with a pin in the middle,
- * linking to it on openstreetmap.org (§5.4).
- * @param {{ lat: number, lon: number }} place
- */
-function mapView(place) {
-  const n = 2 ** ZOOM;
-  // Web Mercator, in pixels of the whole world at this zoom.
-  const x = ((place.lon + 180) / 360) * n * TILE;
-  const r = (place.lat * Math.PI) / 180;
-  const y = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n * TILE;
-  // Enough tiles for the widest map, with the place in the middle.
-  const [w, hgt] = [3 * TILE, 2 * TILE];
-  const [left, top] = [x - w / 2, y - hgt / 2];
-  const tiles = [];
-  for (let tx = Math.floor(left / TILE); tx * TILE < left + w; tx++) {
-    for (let ty = Math.max(0, Math.floor(top / TILE)); ty * TILE < top + hgt && ty < n; ty++) {
-      const img = h('img', {
-        alt: '',
-        draggable: 'false',
-        // The tile servers want to know which site asks (their usage policy).
-        referrerpolicy: 'origin',
-        src: `https://tile.openstreetmap.org/${ZOOM}/${((tx % n) + n) % n}/${ty}.png`,
-      });
-      img.style.left = `${tx * TILE - left}px`;
-      img.style.top = `${ty * TILE - top}px`;
-      tiles.push(img);
-    }
-  }
-  // On a phone, the map app that takes geo: links (RFC 5870); elsewhere,
-  // openstreetmap.org.
-  const phone = matchMedia('(pointer: coarse)').matches;
-  const [lat, lon] = [place.lat.toFixed(5), place.lon.toFixed(5)];
-  return h(
-    'a',
-    {
-      class: 'media map',
-      href: phone ? `geo:${lat},${lon}?q=${lat},${lon}` : osmUrl(place),
-      target: phone ? undefined : '_blank',
-      rel: 'noopener noreferrer',
-      'aria-label': phone ? 'Open in maps' : 'Open in OpenStreetMap',
-      onclick: (/** @type {Event} */ e) => e.stopPropagation(),
-    },
-    h('div', { class: 'tiles' }, tiles),
-    h('div', { class: 'pin' }, icon('place')),
-    h('span', { class: 'attribution' }, '© OpenStreetMap'),
-  );
-}
 
-/** @typedef {{ lat: number, lon: number, accuracy?: number }} Place */
 
-/** The place on openstreetmap.org. @param {Place} place */
-function osmUrl(place) {
-  const [lat, lon] = [place.lat.toFixed(5), place.lon.toFixed(5)];
-  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
-}
-
-/** A place's coordinates, and how far off they may be. @param {Place} place */
-const coords = (place) =>
-  h('div', { class: 'coords' }, `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}${place.accuracy ? ` · ±${Math.round(place.accuracy)} m` : ''}`);
 
 /** Date and time, to the second. @param {number} ms */
 const full = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -639,11 +449,6 @@ const infoRow = (label, value) => h('div', { class: 'row info-row' }, h('span', 
  */
 export function chat(app, id, focus) {
   const m = app.model;
-  /** @type {Message | null} */
-  let replyTo = null;
-  /** The own message being edited, and the draft to restore afterwards. @type {Message | null} */
-  let editing = null;
-  let draftBefore = '';
   let first = true;
   /** Index in `m.messages(id)` of the first rendered message, or -1. */
   let start = -1;
@@ -671,42 +476,9 @@ export function chat(app, id, focus) {
   const list = h('div', { class: 'messages' });
   const scroller = h('main', { class: 'scroll chat' }, list);
   const toBottom = () => void (scroller.scrollTop = scroller.scrollHeight);
-  /** The pending reply's message ID, now taken. */
-  const takeReply = () => {
-    const reply = replyTo?.message_id ?? null;
-    replyTo = null;
-    update();
-    return reply;
-  };
-  const replyBar = h('div', { class: 'reply-bar' });
-  const input = h('textarea', { rows: 1, placeholder: 'Message', 'aria-label': 'Message' });
-  const sendButton = h('button', { class: 'send', 'aria-label': 'Send' }, icon('send'));
-  const picker = h('input', { type: 'file', multiple: true, hidden: true });
-  // GIFs only where the deployment has a GIPHY key.
-  let gifs = false;
-  giphyKey().then((k) => (gifs = !!k));
-  /** What to send, in the keyboard's place. */
-  const panel = h('div', { class: 'send-panel', hidden: true });
-  const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => togglePanel() }, icon('plus'));
-  // Keep the keyboard closed while the panel opens in its place.
-  attachButton.addEventListener('mousedown', (e) => e.preventDefault());
-  const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => recordVoice() }, icon('mic'));
-  // On a phone, a photo straight from the camera, sent as soon as it is taken.
-  const shot = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
-  shot.addEventListener('change', async () => {
-    const files = [...(shot.files ?? [])];
-    shot.value = '';
-    const photos = /** @type {File[]} */ (await Promise.all(files.map(fromHeic)));
-    if (photos.some((f) => f.size > bounds().file)) app.toast('That photo is larger than 64 MB.');
-    else sendFiles(photos);
-  });
-  const cameraButton = h('button', { class: 'icon camera', 'aria-label': 'Take a photo', onclick: () => shot.click() }, icon('camera'));
-  const status = h('div', { class: 'compose-status muted', hidden: true });
-  const recordBar = h('div', { class: 'compose-row recording', hidden: true });
-  const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, cameraButton, micButton, picker, shot);
-  /** Files picked, dropped, or pasted, sent with the next Send. */
-  const tray = h('div', { class: 'tray', hidden: true });
-  const composer = h('footer', { class: 'composer' }, replyBar, status, tray, composeRow, recordBar, panel);
+  const compose = composer(app, id, toBottom);
+  // A tap on the chat puts the keyboard back.
+  scroller.addEventListener('click', () => compose.closePanel());
   // Select mode: taps pick messages to forward, copy, or delete together.
   /** The picked messages' keys; null outside select mode. @type {Set<string> | null} */
   let selected = null;
@@ -731,7 +503,7 @@ export function chat(app, id, focus) {
     if (!selected.delete(key)) selected.add(key);
     list.querySelector(`[data-key="${CSS.escape(key)}"]`)?.classList.toggle('selected', selected.has(key));
     if (!selected.size) selected = null;
-    if (selected) closePanel();
+    if (selected) compose.closePanel();
     update();
   }
   function endSelect() {
@@ -770,85 +542,6 @@ export function chat(app, id, focus) {
     },
     true,
   );
-  /** Files being uploaded. */
-  let uploading = 0;
-  /** Recordings being turned into text for the message box. */
-  let transcribing = 0;
-  /** The tray's files, each with a preview URL for pictures. @type {{ file: File, url: string | null }[]} */
-  let staged = [];
-  /** Ends a recording in progress, sending it or not. @type {((keep: boolean) => void) | null} */
-  let stopRecording = null;
-
-  input.value = m.meta(id).draft ?? '';
-  const showSend = () => {
-    const empty = !input.value.trim() && !staged.length;
-    sendButton.hidden = empty && !editing?.file;
-    micButton.hidden = !sendButton.hidden || !!editing || !canRecord();
-    cameraButton.hidden = !sendButton.hidden || !!editing || !matchMedia('(pointer: coarse)').matches;
-    attachButton.hidden = !!editing;
-  };
-  showSend();
-  picker.addEventListener('change', () => {
-    const files = [...(picker.files ?? [])];
-    picker.value = '';
-    stage(files);
-  });
-  input.addEventListener('paste', (e) => {
-    const files = [...(e.clipboardData?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault();
-    stage(files);
-  });
-  // Typing, or a tap on the chat, puts the keyboard back.
-  input.addEventListener('focus', () => closePanel());
-  // On touch the screen stays on while the keyboard is up: dictation
-  // touches nothing, so the phone would sleep mid-sentence.
-  /** @type {WakeLockSentinel | null} */
-  let wakeLock = null;
-  const releaseWake = () => {
-    wakeLock?.release().catch(() => {});
-    wakeLock = null;
-  };
-  input.addEventListener('focus', () => {
-    if (wakeLock || matchMedia('(pointer: fine)').matches || !navigator.wakeLock) return;
-    navigator.wakeLock
-      .request('screen')
-      .then((l) => {
-        if (document.activeElement === input && !wakeLock) wakeLock = l;
-        else l.release().catch(() => {});
-      })
-      .catch(() => {});
-  });
-  input.addEventListener('blur', releaseWake);
-  scroller.addEventListener('click', () => closePanel());
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let draftTimer;
-  input.addEventListener('input', () => {
-    autosize();
-    showSend();
-    clearTimeout(draftTimer);
-    if (!editing) draftTimer = setTimeout(() => m.setMeta(id, { draft: input.value }), 400);
-    if (!editing && input.value.trim()) m.sendTyping(id);
-  });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) {
-      e.preventDefault();
-      send();
-    }
-    // Up in an empty composer edits the latest own message.
-    if (e.key === 'ArrowUp' && !input.value && !editing && !e.isComposing) {
-      const c = m.conversation(id);
-      const last = c && !blockedReason(c) && m.messages(id).findLast((x) => x.sender === m.me && !x.deleted && !x.notice);
-      if (last) {
-        e.preventDefault();
-        startEdit(last);
-      }
-    }
-  });
-  // Keep focus in the composer: a tap would move it to the button, and on
-  // iOS losing focus closes the keyboard after every message.
-  sendButton.addEventListener('mousedown', (e) => e.preventDefault());
-  sendButton.addEventListener('click', send);
   // When the feed itself gets shorter or taller (the keyboard opens, the
   // composer grows a line, the window resizes), what is at its bottom
   // stays in place instead of what is at its top. At the bottom, it stays
@@ -874,502 +567,6 @@ export function chat(app, id, focus) {
     renderAll(/** @type {Conversation} */ (m.conversation(id)));
     scroller.scrollTop = scroller.scrollHeight - fromBottom;
   });
-
-  /** The composer's height, where CSS cannot size it to its text. */
-  function autosize() {
-    if (CSS.supports('field-sizing', 'content')) return;
-    input.style.height = 'auto';
-    input.style.height = `${input.scrollHeight}px`;
-  }
-
-  /** Shows how many files are on their way. */
-  function showStatus() {
-    status.hidden = !uploading && !transcribing;
-    status.textContent = transcribing ? 'Transcribing…' : uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
-  }
-
-  /** How tall the keyboard was last, for the panel to take its place. */
-  const KEYBOARD = 'qxp.keyboard-height';
-  const vv = window.visualViewport;
-  const noteKeyboard = () => {
-    const kb = vv ? window.innerHeight - vv.height : 0;
-    if (document.activeElement === input && kb > 150) localStorage.setItem(KEYBOARD, String(Math.round(kb)));
-  };
-  vv?.addEventListener('resize', noteKeyboard);
-  /** @type {IntersectionObserver | null} */
-  let panelObserver = null;
-
-  /** Shows the panel where the keyboard was, or the keyboard again. */
-  async function togglePanel() {
-    // Read first, so a popover is placed at its full size. Just their IDs.
-    const cached = gifs && panel.hidden ? await app.engine.cachedGifs().catch(() => []) : [];
-    // Without a touch screen, no on-screen keyboard: a popover over the +.
-    if (!matchMedia('(pointer: coarse)').matches) {
-      sheet(
-        (close) => {
-          const box = h('div', { class: 'send-panel' });
-          fillPanel(box, close, cached);
-          return [box];
-        },
-        { anchor: attachButton, label: 'Attach' },
-      );
-      return;
-    }
-    if (!panel.hidden) {
-      closePanel();
-      input.focus();
-      return;
-    }
-    noteKeyboard();
-    const kb = Number(localStorage.getItem(KEYBOARD)) || 300;
-    panel.style.height = `${Math.min(kb, Math.round(window.innerHeight * 0.5))}px`;
-    fillPanel(panel, closePanel, cached);
-    panel.hidden = false;
-    fill(attachButton, icon('keyboard'));
-    attachButton.setAttribute('aria-label', 'Keyboard');
-    input.blur();
-  }
-
-  function closePanel() {
-    if (panel.hidden) return;
-    panel.hidden = true;
-    panelObserver?.disconnect();
-    panel.replaceChildren();
-    fill(attachButton, icon('plus'));
-    attachButton.setAttribute('aria-label', 'Attach');
-  }
-
-  /**
-   * What to send: photos or files, the location, all emojis, or a GIF
-   * search; then the most used emojis; then the GIFs cached here (`cached`). Fills `box`; `close` closes it.
-   * @param {HTMLElement} box @param {() => void} close @param {import('../store.js').Gif[]} cached
-   */
-  function fillPanel(box, close, cached) {
-    /** @param {string} cls @param {string} label @param {() => void} run @param {...import('../dom.js').Child} content */
-    const button = (cls, label, run, ...content) =>
-      h('button', { class: cls, 'aria-label': label, title: label, onclick: () => (close(), run()) }, ...content);
-    /** @param {string} label @param {Parameters<typeof icon>[0]} name @param {() => void} run */
-    const named = (label, name, run) => tile(label, icon(name), () => (close(), run()), { caption: true });
-    panelObserver?.disconnect();
-    panelObserver = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          panelObserver?.unobserve(e.target);
-          const img = /** @type {HTMLImageElement} */ (e.target);
-          app.engine.gifThumb(JSON.parse(img.dataset.gif ?? '{}')).then((url) => (img.src = url)).catch(() => {});
-        }
-      },
-      { root: box, rootMargin: '200px 0px' },
-    );
-    /**
-     * A GIF's still first frame, never its video: a panel of videos froze
-     * the iPhone. Read once near view.
-     * @param {import('../store.js').Gif} g
-     */
-    const still = (g) => {
-      const img = /** @type {HTMLImageElement} */ (h('img', { alt: '', 'data-gif': JSON.stringify(g) }));
-      panelObserver?.observe(img);
-      return img;
-    };
-    /**
-     * Sends it sized as shown, if its size was not known.
-     * @param {import('../store.js').Gif} g
-     */
-    const gifTile = (g) => {
-      const v = still(g);
-      const send = () => sendGif(g.width && g.height ? g : { ...g, width: v.naturalWidth || undefined, height: v.naturalHeight || undefined });
-      return button('gif-tile', 'Send this GIF', send, v);
-    };
-
-    fill(
-      box,
-      h(
-        'div',
-        { class: 'send-row' },
-        // Any file: on the iPhone its menu offers photos and files alike.
-        named('Photos', 'image', () => picker.click()),
-        named('Location', 'place', shareLocation),
-        named('Contact', 'person', contactPicker),
-        named('Emojis', 'smile', () => allEmoji(sendEmoji)),
-        gifs && named('GIFs', 'film', gifPicker),
-      ),
-      h(
-        'div',
-        { class: 'send-row' },
-        recent(5).map((e) => tile(`Send ${e}`, e, () => (close(), sendEmoji(e)))),
-      ),
-      // The GIFs this device has, sent or received: no download to show them.
-      cached.length > 0 && h('div', { class: 'gif-tiles' }, cached.map(gifTile)),
-    );
-  }
-
-  /** Sends one emoji as a message, as a reply if one is pending. @param {string} e */
-  async function sendEmoji(e) {
-    used(e);
-    sentSound();
-    const reply = takeReply();
-    try {
-      await app.engine.sendText(id, e, reply);
-      toBottom();
-    } catch (err) {
-      app.toast(explain(err));
-    }
-  }
-
-  /**
-   * The GIFs the user sent lately while the search is empty (trending
-   * ones until there are any), else GIPHY's results; sends the GIF tapped,
-   * as a reply if one is pending (§5.4).
-   */
-  function gifPicker() {
-    sheet((close) => {
-      const grid = h('div', { class: 'gif-grid' });
-      const scroll = h('div', { class: 'emoji-scroll' }, grid);
-      const more = h('button', { class: 'text-button', hidden: true }, 'More');
-      let query = '';
-      let offset = 0;
-      let run = 0;
-      /** A recent GIF, playing from this device's cache. @param {import('../store.js').Gif} g */
-      const recentTile = (g) => {
-        const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, autoplay: true, loop: true, playsinline: true, width: g.width, height: g.height }));
-        v.muted = true;
-        app.engine.loadGif(g).then((url) => (v.src = url)).catch(() => {});
-        return h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) }, v);
-      };
-      /** @param {boolean} next whether to add to the shown ones */
-      const load = async (next) => {
-        const mine = ++run;
-        if (!next) offset = 0;
-        more.hidden = true;
-        // An empty search: the recent ones first, then trending ones.
-        const recent = query ? [] : app.engine.recentGifs();
-        if (!next) {
-          grid.replaceChildren(...recent.map(recentTile));
-          scroll.scrollTop = 0;
-        }
-        try {
-          const hits = await searchGifs(query, offset);
-          if (mine !== run) return;
-          offset += hits.length;
-          const shown = new Set(recent.map((g) => g.id));
-          const items = hits
-            .filter((g) => !shown.has(g.id))
-            .map((g) =>
-              h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) },
-                h('img', { src: g.preview, alt: '', loading: 'lazy', width: g.width, height: g.height })),
-            );
-          grid.append(...items);
-          if (!grid.childElementCount) grid.append(h('p', { class: 'muted' }, 'No GIFs found.'));
-          more.hidden = hits.length < 24;
-        } catch (e) {
-          // Without GIPHY, the recent ones still show.
-          if (mine === run && !grid.childElementCount) grid.append(h('p', { class: 'muted' }, explain(e)));
-        }
-      };
-      more.onclick = () => load(true);
-      /** @type {ReturnType<typeof setTimeout> | undefined} */
-      let timer;
-      const search = h('input', {
-        type: 'search',
-        placeholder: 'Search GIPHY',
-        'aria-label': 'Search GIFs',
-        oninput: () => {
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            query = search.value.trim();
-            load(false);
-          }, 300);
-        },
-      });
-      scroll.append(more);
-      load(false);
-      return h('div', { class: 'emoji-picker gif-picker' }, search, scroll, h('div', { class: 'giphy-mark' }, 'Powered by GIPHY'));
-    }, { label: 'GIFs' });
-  }
-
-  /** @param {{ id: string, width?: number, height?: number }} gif */
-  async function sendGif(gif) {
-    sentSound();
-    const reply = takeReply();
-    try {
-      await app.engine.sendGif(id, gif, '', reply);
-      toBottom();
-    } catch (e) {
-      app.toast(explain(e));
-    }
-  }
-
-  /** Sends a contact's card, or the user's own, to this chat (§5.4). */
-  function contactPicker() {
-    const st = app.model.state;
-    const here = app.model.conversation(id)?.peer?.profile;
-    /** @type {{ title: string, card: import('../store.js').Card, photo: string | null }[]} */
-    const people = [];
-    if (st.relay) people.push({ title: `${st.name || 'Me'} (you)`, card: { profile: st.profile, origin: st.relay.origin, mailbox: st.relay.mailbox, name: st.name ?? undefined }, photo: st.avatar });
-    for (const p of st.peers) {
-      if (p.removed || p.blocked || p.pending || !p.relay || !p.mailbox || p.profile === here) continue;
-      people.push({ title: p.name || 'Someone', card: { profile: p.profile, origin: p.relay, mailbox: p.mailbox, name: p.name ?? undefined }, photo: p.avatar });
-    }
-    people.sort((a, b) => (a.card.profile === st.profile ? -1 : b.card.profile === st.profile ? 1 : a.title.localeCompare(b.title)));
-    sheet((close) => [
-      h('h3', { class: 'section-title' }, 'Share a contact'),
-      h(
-        'div',
-        { class: 'group' },
-        people.map((x) =>
-          h(
-            'button',
-            {
-              class: 'row action',
-              onclick: async () => {
-                close();
-                sentSound();
-                const reply = takeReply();
-                try {
-                  await app.engine.sendContact(id, x.card, '', reply);
-                  toBottom();
-                } catch (e) {
-                  app.toast(explain(e));
-                }
-              },
-            },
-            avatar(x.title, x.card.profile, x.photo),
-            x.title,
-          ),
-        ),
-      ),
-    ]);
-  }
-
-  /** Asks the browser where the user is, then whether to send it. */
-  function shareLocation() {
-    if (!navigator.geolocation) {
-      app.toast('This browser cannot tell your location.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => confirmLocation({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      (e) => app.toast(e.code === e.PERMISSION_DENIED ? 'qxp may not use your location. Allow it in your settings.' : 'Your location could not be found.'),
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 },
-    );
-  }
-
-  /** @param {{ lat: number, lon: number, accuracy?: number }} place */
-  function confirmLocation(place) {
-    sheet(
-      (close) => [
-        h('h3', { class: 'section-title' }, 'Send your location?'),
-        h('div', { class: 'location-preview' }, mapView(place), coords(place)),
-        h(
-          'div',
-          { class: 'row' },
-          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
-          actionButton(
-            app,
-            'Send',
-            async () => {
-              close();
-              sentSound();
-              const reply = takeReply();
-              await app.engine.sendLocation(id, place, '', reply);
-              toBottom();
-            },
-            { class: 'button primary grow' },
-          ),
-        ),
-      ],
-      { center: true },
-    );
-  }
-
-  /** Adds files to the tray, HEIC pictures as JPEG. @param {File[]} files */
-  async function stage(files) {
-    if (!files.length) return;
-    files = /** @type {File[]} */ (await Promise.all(files.map(fromHeic)));
-    const big = files.find((f) => f.size > bounds().file);
-    if (big) {
-      app.toast(`${big.name} is larger than 64 MB.`);
-      return;
-    }
-    for (const file of files) staged.push({ file, url: fileKind({ type: file.type }) === 'image' ? URL.createObjectURL(file) : null });
-    closePanel();
-    showTray();
-    if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
-  }
-
-  /** Empties the tray, returning its files. */
-  function unstage() {
-    for (const s of staged) if (s.url) URL.revokeObjectURL(s.url);
-    const files = staged.map((s) => s.file);
-    staged = [];
-    showTray();
-    return files;
-  }
-
-  function showTray() {
-    fill(
-      tray,
-      staged.map((s) =>
-        h(
-          'div',
-          { class: 'tray-item', title: s.file.name },
-          s.url ? h('img', { src: s.url, alt: s.file.name }) : h('span', { class: 'tray-name' }, s.file.name),
-          h(
-            'button',
-            {
-              class: 'icon',
-              'aria-label': `Remove ${s.file.name}`,
-              onclick: () => {
-                if (s.url) URL.revokeObjectURL(s.url);
-                staged = staged.filter((x) => x !== s);
-                showTray();
-              },
-            },
-            icon('close'),
-          ),
-        ),
-      ),
-    );
-    tray.hidden = !staged.length;
-    showSend();
-  }
-
-  /**
-   * Uploads and sends files, the composer's text as the caption of the
-   * first. @param {File[]} files
-   */
-  async function sendFiles(files) {
-    if (!files.length) return;
-    sentSound();
-    let caption = input.value.trim();
-    if (new TextEncoder().encode(caption).length > bounds().text) caption = '';
-    else if (caption) {
-      input.value = '';
-      autosize();
-      showSend();
-      clearTimeout(draftTimer);
-      m.setMeta(id, { draft: '' });
-    }
-    let reply = takeReply();
-    for (const file of files) {
-      uploading++;
-      showStatus();
-      try {
-        await app.engine.sendFile(id, file, await describe(file), caption, reply);
-        toBottom();
-      } catch (e) {
-        app.toast(explain(e));
-      } finally {
-        uploading--;
-        showStatus();
-      }
-      caption = '';
-      reply = null;
-    }
-  }
-
-  /** Records a voice message until it is sent, turned into text, or cancelled. */
-  async function recordVoice() {
-    try {
-      stopRecording = await record(recordBar, async (r) => {
-        stopRecording = null;
-        recordBar.hidden = true;
-        composeRow.hidden = false;
-        if (!r) return;
-        if (r.asText) {
-          transcribing++;
-          showStatus();
-          try {
-            const text = await toText(r);
-            input.value = input.value.trim() ? `${input.value.trimEnd()} ${text}` : text;
-            input.dispatchEvent(new Event('input'));
-            input.focus();
-            return;
-          } catch (e) {
-            if (!(await ask(`${explain(e)} Send it as a voice message instead?`, 'Send voice message'))) return;
-            sentSound();
-          } finally {
-            transcribing--;
-            showStatus();
-          }
-        }
-        uploading++;
-        showStatus();
-        sendVoice(app, id, r, takeReply())
-          .then(toBottom)
-          .catch((e) => app.toast(explain(e)))
-          .finally(() => {
-            uploading--;
-            showStatus();
-          });
-      });
-    } catch (e) {
-      app.toast(explain(e));
-      return;
-    }
-    composeRow.hidden = true;
-    recordBar.hidden = false;
-  }
-
-  async function send() {
-    const text = input.value.trim();
-    if (!text && !editing?.file && !staged.length) return;
-    if (new TextEncoder().encode(text).length > bounds().text) {
-      app.toast('That message is too long.');
-      return;
-    }
-    if (staged.length && !editing) {
-      sendFiles(unstage());
-      return;
-    }
-    try {
-      if (editing) {
-        if (text !== editing.text) await app.engine.edit(id, editing.message_id, text);
-        stopEditing();
-        return;
-      }
-      sentSound();
-      await app.engine.sendText(id, text, replyTo?.message_id ?? null);
-      input.value = '';
-      autosize();
-      showSend();
-      replyTo = null;
-      clearTimeout(draftTimer);
-      await m.setMeta(id, { draft: '' });
-      toBottom();
-    } catch (e) {
-      app.toast(explain(e));
-    }
-  }
-
-  /** @param {Message} msg */
-  function startReply(msg) {
-    if (editing) stopEditing();
-    replyTo = msg;
-    update();
-    input.focus();
-  }
-
-  /** @param {Message} msg */
-  function startEdit(msg) {
-    if (!editing) draftBefore = input.value;
-    editing = msg;
-    replyTo = null;
-    input.value = msg.text;
-    autosize();
-    showSend();
-    update();
-    input.focus();
-  }
-
-  function stopEditing() {
-    editing = null;
-    input.value = draftBefore;
-    autosize();
-    showSend();
-    update();
-  }
 
   /** Opens the direct chat with the sender, quoting the message. @param {Message} msg @param {string} conversation */
   async function replyPrivately(msg, conversation) {
@@ -1507,48 +704,6 @@ export function chat(app, id, focus) {
     );
   }
 
-  /**
-   * Every emoji: a search by name, the recent ones, then each group, with
-   * a bar to jump to a group. @param {(e: string) => void} choose
-   */
-  function allEmoji(choose) {
-    const groups = EMOJI.map(([name, list]) => ({ name, items: list.split(';').map((x) => x.split(/ (.*)/s, 2)) }));
-    sheet((close) => {
-      /** @param {string[]} list */
-      const grid = (list) => h('div', { class: 'emoji-grid' }, list.map((e) => h('button', { onclick: () => (close(), choose(e)) }, e)));
-      const sections = groups.map((g) => h('section', null, h('h3', { class: 'section-title' }, g.name), grid(g.items.map(([e]) => e))));
-      const all = h('div', null, h('h3', { class: 'section-title' }, 'Recent'), grid(recent()), sections);
-      const found = h('div', { hidden: true });
-      const scroll = h('div', { class: 'emoji-scroll' }, all, found);
-      const search = h('input', {
-        type: 'search',
-        placeholder: 'Search',
-        'aria-label': 'Search emoji',
-        oninput: () => {
-          const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-          all.hidden = words.length > 0;
-          found.hidden = !words.length;
-          if (!words.length) return;
-          const hits = groups.flatMap((g) => g.items).filter(([, n]) => words.every((w) => n.includes(w)));
-          found.replaceChildren(hits.length ? grid(hits.map(([e]) => e)) : h('p', { class: 'muted' }, 'No emoji found.'));
-          scroll.scrollTop = 0;
-        },
-      });
-      const tabs = h(
-        'div',
-        { class: 'emoji-tabs' },
-        groups.map((g, i) =>
-          h('button', { 'aria-label': g.name, title: g.name, onclick: () => {
-            search.value = '';
-            all.hidden = false;
-            found.hidden = true;
-            scroll.scrollTop = sections[i].offsetTop - scroll.offsetTop;
-          } }, g.items[0][0]),
-        ),
-      );
-      return h('div', { class: 'emoji-picker' }, search, scroll, tabs);
-    }, { label: 'Emojis' });
-  }
 
   /** Every emoji to react with, from the hovered message's quick actions. @param {Message} msg */
   function reactPicker(msg) {
@@ -1572,7 +727,7 @@ export function chat(app, id, focus) {
         h(
           'div',
           { class: 'group' },
-          canSend && item('Reply', 'reply', () => startReply(msg)),
+          canSend && item('Reply', 'reply', () => compose.startReply(msg)),
           live && peer && !peer.pending && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
           live && item('Forward', 'forward', () => forward([msg], anchor)),
           live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
@@ -1580,7 +735,7 @@ export function chat(app, id, focus) {
             (veiled().includes(msgKey(msg)) ? item(`Show ${veilable(msg)}`, 'eye', () => veil(msg, false)) : item(`Hide ${veilable(msg)}`, 'eyeOff', () => veil(msg, true))),
           live && msg.file && item('Save file', 'download', () => save(/** @type {FileRef} */ (msg.file))),
           live && msg.location && item('Open in OpenStreetMap', 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
-          canSend && mine && item('Edit', 'edit', () => startEdit(msg)),
+          canSend && mine && item('Edit', 'edit', () => compose.startEdit(msg)),
           item('Info', 'info', () => details(msg, anchor)),
           item('Select', 'check', () => select(msgKey(msg))),
         ),
@@ -1906,7 +1061,7 @@ export function chat(app, id, focus) {
           'div',
           { class: 'msg-actions' },
           canSend && quick('React', 'smile', () => reactPicker(msg)),
-          canSend && quick('Reply', 'reply', () => startReply(msg)),
+          canSend && quick('Reply', 'reply', () => compose.startReply(msg)),
           quick('Forward', 'forward', (a) => forward([msg], a)),
         ),
     );
@@ -2014,7 +1169,7 @@ export function chat(app, id, focus) {
       !(c.group?.status === 'pending' && c.group.listed) && reason,
     );
     banner.hidden = !banner.childNodes.length;
-    composer.hidden = !!reason || !!selected;
+    compose.el.hidden = !!reason || !!selected;
     selectBar.hidden = !selected;
     list.classList.toggle('selecting', !!selected);
     if (selected) {
@@ -2023,29 +1178,6 @@ export function chat(app, id, focus) {
       forwardSelected.hidden = !msgs.some((x) => !x.deleted);
       copySelected.hidden = !msgs.some((x) => !x.deleted && x.text);
     }
-    fill(
-      replyBar,
-      editing && [
-        h('div', { class: 'quote grow' }, h('b', null, editing.file ? 'Edit caption' : 'Edit message'), editing.text),
-        h('button', { class: 'icon', 'aria-label': 'Cancel edit', onclick: stopEditing }, icon('close')),
-      ],
-      replyTo && [
-        h('div', { class: 'quote grow' }, h('b', null, m.name(replyTo.sender)), summary(replyTo)),
-        h(
-          'button',
-          {
-            class: 'icon',
-            'aria-label': 'Cancel reply',
-            onclick: () => {
-              replyTo = null;
-              update();
-            },
-          },
-          icon('close'),
-        ),
-      ],
-    );
-    replyBar.hidden = !replyTo && !editing;
 
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     const before = scroller.scrollTop;
@@ -2076,7 +1208,7 @@ export function chat(app, id, focus) {
     header('', { back: m.isArchived(id) ? '#/archived' : '#/', onTitle: () => app.go(`#/info/${id}`) }),
     banner,
     scroller,
-    composer,
+    compose.el,
     selectBar,
   );
   el.querySelector('.title')?.append(title);
@@ -2088,35 +1220,27 @@ export function chat(app, id, focus) {
   el.addEventListener('dragover', (e) => {
     if (!e.dataTransfer?.types.includes('Files')) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = composer.hidden ? 'none' : 'copy';
+    e.dataTransfer.dropEffect = compose.el.hidden ? 'none' : 'copy';
   });
   el.addEventListener('drop', (e) => {
     if (!e.dataTransfer?.types.includes('Files')) return;
     e.preventDefault();
-    if (!composer.hidden) stage([...e.dataTransfer.files]);
+    if (!compose.el.hidden) compose.stage([...e.dataTransfer.files]);
   });
   update();
   queueMicrotask(() => {
-    autosize();
     // On desktop, typing goes straight to the composer. Not on touch, where
     // focus would pop up the keyboard.
-    if (!composer.hidden && matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
+    if (!compose.el.hidden && matchMedia('(pointer: fine)').matches) compose.input.focus({ preventScroll: true });
   });
   return {
     el,
     update,
     dispose: () => {
-      // Leaving the chat drops a recording and frees the microphone, and
-      // its pictures, videos, and GIFs leave memory.
-      stopRecording?.(false);
-      closePanel();
-      releaseWake();
+      // Leaving the chat: its pictures, videos, and GIFs leave memory.
+      compose.dispose();
       mediaObserver?.disconnect();
       app.engine.releaseMedia();
-      clearTimeout(draftTimer);
-      unstage();
-      const draft = editing ? draftBefore : input.value;
-      if (draft !== (m.meta(id).draft ?? '')) m.setMeta(id, { draft });
     },
   };
 }

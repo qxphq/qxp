@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { initSync } from '../pkg/qxp_wasm.js';
 import { Engine } from '../src/engine.js';
 import { MemoryStore } from '../src/store.js';
+import { Model } from '../src/model.js';
 
 initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.url)) });
 
@@ -85,6 +86,21 @@ class Device {
   }
 }
 
+test('a transcript finished after its file was dropped is not kept', async () => {
+  const store = new MemoryStore();
+  const engine = await Engine.create(store, opts);
+  await store.putFile('v', new Blob(['audio']));
+  let started;
+  const reading = new Promise((r) => (started = r));
+  let finish;
+  const text = engine.transcript({ id: 'v', url: '', key: '', size: 5, type: 'audio/webm', voice: true }, () => (started(), new Promise((r) => (finish = r))));
+  await reading;
+  await engine.dropFiles(['v']);
+  finish('hello');
+  assert.equal(await text, 'hello');
+  assert.equal(await store.getTranscript('v'), undefined);
+});
+
 test('two profiles with two devices each', async () => {
   await waitForRelay();
 
@@ -137,6 +153,15 @@ test('two profiles with two devices each', async () => {
   assert.deepEqual(await b1.texts(dmB), dm);
   assert.deepEqual(await b2.texts(dmB), dm);
   assert.deepEqual(await a1.texts(dmA), ['bob: hi alice', 'me: hi bob', "bob: from bob's phone"]);
+  // The model runs without a browser: it applies an edit of Bob's. On its
+  // own engine, closed after, so nothing it does outlives the test.
+  const viewer = await Engine.open(a1.store, opts);
+  const model = await Model.load(viewer);
+  const [hi] = await a1.store.messages(dmA);
+  const [edited] = viewer.applyChanges([{ kind: 'edit', conversation: dmA, sender: hi.sender, target: hi.message_id, created_at: hi.created_at + 1, text: 'hi alice!' }]);
+  assert.equal(edited?.text, 'hi alice!');
+  assert.equal(model.message(dmA, hi.sender, hi.message_id)?.text, 'hi alice!');
+  viewer.close();
   const reply = (await b2.store.messages(dmB)).find((m) => m.text === 'hi bob');
   assert.equal(reply.reply_to, first);
 

@@ -2,10 +2,12 @@
 // conversation settings, cached in memory and kept current from engine events.
 
 import { isMuted, listed } from './store.js';
-import { READ_RECEIPTS, debugLog } from './ui.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
 export const KEEP = 'qxp.keep-messages';
+
+/** localStorage key: '0' when read receipts are off. */
+export const READ_RECEIPTS = 'qxp.read-receipts';
 
 /** How long "typing…" shows after the last typing event, and how often one is sent (§5.4). */
 const TYPING_SHOWN = 6000;
@@ -458,7 +460,7 @@ export class Model {
     if (!(ms > 0)) return;
     const old = this.older(ms);
     for (const [c, list] of old) await this.deleteMessages(c, list);
-    if (old.length) debugLog(`deleted ${old.reduce((n, [, l]) => n + l.length, 0)} old messages`);
+    if (old.length) this.engine.opts.log?.(`deleted ${old.reduce((n, [, l]) => n + l.length, 0)} old messages`);
   }
 
   /** Deletes messages on this device only. @param {string} conversation @param {Message[]} messages */

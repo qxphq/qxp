@@ -629,6 +629,16 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.msg.theirs .voice-row .text-button');
     await alice.until(`document.querySelector('.msg.theirs .transcript:not([hidden])')?.textContent === 'Hello from Bob'`);
     await alice.shot('07e-voice-transcript');
+    // A transcript of a file no longer kept is not stored: it would outlive it.
+    assert.equal(await alice.eval(`(async () => {
+      const { IdbStore } = await import('./src/store.js');
+      const s = await IdbStore.open('transcript-test');
+      await s.putTranscript('gone', 'text');
+      const t = await s.getTranscript('gone');
+      s.db.close();
+      indexedDB.deleteDatabase('transcript-test');
+      return t ?? null;
+    })()`), null);
     await bob.eval(`localStorage.setItem('qxp.stt-url', 'http://localhost:9'); localStorage.setItem('qxp.stt-model', 'whisper-1')`);
     await bob.click('button[aria-label="Record a voice message"]');
     await bob.until(`document.querySelector('.recording:not([hidden])')`);

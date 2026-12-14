@@ -666,14 +666,47 @@ export class Engine {
     this.#gifUrls.clear();
   }
 
-    /** Forgets files no message uses any more. @param {string[]} ids */
+  /** Forgets files no message uses any more, and their transcripts. @param {string[]} ids */
   async dropFiles(ids) {
     for (const id of ids) {
       const url = this.#fileUrls.get(id);
       if (url) URL.revokeObjectURL(url);
       this.#fileUrls.delete(id);
+      this.#transcripts.delete(id);
     }
     await this.store.deleteFiles(ids);
+  }
+
+  /** Transcripts by blob ID, read or being made; a failed one is dropped. @type {Map<string, Promise<string>>} */
+  #transcripts = new Map();
+  /** The end of the queue: one transcription at a time. @type {Promise<unknown>} */
+  #transcribing = Promise.resolve();
+
+  /**
+   * A kept voice message's transcript (§7): stored on this device, else
+   * made by `transcribe`, after those already queued.
+   * @param {FileRef} file @param {(audio: Blob) => Promise<string>} transcribe
+   * @returns {Promise<string>}
+   */
+  transcript(file, transcribe) {
+    let t = this.#transcripts.get(file.id);
+    if (!t) {
+      t = this.store.getTranscript(file.id).then((kept) => {
+        if (kept !== undefined) return kept;
+        const run = this.#transcribing.then(async () => {
+          const data = await this.store.getFile(file.id);
+          if (!data) throw new Error('This file is no longer on this device.');
+          const text = await transcribe(data);
+          await this.store.putTranscript(file.id, text);
+          return text;
+        });
+        this.#transcribing = run.catch(() => {});
+        return run;
+      });
+      t.catch(() => this.#transcripts.delete(file.id));
+      this.#transcripts.set(file.id, t);
+    }
+    return t;
   }
 
   /** Tells every contact this device came to the foreground or left it (§5.4). @param {boolean} online */

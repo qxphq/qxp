@@ -182,6 +182,8 @@ export function summary(m) {
  * @property {(id: string) => Promise<string | undefined>} getTranscript
  *   A voice message's transcript (§7), by blob ID, if made on this device.
  * @property {(id: string, text: string) => Promise<void>} putTranscript
+ *   Stores a transcript only while its file is kept: one made after the
+ *   file was deleted would outlive it.
  * @property {(id: string) => Promise<Blob | undefined>} getGif
  *   A GIF's MP4, by GIPHY ID, if cached; marks it as just used.
  * @property {(id: string, data: Blob, cap?: number) => Promise<void>} putGif
@@ -283,7 +285,7 @@ export class MemoryStore {
 
   /** @param {string} id @param {string} text */
   async putTranscript(id, text) {
-    this.transcripts.set(id, text);
+    if (this.files.has(id)) this.transcripts.set(id, text);
   }
 
   /** @param {string} id */
@@ -536,8 +538,11 @@ export class IdbStore {
 
   /** @param {string} id @param {string} text */
   putTranscript(id, text) {
-    const tx = this.db.transaction('transcripts', 'readwrite');
-    tx.objectStore('transcripts').put(text, id);
+    const tx = this.db.transaction(['files', 'transcripts'], 'readwrite');
+    const kept = tx.objectStore('files').count(id);
+    kept.onsuccess = () => {
+      if (kept.result) tx.objectStore('transcripts').put(text, id);
+    };
     return complete(tx);
   }
 

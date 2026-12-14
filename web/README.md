@@ -20,7 +20,7 @@ src/
   model.js             what the screens show, cached from the engine
   dom.js               the only DOM builder: text only, never HTML
   ui.js                shared UI pieces
-  screens/             onboarding, chats, chat, people, settings
+  screens/             onboarding, chats, chat and its composer, people, settings
 pkg/                   WASM bindings (built, not committed)
 vendor/libheif/        HEIC decoder (libheif-js 1.23.7, LGPL-3.0), loaded only for HEIC pictures
 test/                  Node and headless-browser tests

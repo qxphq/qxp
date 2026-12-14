@@ -2,10 +2,10 @@
 // appearance, notifications, privacy, storage, account, this device.
 
 import { h, fill } from '../dom.js';
-import { KEEP } from '../model.js';
+import { KEEP, READ_RECEIPTS } from '../model.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
 import { bigAvatar } from './chat.js';
-import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize } from '../ui.js';
+import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
