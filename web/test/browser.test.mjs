@@ -665,6 +665,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`[...document.querySelectorAll('.sheet button')].some((b) => b.textContent === 'Send voice message')`, 15000);
     await spaced(bob);
     await bob.shot('01e-quick-failed');
+    // The log says what was asked, and that the server was not reachable at all.
+    assert.match(await bob.eval(`localStorage.getItem('qxp.log')`), /stt POST http:\/\/localhost:8\/v1\/audio\/transcriptions failed after \d+ms: .*; reachable without CORS: no/);
     await bob.click('.sheet button', 'Cancel');
     await bob.until(`!document.querySelector('.sheet')`);
     await bob.eval(`localStorage.setItem('qxp.stt-url', 'http://localhost:9')`);

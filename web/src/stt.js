@@ -1,6 +1,8 @@
 // Speech to text through an OpenAI-compatible endpoint the user sets up,
 // usually a local one (§7). Per device: the address and key may differ.
 
+import { debugLog } from './ui.js';
+
 const URL_KEY = 'qxp.stt-url';
 const API_KEY = 'qxp.stt-key';
 const MODEL_KEY = 'qxp.stt-model';
@@ -57,10 +59,15 @@ function base(url) {
 
 /**
  * A request to the endpoint, with the key if any; throws a readable error.
+ * Every attempt goes to the debug log (Settings, Copy logs), the key aside.
  * @param {{ url: string, key: string }} c @param {string} path @param {RequestInit} [init]
  */
 async function call(c, path, init = {}) {
   const url = base(c.url) + path;
+  const host = new URL(url).host;
+  const what = `stt ${init.method ?? 'GET'} ${url}${c.key ? ' with key' : ''}`;
+  const started = Date.now();
+  const took = () => `${Date.now() - started}ms`;
   /** @type {Response} */
   let r;
   try {
@@ -70,11 +77,37 @@ async function call(c, path, init = {}) {
       signal: AbortSignal.timeout(TIMEOUT),
     });
   } catch (e) {
-    if (e instanceof DOMException && e.name === 'TimeoutError') throw new Error('Transcription timed out.');
-    // CORS, mixed content, a bad certificate, or nothing listening look alike.
-    throw new Error("Can't reach the transcription server. Check the address, HTTPS, and that it allows this site (CORS).");
+    const why = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    if (e instanceof DOMException && e.name === 'TimeoutError') {
+      debugLog(`${what} timed out after ${took()}`);
+      throw new Error(`The transcription server at ${host} did not answer in time.`);
+    }
+    // The browser hides why a request failed. A plain one, without CORS,
+    // still arrives if the server is reachable: then CORS is to blame.
+    const reachable = await fetch(url, { mode: 'no-cors', signal: AbortSignal.timeout(10_000) }).then(
+      () => true,
+      () => false,
+    );
+    debugLog(`${what} failed after ${took()}: ${why}; reachable without CORS: ${reachable ? 'yes' : 'no'}`);
+    throw new Error(
+      reachable
+        ? `The transcription server at ${host} answers, but does not allow this site (CORS).`
+        : `Can't reach the transcription server at ${host}. Check the address, that this device can reach it, and its HTTPS certificate.`,
+    );
   }
-  if (!r.ok) throw new Error(`Transcription server answered ${r.status}.`);
+  if (!r.ok) {
+    const body = await r.text().catch(() => '');
+    /** @type {unknown} */
+    let detail = body;
+    try {
+      const j = JSON.parse(body);
+      detail = j.error?.message ?? j.detail ?? j.message ?? body;
+    } catch {}
+    const said = (typeof detail === 'string' ? detail : JSON.stringify(detail)).replace(/=+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+    debugLog(`${what} answered ${r.status} after ${took()}: ${said}`);
+    throw new Error(`The transcription server answered ${r.status}${said ? `: ${said}` : '.'}`);
+  }
+  debugLog(`${what} answered ${r.status} in ${took()}`);
   return r.json();
 }
 
