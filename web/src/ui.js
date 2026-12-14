@@ -347,6 +347,11 @@ export function explain(e) {
   if (s.includes('own invitation')) return "That's your own invitation.";
   if (s.includes('NotOwner')) return 'Only the group owner can do that.';
   if (s.includes('AlreadyProvisioned')) return 'Already on that relay.';
+  // The browser could not subscribe at its push service (Chromium's words).
+  if (s.includes('push service error'))
+    return 'brave' in navigator
+      ? `Brave couldn't reach its push service. Check that "Use Google services for push messaging" is on at ${BRAVE_PUSH}, restart Brave, and try again.`
+      : "This browser couldn't reach its push service, so qxp can't notify you while closed. Try again later.";
   if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid'))
     return "That doesn't look right. Check that you pasted all of it.";
   return s;
@@ -688,6 +693,12 @@ export async function debugLogs() {
   return `${head}\n${all.length ? `${all.join('\n')}\n` : 'no events\n'}`;
 }
 
+/** Brave's settings page with the push service switch. A page cannot link to it. */
+export const BRAVE_PUSH = 'brave://settings/privacy';
+
+/** Why turning notifications on last failed, until the next try. @type {string | null} */
+export let notifyProblem = null;
+
 /** Pushes (§6) notify while qxp is closed too, where the browser has them. */
 export const pushable = () => 'PushManager' in window && 'serviceWorker' in navigator;
 
@@ -697,11 +708,15 @@ export const pushable = () => 'PushManager' in window && 'serviceWorker' in navi
  * @param {App} app @param {boolean} want @returns {Promise<boolean>} whether it worked
  */
 export async function setNotifications(app, want) {
+  notifyProblem = null;
   try {
     if (want) {
+      debugLog('notifications on: asking');
       if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in the browser settings for this site.');
       if (pushable()) {
+        debugLog('notifications on: subscribing');
         await app.engine.pushOn(await navigator.serviceWorker.register('sw.js', { type: 'module' }));
+        debugLog('notifications on: subscribed');
         localStorage.setItem(PUSH, '1');
       }
       localStorage.setItem(NOTIFY, '1');
@@ -716,6 +731,7 @@ export async function setNotifications(app, want) {
     return true;
   } catch (e) {
     debugLog(`notifications ${want ? 'on' : 'off'} failed: ${e}`);
+    if (want) notifyProblem = explain(e);
     app.toast(explain(e));
     return false;
   }

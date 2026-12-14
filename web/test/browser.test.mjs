@@ -188,7 +188,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // The chat list offers notifications until turned on or put off.
     await alice.go('#/');
     await alice.until(`document.querySelector('.notice')?.textContent.includes('Get notified of new messages')`);
+    // Brave without its push service: the banner says why and what to do.
+    await alice.eval(`navigator.brave = {}; window.realSubscribe = PushManager.prototype.subscribe;
+      PushManager.prototype.subscribe = async () => { throw new DOMException('Registration failed - push service error', 'AbortError'); }`);
     await alice.click('.notice button', 'Turn on');
+    await alice.until(`document.querySelector('.notice')?.textContent.includes('push messaging') && [...document.querySelectorAll('.notice button')].some((b) => b.textContent === 'Copy address')`);
+    await alice.eval(`PushManager.prototype.subscribe = realSubscribe; delete navigator.brave`);
+    await alice.click('.notice button', 'Try again');
     await alice.until(`localStorage.getItem('qxp.notify') === '1' && localStorage.getItem('qxp.push') === '1'`, 15000);
     await alice.until(`!document.querySelector('.notice')?.textContent.includes('Get notified')`);
     await alice.go('#/settings');

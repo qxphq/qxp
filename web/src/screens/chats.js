@@ -1,7 +1,7 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { NOTIFY, actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, muteMenu, onHold, setNotifications, sheet, when } from '../ui.js';
+import { BRAVE_PUSH, NOTIFY, actionButton, avatar, chatActions, copy, exportHistory, header, linkButton, menuItem, muteMenu, notifyProblem, onHold, setNotifications, sheet, when } from '../ui.js';
 import { summary } from '../store.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -146,7 +146,7 @@ export function chats(app, archived = false) {
     // iPhone notifies only from the home screen.
     const ask = !localStorage.getItem(NOTIFY_ASKED) && localStorage.getItem(NOTIFY) !== '1';
     const notNow = h('button', { class: 'text-button', onclick: () => (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Not now');
-    const turnOn = h('button', { class: 'button small primary', onclick: async () => (await setNotifications(app, true)) && (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Turn on');
+    const turnOn = h('button', { class: 'button small primary', onclick: async () => ((await setNotifications(app, true)) && localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, notifyProblem ? 'Try again' : 'Turn on');
     const homeScreen = 'standalone' in navigator && !navigator.standalone;
     fill(
       notice,
@@ -154,6 +154,13 @@ export function chats(app, archived = false) {
         ? h('span', { class: 'grow' }, 'Your account was deleted after going unused, with its messages. Your contacts can no longer reach it. Create a new profile to use qxp again.')
         : !relay?.ready
         ? h('span', { class: 'grow' }, 'Connecting to your relay…')
+        : ask && 'Notification' in window && notifyProblem
+        ? [
+            h('span', { class: 'grow' }, notifyProblem),
+            notifyProblem.includes(BRAVE_PUSH) && h('button', { class: 'button small', onclick: () => copy(app, BRAVE_PUSH) }, 'Copy address'),
+            notNow,
+            turnOn,
+          ]
         : ask && 'Notification' in window
         ? [h('span', { class: 'grow' }, 'Get notified of new messages'), notNow, turnOn]
         : ask && homeScreen
