@@ -528,10 +528,19 @@ export class Model {
   }
 
   /** Deletes the direct chats of removed contacts on this device, also when removed on another (§5.2). */
+  /**
+   * Deletes the messages of removed contacts, and of conversations that are
+   * neither a contact's nor a group's (groups from before derived
+   * conversation IDs, which the core dropped).
+   */
   #dropRemoved() {
     for (const p of this.state.peers) {
       const gone = p.removed ? this.messages(p.conversation) : [];
       if (gone.length) this.deleteMessages(p.conversation, [...gone]).catch(() => {});
+    }
+    const known = new Set([...this.state.peers.map((p) => p.conversation), ...this.state.groups.map((g) => g.id)]);
+    for (const [conversation, list] of this.#messages) {
+      if (!known.has(conversation) && list.length) this.deleteMessages(conversation, [...list]).catch(() => {});
     }
   }
 

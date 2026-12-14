@@ -214,6 +214,12 @@ export class Engine {
    * @param {Store} store @param {string} phrase @param {string} origin @param {Options} [opts] */
   static async recover(store, phrase, origin, opts = {}) {
     const e = new Engine(Client.recover(phrase, origin), store, opts);
+    // A mistyped phrase can still be a valid one, of a profile that never
+    // existed. Offline, restore anyway.
+    const read = e.client.read_request(0, undefined);
+    if (read && (await e.#http(JSON.parse(read))).status === 401) {
+      throw new Error('No profile found for this phrase at this relay. Check the words and the relay address.');
+    }
     await e.#persist();
     return e;
   }

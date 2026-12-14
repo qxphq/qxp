@@ -658,6 +658,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const alice2 = await browser.page('alice2', web.url);
     pages.push(alice2);
     await alice2.click('button', 'Restore');
+    // A valid phrase of no profile here (a mistyped one can be valid too).
+    await alice2.type('textarea', 'abandon '.repeat(11) + 'about');
+    await alice2.type('input[type=url]', relay.origin.replace('https://', ''));
+    await alice2.click('button', 'Restore');
+    await alice2.until(`document.body.innerText.includes('No profile found for this phrase')`);
     await alice2.type('textarea', phraseA.toUpperCase());
     // Without https://, which is the default.
     await alice2.type('input[type=url]', relay.origin.replace('https://', '') + '/');
@@ -806,8 +811,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(new TextEncoder().encode(log).length <= 8192 && log.includes('é filler'));
     // No moving to another relay from the settings any more.
     assert.ok(!(await alice.eval(`document.body.innerText.includes('Move to another')`)));
+    // Messages of a conversation that is no contact's or group's (an old
+    // group the core dropped) go at the next start.
+    const orphan = `new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => { const g = r.result.transaction('messages').objectStore('messages').getAll(); g.onsuccess = () => ok(g.result.filter((m) => m.conversation === 'orphan').length); }; })`;
+    await bob.eval(`new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => {
+      const os = r.result.transaction('messages', 'readwrite').objectStore('messages');
+      const g = os.getAll();
+      g.onsuccess = () => { os.put({ ...g.result[0], conversation: 'orphan', message_id: 'orphan' }); os.transaction.oncomplete = ok; };
+    }; })`);
+    assert.equal(await bob.eval(orphan), 1);
     await bob.reload();
     await bob.until(`document.querySelector('.main .bar .title')?.textContent === 'Contact info' && document.body.innerText.includes('Unblock')`);
+    await bob.until(`${orphan}.then((n) => n === 0)`);
     await bob.go('#/');
     await bob.until(`document.body.innerText.includes('Club')`);
     // Holding a chat in the list opens its menu: mute it for an hour, then
