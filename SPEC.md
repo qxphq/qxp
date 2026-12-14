@@ -1363,6 +1363,10 @@ viewer's IP address and when it looked; searching sends GIPHY what the user
 types. Because the receiver builds the address from the ID alone, a sender
 cannot make it fetch anything else.
 
+**Maps.** Showing a `location` (§5.4) loads map tiles from OpenStreetMap,
+which sees the viewer's IP address, when it looked, and roughly where the
+place is.
+
 **Groups trust the owner.** The owner decides membership and sees every
 member's group token. A removed member still knows the other members' group
 tokens and can still add packets to their mailboxes; their clients discard

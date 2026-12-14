@@ -93,6 +93,9 @@ struct App {
 impl App {
     fn open(dir: &str) -> Res<(Connection, Option<Vec<u8>>)> {
         std::fs::create_dir_all(dir).map_err(err)?;
+        // The database holds the seed: only this user may enter the folder.
+        #[cfg(unix)]
+        std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(err)?;
         let db = Connection::open(format!("{dir}/qxp.db")).map_err(err)?;
         // One process per profile directory at a time.
         db.pragma_update(None, "locking_mode", "EXCLUSIVE").map_err(err)?;

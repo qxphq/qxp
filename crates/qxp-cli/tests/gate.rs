@@ -85,10 +85,22 @@ fn two_profiles_two_devices() {
 
     // Alice: first device provisions; Bob: first device provisions, the
     // second recovers right away.
+    // Bob's folder already exists, open to others: the CLI closes it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(net.dir.join("b1")).unwrap();
+        std::fs::set_permissions(net.dir.join("b1"), std::fs::Permissions::from_mode(0o775)).unwrap();
+    }
     let alice_phrase = net.qxp("a1", &["create"]);
     net.qxp("a1", &["provision", &net.record()]);
     net.qxp("a1", &["profile", "--name", "alice"]);
     let bob_phrase = net.qxp("b1", &["create"]);
+    #[cfg(unix)]
+    for dev in ["a1", "b1"] {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(net.dir.join(dev)).unwrap().permissions().mode() & 0o777, 0o700, "{dev}");
+    }
     net.qxp("b1", &["provision", &net.record()]);
     net.qxp("b1", &["profile", "--name", "bob"]);
     net.qxp_stdin("b2", &["recover", &net.origin], &bob_phrase);
