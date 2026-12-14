@@ -1,5 +1,8 @@
-//! qxp relay (`SPEC.md` §2): mailboxes, send tokens, and the packet log,
-//! stored in SQLite. Serves plain HTTP; TLS terminates in front of it.
+//! qxp relay (`SPEC.md` §2): mailboxes, send tokens, the mailbox log, blobs
+//! (§2.4), inactivity (§2.5), request inboxes (§3.4) and push (§6), stored
+//! in SQLite. Serves plain HTTP; TLS terminates in front of it. `router`
+//! maps each route to its handler; each handler calls one `Relay` method,
+//! which runs the SQL.
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -77,19 +80,23 @@ impl IntoResponse for Fail {
 
 type R<T> = Result<T, Fail>;
 
+// Run at every start. `CREATE ... IF NOT EXISTS` never changes a table that
+// exists: a new column on a live relay needs its own `ALTER TABLE` here too.
+// Deploys keep the database (scripts/deploy-relay.sh).
 const SCHEMA: &str = "
+-- Capabilities by hash (§2.1): never the capabilities themselves.
 CREATE TABLE IF NOT EXISTS caps (
   hash    BLOB PRIMARY KEY,
   kind    TEXT NOT NULL,     -- invite | owner | send
   mailbox BLOB,              -- invite: the mailbox it created, once consumed
-  active  INTEGER NOT NULL
+  active  INTEGER NOT NULL   -- 0: used (invite) or revoked (send token)
 );
 CREATE INDEX IF NOT EXISTS caps_mailbox ON caps (mailbox, kind);
 -- `active_at` and `inactive_after` (NULL: the default): inactivity (§2.5).
 CREATE TABLE IF NOT EXISTS mailboxes (
   id             BLOB PRIMARY KEY,
   owner_hash     BLOB NOT NULL,
-  last           INTEGER NOT NULL,
+  last           INTEGER NOT NULL, -- the newest packet's position (§2.3)
   active_at      INTEGER NOT NULL DEFAULT 0,
   inactive_after INTEGER
 );
@@ -104,7 +111,7 @@ CREATE TABLE IF NOT EXISTS packets (
   packet      BLOB NOT NULL,
   accepted_at INTEGER NOT NULL,
   expires_at  INTEGER NOT NULL,
-  request     INTEGER NOT NULL DEFAULT 0,
+  request     INTEGER NOT NULL DEFAULT 0, -- 1: in the request inbox (§3.4)
   PRIMARY KEY (mailbox, position)
 );
 CREATE INDEX IF NOT EXISTS packets_expiry ON packets (expires_at);
@@ -131,6 +138,7 @@ CREATE TABLE IF NOT EXISTS push (
   last_push INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (mailbox, device_id)
 );
+-- The relay's own values: its push signing key ('vapid_key').
 CREATE TABLE IF NOT EXISTS settings (
   name  TEXT PRIMARY KEY,
   value BLOB NOT NULL
@@ -702,16 +710,23 @@ impl Relay {
 
 pub fn router(relay: Arc<Relay>) -> Router {
     Router::new()
+        // §2.1: an invite capability creates; the owner capability adds invites.
         .route("/v0/mailboxes", post(create_mailbox))
         .route("/v0/mailboxes/{id}/invites", post(add_invite))
+        // §2.2: owner capability.
         .route("/v0/mailboxes/{id}/send-tokens", post(register))
         .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
+        // §2.3: a send token submits, the owner capability reads.
         .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
+        // §3.4: no capability submits; the owner capability releases.
         .route("/v0/mailboxes/{id}/requests", post(submit_request))
         .route("/v0/mailboxes/{id}/requests/release", post(release_request))
+        // §6: owner capability; the key needs none.
         .route("/v0/mailboxes/{id}/push", put(set_push))
-        .route("/v0/mailboxes/{id}/expiry", put(set_expiry).get(get_expiry))
         .route("/v0/push-key", get(push_key))
+        // §2.5: owner capability.
+        .route("/v0/mailboxes/{id}/expiry", put(set_expiry).get(get_expiry))
+        // §2.4: the owner capability uploads; fetching needs none.
         .route("/v0/mailboxes/{id}/blobs/{blob}", put(put_blob))
         .route("/v0/blobs/{blob}", get(get_blob))
         .fallback(|| async { StatusCode::NOT_FOUND })

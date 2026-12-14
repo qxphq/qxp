@@ -1,17 +1,23 @@
 # qxp-relay
 
-The qxp relay server (`SPEC.md` §2): mailboxes, send tokens, and the mailbox
-log, and blobs, over HTTP with SQLite storage.
+The qxp relay server (`SPEC.md` §2): mailboxes, send tokens, the mailbox
+log, blobs, request inboxes and push, over HTTP with SQLite storage.
 
 **In scope:** the v0 relay API and status codes, provisioning invites,
-long-poll reads, packet and blob expiry, and CORS for web clients.
+long-poll reads, packet and blob expiry, inactivity (§2.5), request inboxes
+(§3.4), Web Push wake-ups (§6), and CORS for web clients.
 
 **Out of scope:** TLS (put a proxy in front; clients accept only `https://`
-origins), push (§6), rate limiting, and anything about profiles, contacts,
-or plaintext, which the relay never sees.
+origins), rate limiting, and anything about profiles, contacts, or
+plaintext, which the relay never sees.
+
+`src/lib.rs` holds the schema (`SCHEMA`), the storage (`Relay`) and the
+routes (`router`, each with its §); `src/main.rs` the commands and the push
+sender.
 
 ```sh
 qxp-relay serve --db relay.db --listen 127.0.0.1:8080
+QXP_PUSH_SUBJECT=https://relay.example qxp-relay serve ...   # with push
 qxp-relay provision --db relay.db --origin https://relay.example
 qxp-relay mailboxes --db relay.db
 qxp-relay ban --db relay.db <mailbox-id>
@@ -26,5 +32,9 @@ invitation; `ban` removes a mailbox for good.
 the web app on an Ubuntu server, behind Caddy at `https://<host>`, and
 hardens the host; the installed files are in `deploy/`.
 
-**Tests:** `cargo test -p qxp-relay` covers status codes, idempotent retries,
-positions and `last`, `ttl` clamping, size bounds, expiry, and CORS.
+Push is on when `QXP_PUSH_SUBJECT` names a contact for push services
+(`https://<host>` or `mailto:...`); the relay keeps its own signing key.
+
+**Tests:** `cargo test -p qxp-relay` (`tests/relay.rs`, one test per area:
+mailboxes, invites, send tokens, positions and expiry, contact requests,
+bounds, long poll, CORS, push, blobs, inactivity, ban).
