@@ -152,8 +152,6 @@ allows only the app's own scripts.
 
 ### 6. Later
 
-- Push (§6) as Web Push: a `webpush` provider, and a submit flag so the
-  relay pushes only for packets worth a notification. `SPEC.md` first.
 - Encrypted export and import of the local state.
 
 ## Rules while implementing

@@ -12,7 +12,7 @@ or document what they remove.
 
 ## Spec
 
-- [ ] [Spec coherence](spec-coherence.md)
+- [x] [Spec coherence](spec-coherence.md)
 
 ## Removal
 

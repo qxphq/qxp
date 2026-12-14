@@ -62,7 +62,7 @@ and chat state. Relays only store encrypted packets and deliver them.
    last packet that this device processed. For each packet, the device
    decrypts it, checks Alice's signature, checks that Alice is allowed to send
    this event in this conversation, and saves it (§2.3, §4). The relay
-   deletes each packet after a fixed time, normally one week. The relay never
+   deletes each packet after its time to live, normally one week. The relay never
    learns whether a packet was read. A photo, video, voice message, or other
    file travels as a **blob**: the sender encrypts it with a new key, stores
    it once at its own relay, and puts the key in the message (§2.4).
@@ -78,8 +78,9 @@ and chat state. Relays only store encrypted packets and deliver them.
    client asks the user first. To join or leave a group, a member tells the
    owner (§5.3).
 8. **Block, move, recover.** To block a peer, the user revokes (cancels) the
-   send token that they gave to that peer. The relay then refuses packets
-   from that peer (§2.2). To move to another relay, the user tells each peer
+   send token that they gave to that peer. The relay then refuses that
+   peer's direct packets (§2.2); its content in a shared group still arrives
+   until the user leaves the group (§5.3). To move to another relay, the user tells each peer
    the new destination (§3.2). To recover the profile on a new device, the
    user enters the phrase and the relay address. The device finds the same
    mailbox again, and the profile's other devices send it the contacts and
@@ -100,10 +101,12 @@ need to sync them.
 
 - Only the recipient can decrypt a packet, and only the sender can sign an
   event (§4).
-- A relay sees mailbox IDs, packet sizes, timing, and IP addresses. It does
-  not see senders, recipients, conversations, or content (§7).
-- Every relay permission is a secret called a **capability**. The relay
-  stores only a hash of each capability (§2.1).
+- A relay sees mailbox IDs, packet sizes, timing, IP addresses, and hints of
+  a packet's kind. It does not see senders, recipients, conversations, or
+  content (§7).
+- Every relay permission is a secret called a **capability**, except posting
+  a contact request and fetching a blob or the push key. The relay stores
+  only a hash of each capability (§2.1).
 - If the phrase or a device is stolen, everything is exposed: all past and
   all future messages. The only fix is to create a new profile (§7).
 
@@ -225,8 +228,8 @@ and capabilities are 32 random bytes; binary values are CBOR byte strings.
 All hashes, KDF `info` values, and transcripts include the domain string shown
 in their rule. HKDF is always invoked as `HKDF-SHA256(salt, ikm, info, L)`:
 extract with the named salt (an empty salt is the RFC 5869 zero-string salt),
-then expand with `info` to `L` bytes. qxp keys and transcripts MUST NOT be
-reused by another protocol.
+then expand with `info` to `L` bytes. qxp keys and transcripts are for qxp
+only; another protocol does not reuse them.
 
 ### 0.2 Bounds
 
@@ -236,7 +239,7 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | Object | Maximum encoded size |
 |---|---|
 | Delivery packet (§4) | 66560 bytes |
-| Packet submission body (§2.3) | 67584 bytes |
+| Packet submission or contact-request body (§2.3, §3.4) | 67584 bytes |
 | Read response body (§2.3) | 1048576 bytes |
 | Any other qxp object, including events, invitations, provisioning records, and other relay request or response bodies | 65536 bytes |
 | `text` body text, `edit` text | 8192 bytes |
@@ -324,7 +327,7 @@ device for a profile has these same keys, and a profile never changes them.
 
 The recovery phrase restores the seed and keys. Given the relay origin, which
 the phrase does not contain and the user supplies again, the client re-derives
-`mailbox_id` and `owner_cap` (§2.1); no provisioning invite is needed, because
+`mailbox_id` and `owner_cap` (§2.1); no relay invite is needed, because
 the mailbox already exists. The device registers `self_token` (§2.2), reads
 the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
 
@@ -407,10 +410,11 @@ relay only as:
 Authorization: qxp <unpadded-base64url(capability)>
 ```
 
-They MUST NOT occur in URLs or logs. In relay request and response bodies they
-appear only as a `send_token` in its registration and revocation requests
-(§2.2). An `invite_cap` also appears in its out-of-band provisioning record,
-or is derived from an invitation (below), and send tokens travel to peers inside invitations and encrypted events (§3).
+They MUST NOT occur in URLs or logs. In relay bodies they appear only as a
+`send_token` in its registration and revocation requests (§2.2). Outside the
+relay, an `invite_cap` travels in a provisioning record or is derived from an
+invitation (below), and send tokens travel to peers inside invitations and
+encrypted events (§3).
 Relays store every capability only as:
 
 ```text
@@ -456,7 +460,7 @@ Authorization: qxp <owner_cap>
 { "invite_cap_hash": h'32 bytes' }
 ```
 
-`invite_cap_hash` is `cap_hash(invite_cap)`. Registering an invite the relay
+`invite_cap_hash` is `cap_hash(invite_cap)`. Registering a relay invite the relay
 already has, used or not, changes nothing; a hash in use by another capability
 is rejected (409).
 
@@ -589,7 +593,7 @@ Authorization: qxp <owner_cap>
 
 `after` is a position (absent means 0); the relay returns packets with a
 higher position. A device the user is at adds `&device=` and its
-`device_id` (§6) in base64url, so the relay pushes no device of the
+`device_id` (§6) in unpadded base64url, so the relay pushes no device of the
 mailbox while this read is in progress (§6). `wait` is a whole number of seconds from 0 through 25
 (absent means 0). The relay answers as soon as at least one such packet
 exists, or with an empty list once `wait` has elapsed:
@@ -670,14 +674,22 @@ after its event arrives and keep the file locally.
 A relay deletes a mailbox its owner has not used for a while, so accounts
 nobody uses do not linger. Any request with the mailbox's `owner_cap` counts
 as use; the relay MAY note it coarsely, such as at most hourly. The owner
-reads and sets how long the mailbox may go unused:
+reads how long the mailbox may go unused with:
 
 ```text
 GET /v0/mailboxes/{mailbox_id}/expiry
 Authorization: qxp <owner_cap>
+```
 
+which returns:
+
+```js
 { "active_at": uint, "inactive_after": uint }
+```
 
+and sets it with:
+
+```text
 PUT /v0/mailboxes/{mailbox_id}/expiry
 Authorization: qxp <owner_cap>
 
@@ -699,8 +711,9 @@ shared secret; the handshake proves the scanner holds it and exchanges what
 both need for future delivery.
 
 A **peer record** holds the peer's profile key, its latest profile data
-(relay destination, the token the peer issued to us, name, and bio) with the
-`created_at` of the event (§4) that set it, and whether we block it.
+(relay destination, the token the peer issued to us, name, bio, and avatar)
+dated by `updated_at`, the `created_at` of the event (§4) that set it, and
+whether we block it (§5.2).
 
 ### 3.1 Invitation and handshake
 
@@ -798,7 +811,7 @@ A `profile-update` travels from the sender to the peer's relay, so moving
 relays normally works by sending each peer an update (and each group owner a
 `group-join`, §5.3). If the old relay is lost before an update reaches a peer,
 that peer cannot reach the profile any more. Re-establishment is then out of
-band: the profile MUST send that peer a fresh peer invitation (§3.1). The
+band: the profile sends that peer a fresh peer invitation (§3.1). The
 peer scans it even though it already knows the profile, and the
 `peer-accept` gives it the current relay and token.
 
@@ -964,8 +977,8 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
 
 - `self`: `updated_at` is when the user last changed it, except `settings`,
   dated by `settings_at` (0 or absent if never).
-- `peer`, keyed by profile key: `relay`, `send_token`, `name`, and `bio` are
-  the profile data, dated by `updated_at`, the `created_at` they came with
+- `peer`, keyed by profile key: `relay`, `send_token`, `name`, `bio`, and
+  `avatar` are the profile data, dated by `updated_at`, the `created_at` they came with
   (§3.1, §3.2). `blocked` is dated by `blocked_at`, when the user last
   changed it (0 if never), `removed` by `removed_at`, and `gone` by
   `gone_at` (absent means false and 0).
@@ -995,10 +1008,10 @@ false.
 Records of an unknown `type` are ignored. Send tokens are derived (§2.2), so
 records never carry tokens this profile issued.
 
-A device SHOULD send a record whenever the item changes. A new or recovered
+A device MUST send a record whenever the item changes. A new or recovered
 device sends `device-sync-request` content (body `{}`) to the self
 conversation after it first reads its mailbox; every other device that
-receives it SHOULD answer with `device-sync` events holding all of its
+receives it MUST answer with `device-sync` events holding all of its
 records, split to stay within the bounds of §0.2.
 
 ### 5.3 Groups
@@ -1219,9 +1232,9 @@ contains sender, conversation, message ID, or plaintext. The relay cannot see
 an event kind, so senders mark every packet except `text` to another profile
 `quiet` (§2.3): receipts, changes, typing, presence, sync, and self-copies never push. An active
 `send_token` is required for every submission except a contact request
-(§3.4), so revoking a contact's token stops future packet delivery and
-pushes from that contact; packets already
-accepted stay in the log until they expire. No second push-specific token
+(§3.4), so revoking a contact's token stops its future direct packets and
+their pushes; its content in a shared group still arrives (§5.3), and
+packets already accepted stay in the log until they expire. No second push-specific token
 exists.
 
 A relay that sends pushes publishes its VAPID key (RFC 8292), an uncompressed
@@ -1246,18 +1259,24 @@ Authorization: qxp <owner_cap>
 
 Registering again with the same `device_id` replaces that device's endpoint;
 a body with only `device_id` removes it. The relay MAY refuse endpoints
-outside known push services (400). For each accepted packet that is not
-`quiet`, the relay sends each registered device an empty Web Push (RFC 8030)
-signed for that key, except a device pushed within the last 30 seconds,
-and none while any device of the mailbox is open: the user is reading
-there. A device is open while it has a read with its `device_id` in
-progress (§2.3), and for 5 seconds after one ends, the moment between
-long polls; a read ends when it is answered or its connection closes. A
-device names itself in reads only while the user is at it: shown,
-focused, and used within the last 2 minutes; when the user leaves, it
-ends its read at once and reads on without `device`. The relay forgets a
-device whose push service answers 404 or 410. A device that gets a push shows a notification: browsers require
-one per push. It MAY read its mailbox and show the new texts, decrypted on
+outside known push services (400), and forgets a device whose push service
+answers 404 or 410.
+
+For each accepted packet that is not `quiet`, the relay sends each
+registered device an empty Web Push (RFC 8030) signed for that key, except:
+
+- a device pushed within the last 30 seconds;
+- every device, while any device of the mailbox is open: the user is
+  reading there. A device is open while it has a read with its `device_id`
+  in progress (§2.3), and for 5 seconds after one ends, the moment between
+  long polls; a read ends when it is answered or its connection closes.
+
+A device names itself in reads only while the user is at it: shown,
+focused, and used within the last 2 minutes. When the user leaves, it ends
+its read at once and reads on without `device`.
+
+A device that gets a push shows a notification: browsers require one per
+push. It MAY read its mailbox and show the new texts, decrypted on
 the device, without processing them (the app does that when it runs),
 leaving out those its own profile's receipts there mark as read (§5.4);
 else it shows one without content.
@@ -1269,9 +1288,11 @@ capabilities, event or packet formats, delivery, or authorization.
 ## 7. Security considerations
 
 **What a relay sees.** Mailbox IDs, capability use, IP addresses, packet
-sizes, timing, TTLs, read timing, blob sizes and fetches, and, with push,
-provider device tokens. It cannot derive profiles, senders, recipients,
-conversations, kinds, or plaintext from packets or blobs. Traffic analysis (guessing who talks to whom from
+sizes, timing, TTLs, the `quiet` flag, which items are contact requests, read
+timing, blob sizes and fetches, and, with push, provider device tokens. The
+`quiet` flag and TTLs (§2.3, §5.4) tell it texts to another profile, typing,
+and presence apart from other packets. It cannot derive profiles, senders,
+recipients, conversations, or plaintext from packets or blobs. Traffic analysis (guessing who talks to whom from
 sizes and timing) is not a v0 goal.
 
 **Capabilities are bearer secrets.** A leaked send token can add packets until
@@ -1317,8 +1338,8 @@ its chosen period loses its mailbox for good; its contacts mark it gone
 
 **Silent loss.** Packets expire after their TTL whether or not a device read
 them, so a device offline longer than the TTL misses events without notice. It
-SHOULD send `device-sync-request` when it has been offline longer than the
-relay's `max_ttl`.
+SHOULD send `device-sync-request` when it has been offline longer than 7
+days (§2.3), or the relay's `max_ttl` if known.
 
 **Blobs.** A blob lives at the sender's relay, so that relay sees the IP
 address of every device that fetches it, and when: it learns roughly how
