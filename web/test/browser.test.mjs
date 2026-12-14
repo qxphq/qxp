@@ -601,9 +601,39 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button[aria-label="Record a voice message"]');
     await bob.until(`document.querySelector('.recording:not([hidden])')`);
     await sleep(700);
-    await bob.click('button[aria-label="Transcribe into the message box"]');
+    await bob.click('button[aria-label="Transcribe"]');
     await bob.until(`document.querySelector('.composer textarea').value === 'Hi as text'`);
     await bob.type('.composer textarea', '');
+    // On a phone, the chat list is a grid of tiles, each with a mic for a
+    // quick voice message: sent as is, or transcribed, edited, and sent as text.
+    const bobVoiceChat = await bob.eval(`location.hash`);
+    const voices = `document.querySelectorAll('.msg.theirs .voice').length`;
+    const heard = await alice.eval(voices);
+    await bob.touchScreen(true);
+    await bob.go('#/');
+    await bob.until(`document.querySelector('.chat-grid .chat-tile') && !document.querySelector('.list > a.row')`);
+    await bob.shot('01b-chats-grid');
+    await bob.click('button[aria-label="Voice message to Alice"]');
+    await bob.until(`document.querySelector('.sheet .recording button[aria-label="Send voice message"]')`);
+    await sleep(700);
+    await bob.shot('01c-quick-voice');
+    await bob.click('.sheet button[aria-label="Send voice message"]');
+    await bob.until(`!document.querySelector('.sheet')`, 15000);
+    await alice.until(`${voices} === ${heard + 1}`, 15000);
+    await bob.click('button[aria-label="Voice message to Alice"]');
+    await bob.until(`document.querySelector('.sheet .recording button[aria-label="Transcribe"]')`);
+    await sleep(700);
+    await bob.click('.sheet button[aria-label="Transcribe"]');
+    await bob.until(`document.querySelector('.sheet textarea')?.value === 'Hi as text'`);
+    await bob.shot('01d-quick-transcript');
+    await bob.type('.sheet textarea', 'Hi as text, edited');
+    await bob.click('.sheet button', 'Send');
+    await bob.until(`!document.querySelector('.sheet')`);
+    await alice.until(`[...document.querySelectorAll('.msg.theirs .text')].some((t) => t.textContent.includes('Hi as text, edited'))`);
+    // Off a touch screen, the list again.
+    await bob.touchScreen(false);
+    await bob.until(`document.querySelector('.list > a.row') && !document.querySelector('.chat-grid')`);
+    await bob.go(bobVoiceChat);
     for (const p of [alice, bob]) await p.eval(`['qxp.stt-url', 'qxp.stt-model'].forEach((k) => localStorage.removeItem(k))`);
     // Tapping the reactions shows the details.
     await alice.click('.msg.theirs .reactions');

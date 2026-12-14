@@ -609,6 +609,20 @@ export function chatActions(app, c) {
   };
 }
 
+/** Why the user cannot send here, or null. @param {import('./model.js').Conversation} c */
+export function blockedReason(c) {
+  if (c.group) {
+    if (!c.group.listed) return c.group.status === 'left' ? 'You left this group.' : 'You are no longer in this group.';
+    if (c.group.status === 'pending') return 'Join the group to send messages.';
+    if (c.group.status === 'left') return 'You left this group.';
+    return null;
+  }
+  if (c.peer?.blocked) return 'You blocked this contact.';
+  if (c.peer?.gone) return 'This account was deleted.';
+  if (c.peer?.pending) return 'Waiting for them to accept your invitation.';
+  return null;
+}
+
 /**
  * Saves conversations' history as an HTML file: the share sheet where the
  * browser can share files (phones), else a download. With `remove`, then

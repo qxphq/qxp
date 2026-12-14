@@ -5,7 +5,8 @@ import { bounds } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
 import { sttConfig, transcribe } from '../stt.js';
-import { actionButton, ask, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
+import { canRecord, clock, record, sendVoice, toText } from '../recorder.js';
+import { actionButton, ask, blockedReason, fromHeic, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, shrink, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -335,12 +336,6 @@ function transcriptView(app, file) {
   return [label, text];
 }
 
-/** `m:ss` for a duration in milliseconds. @param {number} ms */
-const clock = (ms) => {
-  const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
 /** A byte count for people. @param {number} n */
 const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 
@@ -440,20 +435,6 @@ function viewer(url) {
   document.body.append(el);
 }
 
-
-/** Why the user cannot send here, or null. @param {Conversation} c */
-function blockedReason(c) {
-  if (c.group) {
-    if (!c.group.listed) return c.group.status === 'left' ? 'You left this group.' : 'You are no longer in this group.';
-    if (c.group.status === 'pending') return 'Join the group to send messages.';
-    if (c.group.status === 'left') return 'You left this group.';
-    return null;
-  }
-  if (c.peer?.blocked) return 'You blocked this contact.';
-  if (c.peer?.gone) return 'This account was deleted.';
-  if (c.peer?.pending) return 'Waiting for them to accept your invitation.';
-  return null;
-}
 
 /** @param {Message} m */
 const msgKey = (m) => `${m.sender}.${m.message_id}`;
@@ -702,7 +683,7 @@ export function chat(app, id, focus) {
   const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => togglePanel() }, icon('plus'));
   // Keep the keyboard closed while the panel opens in its place.
   attachButton.addEventListener('mousedown', (e) => e.preventDefault());
-  const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => record() }, icon('mic'));
+  const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => recordVoice() }, icon('mic'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
   const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, micButton, picker);
@@ -785,7 +766,7 @@ export function chat(app, id, focus) {
   const showSend = () => {
     const empty = !input.value.trim() && !staged.length;
     sendButton.hidden = empty && !editing?.file;
-    micButton.hidden = !sendButton.hidden || !!editing || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined';
+    micButton.hidden = !sendButton.hidden || !!editing || !canRecord();
     attachButton.hidden = !!editing;
   };
   showSend();
@@ -1270,58 +1251,19 @@ export function chat(app, id, focus) {
     }
   }
 
-  /** Records a voice message until it is sent or cancelled. */
-  async function record() {
-    /** @type {MediaStream} */
-    let stream;
+  /** Records a voice message until it is sent, turned into text, or cancelled. */
+  async function recordVoice() {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      logAudio('mic on');
-    } catch {
-      app.toast("Can't use the microphone. Allow it in the browser's settings.");
-      return;
-    }
-    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t));
-    const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-    /** @type {Blob[]} */
-    const chunks = [];
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    const started = Date.now();
-    const elapsed = h('span', { class: 'grow' }, '● 0:00');
-    const tick = setInterval(() => (elapsed.textContent = `● ${clock(Date.now() - started)}`), 500);
-    // Speaking touches nothing, so the phone would sleep and cut the mic.
-    let done = false;
-    /** @type {WakeLockSentinel | null} */
-    let recLock = null;
-    navigator.wakeLock
-      ?.request('screen')
-      .then((l) => {
-        if (done) l.release().catch(() => {});
-        else recLock = l;
-      })
-      .catch(() => {});
-    /** @param {boolean} keep @param {boolean} [asText] into the message box, not sent */
-    const stop = (keep, asText = false) => {
-      stopRecording = null;
-      done = true;
-      recLock?.release().catch(() => {});
-      clearInterval(tick);
-      recordBar.hidden = true;
-      composeRow.hidden = false;
-      const duration = Date.now() - started;
-      if (keep && !asText && duration >= 500) sentSound();
-      rec.onstop = async () => {
-        for (const t of stream.getTracks()) t.stop();
-        logAudio('mic off');
-        if (!keep || duration < 500) return;
-        const blob = new Blob(chunks, { type: rec.mimeType });
-        const c = sttConfig();
-        if (asText && c) {
+      stopRecording = await record(recordBar, async (r) => {
+        stopRecording = null;
+        recordBar.hidden = true;
+        composeRow.hidden = false;
+        if (!r) return;
+        if (r.asText) {
           transcribing++;
           showStatus();
           try {
-            const text = await transcribe(c, blob, rec.mimeType);
-            if (!text) throw new Error('No speech found.');
+            const text = await toText(r);
             input.value = input.value.trim() ? `${input.value.trimEnd()} ${text}` : text;
             input.dispatchEvent(new Event('input'));
             input.focus();
@@ -1334,31 +1276,22 @@ export function chat(app, id, focus) {
             showStatus();
           }
         }
-        const reply = takeReply();
         uploading++;
         showStatus();
-        app.engine
-          .sendFile(id, blob, { type: rec.mimeType.split(';')[0], voice: true, duration }, '', reply)
+        sendVoice(app, id, r, takeReply())
           .then(toBottom)
           .catch((e) => app.toast(explain(e)))
           .finally(() => {
             uploading--;
             showStatus();
           });
-      };
-      rec.stop();
-    };
-    fill(
-      recordBar,
-      h('button', { class: 'icon', 'aria-label': 'Cancel recording', onclick: () => stop(false) }, icon('close')),
-      elapsed,
-      sttConfig() && h('button', { class: 'icon', 'aria-label': 'Transcribe into the message box', title: 'Transcribe', onclick: () => stop(true, true) }, icon('text')),
-      h('button', { class: 'send', 'aria-label': 'Send voice message', onclick: () => stop(true) }, icon('send')),
-    );
+      });
+    } catch (e) {
+      app.toast(explain(e));
+      return;
+    }
     composeRow.hidden = true;
     recordBar.hidden = false;
-    stopRecording = stop;
-    rec.start(1000);
   }
 
   async function send() {

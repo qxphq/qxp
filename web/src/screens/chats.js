@@ -1,8 +1,10 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { NOTIFY, actionButton, avatar, chatActions, exportHistory, header, linkButton, menuItem, muteMenu, onHold, setNotifications, sheet, when } from '../ui.js';
+import { NOTIFY, actionButton, avatar, blockedReason, chatActions, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, sentSound, setNotifications, sheet, when } from '../ui.js';
 import { summary } from '../store.js';
+import { bounds } from '../engine.js';
+import { canRecord, record, sendVoice, toText } from '../recorder.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -12,6 +14,9 @@ import { summary } from '../store.js';
 const NOTICE_DISMISSED = 'qxp.storage-notice-dismissed';
 /** Set once the user turned notifications on from the list, or said not now. */
 const NOTIFY_ASKED = 'qxp.notify-asked';
+
+/** Phones get a grid of chats, each with a mic for a quick voice message. */
+const PHONE = matchMedia('(pointer: coarse) and (max-width: 899px)');
 
 /** The conversation id the main pane shows, if any. */
 function current() {
@@ -64,12 +69,30 @@ function chatMenu(app, c, anchor) {
   }, { anchor, label: c.title });
 }
 
+/** A chat's latest line: who is typing, the draft, or the last message. @param {App} app @param {Conversation} c */
+function preview(app, c) {
+  const m = app.model;
+  const typing = m.typing(c.id);
+  if (typing) return h('span', { class: 'preview typing' }, typing);
+  const text = c.last?.deleted ? 'Message deleted' : c.last && summary(c.last);
+  const last = c.peer?.gone ? 'Deleted account' : c.last?.notice ? m.notice(c.last).join(', ') : c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
+  return h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : last);
+}
+
+/** Pinned, muted, and the unread count. @param {App} app @param {Conversation} c */
+function flags(app, c) {
+  const m = app.model;
+  return h(
+    'span',
+    { class: 'flags' },
+    m.isPinned(c.id) && h('span', { title: 'Pinned' }, icon('pin')),
+    m.isMuted(c.id) && h('span', { title: 'Muted' }, icon('muted')),
+    c.unread > 0 && h('span', { class: m.isMuted(c.id) ? 'badge muted' : 'badge' }, c.unread),
+  );
+}
+
 /** @param {App} app @param {Conversation} c @param {string | null} open */
 function row(app, c, open) {
-  const m = app.model;
-  const text = c.last?.deleted ? 'Message deleted' : c.last && summary(c.last);
-  const typing = m.typing(c.id);
-  const preview = c.peer?.gone ? 'Deleted account' : c.last?.notice ? m.notice(c.last).join(', ') : c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
   const el = h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page' },
@@ -78,22 +101,97 @@ function row(app, c, open) {
       'div',
       { class: 'grow' },
       h('div', { class: 'line' }, h('span', { class: 'name' }, c.title), c.last && h('span', { class: 'time' }, when(c.last.received_at))),
-      h(
-        'div',
-        { class: 'line' },
-        typing ? h('span', { class: 'preview typing' }, typing) : h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : preview),
-        h(
-          'span',
-          { class: 'flags' },
-          m.isPinned(c.id) && h('span', { title: 'Pinned' }, icon('pin')),
-          m.isMuted(c.id) && h('span', { title: 'Muted' }, icon('muted')),
-          c.unread > 0 && h('span', { class: m.isMuted(c.id) ? 'badge muted' : 'badge' }, c.unread),
-        ),
-      ),
+      h('div', { class: 'line' }, preview(app, c), flags(app, c)),
     ),
   );
   onHold(el, () => chatMenu(app, c, el));
   return el;
+}
+
+/** A chat on a phone: a tile that opens it, with a mic for a quick voice message. @param {App} app @param {Conversation} c */
+function tile(app, c) {
+  const el = h(
+    'div',
+    { class: 'chat-tile' },
+    h(
+      'a',
+      { href: `#/chat/${c.id}` },
+      avatar(c.title, c.peer?.profile ?? c.id, c.photo),
+      h('span', { class: 'line' }, h('span', { class: 'name' }, c.title), flags(app, c)),
+      preview(app, c),
+    ),
+    canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': `Voice message to ${c.title}`, onclick: () => quickVoice(app, c) }, icon('mic')),
+  );
+  onHold(el, () => chatMenu(app, c, el));
+  return el;
+}
+
+/**
+ * A voice message without opening the chat: records at once in a sheet,
+ * then sends it, or shows its transcript to edit and send as text.
+ * @param {App} app @param {Conversation} c
+ */
+async function quickVoice(app, c) {
+  const bar = h('div', { class: 'compose-row recording' });
+  const body = h('div', { class: 'flow' }, bar);
+  /** Ends the recording, if one is running. @type {((keep: boolean) => void) | null} */
+  let stop = null;
+  const close = sheet(() => [h('h3', null, `To ${c.title}`), body], { label: `Voice message to ${c.title}`, onClose: () => stop?.(false) });
+  /** Shows a line in the sheet while waiting. @param {string} what */
+  const wait = (what) => fill(body, h('p', { class: 'muted' }, what));
+  /** @param {import('../recorder.js').Recording} r */
+  const voice = (r) => {
+    wait('Sending…');
+    sendVoice(app, c.id, r)
+      .then(close)
+      .catch((e) => (app.toast(explain(e)), close()));
+  };
+  try {
+    stop = await record(bar, async (r) => {
+      stop = null;
+      if (!r) return close();
+      if (!r.asText) return voice(r);
+      wait('Transcribing…');
+      /** @type {string} */
+      let text;
+      try {
+        text = await toText(r);
+      } catch (e) {
+        fill(
+          body,
+          h('p', null, `${explain(e)} Send it as a voice message instead?`),
+          h('div', { class: 'row' }, h('button', { class: 'button grow', onclick: close }, 'Cancel'), h('button', { class: 'button grow primary', onclick: () => (sentSound(), voice(r)) }, 'Send voice message')),
+        );
+        return;
+      }
+      const box = h('textarea', { rows: 4, 'aria-label': 'Message' }, text);
+      fill(
+        body,
+        box,
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+          actionButton(
+            app,
+            'Send',
+            async () => {
+              const t = box.value.trim();
+              if (!t) return;
+              if (new TextEncoder().encode(t).length > bounds().text) throw new Error('That message is too long.');
+              await app.engine.sendText(c.id, t, null);
+              sentSound();
+              close();
+            },
+            { class: 'button grow primary' },
+          ),
+        ),
+      );
+    });
+  } catch (e) {
+    close();
+    app.toast(explain(e));
+  }
 }
 
 /** @param {App} app @param {boolean} archived @returns {Screen} */
@@ -209,7 +307,7 @@ export function chats(app, archived = false) {
           actionButton(app, 'Decline', () => app.engine.leaveGroup(g.id), { class: 'button small' }),
         ),
       ),
-      shown.map((c) => row(app, c, open)),
+      PHONE.matches ? shown.length > 0 && h('div', { class: 'chat-grid' }, shown.map((c) => tile(app, c))) : shown.map((c) => row(app, c, open)),
       !shown.length &&
         !invitations.length &&
         !requests.length &&
@@ -223,7 +321,9 @@ export function chats(app, archived = false) {
     );
   }
   update();
-  return { el, update };
+  // A phone turned, or a window resized past the split view.
+  PHONE.addEventListener('change', update);
+  return { el, update, dispose: () => PHONE.removeEventListener('change', update) };
 }
 
 /** @param {App} app @returns {Screen} */

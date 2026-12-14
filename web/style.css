@@ -604,3 +604,12 @@ div.media.gif { position: relative; aspect-ratio: 16 / 9; }
 .tile .disc .svg-icon { width: 42cqi; height: 42cqi; }
 .tile .label { font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--muted); }
 .photo-actions { display: flex; gap: var(--s3); align-items: center; }
+/* Phones: chats as a grid of tiles, each with a mic for a quick voice message. */
+.chat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); padding: var(--s3) var(--s4); }
+.chat-tile { display: flex; flex-direction: column; align-items: center; gap: var(--s3); padding: var(--s4) var(--s3) var(--s3); border-radius: 18px; background: var(--fill); }
+.chat-tile > a { display: flex; flex-direction: column; align-items: center; gap: var(--s1); width: 100%; min-width: 0; }
+.chat-tile .avatar { --size: 64px; margin-bottom: var(--s1); }
+.chat-tile .line { display: flex; align-items: center; justify-content: center; gap: var(--s2); max-width: 100%; min-width: 0; }
+.chat-tile .preview { display: block; min-height: 1lh; max-width: 100%; font-size: 0.875rem; }
+.chat-tile .send { width: 48px; height: 48px; }
+.chat-tile .send .svg-icon { width: 22px; height: 22px; }
