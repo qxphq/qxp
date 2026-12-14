@@ -700,6 +700,29 @@ impl Core {
         if !moved {
             return Ok(());
         }
+        // A contact that has not answered yet would answer to the old relay,
+        // which this profile no longer reads: ask again from here (§3.3).
+        let creds = self.creds()?;
+        let waiting: Vec<(ProfileKey, Destination)> = self
+            .state
+            .peers
+            .iter()
+            .filter(|(_, p)| p.is_active() && !p.gone && p.send_token.is_none())
+            .filter_map(|(k, p)| Some((*k, p.relay.clone()?)))
+            .collect();
+        for (k, relay) in waiting {
+            let me = &self.state.me;
+            let hello = PeerHello {
+                bio: me.bio.clone(),
+                name: me.name.clone(),
+                relay: creds.destination(),
+                avatar: me.avatar.clone(),
+                secret: None,
+                send_token: creds.peer_token(&k),
+            };
+            let req = self.request_to(env, &k, &relay, &hello)?;
+            self.enqueue(req);
+        }
         let joined: Vec<Id> = self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| *id).collect();
         for gid in joined {
             if self.state.groups[&gid].state.owner == self.me() {
@@ -829,11 +852,16 @@ impl Core {
             return Err(ActionError::Invalid("own contact"));
         }
         let hello = self.hello_for(env, &k, &contact.relay, contact.name.clone(), None, None)?;
-        let (_, signed) = self.sign(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello)?;
-        let packet = packet::seal(&signed, &k, (env.random)())?;
-        let submit = Request::new(contact.relay.clone(), Op::SubmitRequest { packet });
+        let submit = self.request_to(env, &k, &contact.relay, &hello)?;
         self.enqueue(Request::new(creds.destination(), Op::Register { token: hello.send_token }).then_enqueue(vec![submit]));
         Ok(k)
+    }
+
+    /// Posts `hello` (without secret) to `k`'s request inbox at `relay` (§3.4).
+    fn request_to(&mut self, env: &mut Env, k: &ProfileKey, relay: &Destination, hello: &PeerHello) -> Result<Request> {
+        let (_, signed) = self.sign(env, event::dm_conversation_id(&self.me(), k), kind::PEER_HELLO, hello)?;
+        let packet = packet::seal(&signed, k, (env.random)())?;
+        Ok(Request::new(relay.clone(), Op::SubmitRequest { packet }))
     }
 
     /// The initiator's side of §3.1 Hello, before sending: stores `k` as a

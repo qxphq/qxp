@@ -805,10 +805,12 @@ stored profile data (§0.4).
 
 A `profile-update` travels from the sender to the peer's relay, so moving
 relays normally works by sending each peer an update (and each group owner a
-`group-join`, §5.3). If the old relay is lost before an update reaches a peer,
-that peer cannot reach the profile any more. Re-establishment is then out of
-band: the profile sends that peer a fresh peer invitation (§3.1). The
-peer scans it even though it already knows the profile, and the
+`group-join`, §5.3). A peer that has not yet answered a `peer-hello` would
+answer to the old relay, so the profile also sends each such peer a contact
+request (§3.4) from the new one. If the old relay is lost before an update
+reaches a peer, that peer cannot reach the profile any more.
+Re-establishment is then out of band: the profile sends that peer a fresh
+peer invitation (§3.1). The peer scans it even though it already knows the profile, and the
 `peer-accept` gives it the current relay and token.
 
 ### 3.4 Contact requests

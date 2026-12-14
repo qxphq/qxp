@@ -740,6 +740,36 @@ async fn unblocking_tells_the_peer_a_relay_moved_meanwhile() {
     assert_eq!(w.texts("b1"), ["found you"]);
 }
 
+/// §3.3: a move while an invitation is unanswered; the answer would go to
+/// the old relay, so the scanner asks again from the new one.
+#[tokio::test]
+async fn a_move_during_a_handshake_asks_again_from_the_new_relay() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.with("b1", |c, env| c.create_invite(env)).unwrap();
+    w.settle().await;
+    let invite = w.devices["b1"].effects.iter().rev().find_map(|e| match e {
+        Effect::InviteReady(b) => Some(b.clone()),
+        _ => None,
+    });
+    w.devices.get_mut("b1").unwrap().online = false;
+    w.with("a1", |c, env| c.accept_invite(env, &invite.unwrap())).unwrap();
+    w.settle().await;
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+    w.devices.get_mut("b1").unwrap().online = true;
+    w.settle().await;
+    assert!(w.peer("a1", "b1").unwrap().send_token.is_some());
+    assert_eq!(w.peer("b1", "a1").unwrap().relay.unwrap().url, R2);
+    let conv = w.dm("a1", "b1");
+    w.send("b1", conv, "hi alice");
+    w.settle().await;
+    assert_eq!(w.texts("a1"), ["hi alice"]);
+}
+
 #[tokio::test]
 async fn a_fresh_invitation_lets_a_stale_peer_find_a_moved_relay() {
     let mut w = alice_and_bob().await;

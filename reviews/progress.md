@@ -45,7 +45,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## Protocol state
 
-- [ ] [Peer trust](peer-trust.md)
+- [x] [Peer trust](peer-trust.md)
 - [ ] [Device sync and recovery](device-sync.md)
 - [ ] [Groups](groups.md)
 - [ ] [Events and receiving](events-and-receive.md)
