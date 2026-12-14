@@ -339,9 +339,9 @@ function transcriptView(app, file) {
 /** A byte count for people. @param {number} n */
 const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 
-/** A picture over the whole window; a tap closes it. @param {string} url */
-function viewer(url) {
-  const img = h('img', { src: url, alt: '', draggable: false });
+/** A picture over the whole window; a tap closes it. @param {string} url @param {boolean} [fill] scaled up to the window, for a small one */
+function viewer(url, fill = false) {
+  const img = h('img', { src: url, alt: '', draggable: false, class: fill ? 'fill' : null });
   const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture' }, img);
   // Fingers: two pinch to zoom (and move), one moves a zoomed picture, or
   // swipes an unzoomed one down to close it; a tap closes or unzooms.
@@ -435,6 +435,9 @@ function viewer(url) {
   document.body.append(el);
 }
 
+
+/** An info screen's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
+const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer(photoUrl(photo), true)), el);
 
 /** @param {Message} m */
 const msgKey = (m) => `${m.sender}.${m.message_id}`;
@@ -2156,7 +2159,7 @@ export function info(app, id) {
         h(
           'div',
           { class: 'profile' },
-          avatar(c.title, p.profile, p.avatar),
+          bigAvatar(avatar(c.title, p.profile, p.avatar), p.avatar),
           h('h2', null, c.title),
           p.bio && h('p', { class: 'muted' }, p.bio),
           sharesPresence(m.state) && c.meta.presence && h('p', { class: 'muted small' }, lastSeen(c.meta.presence)),
@@ -2209,7 +2212,7 @@ export function info(app, id) {
         h(
           'div',
           { class: 'profile' },
-          avatar(c.title, g.id, g.avatar),
+          bigAvatar(avatar(c.title, g.id, g.avatar), g.avatar),
           // Only the owner sets the group's picture (§5.3).
           owner &&
             h(

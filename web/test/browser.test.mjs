@@ -722,6 +722,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.sheet button', 'Use');
     await alice.until(`document.querySelector('.profile img.avatar')`, 15000);
     await bob.until(`document.querySelector('.main .bar img.avatar')`, 15000);
+    // A tap on the photo opens it over the window.
+    await alice.click('.profile img.avatar');
+    await alice.until(`document.querySelector('.viewer img.fill')?.getBoundingClientRect().width > 300`);
+    await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await alice.until(`!document.querySelector('.viewer')`);
     await bob.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.includes('changed the group photo'))`);
     assert.equal(await bob.eval(`document.querySelector('.profile .photo-actions')`), null, 'only the owner sets it');
     await spaced(alice);
