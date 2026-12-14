@@ -726,6 +726,12 @@ let audio = null;
 
 /** @param {string} what */
 export const logAudio = (what) => debugLog(`audio ${what}`);
+/** Logs a voice message player's event with its state and the sound context's. @param {string} what @param {HTMLMediaElement} a */
+export function logVoice(what, a) {
+  // @ts-ignore Safari's Audio Session API
+  const session = navigator.audioSession?.type ?? '-';
+  logAudio(`voice ${what} t=${a.currentTime.toFixed(2)} ready=${a.readyState} net=${a.networkState} muted=${a.muted} vol=${a.volume} ctx=${audio?.state ?? 'none'}/${session} vis=${document.visibilityState}`);
+}
 /** The context, made on first use. */
 function context() {
   if (!audio) {
