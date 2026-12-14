@@ -910,6 +910,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok((await alice.eval(`document.querySelector('.main .row.photo img.avatar').src`)).startsWith('data:image/webp;base64,'));
     // 256 pixels square, and only the blue middle: the crop was applied.
     await alice.until(`document.querySelector('.main .row.photo img.avatar').naturalWidth === 256`);
+    // A tap on one's own photo opens it too.
+    await alice.click('.main .row.photo img.avatar');
+    await alice.until(`document.querySelector('.viewer img.fill')`);
+    await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await alice.until(`!document.querySelector('.viewer')`);
     assert.deepEqual(await alice.eval(`(() => { const i = document.querySelector('.main .row.photo img.avatar'); const c = new OffscreenCanvas(256, 256).getContext('2d'); c.drawImage(i, 0, 0); return [...c.getImageData(5, 5, 1, 1).data.slice(0, 3)].map((v) => v > 128); })()`), [false, false, true]);
     // Bob has blocked Alice by now; her other device gets it by device sync.
     await alice2.go('#/settings');

@@ -441,8 +441,8 @@ function viewer(url, fill = false) {
 }
 
 
-/** An info screen's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
-const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer(photoUrl(photo), true)), el);
+/** A profile's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
+export const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer(photoUrl(photo), true)), el);
 
 /** @param {Message} m */
 const msgKey = (m) => `${m.sender}.${m.message_id}`;

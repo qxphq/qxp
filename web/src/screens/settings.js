@@ -4,6 +4,7 @@
 import { h, fill } from '../dom.js';
 import { KEEP } from '../model.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
+import { bigAvatar } from './chat.js';
 import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, READ_RECEIPTS, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -339,7 +340,7 @@ export function settings(app) {
     );
     fill(
       photo,
-      avatar(s.name || '?', s.profile, s.avatar),
+      bigAvatar(avatar(s.name || '?', s.profile, s.avatar), s.avatar),
       h('div', { class: 'grow' }),
       h('button', { class: 'text-button', onclick: () => picker.click() }, s.avatar ? 'Change photo' : 'Add photo'),
       s.avatar &&
