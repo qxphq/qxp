@@ -21,6 +21,22 @@ vectors, status codes.
 
 ## Files
 
+```text
+crates/
+  qxp-protocol/     pure primitives, no I/O
+  qxp-relay/        relay server
+  qxp-client-core/  client state machine, no I/O
+  qxp-cli/          reference client (thin platform adapter)
+  qxp-wasm/         WASM bindings for the web client
+web/                the web client (PWA)
+assets/             logo and icon generator
+deploy/             server configuration, used by scripts/deploy-relay.sh
+scripts/            build, test, vector and deploy scripts
+reviews/            review briefs and their queue
+```
+
+Each has a `README.md` with its scope and commands.
+
 - `SPEC.md` is normative. `ARCHITECTURE.md` is non-normative implementation
   guidance; keep it consistent with the spec.
 - `test-vectors.json` is normative (`SPEC.md` §8) and generated. Never edit
@@ -34,6 +50,8 @@ vectors, status codes.
   If a change adds or renames a top-level key, update the table in §8.
 
   The generator needs the `cryptography` Python package.
+- When code exposes an ambiguity in the spec, fix `SPEC.md` first, then the
+  code. When a rule has no vector yet, add one to the generator.
 - `scripts/github-push.sh` force-pushes a single squashed commit to the public
   repo. Run it only when asked.
 - `reviews/` holds one brief per review concern and `progress.md`, the queue.

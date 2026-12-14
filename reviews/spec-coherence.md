@@ -6,8 +6,8 @@ is defined before use, every rule is stated once, and every MUST can be
 tested.**
 
 Read first: `AGENTS.md` "Design principle" and "Writing style"; then
-`SPEC.md` in full, `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md`
-(non-normative; they must not contradict the spec). This
+`SPEC.md` in full, and `ARCHITECTURE.md` (non-normative; it must not
+contradict the spec). This
 review reads the documents against each other; code is consulted only to
 decide which side of a contradiction is right.
 
@@ -44,9 +44,9 @@ Verify with depth — walk the spec in order, do not skim:
 - Style: plain words, short sentences, rationale as one short clause. Flag a
   paragraph an implementer must read twice, a rationale that runs a
   paragraph, and jargon a non-cryptographer cannot look up in the glossary.
-- Non-normative docs: `ARCHITECTURE.md` and `IMPLEMENTATION_PLAN.md` must not restate a
-  normative rule differently, name a removed field or section, or describe
-  as future work what already exists.
+- Non-normative docs: `ARCHITECTURE.md` must not restate a normative rule
+  differently, name a removed field or section, or describe as future work
+  what already exists.
 
 Per finding, also: the rule or term involved, and what an implementer would
 get wrong.

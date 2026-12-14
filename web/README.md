@@ -29,8 +29,8 @@ test/                  Node and headless-browser tests
 
 ## Build and test
 
-Needs the `wasm32-unknown-unknown` Rust target, `wasm-bindgen-cli` at the
-version pinned in `crates/qxp-wasm`, Node, and `tsc` for type checks.
+Needs Node, `tsc` for type checks, and what `scripts/build-wasm.sh` names
+in its header.
 
 ```sh
 scripts/build-wasm.sh   # writes web/pkg/

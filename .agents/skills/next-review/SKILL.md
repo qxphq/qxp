@@ -157,9 +157,9 @@ Only after the user asks.
 5. Tick the review's `[x]` entry in `reviews/progress.md` only after the fixes
    and checks pass.
 6. Commit with the subject `Close <title> review findings`, `<title>` being
-   the brief's entry in `reviews/progress.md`. If the change touches
-   `crates/qxp-relay/`, `web/` or `deploy/`, deploy with
-   `scripts/deploy-relay.sh <host> <user>`. Never push to GitHub unasked.
+   the brief's entry in `reviews/progress.md`. Commit only: deploy
+   (`scripts/deploy-relay.sh <host> <user>`) only when the user asks.
+   Never push to GitHub unasked.
 7. If any question is still unanswered, do not tick, do not commit; report
    what remains and wait.
 

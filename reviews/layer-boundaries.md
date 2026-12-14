@@ -4,7 +4,7 @@ qxp review prompt — one concern: **each layer does only its job: the
 protocol crate has no I/O, the core is a deterministic state machine, the
 bindings are thin, and the adapters never re-decide a protocol question.**
 
-Read first: `ARCHITECTURE.md` in full, `IMPLEMENTATION_PLAN.md` "Layout",
+Read first: `ARCHITECTURE.md` in full, `AGENTS.md` "Files" (the layout),
 each crate's `README.md` and `Cargo.toml`, and `web/README.md`. Then the
 public surface of every layer: `crates/qxp-protocol/src/lib.rs`,
 `crates/qxp-client-core/src/lib.rs` (`Env`, `Effect`, `Core`),

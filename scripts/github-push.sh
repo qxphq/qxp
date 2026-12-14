@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# github-push.sh
-# Squash entire repo into one commit with real timestamps,
-# force-push to git@github.com:qxpchat/<repo>.git (no remote stored).
+# Publishes the repository to GitHub as a single commit, replacing the
+# public history:
+#
+#   scripts/github-push.sh
+#
+# Commits the index as it stands (HEAD plus anything staged) on a temporary
+# orphan branch, force-pushes it to main of git@github.com:qxpchat/<repo>.git
+# (no remote is stored), then returns to the branch it started on. Needs an
+# SSH key with push rights to the qxpchat organization. The public history is
+# overwritten and cannot be restored from here: run it only when asked
+# (AGENTS.md).
 repo=$(basename "$(git rev-parse --show-toplevel)")
 url="git@github.com:qxpchat/${repo}.git"
 tmp="sq-tmp"

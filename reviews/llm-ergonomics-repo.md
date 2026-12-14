@@ -4,7 +4,7 @@ qxp review prompt — one concern: **an agent dropped into the repository finds
 the right document, the right layer and the right command at once, and every
 repository-level doc claim matches what exists.**
 
-Read first: `AGENTS.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`,
+Read first: `AGENTS.md`, `ARCHITECTURE.md`,
 `SPEC.md` "Overview" and "Normal implementation
 order", every `README.md` (`crates/*/`, `web/`, `assets/`), `.gitignore`,
 `Cargo.toml` (workspace), `rustfmt.toml`, every script in `scripts/` (their

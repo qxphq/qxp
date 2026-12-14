@@ -26,6 +26,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
   `voice play`, `voice +1.5s` and `voice seek` lines (c1c62a2, 0f31a5b).
   Keep the `stt` request lines in `web/src/stt.js`: they explain
   transcription failures to the user.
+- Later: encrypted export and import of the local state.
 
 ## Spec
 
@@ -70,7 +71,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## LLM ergonomics
 
-- [ ] [Repository](llm-ergonomics-repo.md)
+- [x] [Repository](llm-ergonomics-repo.md)
 - [ ] [qxp-protocol](llm-ergonomics-protocol.md)
 - [ ] [qxp-relay](llm-ergonomics-relay.md)
 - [ ] [qxp-client-core](llm-ergonomics-client-core.md)

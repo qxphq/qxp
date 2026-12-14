@@ -15,5 +15,4 @@ scripts/build-wasm.sh   # writes web/pkg/
 scripts/test-web.sh     # gate test under Node against a real relay
 ```
 
-Needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` at the same
-version as the `wasm-bindgen` crate.
+Prerequisites: see the header of `scripts/build-wasm.sh`.
