@@ -563,8 +563,7 @@ export function chat(app, id, focus) {
     if (scroller.clientHeight === height) below = seen - scroller.scrollTop - scroller.clientHeight;
     if (scroller.scrollTop > 40 || start <= 0) return;
     const fromBottom = scroller.scrollHeight - scroller.scrollTop;
-    start = Math.max(0, start - PAGE);
-    renderAll(/** @type {Conversation} */ (m.conversation(id)));
+    older(/** @type {Conversation} */ (m.conversation(id)));
     scroller.scrollTop = scroller.scrollHeight - fromBottom;
   });
 
@@ -1099,6 +1098,31 @@ export function chat(app, id, focus) {
     list.replaceChildren();
     for (const msg of all.slice(start)) append(msg, c);
     if (!all.length) list.append(h('p', { class: 'empty' }, 'No messages yet.'));
+  }
+
+  /**
+   * Renders the page before `start` above the rendered messages, leaving
+   * those as they are. @param {Conversation} c
+   */
+  function older(c) {
+    const from = Math.max(0, start - PAGE);
+    const page = m.messages(id).slice(from, start);
+    /** @type {Element[]} */
+    const els = [];
+    /** @type {string | null} */
+    let last = null;
+    for (const msg of page) {
+      const d = day(msg.created_at);
+      if (d !== last) els.push(h('div', { class: 'day' }, d));
+      last = d;
+      els.push(bubble(msg, c));
+    }
+    // The divider above the rendered ones goes if the page ends on its day.
+    const top = list.firstElementChild;
+    if (top?.classList.contains('day') && top.textContent === last) top.remove();
+    list.prepend(...els);
+    rendered = [...page.map(msgKey), ...rendered];
+    start = from;
   }
 
   /**

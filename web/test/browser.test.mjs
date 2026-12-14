@@ -1179,6 +1179,67 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.sheet .react-pick button')`);
     await alice.eval(`document.querySelector('.sheet .react-pick button').click()`);
     await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Could not save on this device.'))`);
+
+    // What is typed while a message is being sent stays: the box is emptied
+    // before sending, not after.
+    await alice.eval(`(() => {
+      const t = document.querySelector('.composer textarea');
+      t.value = 'sent first';
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('button.send').click();
+      t.value = 'typed meanwhile';
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await alice.until(`[...document.querySelectorAll('.msg.mine .text')].some((e) => e.textContent === 'sent first')`);
+    assert.equal(await alice.eval(`document.querySelector('.composer textarea').value`), 'typed meanwhile');
+    await alice.type('.composer textarea', '');
+
+    // A large file is sealed off the page's thread: the page keeps drawing.
+    await alice.eval(`(() => {
+      window.gap = 0;
+      let last = performance.now();
+      const tick = (now) => {
+        window.gap = Math.max(window.gap, now - last);
+        last = now;
+        if (!window.stopTicks) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(48 * 1024 * 1024)], 'big.bin', { type: 'application/octet-stream' }));
+      const input = document.querySelector('.composer input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await alice.until(`document.querySelector('.tray-item')`);
+    await alice.click('.composer .send');
+    await alice.until(`[...document.querySelectorAll('.msg.mine .file-row')].some((e) => e.textContent.includes('big.bin'))`, 60000);
+    assert.ok((await alice.eval(`(window.stopTicks = true, window.gap)`)) < 500, 'the page froze while sealing');
+
+    // Scrolling back adds the earlier page above, leaving the shown messages
+    // as they are: rebuilding them all made each page slower than the last.
+    await alice.eval(`(async () => {
+      const { IdbStore } = await import('./src/store.js');
+      const s = await IdbStore.open();
+      const conversation = location.hash.split('/')[2];
+      const first = (await s.allMessages()).filter((m) => m.conversation === conversation).sort((a, b) => a.created_at - b.created_at)[0];
+      const at = (i) => first.created_at - (250 - i) * 3600000;
+      await s.putMessages(Array.from({ length: 250 }, (_, i) => ({ conversation, sender: first.sender, message_id: 'old' + i, created_at: at(i), received_at: at(i), text: 'old ' + i, reply_to: null })));
+      s.db.close();
+    })()`);
+    await alice.reload();
+    await alice.until(`document.querySelectorAll('.msg').length >= 100`);
+    const earlier = `(async () => {
+      const sc = document.querySelector('.scroll.chat');
+      sc.scrollTop = 0;
+      sc.dispatchEvent(new Event('scroll'));
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+    })()`;
+    await alice.eval(earlier);
+    await alice.eval(`window.kept = document.querySelector('.msg'); window.shown = document.querySelectorAll('.msg').length`);
+    await alice.eval(earlier);
+    assert.ok(await alice.eval(`window.kept.isConnected && document.querySelectorAll('.msg').length > window.shown`), 'the shown messages were rebuilt');
+    const days = await alice.eval(`[...document.querySelectorAll('.messages > .day')].map((d) => d.textContent)`);
+    assert.equal(new Set(days).size, days.length, `a day shown twice: ${days}`);
   } catch (e) {
     for (const p of pages) console.log(p.logs.join('\n'));
     throw e;

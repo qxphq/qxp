@@ -665,12 +665,27 @@ export function composer(app, id, toBottom) {
         return;
       }
       sentSound();
-      await app.engine.sendText(id, text, replyTo?.message_id ?? null);
+      // Emptied before sending: what is typed meanwhile is the next message.
+      const reply = replyTo;
+      replyTo = null;
       input.value = '';
       autosize();
       showSend();
-      replyTo = null;
+      showReply();
       clearTimeout(draftTimer);
+      try {
+        await app.engine.sendText(id, text, reply?.message_id ?? null);
+      } catch (e) {
+        // Not sent: back in the box, unless something else is there now.
+        if (!input.value) {
+          input.value = text;
+          replyTo ??= reply;
+          autosize();
+          showSend();
+          showReply();
+        }
+        throw e;
+      }
       await m.setMeta(id, { draft: '' });
       toBottom();
     } catch (e) {

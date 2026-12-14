@@ -366,14 +366,14 @@ export class Engine {
    */
   async sendFile(conversation, data, info, caption = '', replyTo = null, forwarded = false) {
     if (data.size > bounds().file) throw new Error('Files can be at most 64 MB.');
-    const sealed = seal_blob(new Uint8Array(await data.arrayBuffer()));
+    const sealed = await sealBlob(new Uint8Array(await data.arrayBuffer()));
     const id = sealed.id;
     /** @type {{ method: string, url: string, authorization: string, origin: string }} */
     const up = JSON.parse(this.client.blob_upload(id));
     const res = await fetch(this.#url(up.url), {
       method: up.method,
       headers: { authorization: up.authorization, 'content-type': 'application/octet-stream' },
-      body: /** @type {Uint8Array<ArrayBuffer>} */ (sealed.take_ciphertext()),
+      body: /** @type {Uint8Array<ArrayBuffer>} */ (sealed.ciphertext),
     }).catch(() => null);
     if (!res?.ok) throw new Error(res ? `The relay refused the file (${res.status}).` : "Couldn't reach the relay.");
     /** @type {FileRef} */
@@ -383,7 +383,6 @@ export class Engine {
     if (info.height) file.height = Math.round(info.height);
     if (info.duration) file.duration = Math.round(info.duration);
     if (info.thumb) file.thumb = b64_encode(info.thumb);
-    sealed.free();
     await this.#keepFile(file, data);
     return this.#sendRef(conversation, file, caption, replyTo, forwarded);
   }
@@ -618,7 +617,7 @@ export class Engine {
       let data;
       try {
         // open_blob checks the length, then decrypts.
-        const plain = open_blob(new Uint8Array(sealed), file.key, file.size);
+        const plain = await openBlob(new Uint8Array(sealed), file.key, file.size);
         data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (plain)], { type: safeType(file) });
       } catch {
         throw new Error('This file is damaged.');
@@ -1030,6 +1029,70 @@ function pushDevice() {
     localStorage.setItem(KEY, id);
   }
   return id;
+}
+
+/**
+ * The blob worker (blob-worker.js), started with the first file, and the
+ * replies it owes, by call number.
+ * @type {Worker | null}
+ */
+let worker = null;
+let calls = 0;
+/** @typedef {{ n: number, error?: string, id?: string, key?: string, ciphertext?: Uint8Array, plain?: Uint8Array }} Reply */
+/** @type {Map<number, { resolve: (r: Reply) => void, reject: (e: Error) => void }>} */
+const owed = new Map();
+
+/** Hands blob work to the worker, its buffers moved, not copied. @param {object} msg @param {ArrayBuffer[]} transfer @returns {Promise<Reply>} */
+function toWorker(msg, transfer) {
+  if (!worker) {
+    const w = new Worker(new URL('./blob-worker.js', import.meta.url), { type: 'module' });
+    w.onmessage = (/** @type {MessageEvent<Reply>} */ e) => {
+      const p = owed.get(e.data.n);
+      owed.delete(e.data.n);
+      if (e.data.error) p?.reject(new Error(e.data.error));
+      else p?.resolve(e.data);
+    };
+    // A worker that cannot start fails what it owes; the next file tries again.
+    w.onerror = () => {
+      for (const p of owed.values()) p.reject(new Error('Could not process the file.'));
+      owed.clear();
+      worker = null;
+    };
+    worker = w;
+  }
+  const n = ++calls;
+  const w = worker;
+  return new Promise((resolve, reject) => {
+    owed.set(n, { resolve, reject });
+    w.postMessage({ ...msg, n }, transfer);
+  });
+}
+
+/**
+ * Seals a file (§2.4): in the worker, so a large one does not freeze the
+ * page; in place where there are no workers (the Node tests).
+ * @param {Uint8Array} plain moved, not usable after
+ * @returns {Promise<{ id: string, key: string, ciphertext: Uint8Array }>}
+ */
+async function sealBlob(plain) {
+  if (typeof Worker === 'undefined') {
+    const s = seal_blob(plain);
+    const out = { id: s.id, key: s.key, ciphertext: s.take_ciphertext() };
+    s.free();
+    return out;
+  }
+  const r = await toWorker({ op: 'seal', plain }, [/** @type {ArrayBuffer} */ (plain.buffer)]);
+  return { id: /** @type {string} */ (r.id), key: /** @type {string} */ (r.key), ciphertext: /** @type {Uint8Array} */ (r.ciphertext) };
+}
+
+/**
+ * Opens a received file (§2.4), checking its length; like `sealBlob`.
+ * @param {Uint8Array} sealed moved, not usable after @param {string} key @param {number} size
+ * @returns {Promise<Uint8Array>}
+ */
+async function openBlob(sealed, key, size) {
+  if (typeof Worker === 'undefined') return open_blob(sealed, key, size);
+  return /** @type {Uint8Array} */ ((await toWorker({ op: 'open', sealed, key, size }, [/** @type {ArrayBuffer} */ (sealed.buffer)])).plain);
 }
 
 /**
