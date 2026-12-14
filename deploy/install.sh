@@ -73,19 +73,24 @@ if ! { [ -f "$SSHD" ] && cmp -s sshd.full "$SSHD"; }; then
 fi
 
 echo "== firewall"
+# Set on every run: a firewall active before the first deploy keeps its own
+# rules otherwise. Repeating these changes nothing.
+ufw --force default deny incoming >/dev/null
+ufw default allow outgoing >/dev/null
+ufw default deny routed >/dev/null
+# limit: allowed, at most 6 new connections per 30 s from one address.
+ufw status | grep -q '^22/tcp .*LIMIT' || { ufw limit 22/tcp >/dev/null && echo "   limited 22/tcp" && CHANGED=1; }
+for port in 80/tcp 443/tcp; do
+    ufw status | grep -q "^$port .*ALLOW" || { ufw allow "$port" >/dev/null && echo "   allowed $port" && CHANGED=1; }
+done
 if ! ufw status | grep -q 'Status: active'; then
-    ufw --force default deny incoming >/dev/null
-    ufw default allow outgoing >/dev/null
-    ufw default deny routed >/dev/null
-    # limit: allowed, at most 6 new connections per 30 s from one address.
-    ufw limit 22/tcp >/dev/null
     ufw --force enable >/dev/null
     echo "   enabled ufw"
     CHANGED=1
 fi
-for port in 80/tcp 443/tcp; do
-    ufw status | grep -q "^$port .*ALLOW" || { ufw allow "$port" >/dev/null && echo "   allowed $port" && CHANGED=1; }
-done
+# Rules someone added by hand stay; say so.
+other=$(ufw status | sed -n '/^--/,$p' | sed 1d | grep -Ev '^(22|80|443)/tcp( \(v6\))? ' | grep . || :)
+[ -z "$other" ] || printf '   other firewall rules (not removed):\n%s\n' "$other" >&2
 
 echo "== system"
 put sysctl.conf /etc/sysctl.d/99-qxp.conf 0644 && sysctl -e -q --system >/dev/null
@@ -193,6 +198,7 @@ for _ in $(seq 1 50); do
 done
 if [ $ok = 1 ]; then echo "   relay answers"; else
     echo "   relay does not answer; see: journalctl -u qxp-relay" >&2
+    echo "   back to the previous binary: cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && systemctl restart qxp-relay" >&2
     exit 1
 fi
 if curl -fsS -o /dev/null --max-time 20 "https://$HOST/"; then

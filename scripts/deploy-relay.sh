@@ -13,10 +13,12 @@
 # server, so running it again for the same version changes nothing; a new
 # version replaces the binary or files and restarts only what uses them.
 # The relay database is never touched. The previous binary is kept as
-# /usr/local/bin/qxp-relay.prev.
+# /usr/local/bin/qxp-relay.prev; if the new one does not start, go back with
+#   ssh -t <user>@<host> 'sudo cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && sudo systemctl restart qxp-relay'
 #
 # It also hardens the host (deploy/install.sh): only <user> may log in over
-# SSH, with a key; a firewall allows only SSH, HTTP and HTTPS; automatic
+# SSH, with a key; a firewall allows only SSH, HTTP and HTTPS (other rules found are
+# reported, not removed); automatic
 # security updates; no crash dumps; unneeded services off. Caddy comes from
 # its own apt repository, pinned to the key in deploy/caddy.asc.
 set -eu
@@ -58,7 +60,7 @@ ARCH=$(ssh $SSH_OPTS "$USER_AT" uname -m)
 }
 
 echo "== building"
-cargo build --release -p qxp-relay
+cargo build --locked --release -p qxp-relay
 ./scripts/build-wasm.sh
 
 cp deploy/* "$STAGE/"
