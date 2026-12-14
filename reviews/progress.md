@@ -48,7 +48,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 - [x] [Peer trust](peer-trust.md)
 - [x] [Device sync and recovery](device-sync.md)
 - [x] [Groups](groups.md)
-- [ ] [Events and receiving](events-and-receive.md)
+- [x] [Events and receiving](events-and-receive.md)
 - [ ] [Layer boundaries](layer-boundaries.md)
 
 ## Web client

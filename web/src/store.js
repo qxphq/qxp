@@ -158,8 +158,9 @@ export function summary(m) {
 /**
  * @typedef {object} Store
  * @property {() => Promise<Uint8Array | null>} load The saved core state.
- * @property {(state: Uint8Array, messages: Message[]) => Promise<void>} commit
- *   Saves the state and adds the messages in one transaction. The
+ * @property {(state: Uint8Array, messages: Message[], changed?: Message[]) => Promise<void>} commit
+ *   Saves the state, adds the new messages, and replaces the changed ones
+ *   in one transaction. The
  *   transaction must start before `commit` returns its promise, so commits
  *   land in call order.
  * @property {() => Promise<void>} [destroy] Deletes everything stored.
@@ -213,10 +214,11 @@ export class MemoryStore {
     return this.state;
   }
 
-  /** @param {Uint8Array} state @param {Message[]} messages */
-  commit(state, messages) {
+  /** @param {Uint8Array} state @param {Message[]} messages @param {Message[]} [changed] */
+  commit(state, messages, changed = []) {
     this.state = state;
     for (const m of messages) if (!this.all.has(key(m))) this.all.set(key(m), m);
+    for (const m of changed) this.all.set(key(m), m);
     return Promise.resolve();
   }
 
@@ -318,7 +320,7 @@ function result(r) {
 function complete(tx) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = tx.onabort = () => reject(tx.error);
+    tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('Could not save on this device.'));
   });
 }
 
@@ -372,8 +374,12 @@ export class IdbStore {
     return state ? new Uint8Array(state) : null;
   }
 
-  /** @param {Uint8Array} state @param {Message[]} messages */
-  commit(state, messages) {
+  /**
+   * Stores the state with new messages and changed ones in one transaction,
+   * so nothing read is lost if the page dies (§4).
+   * @param {Uint8Array} state @param {Message[]} messages @param {Message[]} [changed]
+   */
+  commit(state, messages, changed = []) {
     const tx = this.db.transaction(['core', 'messages'], 'readwrite');
     tx.objectStore('core').put(state, 'state');
     const store = tx.objectStore('messages');
@@ -384,6 +390,7 @@ export class IdbStore {
         e.stopPropagation();
       };
     }
+    for (const m of changed) store.put(m);
     return complete(tx);
   }
 

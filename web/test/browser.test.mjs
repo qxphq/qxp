@@ -448,8 +448,19 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.shot('07c-message-menu-dark');
     await alice.setDark(false);
     await spaced(alice);
+    // A change is stored with the state that read it (§4): a write of the
+    // message on its own, which the page could die before, must not matter.
+    await bob.eval(`(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (v, k) {
+        if (v?.reactions && !this.transaction.objectStoreNames.contains('core')) return (this.transaction.abort(), {});
+        return put.call(this, v, k);
+      };
+    })()`);
     await alice.click('.react-pick button', '👍');
     await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
+    await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
+    await bob.reload();
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
     // Bob edits it; Alice sees the new text, marked edited.
     await bob.menu('.msg.mine .bubble', 'Hey Alice');
@@ -1019,7 +1030,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     })()`);
     await alice.until(`document.querySelector('.sheet .react-pick button')`);
     await alice.eval(`document.querySelector('.sheet .react-pick button').click()`);
-    await alice.until(`document.querySelector('.error-toast')?.textContent.startsWith('Something went wrong')`);
+    await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('Could not save on this device.'))`);
   } catch (e) {
     for (const p of pages) console.log(p.logs.join('\n'));
     throw e;

@@ -59,12 +59,13 @@ export class Model {
   constructor(engine) {
     this.engine = engine;
     this.store = engine.store;
+    engine.applyChanges = (changes) => changes.flatMap((c) => this.#apply(c) ?? []);
     engine.on((e) => {
       if (e.type === 'message') {
         this.#typing.get(e.message.conversation)?.delete(e.message.sender);
         this.#add(e.message);
         if (e.message.sender !== this.me) this.#confirmSoon(e.message.conversation);
-      } else if (e.type === 'change') this.#apply(e.change);
+      } else if (e.type === 'change') this.#dropUnused([e.change.dropped]);
       else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'file') this.#fileReady(e.id);
       else if (e.type === 'gif') this.#gifReady(e.id);
@@ -136,10 +137,11 @@ export class Model {
   }
 
   /**
-   * Applies a reaction, edit, or delete (§5.4) to the stored message, and
-   * saves it. Changes to unknown or deleted messages, and changes older
-   * than the sender's latest of the same kind, are ignored.
-   * @param {Change} c
+   * Applies a reaction, edit, or delete (§5.4) to the message in memory and
+   * returns it, for the engine to store with the state. Changes to unknown
+   * or deleted messages, and changes older than the sender's latest of the
+   * same kind, are ignored. A deleted file's ID goes on `c.dropped`.
+   * @param {Change} c @returns {Message | undefined}
    */
   #apply(c) {
     const m = c.kind === 'reaction' ? this.replied(c.conversation, c.target) : this.message(c.conversation, c.sender, c.target);
@@ -157,12 +159,12 @@ export class Model {
       m.text = '';
       m.reactions = {};
     }
-    const file = m.deleted ? m.file?.id : undefined;
-    if (m.deleted) delete m.file;
+    if (m.deleted) {
+      c.dropped = m.file?.id;
+      delete m.file;
+    }
     m.rev = (m.rev ?? 0) + 1;
-    // A failed write reaches the app's error report (main.js).
-    this.store.putMessages([m]);
-    this.#dropUnused([file]);
+    return m;
   }
 
   /**

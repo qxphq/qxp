@@ -80,6 +80,7 @@ import { fileKind } from './store.js';
  * @property {number} created_at
  * @property {string} [emoji] reaction: empty removes it
  * @property {string} [text] edit
+ * @property {string} [dropped] Set by the model: the file a delete removed.
  */
 
 /**
@@ -188,6 +189,12 @@ export class Engine {
   #down = false;
   /** GIFs' still first frames, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
   #thumbs = new Map();
+  /**
+   * Applies reactions, edits, and deletes to the stored messages and returns
+   * those it changed, so they are saved with the state that read them (§4).
+   * Set by the model. @type {(changes: Change[]) => Message[]}
+   */
+  applyChanges = () => [];
 
   /** @param {Client} client @param {Store} store @param {Options} opts */
   constructor(client, store, opts) {
@@ -776,7 +783,8 @@ export class Engine {
       return e;
     });
     const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
-    const saved = this.store.commit(this.client.save(), messages);
+    const changed = this.applyChanges(events.flatMap((e) => (e.type === 'change' ? [e.change] : [])));
+    const saved = this.store.commit(this.client.save(), messages, changed);
     this.state = JSON.parse(this.client.state());
     if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
     return saved.then(() => {
