@@ -10,6 +10,18 @@ box.
 Simplicity and deslopification run early so later reviews do not fix, test
 or document what they remove.
 
+## Active todos
+
+Not reviews: plain bullets, so `next-review` does not pick them up.
+
+- From 2026-12-28, once every device has opened the app since 8b81768:
+  remove the old-group cleanup. In `crates/qxp-client-core/src/lib.rs`
+  `Core::load`, the `groups.retain` line and its test
+  `groups_from_before_derived_conversation_ids_are_dropped`; in
+  `web/src/model.js` `#dropRemoved`, the rule for conversations that are
+  neither a contact's nor a group's, and its step in
+  `web/test/browser.test.mjs`.
+
 ## Spec
 
 - [x] [Spec coherence](spec-coherence.md)
