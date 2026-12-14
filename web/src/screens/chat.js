@@ -232,6 +232,9 @@ function voicePlayer(file, url, read, note, transcript = null) {
         // iOS's lock screen player: our opaque icon, else it shows one on white.
         if ('mediaSession' in navigator)
           navigator.mediaSession.metadata = new MediaMetadata({ title: file.voice ? 'Voice message' : file.name, artist: 'qxp', artwork: [{ src: 'icons/icon-180.png', sizes: '180x180', type: 'image/png' }] });
+        const state = () => `${file.id.slice(0, 6)} ${file.type} ${file.size}B ready=${a.readyState} net=${a.networkState} dur=${a.duration} at=${a.currentTime.toFixed(2)} paused=${a.paused}`;
+        logAudio(`voice play ${state()}`);
+        setTimeout(() => logAudio(`voice +1.5s ${state()}`), 1500);
         a.play()
           // iOS can play silently until a seek: seek to where it is.
           .then(() => (a.currentTime = a.currentTime))
