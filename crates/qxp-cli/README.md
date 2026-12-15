@@ -29,8 +29,7 @@ agents (save it as `~/.claude/skills/qxp/SKILL.md`, or wherever an agent
 loads skills from). `QXP_PLAIN_HTTP=1` sends `https://` origins over plain
 http, for a local relay.
 
-Installed with the desktop app (`crates/qxp-app`), or built with
-`cargo build -p qxp-cli`.
+Built with `cargo build -p qxp-cli`.
 
 **Tests:** `cargo test -p qxp-cli` runs two profiles with two devices each
 against a real relay: handshake, direct messages, recovery, a group, a

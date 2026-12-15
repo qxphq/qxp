@@ -40,8 +40,7 @@ sudo pacman -U https://qxp.chat/app/qxp-app-x86_64.pkg.tar.zst      # Arch
 ```
 
 The same command again updates (`nix profile upgrade --all` too). Both
-install `qxp-app`, the `qxp` command line client (`crates/qxp-cli`, for
-agents), a launcher entry (`qxp.desktop`) and its icon, so the app
+install `qxp-app`, a launcher entry (`qxp.desktop`) and its icon, so the app
 shows in the desktop's app menu. GNOME shows tray
 icons only with the AppIndicator extension; Waybar shows them.
 

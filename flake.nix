@@ -1,5 +1,5 @@
 {
-  description = "qxp: the desktop app for Linux, and the qxp command line client";
+  description = "qxp: the desktop app for Linux";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -16,7 +16,7 @@
           version = "0.0.0";
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
-          cargoBuildFlags = [ "-p" "qxp-app" "-p" "qxp-cli" ];
+          cargoBuildFlags = [ "-p" "qxp-app" ];
 
           # The tests are the workspace's, run by `cargo test`; none are the app's.
           doCheck = false;

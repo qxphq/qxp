@@ -4,25 +4,22 @@
 pkgname=qxp-app
 pkgver=0.0.0
 pkgrel=1
-pkgdesc='qxp chat in a tray window, and the qxp command line client'
+pkgdesc='qxp chat in a tray window'
 arch=(x86_64)
 url='https://qxp.chat'
 license=('MIT OR Apache-2.0')
-depends=(webkit2gtk-4.1 gtk3 libayatana-appindicator gst-plugins-base gst-plugins-good)
+depends=(webkit2gtk-4.1 gtk3 libayatana-appindicator gst-plugins-base gst-plugins-good gst-libav)
 makedepends=(cargo)
-# No LTO: makepkg would compile the C code that aws-lc-sys bundles as GCC
-# LTO objects, which Rust's linker (lld) cannot read.
-options=(!debug !lto)
+options=(!debug)
 
 _repo=$(realpath "$startdir/../..")
 
 build() {
-  cargo build --release --locked -p qxp-app -p qxp-cli --manifest-path "$_repo/Cargo.toml" --target-dir "$srcdir/target"
+  cargo build --release --locked -p qxp-app --manifest-path "$_repo/Cargo.toml" --target-dir "$srcdir/target"
 }
 
 package() {
   install -Dm755 "$srcdir/target/release/qxp-app" "$pkgdir/usr/bin/qxp-app"
-  install -Dm755 "$srcdir/target/release/qxp" "$pkgdir/usr/bin/qxp"
   install -Dm644 "$_repo/crates/qxp-app/qxp.desktop" "$pkgdir/usr/share/applications/qxp.desktop"
   install -Dm644 "$_repo/web/icons/icon-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/qxp.png"
 }
