@@ -16,7 +16,7 @@ import { fileKind, summary } from '../store.js';
 import { sttConfig, transcribe } from '../stt.js';
 import { clock } from '../recorder.js';
 import { composer } from './composer.js';
-import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, flash, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -213,6 +213,18 @@ function voicePlayer(file, url, read, note, transcript = null) {
   queueMicrotask(audio ? show : draw);
   const player = h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note, transcript?.[0])), rate);
   return transcript ? h('div', null, player, transcript[1]) : player;
+}
+
+/**
+ * A reaction's tilt in degrees, -12 to 12 and never near 0, the same on
+ * every device: slapped on like a sticker.
+ * @param {string} key the message ID and the emoji
+ */
+function tilt(key) {
+  let n = 0;
+  for (const c of key) n = (n * 31 + (c.codePointAt(0) ?? 0)) >>> 0;
+  const deg = 4 + (n % 9);
+  return n & 512 ? deg : -deg;
 }
 
 /** Transcripts shown open, by blob ID, kept across redraws. */
@@ -1078,7 +1090,11 @@ export function chat(app, id, focus) {
               'aria-label': 'Reactions',
               onclick: (/** @type {Event} */ e) => details(msg, /** @type {Element} */ (e.currentTarget)),
             },
-            reactions.map((r) => h('span', { class: r.from.includes(m.me) ? 'own' : '' }, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`))),
+            reactions.map((r) => {
+              const e = h('span', { class: r.from.includes(m.me) ? 'own' : '', 'data-emoji': r.emoji, 'data-count': r.from.length }, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`));
+              e.style.setProperty('--tilt', `${tilt(msg.message_id + r.emoji)}deg`);
+              return e;
+            }),
           ),
       ),
       !msg.deleted &&
@@ -1102,6 +1118,10 @@ export function chat(app, id, focus) {
     const msg = m.messages(id).find((x) => msgKey(x) === key);
     if (!c || !old || !msg) return;
     const fresh = bubble(msg, c);
+    // A reaction new here, or given by one more, flashes.
+    const before = new Map([...old.querySelectorAll('.reactions [data-emoji]')].map((e) => [/** @type {HTMLElement} */ (e).dataset.emoji, Number(/** @type {HTMLElement} */ (e).dataset.count)]));
+    for (const e of /** @type {NodeListOf<HTMLElement>} */ (fresh.querySelectorAll('.reactions [data-emoji]')))
+      if (Number(e.dataset.count) > (before.get(e.dataset.emoji) ?? 0)) flash(e);
     const url = msg.file ? app.engine.fileUrl(msg.file) : msg.gif ? app.engine.gifUrl(msg.gif) : null;
     const was = old.querySelector('img.media, video.media');
     const now = fresh.querySelector('img.media, video.media');

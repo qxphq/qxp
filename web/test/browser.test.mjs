@@ -494,11 +494,24 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
         return put.call(this, v, k);
       };
     })()`);
+    // A new reaction flashes where it arrives; a reload shows it still.
+    const flashed = `window.flashed = []; document.addEventListener('animationstart', (e) => e.animationName === 'held' && window.flashed.push(e.target.dataset.emoji))`;
+    await bob.eval(flashed);
     await alice.click('.react-pick button', '👍');
     await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
+    await bob.until(`window.flashed.includes('👍')`, 2000);
+    await bob.shot('07a-reaction');
+    // Tilted like a sticker, by the same angle on both devices.
+    const tilted = `document.querySelector('.msg .reactions span').style.getPropertyValue('--tilt')`;
+    const angle = await alice.eval(tilted);
+    assert.match(angle, /^-?([4-9]|1[0-2])deg$/);
+    assert.equal(await bob.eval(tilted.replace('.msg ', '.msg.mine ')), angle);
     await bob.reload();
+    await bob.eval(flashed);
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
+    await sleep(500);
+    assert.deepEqual(await bob.eval('window.flashed'), [], 'a reaction flashed on a reload');
     // Bob edits it; Alice sees the new text, marked edited.
     await bob.menu('.msg.mine .bubble', 'Hey Alice');
     await bob.click('.sheet button', 'Edit');
