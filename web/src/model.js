@@ -698,13 +698,18 @@ export class Model {
     }, TYPING_SHOWN + 50);
   }
 
+  /** Who is typing in a chat now: their profile keys. @param {string} conversation */
+  typers(conversation) {
+    const now = Date.now();
+    return [...(this.#typing.get(conversation) ?? new Map())].filter(([, until]) => until > now).map(([k]) => k);
+  }
+
   /**
    * Who is typing in a chat now, as a short line, or '' for nobody.
    * @param {string} conversation
    */
   typing(conversation) {
-    const now = Date.now();
-    const who = [...(this.#typing.get(conversation) ?? new Map())].filter(([, until]) => until > now).map(([k]) => k);
+    const who = this.typers(conversation);
     if (!who.length) return '';
     if (!this.group(conversation)) return 'typing…';
     if (who.length === 1) return `${this.name(who[0])} is typing…`;

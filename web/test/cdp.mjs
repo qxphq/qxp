@@ -168,6 +168,10 @@ export async function launch(chrome) {
     await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
     await s('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite', 'notifications'], browserContextId }).catch(() => {});
     await s('Page.navigate', { url });
+    // Emulated media features, kept together: each call sets them all.
+    /** @type {Record<string, string>} */
+    const media = {};
+    const emulate = (name, value) => ((media[name] = value), s('Emulation.setEmulatedMedia', { features: Object.entries(media).map(([n, v]) => ({ name: n, value: v })) }));
     const p = {
       name,
       logs,
@@ -230,7 +234,9 @@ export async function launch(chrome) {
       resize: (width, height) => s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: width > 600 ? 1 : 2, mobile: width <= 600 }),
       /** Emulates a touch screen, (pointer: coarse), or not. */
       touchScreen: (on) => s('Emulation.setTouchEmulationEnabled', { enabled: on, maxTouchPoints: on ? 5 : 1 }),
-      setDark: (dark) => s('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }),
+      setDark: (dark) => emulate('prefers-color-scheme', dark ? 'dark' : 'light'),
+      /** The system's "reduce motion" setting. */
+      reduceMotion: (on) => emulate('prefers-reduced-motion', on ? 'reduce' : ''),
       reload: () => s('Page.reload'),
       /** Loads `url` in place of the page (closing the app there). */
       open: (url) => s('Page.navigate', { url }),

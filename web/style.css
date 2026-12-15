@@ -614,6 +614,21 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 .error-toast { pointer-events: auto; }
 .error-toast pre { margin: 0; padding-top: var(--s2); font-size: 0.6875rem; white-space: pre-wrap; word-break: break-all; opacity: 0.8; }
 @keyframes fade { from { opacity: 0; } }
+/* Someone typing (chat.js showTyping): three dots pulse in turn. */
+.typing-msg { display: flex; margin-top: var(--s3); }
+.typing-msg .bubble { padding: 10px 14px; }
+.typing-msg .dots { display: flex; gap: 4px; height: 1lh; align-items: center; }
+.typing-msg .dots > span { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); animation: typing 1.2s ease-in-out infinite; }
+.typing-msg .dots > span:nth-child(2) { animation-delay: 0.2s; }
+.typing-msg .dots > span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typing { 0%, 60%, 100% { opacity: 0.35; transform: scale(0.8); } 30% { opacity: 1; transform: scale(1); } }
+/* The system's "reduce motion": nothing moves or grows (chat.js rise too);
+   fades and the loading spinner stay. */
+@media (prefers-reduced-motion: reduce) {
+  .reactions > .pop, .sheet { animation: none; }
+  .typing-msg .dots > span { animation-name: typing-still; }
+  @keyframes typing-still { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+}
 @media (min-width: 900px) {
   .sheet-backdrop { align-items: center; }
   .sheet { border-radius: 18px; }

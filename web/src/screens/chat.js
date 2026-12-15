@@ -507,7 +507,9 @@ export function chat(app, id, focus) {
   let shown = '';
   const banner = h('div', { class: 'banner' });
   const list = h('div', { class: 'messages' });
-  const scroller = h('main', { class: 'scroll chat' }, list);
+  // Someone typing: a bubble of pulsing dots under the last message.
+  const typingBubble = h('div', { class: 'typing-msg', hidden: true, 'aria-live': 'polite' });
+  const scroller = h('main', { class: 'scroll chat' }, list, typingBubble);
   // Resets what the resize observer keeps below too: the composer can
   // change height in the same frame, after a send say, and restore it.
   const toBottom = () => {
@@ -1240,6 +1242,29 @@ export function chat(app, id, focus) {
     }
   }
 
+  /** Shows the typing bubble while someone types. @param {Conversation} c */
+  function showTyping(c) {
+    const who = m.typers(id);
+    const label = m.typing(id);
+    if (typingBubble.dataset.label === label) return;
+    typingBubble.dataset.label = label;
+    typingBubble.hidden = !who.length;
+    fill(
+      typingBubble,
+      who.length > 0 &&
+        h(
+          'div',
+          { class: 'msg-body' },
+          h(
+            'div',
+            { class: 'bubble', 'aria-label': label },
+            c.group && h('div', { class: `sender ${hue(who[0])}` }, who.map((k) => m.name(k)).join(', ')),
+            h('span', { class: 'dots', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')),
+          ),
+        ),
+    );
+  }
+
   /** @param {string} key */
   function scrollTo(key) {
     const el = list.querySelector(`[data-key="${CSS.escape(key)}"]`);
@@ -1262,9 +1287,8 @@ export function chat(app, id, focus) {
       shown = who;
       title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.photo), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
     }
-    const typing = m.typing(id);
-    typingLine.textContent = typing || (c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '');
-    typingLine.classList.toggle('accent', !!typing || typingLine.textContent === 'online');
+    typingLine.textContent = c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '';
+    typingLine.classList.toggle('accent', typingLine.textContent === 'online');
     const reason = blockedReason(c);
     fill(
       banner,
@@ -1289,6 +1313,7 @@ export function chat(app, id, focus) {
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     const before = scroller.scrollTop;
     const added = sync(c);
+    showTyping(c);
     if (first) {
       if (focus) {
         const all = m.messages(id);

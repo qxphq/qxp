@@ -263,9 +263,19 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.menu('.bubble', 'Hi Bob');
     await bob.click('.sheet button', 'Reply');
     await bob.type('.composer textarea', 'Hey Alice');
-    // Alice sees Bob typing, in the chat's header and in her chat list.
-    await alice.until(`document.querySelector('.bar .who .status')?.textContent === 'typing…'`, 15000);
-    await alice.shot('05b-typing-header');
+    // Alice sees Bob typing: a bubble of pulsing dots under the last
+    // message, the feed kept at the bottom; the header stays as it was.
+    await alice.until(`!document.querySelector('.typing-msg').hidden`, 15000);
+    assert.equal(await alice.eval(`document.querySelector('.typing-msg .bubble').getAttribute('aria-label')`), 'typing…');
+    assert.notEqual(await alice.eval(`document.querySelector('.bar .who .status')?.textContent`), 'typing…');
+    await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 2000);
+    const dotMotion = `getComputedStyle(document.querySelector('.typing-msg .dots > span')).animationName`;
+    assert.equal(await alice.eval(dotMotion), 'typing');
+    await alice.shot('05b-typing-bubble');
+    // With the system's "reduce motion", the dots only fade.
+    await alice.reduceMotion(true);
+    assert.equal(await alice.eval(dotMotion), 'typing-still');
+    await alice.reduceMotion(false);
     const aliceChat = await alice.eval(`location.hash`);
     await alice.go('#/');
     await alice.until(`[...document.querySelectorAll('a.row')].some((r) => r.textContent.includes('Bob') && r.querySelector('.preview.typing')?.textContent === 'typing…')`);
@@ -273,7 +283,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go(aliceChat);
     await bob.click('button.send');
     // His message ends it.
-    await alice.until(`document.querySelectorAll('.msg.theirs').length === 1 && document.querySelector('.bar .who .status')?.textContent !== 'typing…'`, 15000);
+    await alice.until(`document.querySelectorAll('.msg.theirs').length === 1 && document.querySelector('.typing-msg').hidden`, 15000);
     // Coming back to qxp, he shows as online; leaving it, last seen now (§5.4).
     const visible = (v) => `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${v}' }); document.dispatchEvent(new Event('visibilitychange'))`;
     await bob.eval(visible('hidden'));
