@@ -18,10 +18,6 @@
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [ "-p" "qxp-app" "-p" "qxp-cli" ];
 
-          # The CLI's TLS library (aws-lc-sys) built from its own source and
-          # linked in, not looked up on the system.
-          env.AWS_LC_SYS_USE_SYSTEM = "0";
-
           # The tests are the workspace's, run by `cargo test`; none are the app's.
           doCheck = false;
 

@@ -11,6 +11,10 @@ pkgs: {
     # Voice messages: recording and playing.
     pkgs.gst_all_1.gst-plugins-base
     pkgs.gst_all_1.gst-plugins-good
+    # The CLI's TLS crypto (aws-lc-sys) and database (rusqlite): nixpkgs
+    # links its own copies instead of the ones the crates bundle.
+    pkgs.aws-lc
+    pkgs.sqlite
   ];
   # The tray library is loaded at run time, not linked.
   preFixup = ''
