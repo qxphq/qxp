@@ -1037,7 +1037,7 @@ export function chat(app, id, focus) {
           'div',
           {
             // Only emojis: big, and without a bubble unless it quotes.
-            class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass + (reactions.length ? ' reacted' : ''),
+            class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
             // Reached with Tab too; Enter or Space opens its menu.
             tabindex: '0',
             onclick: (/** @type {Event} */ e) => {
@@ -1078,8 +1078,10 @@ export function chat(app, id, focus) {
           h(
             'div',
             { class: 'meta' },
-            stampEl(msg.created_at, msg.edited_at && !msg.deleted ? 'edited · ' : ''),
-            mine && !msg.deleted && ticks(msg),
+            // As wide as the reactions over this row: the time goes up a
+            // line only when the two would meet (style.css .room).
+            reactions.length > 0 && h('span', { class: 'room', 'aria-hidden': 'true' }, reactions.map((r) => h('span', null, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`)))),
+            h('span', { class: 'when' }, stampEl(msg.created_at, msg.edited_at && !msg.deleted ? 'edited · ' : ''), mine && !msg.deleted && ticks(msg)),
           ),
         ),
         reactions.length > 0 &&

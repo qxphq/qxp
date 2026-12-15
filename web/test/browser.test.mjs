@@ -502,6 +502,26 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
     await bob.until(`window.flashed.includes('👍')`, 2000);
     await bob.shot('07a-reaction');
+    // The emojis stay clear of the time, the bubble no taller than needed.
+    const clear = `[...document.querySelectorAll('.msg:has(.reactions)')].every((m) => {
+      const r = m.querySelector('.reactions').getBoundingClientRect();
+      const t = m.querySelector('.meta .when').getBoundingClientRect();
+      // The box is a little taller than the emoji drawn in it.
+      return r.right <= t.left || r.top + 3 >= t.bottom;
+    })`;
+    assert.ok(await alice.eval(clear) && (await bob.eval(clear)), 'a reaction covers a time');
+    // Room is made only when needed: the time row stays one line; a short
+    // message's bubble widens instead; only with more emojis than a full
+    // bubble fits does the time go up a line.
+    const rows = `(() => { const m = document.querySelector('.msg.mine:has(.reactions) .meta'); return Math.round(m.getBoundingClientRect().height / parseFloat(getComputedStyle(m).lineHeight)); })()`;
+    assert.equal(await bob.eval(rows), 1);
+    await bob.eval(`(() => { const b = document.querySelector('.msg.mine:has(.reactions) .bubble'); for (const e of b.querySelectorAll(':scope > :not(.meta)')) e.remove(); b.prepend('Hi'); })()`);
+    assert.equal(await bob.eval(rows), 1);
+    assert.ok(await bob.eval(clear), 'a reaction covers the time of a short message');
+    await bob.eval(`(() => { const m = document.querySelector('.msg.mine:has(.reactions)'); for (const sel of ['.reactions', '.meta .room']) { const r = m.querySelector(sel); const one = r.firstElementChild; for (let i = 0; i < 12; i++) r.append(one.cloneNode(true)); } })()`);
+    assert.equal(await bob.eval(rows), 2);
+    assert.ok(await bob.eval(clear), 'many reactions cover a time');
+    await bob.shot('07a-reactions-many');
     // Tilted like a sticker, by the same angle on both devices.
     const tilted = `document.querySelector('.msg .reactions span').style.getPropertyValue('--tilt')`;
     const angle = await alice.eval(tilted);
