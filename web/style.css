@@ -403,7 +403,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .reactions .own { font-weight: 700; }
 /* Bare emojis on the bubble's bottom edge, at the left: they overlap the
    bubble, the one deliberate outer margin. The time makes room (.room). */
-.msg .reactions { position: relative; align-self: flex-start; margin: calc(-1 * var(--s5)) 0 0 var(--s3); }
+.msg .reactions { position: relative; align-self: flex-start; margin: calc(-1 * (var(--s4) + var(--s1))) 0 0 var(--s3); }
 
 /* Sheets (ui.js sheet): at the bottom on phones, centered when wide. */
 /* Only as tall as what the keyboard leaves visible, like the app (main.js),
