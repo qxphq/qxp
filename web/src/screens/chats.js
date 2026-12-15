@@ -79,7 +79,7 @@ function chatMenu(app, c, anchor) {
         'div',
         { class: 'group' },
         item(p ? 'Contact info' : 'Group info', 'info', () => app.go(`#/info/${c.id}`)),
-        item('Export chat', 'download', () => exportHistory(app, [c.id], false)),
+        item('Export chat', 'download', () => exportHistory(app, [c.id])),
       ),
       h(
         'div',

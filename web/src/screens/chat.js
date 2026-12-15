@@ -1393,8 +1393,7 @@ export function info(app, id) {
     const muteBox = () => /** @type {HTMLInputElement} */ (switches.querySelectorAll('input')[1]);
     const exports = section(
       null,
-      actionRow(app, 'Export chat', () => exportHistory(app, [id], false)),
-      actionRow(app, 'Export and remove from this device', () => exportHistory(app, [id], true), { danger: true }),
+      actionRow(app, 'Export chat', () => exportHistory(app, [id])),
     );
     const a = chatActions(app, c);
     const clear = actionRow(app, 'Clear chat on this device', ...a.clear);

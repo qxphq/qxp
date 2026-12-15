@@ -46,7 +46,9 @@ export function settings(app) {
   const accents = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' });
   const devices = h('div', { class: 'group' });
   // Backups (desktop app): progress under the rows, a file picker to restore.
+  // The desktop app (crates/qxp-app): settings only for a browser are hidden there.
   const native = !!(/** @type {{ qxpApp?: boolean }} */ (globalThis).qxpApp);
+  const here = native ? 'app' : 'browser';
   const backupStatus = h('p', { class: 'muted small', hidden: true });
   const progress = (/** @type {string} */ what) => (/** @type {import('../engine.js').Progress} */ p) => {
     backupStatus.hidden = false;
@@ -60,7 +62,8 @@ export function settings(app) {
       h('a', { href: url, download: name }).click();
       // Long enough for gigabytes to be written.
       setTimeout(() => URL.revokeObjectURL(url), 600_000);
-      app.toast(`Saving ${name} to your Downloads folder.`);
+      // The app opens its folder once it is saved.
+      app.toast(`Saving ${name}…`);
     } finally {
       backupStatus.hidden = true;
     }
@@ -154,7 +157,13 @@ export function settings(app) {
           { class: 'group' },
           switchRow('Sounds', localStorage.getItem(SOUNDS) !== '0', (on) => (on ? localStorage.removeItem(SOUNDS) : localStorage.setItem(SOUNDS, '0'))),
         ),
-        h('p', { class: 'muted small' }, 'A notification shows who wrote what. When qxp is closed, it says just "New message" if the text is turned off or the messages could not be read in time. Sounds play when you send a message, for reactions, and for new messages.'),
+        h(
+          'p',
+          { class: 'muted small' },
+          native
+            ? 'A notification shows who wrote what, while the app runs, also hidden in the tray; after Quit none arrive. Sounds play when you send a message, for reactions, and for new messages.'
+            : 'A notification shows who wrote what. When qxp is closed, it says just "New message" if the text is turned off or the messages could not be read in time. Sounds play when you send a message, for reactions, and for new messages.',
+        ),
       ),
       card(
         'Privacy',
@@ -173,9 +182,11 @@ export function settings(app) {
         h(
           'p',
           { class: 'muted small' },
-          app.persisted
-            ? 'This browser keeps qxp data until you remove qxp.'
-            : 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it, and keep another device signed in.',
+          native
+            ? 'The app keeps qxp data on this computer until you remove it here.'
+            : app.persisted
+              ? 'This browser keeps qxp data until you remove qxp.'
+              : 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it, and keep another device signed in.',
         ),
         labeled('Delete messages older than', [
           keep,
@@ -184,9 +195,9 @@ export function settings(app) {
         h(
           'div',
           { class: 'group' },
-          actionRow(app, 'Export all chats', () => exportHistory(app, allIds(app), false)),
-          actionRow(app, 'Export all and remove from this device', () => exportHistory(app, allIds(app), true), { danger: true }),
-          // The desktop app saves big downloads to disk (crates/qxp-app).
+          // The desktop app backs up instead: everything, files too, and
+          // it saves big downloads to disk (crates/qxp-app).
+          !native && actionRow(app, 'Export all chats', () => exportHistory(app, allIds(app))),
           native && actionRow(app, 'Back up all messages and files', backup),
           native && actionRow(app, 'Restore a backup', () => restoreInput.click()),
           // GIFs come back from GIPHY when shown: nothing is lost.
@@ -247,7 +258,7 @@ export function settings(app) {
       card(
         'This device',
         h('button', { class: 'button', onclick: async () => copy(app, await debugLogs()) }, 'Copy logs'),
-        h('p', { class: 'muted small' }, 'Removes your profile, contacts, and chats from this browser. Your other devices keep them. To use the profile here again, you need your recovery phrase.'),
+        h('p', { class: 'muted small' }, `Removes your profile, contacts, and chats from this ${here}. Your other devices keep them. To use the profile here again, you need your recovery phrase.`),
         actionButton(
           app,
           'Remove from this device',
@@ -255,7 +266,7 @@ export function settings(app) {
             await app.engine.remove();
             location.replace(location.pathname);
           },
-          { class: 'button danger', confirm: 'Remove your profile from this browser? Without your recovery phrase it is gone for good.' },
+          { class: 'button danger', confirm: `Remove your profile from this ${here}? Without your recovery phrase it is gone for good.` },
         ),
       ),
       version,
@@ -271,7 +282,7 @@ export function settings(app) {
         await setNotifications(app, want);
         notifications();
       }),
-      !pushable() && h('p', { class: 'muted small' }, 'This browser cannot notify you while qxp is closed. On iPhone, add qxp to your home screen first.'),
+      !native && !pushable() && h('p', { class: 'muted small' }, 'This browser cannot notify you while qxp is closed. On iPhone, add qxp to your home screen first.'),
       on &&
         switchRow('Show message text', localStorage.getItem(NOTIFY_TEXT) !== '0', async (want) => {
           // Mirrored for the service worker, which has no localStorage.

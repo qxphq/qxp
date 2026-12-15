@@ -1246,18 +1246,24 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const all = await alice.eval(`window.exported`);
     assert.match(all.name, /^qxp-chats-\d{4}-\d\d-\d\d\.html$/);
     assert.ok(all.html.includes('Hi Carol') && all.html.includes('&lt;b&gt;not bold&lt;/b&gt;') && !all.html.includes('<b>not bold'));
-    // Export and remove: the chat is empty afterwards.
+    // In the desktop app, Settings back up instead of exporting, and
+    // speaks of the app, not a browser.
+    await alice.eval(`void Object.defineProperty(window, 'qxpApp', { value: true, configurable: true })`);
+    await alice.go('#/');
+    await alice.go('#/settings');
+    await alice.until(`document.body.innerText.includes('Back up all messages and files')`);
+    const inApp = await alice.eval(`document.querySelector('.main').innerText`);
+    assert.ok(!inApp.includes('Export all chats') && !/browser|home screen/i.test(inApp), inApp);
+    assert.ok(inApp.includes('Restore a backup') && inApp.includes('from this app'));
+    await alice.eval(`delete window.qxpApp`);
+    // One chat exports from its info; nothing offers to remove it too.
     await alice.go('#/');
     await alice.click('a.row .name', 'Carol');
     await alice.until(`document.querySelector('.main .msg')`);
     await alice.eval(`window.exported = null; document.querySelector('.main .bar .title').click()`);
-    await alice.click('button', 'Export and remove from this device');
+    await alice.click('button', 'Export chat');
     await alice.until(`window.exported?.name.startsWith('qxp-Carol-')`);
-    await alice.click('.sheet-backdrop.center button', 'Remove');
-    await alice.until(`document.body.innerText.includes('Exported messages removed')`);
-    await alice.go('#/');
-    await alice.click('a.row .name', 'Carol');
-    await alice.until(`document.querySelector('.main .composer') && !document.querySelector('.main .msg')`);
+    assert.ok(!(await alice.eval(`document.body.innerText.includes('Export and remove')`)));
 
     // Removing Carol: from contact info, after a confirmation. She is gone
     // from the chats and the contacts.

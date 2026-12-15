@@ -708,14 +708,11 @@ export function blockedReason(c) {
 
 /**
  * Saves conversations' history as an HTML file: the share sheet where the
- * browser can share files (phones), else a download. With `remove`, then
- * offers to delete the exported messages from this device; messages that
- * arrived meanwhile stay.
+ * browser can share files (phones), else a download.
  * @param {App} app
  * @param {string[]} ids conversation IDs
- * @param {boolean} remove
  */
-export async function exportHistory(app, ids, remove) {
+export async function exportHistory(app, ids) {
   const m = app.model;
   const chats = ids.flatMap((id) => {
     const c = m.conversation(id);
@@ -735,11 +732,6 @@ export async function exportHistory(app, ids, remove) {
     h('a', { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
-  const count = chats.reduce((n, c) => n + c.messages.length, 0);
-  if (!remove || !count) return;
-  if (!(await ask(`Was the file saved? Then remove the ${count} exported messages from this device. Your contacts and other devices keep them.`, 'Remove', true))) return;
-  for (const c of chats) await m.deleteMessages(c.id, c.messages);
-  app.toast('Exported messages removed from this device.');
 }
 
 // The app's log, for Settings' "Copy logs": rare events only, kept across
