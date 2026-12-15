@@ -347,14 +347,25 @@ function complete(tx) {
 }
 
 /** @implements {Store} */
+/**
+ * Encrypts the saved state and decrypts it, synchronously (a commit's
+ * transaction starts before it returns): the desktop app's, with its key
+ * from the system keyring.
+ * @typedef {{ seal: (state: Uint8Array) => Uint8Array, open: (sealed: Uint8Array) => Uint8Array }} StateCrypt
+ */
+
+/** Why a saved state does not open: it is encrypted, and the key is missing. */
+export const LOCKED = 'qxp saved this profile encrypted with a key from the system keyring, and that key is not available. Unlock the keyring (or start its service) and open qxp again.';
+
 export class IdbStore {
   /** Commits not finished yet, in call order. @type {Set<IDBTransaction>} */
   #commits = new Set();
 
-  /** @param {IDBDatabase} db @param {string} name */
-  constructor(db, name) {
+  /** @param {IDBDatabase} db @param {string} name @param {StateCrypt | null} crypt */
+  constructor(db, name, crypt) {
     this.db = db;
     this.name = name;
+    this.crypt = crypt;
     // A newer version of the app (another tab, the service worker) waits on
     // this connection to upgrade the database: let it, and reload into it.
     db.onversionchange = () => {
@@ -369,8 +380,12 @@ export class IdbStore {
     await result(indexedDB.deleteDatabase(this.name));
   }
 
-  /** @param {string} name */
-  static async open(name = 'qxp') {
+  /**
+   * @param {string} [name]
+   * @param {StateCrypt | null} [crypt] set: the state is saved encrypted,
+   *   and a plain one (saved before) is read and then saved encrypted
+   */
+  static async open(name = 'qxp', crypt = null) {
     const req = indexedDB.open(name, 7);
     req.onupgradeneeded = (e) => {
       const db = req.result;
@@ -393,12 +408,16 @@ export class IdbStore {
       // Version 7: voice message transcripts by blob ID (§7).
       if (e.oldVersion < 7) db.createObjectStore('transcripts');
     };
-    return new IdbStore(await result(req), name);
+    return new IdbStore(await result(req), name, crypt);
   }
 
   async load() {
     const state = await result(this.db.transaction('core').objectStore('core').get('state'));
-    return state ? new Uint8Array(state) : null;
+    if (!state) return null;
+    // Encrypted: `{ sealed }`; else the state's bytes.
+    if (!state.sealed) return new Uint8Array(state);
+    if (!this.crypt) throw new Error(LOCKED);
+    return this.crypt.open(new Uint8Array(state.sealed));
   }
 
   /**
@@ -408,7 +427,7 @@ export class IdbStore {
    */
   commit(state, messages, changed = []) {
     const tx = this.db.transaction(['core', 'messages'], 'readwrite');
-    tx.objectStore('core').put(state, 'state');
+    tx.objectStore('core').put(this.crypt ? { sealed: this.crypt.seal(state) } : state, 'state');
     const store = tx.objectStore('messages');
     // `add` fails on a duplicate key; ignore that without aborting.
     for (const m of messages) {

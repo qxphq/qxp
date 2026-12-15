@@ -1411,6 +1411,30 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(await alice.eval(`window.kept.isConnected && document.querySelectorAll('.msg').length > window.shown`), 'the shown messages were rebuilt');
     const days = await alice.eval(`[...document.querySelectorAll('.messages > .day')].map((d) => d.textContent)`);
     assert.equal(new Set(days).size, days.length, `a day shown twice: ${days}`);
+
+    // With the desktop app's keyring key (crates/qxp-app), a plain state
+    // saved before is read, then saved sealed; without the key it fails
+    // instead of starting over.
+    const crypt = await alice.eval(`(async () => {
+      const { IdbStore } = await import('./src/store.js');
+      const { seal_state, open_state } = await import('./pkg/qxp_wasm.js');
+      const key = new Uint8Array(32).fill(7);
+      const crypt = { seal: (s) => seal_state(key, s), open: (s) => open_state(key, s) };
+      const plain = await IdbStore.open('crypt-test');
+      await plain.commit(new Uint8Array([1, 2, 3]), []);
+      plain.db.close();
+      const s = await IdbStore.open('crypt-test', crypt);
+      const before = [...(await s.load())];
+      await s.commit(new Uint8Array([4, 5, 6]), []);
+      const raw = await new Promise((r) => { const q = s.db.transaction('core').objectStore('core').get('state'); q.onsuccess = () => r(q.result); });
+      const after = [...(await s.load())];
+      s.db.close();
+      const other = await IdbStore.open('crypt-test');
+      const locked = await other.load().then(() => 'opened', (e) => e.message.startsWith('qxp saved this profile encrypted'));
+      other.db.close();
+      return { before, sealed: raw.sealed?.length === 12 + 3 + 16, after, locked };
+    })()`);
+    assert.deepEqual(crypt, { before: [1, 2, 3], sealed: true, after: [4, 5, 6], locked: true });
   } catch (e) {
     for (const p of pages) console.log(p.logs.join('\n'));
     throw e;

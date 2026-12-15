@@ -8,7 +8,8 @@ closed, with desktop notifications.
 (quit), one running copy, and
 what the page needs from the webview: notifications that stay allowed
 across starts, the microphone for voice messages, and other sites opened in
-the browser. The page runs as in a browser, with no bridge to native code.
+the browser, and a key from the system keyring. The page runs as in a
+browser, with no bridge to native code beyond that key.
 
 **Out of scope:** anything the web client does (see `web/`), packages, and
 other platforms for now.
@@ -16,6 +17,15 @@ other platforms for now.
 Notifications come from the page while it runs: the webview has no Web
 Push, so none arrive once the app is quit. Its storage is its own, so the
 first start is a new device: restore the profile there.
+
+The key: 32 random bytes in the system keyring (Secret Service: GNOME
+Keyring, KWallet), made on first start, given to qxp.chat pages as
+`window.qxpStateKey`. The web client then saves its core state (seed, keys,
+tokens, peers) encrypted with it (`stateCrypt` in `web/src/main.js`), so a
+copy of `~/.local/share/chat.qxp.app/` does not reveal them; messages and
+files stay plain, as in a browser. Without a keyring service the app logs
+that and the state is saved plain; a state saved encrypted whose key is
+gone does not open, and the recovery phrase restores the profile.
 
 ## Install
 

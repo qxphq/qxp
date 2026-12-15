@@ -3,7 +3,7 @@
 // in the side pane; every other screen goes in the main pane. Narrow windows
 // show one pane at a time (style.css).
 
-import init from '../pkg/qxp_wasm.js';
+import init, { open_state, seal_state } from '../pkg/qxp_wasm.js';
 import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
@@ -423,7 +423,7 @@ async function main() {
     return;
   }
   const persisted = await persistStorage();
-  const store = await IdbStore.open();
+  const store = await IdbStore.open('qxp', stateCrypt());
   await core;
   // Local development: a relay on this machine speaks plain http.
   const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname), log: debugLog };
@@ -432,6 +432,18 @@ async function main() {
   // No relay yet, or one that refused the record with nothing left to send.
   if (!relay || (!relay.ready && !engine.state.queued)) await provision(root, engine);
   await run(engine, persisted);
+}
+
+/**
+ * The desktop app (crates/qxp-app) gives the page a key from the system
+ * keyring: the saved state is then encrypted with it. Browsers give none.
+ * @returns {import('./store.js').StateCrypt | null}
+ */
+function stateCrypt() {
+  const hex = /** @type {{ qxpStateKey?: unknown }} */ (globalThis).qxpStateKey;
+  if (typeof hex !== 'string' || !/^[0-9a-f]{64}$/.test(hex)) return null;
+  const key = Uint8Array.from(/** @type {string[]} */ (hex.match(/../g)), (b) => parseInt(b, 16));
+  return { seal: (state) => seal_state(key, state), open: (sealed) => open_state(key, sealed) };
 }
 
 main().catch((e) => {

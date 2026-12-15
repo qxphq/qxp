@@ -3,6 +3,8 @@
 //!
 //! No bridge to native code: the page runs as in a browser. Notifications
 //! are the page's own (the web `Notification` API), shown by WebKitGTK.
+//! The one addition: a key from the system keyring, which the page saves
+//! its state encrypted with (`stateCrypt` in web/src/main.js).
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -49,7 +51,17 @@ fn main() {
 
 fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // Opened blank: the page loads once notifications are allowed (below).
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse().unwrap()))
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse().unwrap()));
+    match state_key() {
+        // Set before the page's own scripts run, on qxp.chat only.
+        Ok(key) => {
+            let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+            builder = builder
+                .initialization_script(format!("if (location.origin === '{ORIGIN}') Object.defineProperty(window, 'qxpStateKey', {{ value: '{hex}' }});"));
+        }
+        Err(e) => eprintln!("qxp: no key from the system keyring, so the profile is saved unencrypted: {e}"),
+    }
+    let window = builder
         .title("qxp")
         // Black, not white, before anything is drawn.
         .background_color(tauri::window::Color(0, 0, 0, 255))
@@ -124,6 +136,28 @@ fn shortcuts(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
         gtk::glib::Propagation::Stop
     });
     Ok(())
+}
+
+/// The key the web client encrypts its saved state with: 32 random bytes
+/// in the system keyring (Secret Service: GNOME Keyring, KWallet), made on
+/// first use. A locked keyring asks the user to unlock it.
+fn state_key() -> Result<Vec<u8>, secret_service::Error> {
+    use secret_service::EncryptionType;
+    use secret_service::blocking::SecretService;
+    use std::collections::HashMap;
+    let service = SecretService::connect(EncryptionType::Dh)?;
+    let attributes = HashMap::from([("application", "chat.qxp.app"), ("name", "state-key")]);
+    let found = service.search_items(attributes.clone())?;
+    if let Some(item) = found.unlocked.first().or(found.locked.first()) {
+        item.ensure_unlocked()?;
+        return item.get_secret();
+    }
+    let mut key = vec![0u8; 32];
+    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").expect("/dev/urandom"), &mut key).expect("/dev/urandom");
+    let collection = service.get_default_collection()?;
+    collection.ensure_unlocked()?;
+    collection.create_item("qxp", attributes, &key, false, "application/octet-stream")?;
+    Ok(key)
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {

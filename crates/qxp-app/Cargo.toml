@@ -15,6 +15,7 @@ tauri-plugin-single-instance = "2"
 webkit2gtk = { version = "3", features = ["v2_40"] }
 # The same GTK bindings, for the window's keyboard shortcuts.
 gtk = "0.19"
+secret-service = { version = "5", default-features = false, features = ["rt-async-io-crypto-rust"] }
 
 [build-dependencies]
 tauri-build = "2"

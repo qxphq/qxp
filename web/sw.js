@@ -50,7 +50,8 @@ self.addEventListener('activate', (event) => {
 async function previews() {
   const none = { all: [], fresh: [] };
   const store = await IdbStore.open();
-  const state = await store.load();
+  // Encrypted by the desktop app, which has no pushes: nothing to show.
+  const state = await store.load().catch(() => null);
   if (!state) return none;
   await init();
   const client = Client.load(state);

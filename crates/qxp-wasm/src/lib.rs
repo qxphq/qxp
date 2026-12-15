@@ -926,6 +926,34 @@ pub fn open_blob(ciphertext: &[u8], key: &str, size: f64) -> Result<Vec<u8>, JsE
     blob::open(ciphertext, &decode32(key)?, size as u64).map_err(err)
 }
 
+/// Encrypts the saved core state under `key`, the desktop app's key from
+/// the system keyring: a random 12-byte nonce, then the ciphertext. Local
+/// only; nothing sent uses it.
+#[wasm_bindgen]
+pub fn seal_state(key: &[u8], state: &[u8]) -> Result<Vec<u8>, JsError> {
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    let key: [u8; 32] = key.try_into().map_err(|_| JsError::new("not a 32-byte key"))?;
+    let mut nonce = [0u8; 12];
+    getrandom::getrandom(&mut nonce).expect("crypto.getRandomValues");
+    let ct = chacha20poly1305::ChaCha20Poly1305::new(&key.into()).encrypt(&nonce.into(), Payload { msg: state, aad: STATE_AAD }).map_err(err)?;
+    Ok([&nonce[..], &ct].concat())
+}
+
+/// Decrypts what `seal_state` made; fails under another key or if altered.
+#[wasm_bindgen]
+pub fn open_state(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, JsError> {
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    let key: [u8; 32] = key.try_into().map_err(|_| JsError::new("not a 32-byte key"))?;
+    let (nonce, ct) = sealed.split_at_checked(12).ok_or_else(|| JsError::new("sealed state too short"))?;
+    let nonce: [u8; 12] = nonce.try_into().expect("12 bytes");
+    chacha20poly1305::ChaCha20Poly1305::new(&key.into())
+        .decrypt(&nonce.into(), Payload { msg: ct, aad: STATE_AAD })
+        .map_err(|_| JsError::new("the saved state does not open with this key"))
+}
+
+/// Binds a sealed state to its use.
+const STATE_AAD: &[u8] = b"qxp saved state v1";
+
 /// Where to fetch a file's blob: `{url}/v0/blobs/{id}`, no capability.
 #[wasm_bindgen]
 pub fn blob_url(origin: &str, id: &str) -> String {
