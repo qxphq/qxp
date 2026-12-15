@@ -1037,7 +1037,7 @@ export function chat(app, id, focus) {
           'div',
           {
             // Only emojis: big, and without a bubble unless it quotes.
-            class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
+            class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass + (reactions.length ? ' reacted' : ''),
             // Reached with Tab too; Enter or Space opens its menu.
             tabindex: '0',
             onclick: (/** @type {Event} */ e) => {
