@@ -163,41 +163,7 @@ function tile(app, c) {
     ),
   );
   onHold(el, () => chatMenu(app, c, el));
-  const photo = /** @type {HTMLImageElement | null} */ (el.querySelector('img.avatar'));
-  if (photo) shade(el, photo);
   return el;
-}
-
-/** Whether a photo is bright where a tile's caption sits, by its URL. @type {Map<string, boolean>} */
-const bright = new Map();
-
-/**
- * Marks a tile `on-light` or `on-dark` by how bright its photo is under
- * the caption (its bottom 40%), so the text there is black or white
- * (style.css). Worked out once per photo, on 16×16 pixels.
- * @param {HTMLElement} el @param {HTMLImageElement} img
- */
-export function shade(el, img) {
-  const mark = (/** @type {boolean} */ light) => el.classList.add(light ? 'on-light' : 'on-dark');
-  const known = bright.get(img.src);
-  if (known !== undefined) return mark(known);
-  const measure = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 16;
-    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    if (!w || !h) return;
-    ctx.drawImage(img, 0, h * 0.6, w, h * 0.4, 0, 0, 16, 16);
-    const d = ctx.getImageData(0, 0, 16, 16).data;
-    let sum = 0;
-    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-    const light = sum / (d.length / 4) > 150;
-    bright.set(img.src, light);
-    mark(light);
-  };
-  if (img.complete) measure();
-  else img.addEventListener('load', measure, { once: true });
 }
 
 /**
