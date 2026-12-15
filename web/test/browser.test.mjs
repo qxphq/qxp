@@ -1471,6 +1471,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // put the feed back where it was.
     await sleep(500);
     assert.ok(await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`), 'a photo sent while scrolled up left the feed up');
+    // So does a text: one rule for every kind (chat.js update).
+    await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); s.scrollTop = s.scrollHeight / 2; })()`);
+    await sleep(200);
+    await alice.type('.composer textarea', 'from up there');
+    await alice.click('button.send');
+    await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return [...document.querySelectorAll('.msg.mine')].at(-1).textContent.includes('from up there') && s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 5000);
 
     // With the desktop app's keyring key (crates/qxp-app), a plain state
     // saved before is read, then saved sealed; without the key it fails

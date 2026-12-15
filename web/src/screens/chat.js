@@ -502,7 +502,7 @@ export function chat(app, id, focus) {
     below = 0;
     scroller.scrollTop = scroller.scrollHeight;
   };
-  const compose = composer(app, id, toBottom);
+  const compose = composer(app, id);
   // A tap on the chat puts the keyboard back.
   scroller.addEventListener('click', () => compose.closePanel());
   // Select mode: taps pick messages to forward, copy, or delete together.
@@ -1180,12 +1180,15 @@ export function chat(app, id, focus) {
     start = from;
   }
 
+  /** Whether the latest sync appended a message of this profile's. */
+  let sent = false;
   /**
    * Appends new messages, or renders again if earlier ones changed.
    * Returns the appended elements, or null after rendering again.
    * @param {Conversation} c @returns {Element[] | null}
    */
   function sync(c) {
+    sent = false;
     const tail = start < 0 ? [] : m.messages(id).slice(start);
     const same = start >= 0 && rendered.length > 0 && rendered.length <= tail.length && rendered.every((k, i) => k === msgKey(tail[i]));
     if (!same) {
@@ -1194,7 +1197,10 @@ export function chat(app, id, focus) {
     }
     for (const msg of tail.slice(0, rendered.length)) if (version(msg) !== revs.get(msgKey(msg))) redraw(msgKey(msg));
     const count = list.children.length;
-    for (const msg of tail.slice(rendered.length)) append(msg, c);
+    for (const msg of tail.slice(rendered.length)) {
+      sent ||= msg.sender === m.me && !msg.notice;
+      append(msg, c);
+    }
     return [...list.children].slice(count);
   }
 
@@ -1273,7 +1279,8 @@ export function chat(app, id, focus) {
       // The first render happens before the screen is on the page, where
       // nothing can scroll yet: place it once it is shown (main.js).
       queueMicrotask(() => (focus ? scrollTo(focus) : toBottom()));
-    } else if (atBottom) {
+    } else if (atBottom || sent) {
+      // A message of one's own, of any kind, brings the feed to it.
       toBottom();
       if (added) rise(added);
     } else scroller.scrollTop = before;

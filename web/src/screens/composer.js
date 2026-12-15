@@ -86,10 +86,10 @@ async function describe(file) {
 }
 
 /**
- * The composer of chat `id`; `toBottom` scrolls the chat to its end.
- * @param {App} app @param {string} id @param {() => void} toBottom
+ * The composer of chat `id`.
+ * @param {App} app @param {string} id
  */
-export function composer(app, id, toBottom) {
+export function composer(app, id) {
   const m = app.model;
   /** @type {Message | null} */
   let replyTo = null;
@@ -346,7 +346,6 @@ export function composer(app, id, toBottom) {
     const reply = takeReply();
     try {
       await app.engine.sendText(id, e, reply);
-      toBottom();
     } catch (err) {
       app.toast(explain(err));
     }
@@ -429,7 +428,6 @@ export function composer(app, id, toBottom) {
     const reply = takeReply();
     try {
       await app.engine.sendGif(id, gif, '', reply);
-      toBottom();
     } catch (e) {
       app.toast(explain(e));
     }
@@ -463,7 +461,6 @@ export function composer(app, id, toBottom) {
                 const reply = takeReply();
                 try {
                   await app.engine.sendContact(id, x.card, '', reply);
-                  toBottom();
                 } catch (e) {
                   app.toast(explain(e));
                 }
@@ -508,7 +505,6 @@ export function composer(app, id, toBottom) {
               sentSound();
               const reply = takeReply();
               await app.engine.sendLocation(id, place, '', reply);
-              toBottom();
             },
             { class: 'button primary grow' },
           ),
@@ -610,7 +606,6 @@ export function composer(app, id, toBottom) {
       let failed;
       try {
         await upload();
-        toBottom();
         return;
       } catch (e) {
         failed = e;
@@ -698,7 +693,6 @@ export function composer(app, id, toBottom) {
         throw e;
       }
       await m.setMeta(id, { draft: '' });
-      toBottom();
     } catch (e) {
       app.toast(explain(e));
     }
