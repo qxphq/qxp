@@ -660,6 +660,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.msg.theirs .voice-row .text-button')?.textContent === 'Show text'`);
     await alice.click('.msg.theirs .voice-row .text-button');
     await alice.until(`document.querySelector('.msg.theirs .transcript:not([hidden])')?.textContent === 'Hello from Bob'`);
+    await alice.eval(`document.querySelectorAll('.toast').forEach((t) => t.remove())`);
     await alice.shot('07e-voice-transcript');
     // A transcript of a file no longer kept is not stored: it would outlive it.
     assert.equal(await alice.eval(`(async () => {
