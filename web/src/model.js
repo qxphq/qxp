@@ -15,6 +15,10 @@ const TYPING_EVERY = 5000;
 
 /** localStorage key: the history this device asked for (§5.5), see `Asked`. */
 const ASKED = 'qxp.history-asked';
+/** The version in a backup's `messages.json` (Model.backup). */
+const BACKUP_VERSION = 1;
+/** A blob ID's length in base64url (§2.4), the start of a backup's file names. */
+const BLOB_ID = 43;
 
 /**
  * A history transfer's state for the UI (§5.5). `asked`: what this device
@@ -737,6 +741,62 @@ export class Model {
     }
   }
 
+  /**
+   * A backup of every message and file on this device as a plain tar
+   * (Settings, desktop app): `messages.json` and the files under `files/`.
+   * Files not here yet are fetched first, while their blobs may still be on
+   * the relay (§2.4). Readable by anyone who has it: not encrypted.
+   * @param {(p: Progress) => void} onProgress @returns {Promise<Blob>}
+   */
+  async backup(onProgress) {
+    const messages = (await this.store.allMessages()).filter((m) => !m.notice).sort((a, b) => a.created_at - b.created_at);
+    const refs = new Map(messages.flatMap((m) => (m.file && !m.deleted ? [[m.file.id, m.file]] : [])));
+    const missing = [];
+    for (const f of refs.values()) if (!(await this.store.getFile(f.id))) missing.push(f);
+    await this.engine.fetchFiles(missing, onProgress);
+    const chats = [...new Set(messages.map((m) => m.conversation))].map((id) => ({ id, title: this.conversation(id)?.title ?? '' }));
+    const doc = { qxp_backup: BACKUP_VERSION, exported_at: Date.now(), chats, messages: messages.map(({ rev, ...m }) => m) };
+    const parts = tarEntry('messages.json', new Blob([JSON.stringify(doc, null, 1)]));
+    for (const f of refs.values()) {
+      const data = await this.store.getFile(f.id);
+      if (data) parts.push(...tarEntry(`files/${f.id}-${(f.name ?? '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-50)}`, data));
+    }
+    // A tar ends with two empty blocks.
+    return new Blob([...parts, new Uint8Array(1024)], { type: 'application/x-tar' });
+  }
+
+  /**
+   * Restores a backup (backup()): its messages merge like history from
+   * another device (§5.5), checked first, then its files this device does
+   * not have are kept. Returns how many messages were new.
+   * @param {Blob} tar @param {(p: Progress) => void} onProgress
+   */
+  async restore(tar, onProgress) {
+    const entries = await readTar(tar);
+    /** @type {any} */
+    let doc = null;
+    try {
+      doc = JSON.parse((await entries.get('messages.json')?.text()) ?? 'null');
+    } catch {}
+    if (doc?.qxp_backup !== BACKUP_VERSION || !Array.isArray(doc.messages)) throw new Error('This is not a qxp backup.');
+    const messages = this.engine.checkHistory(doc.messages);
+    const added = await this.importHistory(messages);
+    /** @type {Map<string, Blob>} */
+    const files = new Map();
+    for (const [name, data] of entries) if (name.startsWith('files/')) files.set(name.slice(6, 6 + BLOB_ID), data);
+    const refs = [...new Map(messages.flatMap((m) => (m.file && !m.deleted && files.has(m.file.id) ? [[m.file.id, m.file]] : []))).values()];
+    const total = refs.reduce((n, f) => n + f.size, 0);
+    let done = 0;
+    for (const [i, f] of refs.entries()) {
+      onProgress({ done, total, file: i, files: refs.length });
+      const data = /** @type {Blob} */ (files.get(f.id));
+      if (data.size === f.size && !(await this.store.getFile(f.id))) await this.engine.storeFile(f, data);
+      done += f.size;
+    }
+    onProgress({ done, total, file: refs.length, files: refs.length });
+    return added;
+  }
+
   /** Messages containing `query`, newest first. @param {string} query */
   search(query) {
     const q = query.trim().toLowerCase();
@@ -746,4 +806,56 @@ export class Model {
       .filter((m) => m.text.toLowerCase().includes(q))
       .sort((a, b) => b.created_at - a.created_at);
   }
+}
+
+/**
+ * One file of a tar (POSIX ustar): its 512-byte header, then its data
+ * padded to a whole block. `name` is ASCII, at most 100 bytes.
+ * @param {string} name @param {Blob} data @returns {BlobPart[]}
+ */
+function tarEntry(name, data) {
+  const head = new Uint8Array(512);
+  const put = (/** @type {number} */ at, /** @type {string} */ text) => head.set(new TextEncoder().encode(text), at);
+  const octal = (/** @type {number} */ n, /** @type {number} */ width) => n.toString(8).padStart(width - 1, '0');
+  put(0, name.slice(0, 100));
+  put(100, '0000644');
+  put(108, '0000000');
+  put(116, '0000000');
+  put(124, octal(data.size, 12));
+  put(136, octal(Math.floor(Date.now() / 1000), 12));
+  put(148, '        ');
+  put(156, '0');
+  put(257, 'ustar');
+  put(263, '00');
+  // Six octal digits, a NUL, and the space left from summing.
+  put(148, octal(head.reduce((n, b) => n + b, 0), 7));
+  head[154] = 0;
+  return [head, data, new Uint8Array((512 - (data.size % 512)) % 512)];
+}
+
+/**
+ * The regular files in a tar, by name, as slices of it (nothing is read
+ * but the headers). Fails on a header that is not valid.
+ * @param {Blob} tar @returns {Promise<Map<string, Blob>>}
+ */
+async function readTar(tar) {
+  /** @type {Map<string, Blob>} */
+  const out = new Map();
+  const text = (/** @type {Uint8Array} */ b) => {
+    const end = b.indexOf(0);
+    return new TextDecoder().decode(end < 0 ? b : b.subarray(0, end));
+  };
+  for (let at = 0; at + 512 <= tar.size; ) {
+    const head = new Uint8Array(await tar.slice(at, at + 512).arrayBuffer());
+    if (head.every((b) => b === 0)) break;
+    const sum = head.reduce((n, b, i) => n + (i >= 148 && i < 156 ? 32 : b), 0);
+    const size = parseInt(text(head.subarray(124, 136)).trim() || '0', 8);
+    if (sum !== parseInt(text(head.subarray(148, 156)).trim(), 8) || !(size >= 0)) throw new Error('This is not a qxp backup.');
+    const prefix = text(head.subarray(345, 500));
+    const name = (prefix ? `${prefix}/` : '') + text(head.subarray(0, 100));
+    const type = String.fromCharCode(head[156]);
+    if (type === '0' || type === '\0') out.set(name, tar.slice(at + 512, at + 512 + size));
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return out;
 }

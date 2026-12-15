@@ -445,7 +445,7 @@ export function size(n) {
 }
 
 /** A transfer's progress in one line. @param {string} what @param {import('../engine.js').Progress | null | undefined} p */
-function progressLine(what, p) {
+export function progressLine(what, p) {
   if (!p?.total) return `${what}…`;
   const pct = Math.floor((100 * p.done) / p.total);
   const files = p.files ? ` · file ${Math.min(p.file + 1, p.files)} of ${p.files}` : '';

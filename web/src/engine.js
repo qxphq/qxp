@@ -1142,6 +1142,21 @@ export class Engine {
   }
 
   /**
+   * Messages from outside this app, such as a backup, checked as history
+   * entries (§5.5) and in their form; fails if any is not valid.
+   * @param {unknown[]} messages @returns {Message[]}
+   */
+  checkHistory(messages) {
+    const parts = /** @type {Uint8Array[]} */ (history_pack(JSON.stringify(messages), HISTORY_PART));
+    return parts.flatMap((p) => JSON.parse(history_unpack(p)));
+  }
+
+  /** Keeps a file's contents on this device, as fetching it would. @param {FileRef} file @param {Blob} data */
+  async storeFile(file, data) {
+    await this.store.putFile(file.id, new Blob([data], { type: safeType(file) }));
+  }
+
+  /**
    * Fetches files this device does not have yet, one by one, reporting
    * how many are done; one that fails is skipped.
    * @param {FileRef[]} files @param {(p: Progress) => void} onProgress

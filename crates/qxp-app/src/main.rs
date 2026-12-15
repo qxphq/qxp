@@ -81,6 +81,9 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             open_in_browser(url.as_str());
             NewWindowResponse::Deny
         })
+        // A download (a backup, an exported chat) goes to the Downloads
+        // folder under a name not taken yet, as wry picks it.
+        .on_download(|_, _| true)
         .on_permission_request(|_, kind| match kind {
             // Voice messages need the microphone.
             PermissionKind::Notifications | PermissionKind::Microphone => PermissionResponse::Allow,

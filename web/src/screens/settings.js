@@ -5,6 +5,7 @@ import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
 import { bigAvatar } from './chat.js';
+import { progressLine } from './chats.js';
 import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize, when } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -44,6 +45,40 @@ export function settings(app) {
   const lastActive = h('p', { class: 'muted small' });
   const accents = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' });
   const devices = h('div', { class: 'group' });
+  // Backups (desktop app): progress under the rows, a file picker to restore.
+  const native = !!(/** @type {{ qxpApp?: boolean }} */ (globalThis).qxpApp);
+  const backupStatus = h('p', { class: 'muted small', hidden: true });
+  const progress = (/** @type {string} */ what) => (/** @type {import('../engine.js').Progress} */ p) => {
+    backupStatus.hidden = false;
+    backupStatus.textContent = progressLine(what, p);
+  };
+  async function backup() {
+    try {
+      const tar = await app.model.backup(progress('Fetching files'));
+      const name = `qxp-backup-${new Date().toISOString().slice(0, 10)}.tar`;
+      const url = URL.createObjectURL(tar);
+      h('a', { href: url, download: name }).click();
+      // Long enough for gigabytes to be written.
+      setTimeout(() => URL.revokeObjectURL(url), 600_000);
+      app.toast(`Saving ${name} to your Downloads folder.`);
+    } finally {
+      backupStatus.hidden = true;
+    }
+  }
+  const restoreInput = h('input', { type: 'file', accept: '.tar,application/x-tar', hidden: true });
+  restoreInput.addEventListener('change', async () => {
+    const file = /** @type {HTMLInputElement} */ (restoreInput).files?.[0];
+    /** @type {HTMLInputElement} */ (restoreInput).value = '';
+    if (!file) return;
+    try {
+      const added = await app.model.restore(file, progress('Restoring files'));
+      app.toast(added ? `${added} ${added === 1 ? 'message' : 'messages'} restored.` : 'Nothing new in this backup.');
+    } catch (e) {
+      app.toast(explain(e));
+    } finally {
+      backupStatus.hidden = true;
+    }
+  });
   /** The device being renamed, if any. @type {string | null} */
   let renaming = null;
   const photo = h('div', { class: 'row photo' });
@@ -151,11 +186,17 @@ export function settings(app) {
           { class: 'group' },
           actionRow(app, 'Export all chats', () => exportHistory(app, allIds(app), false)),
           actionRow(app, 'Export all and remove from this device', () => exportHistory(app, allIds(app), true), { danger: true }),
+          // The desktop app saves big downloads to disk (crates/qxp-app).
+          native && actionRow(app, 'Back up all messages and files', backup),
+          native && actionRow(app, 'Restore a backup', () => restoreInput.click()),
           // GIFs come back from GIPHY when shown: nothing is lost.
           actionRow(app, 'Clear GIF cache', async () => (await app.engine.clearGifs(), app.toast('GIF cache cleared.')), {
             confirm: 'Clear the GIFs kept on this device? They are fetched from GIPHY again when shown.',
           }),
         ),
+        native && backupStatus,
+        native && h('p', { class: 'muted small' }, 'A backup is a plain .tar file with all your messages and files: anyone who has it can read them.'),
+        restoreInput,
       ),
       card(
         'Devices',

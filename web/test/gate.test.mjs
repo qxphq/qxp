@@ -4,7 +4,7 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -470,5 +470,59 @@ test('history moves from one device to another, with files, merged and not unrea
   await a1.engine.sync();
   const since = a1.state.history_requests[0].since;
   assert.ok(Math.abs(since - (Date.now() - 7 * DAY)) < 60_000, String(since));
+  delete globalThis.localStorage;
+});
+
+test('a backup is a plain tar that restores messages and files on another device', async () => {
+  globalThis.localStorage = memoryStorage();
+  const [a1, b1, dm] = await pair();
+  const bob = b1.state.profile;
+  const old = Date.now() - 30 * 86_400_000;
+  const id = () => b64_encode(crypto.getRandomValues(new Uint8Array(32)));
+  await b1.engine.sendText(dm, 'from the mailbox');
+  await b1.engine.sync();
+  await a1.engine.sync();
+  // Older than the mailbox keeps, with a file only a1 has.
+  const plain = crypto.getRandomValues(new Uint8Array(1500));
+  const sealed = seal_blob(plain, undefined);
+  const file = { url: origin, id: sealed.id, key: sealed.key, size: plain.length, type: 'image/png', name: 'holiday photo.png' };
+  sealed.free();
+  await a1.store.putFile(file.id, new Blob([plain]));
+  const at = (i) => old + i * 60_000;
+  await a1.store.putMessages([
+    { conversation: dm, sender: bob, message_id: id(), created_at: at(0), received_at: at(0), text: 'old text', reply_to: null, reactions: {} },
+    { conversation: dm, sender: bob, message_id: id(), created_at: at(1), received_at: at(1), text: 'old photo', reply_to: null, reactions: {}, file },
+  ]);
+  const m1 = await Model.load(a1.engine);
+  const ticks = [];
+  const tar = await m1.backup((p) => ticks.push(p));
+
+  // Standard tools read it: the messages as JSON, the file under its ID.
+  const dir = mkdtempSync(join(tmpdir(), 'qxp-backup-'));
+  const path = join(dir, 'backup.tar');
+  writeFileSync(path, new Uint8Array(await tar.arrayBuffer()));
+  const names = execFileSync('tar', ['-tf', path], { encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(names, ['messages.json', `files/${file.id}-holiday_photo.png`]);
+  const doc = JSON.parse(execFileSync('tar', ['-xOf', path, 'messages.json'], { encoding: 'utf8' }));
+  assert.equal(doc.qxp_backup, 1);
+  assert.deepEqual(doc.messages.map((m) => m.text), ['old text', 'old photo', 'from the mailbox']);
+  assert.deepEqual(new Uint8Array(execFileSync('tar', ['-xOf', path, names[1]])), plain);
+
+  // A new device restores it: everything, once, nothing unread.
+  const a2 = await Device.recover(a1.engine.recoveryPhrase());
+  await a2.engine.sync();
+  const m2 = await Model.load(a2.engine);
+  const unread = m2.conversation(dm)?.unread;
+  const restored = [];
+  assert.equal(await m2.restore(tar, (p) => restored.push(p)), 2);
+  assert.deepEqual((await a2.store.messages(dm)).map((m) => m.text), ['old text', 'old photo', 'from the mailbox']);
+  assert.deepEqual(new Uint8Array(await (await a2.store.getFile(file.id)).arrayBuffer()), plain);
+  assert.deepEqual(restored.at(-1), { done: plain.length, total: plain.length, file: 1, files: 1 });
+  assert.equal(m2.conversation(dm)?.unread, unread, 'a restore is not unread');
+  assert.equal(await m2.restore(tar, () => {}), 0);
+
+  // Anything else is refused, and so is a message that is not valid.
+  await assert.rejects(m2.restore(new Blob(['not a tar']), () => {}), /not a qxp backup/);
+  assert.throws(() => a2.engine.checkHistory([{ ...doc.messages[0], sender: 'nobody' }]));
   delete globalThis.localStorage;
 });
