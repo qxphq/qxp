@@ -6,7 +6,7 @@
 #   scripts/build-app.sh build <host> <dir>    the downloads, into <dir>
 #
 # <dir> gets, x86_64 only:
-#   qxp-app-x86_64.pkg.tar.zst  Arch: sudo pacman -U https://<host>/app/qxp-app-x86_64.pkg.tar.zst
+#   qxp-app-x86_64.pkg.tar.zst  Arch: download, then sudo pacman -U ./<file> (unsigned)
 #   nix.tar.gz                  Nix: nix profile add https://<host>/app/nix.tar.gz
 #   qxp-app-nix.tar.gz          the Nix-built binaries that flake fetches
 #   stamp                       the fingerprint they were built from

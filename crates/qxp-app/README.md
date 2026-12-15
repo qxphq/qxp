@@ -35,11 +35,18 @@ gone does not open, and the recovery phrase restores the profile.
 Prebuilt for x86_64, from the relay's site:
 
 ```sh
-nix profile add https://qxp.chat/app/nix.tar.gz                     # any Linux with Nix
-sudo pacman -U https://qxp.chat/app/qxp-app-x86_64.pkg.tar.zst      # Arch
+nix profile add https://qxp.chat/app/nix.tar.gz       # any Linux with Nix
 ```
 
-The same command again updates (`nix profile upgrade --all` too). Both
+Arch (download first: pacman wants a signature for a URL, and the
+package is unsigned):
+
+```sh
+curl -LO https://qxp.chat/app/qxp-app-x86_64.pkg.tar.zst
+sudo pacman -U ./qxp-app-x86_64.pkg.tar.zst
+```
+
+The same commands again update (`nix profile upgrade --all` too). Both
 install `qxp-app`, a launcher entry (`qxp.desktop`) and its icon, so the app
 shows in the desktop's app menu. GNOME shows tray
 icons only with the AppIndicator extension; Waybar shows them.
