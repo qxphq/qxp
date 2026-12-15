@@ -17,7 +17,8 @@
 #   ssh -t <user>@<host> 'sudo cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && sudo systemctl restart qxp-relay'
 #
 # The desktop app's downloads go to https://<host>/app/, rebuilt only when
-# the app changed (scripts/build-app.sh; needs Nix and Podman here).
+# the app changed (scripts/build-app.sh; needs Nix and Podman here), and
+# never with QXP_SKIP_APP=1.
 #
 # It also hardens the host (deploy/install.sh): only <user> may log in over
 # SSH, with a key; a firewall allows only SSH, HTTP and HTTPS (other rules found are
@@ -71,8 +72,10 @@ cp deploy/* "$STAGE/"
 # The desktop app's downloads (scripts/build-app.sh), built and uploaded only
 # when what goes into the app changed since the server's copy.
 APP_STAMP=$(scripts/build-app.sh stamp)
+if [ "${QXP_SKIP_APP:-}" = 1 ]; then
+    echo "   desktop app skipped (QXP_SKIP_APP=1); the server keeps its copy"
 # shellcheck disable=SC2086
-if [ "$(ssh $SSH_OPTS "$USER_AT" cat /var/www/qxp-app/stamp 2>/dev/null)" = "$APP_STAMP" ]; then
+elif [ "$(ssh $SSH_OPTS "$USER_AT" cat /var/www/qxp-app/stamp 2>/dev/null)" = "$APP_STAMP" ]; then
     echo "   desktop app unchanged ($APP_STAMP)"
 else
     echo "   desktop app $APP_STAMP"
