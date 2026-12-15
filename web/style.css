@@ -335,7 +335,9 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .contact-card { display: flex; align-items: center; gap: var(--s2); min-width: min(240px, 60vw); padding: var(--s1) 0; }
 .contact-card .name { font-weight: 600; }
 .contact-card .small { opacity: 0.75; }
-.msg.selected .bubble { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+/* Inside the edge: bubbles are closer than an outer ring would need. */
+.msg.selected .bubble { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.msg.mine.selected .bubble:not(.bare) { outline-color: var(--on-accent); }
 .selecting .msg-actions { visibility: hidden; }
 .selecting .msg:not(.selected) .bubble { opacity: 0.6; }
 .select-row { align-items: center; }
