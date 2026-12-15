@@ -22,21 +22,7 @@
           doCheck = false;
 
           nativeBuildInputs = [ pkgs.pkg-config pkgs.wrapGAppsHook3 ];
-          buildInputs = [
-            pkgs.webkitgtk_4_1
-            pkgs.gtk3
-            pkgs.libayatana-appindicator
-            # HTTPS in WebKitGTK.
-            pkgs.glib-networking
-            # Voice messages: recording and playing.
-            pkgs.gst_all_1.gst-plugins-base
-            pkgs.gst_all_1.gst-plugins-good
-          ];
-
-          # The tray library is loaded at run time, not linked.
-          preFixup = ''
-            gappsWrapperArgs+=(--prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.libayatana-appindicator ]})
-          '';
+          inherit (import ./crates/qxp-app/runtime.nix pkgs) buildInputs preFixup;
 
           # The launcher entry and icon, found by any desktop's app menu.
           postInstall = ''

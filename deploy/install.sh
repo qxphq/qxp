@@ -172,6 +172,19 @@ if ! { [ -d /var/www/qxp ] && diff -rq web /var/www/qxp >/dev/null 2>&1; }; then
     CHANGED=1
 fi
 
+echo "== desktop app"
+# Only in the bundle when rebuilt; otherwise the server's copy stays.
+if [ -d desktop ]; then
+    rm -rf /var/www/qxp-app.new /var/www/qxp-app.old
+    cp -r desktop /var/www/qxp-app.new
+    chmod -R u=rwX,go=rX /var/www/qxp-app.new
+    [ -d /var/www/qxp-app ] && mv /var/www/qxp-app /var/www/qxp-app.old
+    mv /var/www/qxp-app.new /var/www/qxp-app
+    rm -rf /var/www/qxp-app.old
+    echo "   updated /var/www/qxp-app ($(cat desktop/stamp))"
+    CHANGED=1
+fi
+
 echo "== caddy"
 if ! grep -q 'Managed by qxp' /etc/caddy/Caddyfile 2>/dev/null && [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.before-qxp ]; then
     cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-qxp

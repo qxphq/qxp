@@ -18,22 +18,22 @@ first start is a new device: restore the profile there.
 
 ## Install
 
-Any Linux with Nix:
+Prebuilt for x86_64, from the relay's site:
 
 ```sh
-nix profile add github:qxpchat/qxp    # or `.` in a checkout
+nix profile add https://qxp.chat/app/nix.tar.gz                     # any Linux with Nix
+sudo pacman -U https://qxp.chat/app/qxp-app-x86_64.pkg.tar.zst      # Arch
 ```
 
-Arch Linux (no Nix needed), next to `PKGBUILD`:
+The same command again updates (`nix profile upgrade --all` too). Both
+install `qxp-app`, a launcher entry (`qxp.desktop`) and its icon, so it
+shows in the desktop's app menu. GNOME shows tray
+icons only with the AppIndicator extension; Waybar shows them.
 
-```sh
-makepkg -si
-```
-
-Both install `qxp-app`, a launcher entry (`qxp.desktop`) and its icon, so
-it shows in the desktop's app menu. GNOME shows
-tray icons only with the AppIndicator extension; Waybar shows
-them.
+`scripts/deploy-relay.sh` builds and uploads these with
+`scripts/build-app.sh`, only when what goes into the app changed: the web
+client is not part of it. From a checkout, `nix profile add .` builds from
+source.
 
 ## Build
 
@@ -48,4 +48,4 @@ WebKitGTK and tray development packages. On Ubuntu:
 sudo apt install pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 ```
 
-`flake.nix` (repository root) and `PKGBUILD` must list the same libraries.
+`runtime.nix` (for both Nix flakes) and `PKGBUILD` must list the same libraries.

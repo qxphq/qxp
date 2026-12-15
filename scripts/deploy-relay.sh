@@ -16,6 +16,9 @@
 # /usr/local/bin/qxp-relay.prev; if the new one does not start, go back with
 #   ssh -t <user>@<host> 'sudo cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && sudo systemctl restart qxp-relay'
 #
+# The desktop app's downloads go to https://<host>/app/, rebuilt only when
+# the app changed (scripts/build-app.sh; needs Nix and Podman here).
+#
 # It also hardens the host (deploy/install.sh): only <user> may log in over
 # SSH, with a key; a firewall allows only SSH, HTTP and HTTPS (other rules found are
 # reported, not removed); automatic
@@ -64,6 +67,17 @@ cargo build --locked --release -p qxp-relay
 ./scripts/build-wasm.sh
 
 cp deploy/* "$STAGE/"
+
+# The desktop app's downloads (scripts/build-app.sh), built and uploaded only
+# when what goes into the app changed since the server's copy.
+APP_STAMP=$(scripts/build-app.sh stamp)
+# shellcheck disable=SC2086
+if [ "$(ssh $SSH_OPTS "$USER_AT" cat /var/www/qxp-app/stamp 2>/dev/null)" = "$APP_STAMP" ]; then
+    echo "   desktop app unchanged ($APP_STAMP)"
+else
+    echo "   desktop app $APP_STAMP"
+    scripts/build-app.sh build "$HOST" "$STAGE/desktop"
+fi
 cp target/release/qxp-relay "$STAGE/"
 # Only the files the app serves. The code and styles go under v/<hash of
 # their content>/, cached for good: a cold start then asks the server only
@@ -132,6 +146,13 @@ $HOST {
 
 	handle /v0/* {
 		reverse_proxy 127.0.0.1:8080
+	}
+
+	# The desktop app's downloads (scripts/build-app.sh).
+	handle_path /app/* {
+		root * /var/www/qxp-app
+		header Cache-Control no-cache
+		file_server
 	}
 
 	handle {
