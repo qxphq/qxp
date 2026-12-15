@@ -721,6 +721,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.go('#/');
     await bob.until(`document.querySelector('.chat-grid .chat-tile') && !document.querySelector('.list > a.row')`);
     await bob.shot('01b-chats-grid');
+    // Pinned: a mark in the top left corner, the size of the mic.
+    await bob.menu('.chat-tile', 'Alice');
+    await bob.click('.sheet button', 'Pin');
+    await bob.until(`document.querySelector('.chat-tile .tile-marks [title=Pinned]')`);
+    assert.deepEqual(await bob.eval(`(() => {
+      const t = document.querySelector('.chat-tile').getBoundingClientRect();
+      const p = document.querySelector('.chat-tile .tile-marks [title=Pinned]').getBoundingClientRect();
+      const m = document.querySelector('.chat-tile .send').getBoundingClientRect();
+      return [p.width === m.width && p.height === m.height, p.left - t.left < 12 && p.top - t.top < 12];
+    })()`), [true, true]);
+    await bob.shot('01b-chats-grid-pinned');
+    await bob.menu('.chat-tile', 'Alice');
+    await bob.click('.sheet button', 'Unpin');
+    await bob.until(`!document.querySelector('.chat-tile [title=Pinned]')`);
     await alice.eval(stubStt());
     await bob.click('button[aria-label="Voice message to Alice"]');
     await bob.until(`document.querySelector('.sheet .recording button[aria-label="Send voice message"]')`);

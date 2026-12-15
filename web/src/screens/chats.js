@@ -148,6 +148,8 @@ function tile(app, c) {
     'div',
     { class: 'chat-tile' },
     h('a', { href: `#/chat/${c.id}`, 'aria-label': c.title }, avatar(c.title, c.peer?.profile ?? c.id, c.photo)),
+    // Pinned and muted top left, opposite the unread count.
+    pinMute.length > 0 && h('span', { class: 'tile-marks' }, ...pinMute),
     c.unread > 0 && h('span', { class: 'tile-badge' }, c.unread),
     h(
       'div',
@@ -155,8 +157,7 @@ function tile(app, c) {
       h(
         'div',
         { class: 'line' },
-        h('span', { class: 'name' }, c.title),
-        pinMute.length > 0 && h('span', { class: 'flags' }, ...pinMute),
+        h('span', { class: 'label' }, h('span', { class: 'name' }, c.title)),
         canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': `Voice message to ${c.title}`, onclick: () => quickVoice(app, c) }, icon('mic')),
       ),
       preview(app, c),
