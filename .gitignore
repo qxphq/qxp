@@ -4,3 +4,5 @@ node_modules/
 .env
 .qxp/
 /web/config.json
+/result
+crates/qxp-app/gen/

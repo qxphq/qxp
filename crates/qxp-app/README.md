@@ -1,0 +1,51 @@
+# qxp-app
+
+The desktop app for Linux: the web client from `https://qxp.chat` in a
+native window (Tauri, on the system's WebKitGTK), hidden in the tray when
+closed, with desktop notifications.
+
+**In scope:** the window, the tray (Show, Quit), one running copy, and
+what the page needs from the webview: notifications that stay allowed
+across starts, the microphone for voice messages, and other sites opened in
+the browser. The page runs as in a browser, with no bridge to native code.
+
+**Out of scope:** anything the web client does (see `web/`), packages, and
+other platforms for now.
+
+Notifications come from the page while it runs: the webview has no Web
+Push, so none arrive once the app is quit. Its storage is its own, so the
+first start is a new device: restore the profile there.
+
+## Install
+
+Any Linux with Nix:
+
+```sh
+nix profile add github:qxpchat/qxp    # or `.` in a checkout
+```
+
+Arch Linux (no Nix needed), next to `PKGBUILD`:
+
+```sh
+makepkg -si
+```
+
+Both install `qxp-app`, a launcher entry (`qxp.desktop`) and its icon, so
+it shows in the desktop's app menu. GNOME shows
+tray icons only with the AppIndicator extension; Waybar shows
+them.
+
+## Build
+
+```sh
+cargo run -p qxp-app
+```
+
+Not built by a plain `cargo build` (`default-members`): it needs the
+WebKitGTK and tray development packages. On Ubuntu:
+
+```sh
+sudo apt install pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
+```
+
+`flake.nix` (repository root) and `PKGBUILD` must list the same libraries.

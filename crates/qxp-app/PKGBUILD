@@ -1,0 +1,25 @@
+# Arch Linux package of the qxp desktop app: `makepkg -si`
+# next to this file builds the public repository's main branch and installs it.
+pkgname=qxp-app
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='qxp chat in a tray window'
+arch=(x86_64 aarch64)
+url='https://qxp.chat'
+license=('MIT OR Apache-2.0')
+depends=(webkit2gtk-4.1 gtk3 libayatana-appindicator gst-plugins-base gst-plugins-good)
+makedepends=(cargo git)
+source=('qxp::git+https://github.com/qxpchat/qxp.git')
+sha256sums=('SKIP')
+
+build() {
+  cd qxp
+  cargo build --release --locked -p qxp-app
+}
+
+package() {
+  cd qxp
+  install -Dm755 target/release/qxp-app "$pkgdir/usr/bin/qxp-app"
+  install -Dm644 crates/qxp-app/qxp.desktop "$pkgdir/usr/share/applications/qxp.desktop"
+  install -Dm644 web/icons/icon-512.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/qxp.png"
+}

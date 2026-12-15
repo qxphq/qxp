@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=qxp
+Comment=Chat for small groups
+Exec=qxp-app
+Icon=qxp
+Terminal=false
+Categories=Network;Chat;InstantMessaging;

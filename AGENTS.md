@@ -28,6 +28,7 @@ crates/
   qxp-client-core/  client state machine, no I/O
   qxp-cli/          reference client (thin platform adapter)
   qxp-wasm/         WASM bindings for the web client
+  qxp-app/          Linux desktop app: the web client in a tray window
 web/                the web client (PWA)
 assets/             logo and icon generator
 deploy/             server configuration, used by scripts/deploy-relay.sh
