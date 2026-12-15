@@ -1071,6 +1071,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('a.row .name', 'Club');
     await bob.until(`getComputedStyle(document.querySelector('.side')).display !== 'none' && document.querySelector('.main .composer') && document.querySelector('a.row[aria-current]')`);
     await bob.shot('17-wide');
+    // The list folds to avatars by its button, and by itself in a narrower window.
+    const sideWidth = `document.querySelector('.side').getBoundingClientRect().width`;
+    assert.equal(await bob.eval(sideWidth), 340);
+    await bob.click('.side-toggle');
+    await bob.until(`document.querySelector('.layout.rail') && ${sideWidth} === 78 && !document.querySelector('.side a.row .name')?.offsetParent`);
+    await bob.shot('17d-folded');
+    await bob.click('.side-toggle');
+    await bob.until(`!document.querySelector('.layout.rail') && ${sideWidth} === 340`);
+    await bob.resize(750, 800);
+    await bob.until(`document.querySelector('.layout.rail') && ${sideWidth} === 78 && document.querySelector('.main .composer')`);
+    assert.equal(await bob.eval(`getComputedStyle(document.querySelector('.side-toggle')).display`), 'none');
+    await bob.shot('17e-narrow-folded');
+    await bob.resize(1280, 800);
+    await bob.until(`!document.querySelector('.layout.rail')`);
     // Quick actions beside a message, only while the mouse is over its row;
     // a new sender's messages start with more room above.
     const actions = `getComputedStyle(document.querySelector('.msg:has(.msg-actions) .msg-actions')).visibility`;

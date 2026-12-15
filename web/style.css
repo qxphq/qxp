@@ -105,7 +105,9 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .field { display: flex; flex-direction: column; gap: var(--s2); }
 .field > span:first-child { color: var(--muted); font-size: 0.875rem; }
 
-/* Layout: one pane at a time, two from 900px. */
+/* Layout: one pane at a time; from 600px an open chat beside the list
+   folded to avatars (`rail`, chats.js); from 900px both always, the list
+   as wide as dragged (--side), folded by choice. */
 .layout { display: flex; height: 100%; }
 .pane { position: relative; height: 100%; min-width: 0; }
 .side { flex: 1; }
@@ -113,12 +115,21 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .layout.detail .side { display: none; }
 .layout.detail .main { display: block; }
 .placeholder { display: none; }
+.bar .actions .side-toggle, .resizer, .list > .row > .rail-badge { display: none; }
 @media (min-width: 900px) {
-  .side { flex: 0 0 340px; border-right: 2px solid var(--fill); }
+  /* The main pane keeps 420px; the list keeps its 260px minimum. */
+  .side { flex: 0 0 max(260px, min(var(--side, 340px), 100vw - 420px)); border-right: 2px solid var(--fill); }
   .layout.detail .side, .main { display: block; }
   .placeholder { display: grid; place-items: center; height: 100%; color: var(--muted); }
   .bar .home { display: none; }
+  .bar .actions .side-toggle { display: inline-grid; }
+  .resizer { display: block; position: absolute; z-index: 1; top: 0; bottom: 0; right: -5px; width: 8px; cursor: col-resize; touch-action: none; }
 }
+.layout.rail .side { display: block; flex: 0 0 78px; border-right: 2px solid var(--fill); }
+.layout.rail .side :is(.notice, .fab, .row.subtle, .empty, .row > .grow, .row > .button, .bar .title, .bar .actions > :not(.side-toggle)) { display: none; }
+.layout.rail .side .bar { justify-content: center; }
+.layout.rail .side .list > .row { position: relative; justify-content: center; padding-inline: 0; }
+.layout.rail .side .rail-badge { display: inline-grid; position: absolute; top: var(--s2); right: var(--s1); }
 
 .screen { display: flex; flex-direction: column; height: 100%; }
 .scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }

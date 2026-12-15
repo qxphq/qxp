@@ -18,6 +18,30 @@ const NOTIFY_ASKED = 'qxp.notify-asked';
 /** Phones get a grid of chats, each with a mic for a quick voice message. */
 const PHONE = matchMedia('(pointer: coarse) and (max-width: 899px)');
 
+/** localStorage keys: the side pane's width in px, and whether it is folded to avatars. */
+const SIDE_WIDTH = 'qxp.side-width';
+const SIDE_FOLDED = 'qxp.side-folded';
+/** Two panes from 600px; the list folds to avatars below 900px, and by choice above. */
+const SPLIT = matchMedia('(min-width: 600px)');
+const WIDE = matchMedia('(min-width: 900px)');
+/** Dragged narrower than this, the list folds; unfolded, it is at least MIN_WIDTH wide. */
+const FOLD_AT = 180;
+const MIN_WIDTH = 260;
+const MAX_WIDTH = 480;
+
+/**
+ * Sets the layout's `rail` class (the list folded to avatars) and the list's
+ * width. @param {Element | null} layout @returns {boolean} whether folded
+ */
+function applySide(layout) {
+  if (!layout) return false;
+  const folded = WIDE.matches ? localStorage.getItem(SIDE_FOLDED) === '1' : SPLIT.matches && layout.classList.contains('detail');
+  layout.classList.toggle('rail', folded);
+  const width = Number(localStorage.getItem(SIDE_WIDTH));
+  if (width) /** @type {HTMLElement} */ (layout).style.setProperty('--side', `${width}px`);
+  return folded;
+}
+
 /** The conversation id the main pane shows, if any. */
 function current() {
   const [page, id] = location.hash.replace(/^#\/?/, '').split('/');
@@ -98,12 +122,13 @@ function flags(app, c) {
   );
 }
 
-/** @param {App} app @param {Conversation} c @param {string | null} open */
-function row(app, c, open) {
+/** @param {App} app @param {Conversation} c @param {string | null} open @param {boolean} folded */
+function row(app, c, open, folded) {
   const el = h(
     'a',
-    { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page' },
+    { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page', title: folded && c.title },
     avatar(c.title, c.peer?.profile ?? c.id, c.photo),
+    c.unread > 0 && h('span', { class: app.model.isMuted(c.id) ? 'badge muted rail-badge' : 'badge rail-badge' }, c.unread),
     h(
       'div',
       { class: 'grow' },
@@ -235,6 +260,37 @@ export function chats(app, archived = false) {
     icon('plus'),
   );
 
+  // Folds the list to avatars and back; shown from 900px (style.css).
+  const fold = h('button', {
+    class: 'icon side-toggle',
+    onclick: () => {
+      if (localStorage.getItem(SIDE_FOLDED) === '1') localStorage.removeItem(SIDE_FOLDED);
+      else localStorage.setItem(SIDE_FOLDED, '1');
+      update();
+    },
+  }, icon('sidebar'));
+  // The list's right edge, dragged to resize it or fold it (from 900px).
+  const resizer = h('div', { class: 'resizer', 'aria-hidden': 'true' });
+  resizer.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    resizer.setPointerCapture(e.pointerId);
+    const left = el.getBoundingClientRect().left;
+    const layout = el.closest('.layout');
+    let folded = layout?.classList.contains('rail') ?? false;
+    /** @param {PointerEvent} ev */
+    resizer.onpointermove = (ev) => {
+      const x = ev.clientX - left;
+      if (x < FOLD_AT) localStorage.setItem(SIDE_FOLDED, '1');
+      else {
+        localStorage.removeItem(SIDE_FOLDED);
+        localStorage.setItem(SIDE_WIDTH, String(Math.round(Math.min(Math.max(x, MIN_WIDTH), MAX_WIDTH))));
+      }
+      // Only a fold or unfold changes the rows.
+      if (applySide(layout) !== folded) (folded = !folded, update());
+    };
+    resizer.onpointerup = resizer.onpointercancel = () => (resizer.onpointermove = resizer.onpointerup = resizer.onpointercancel = null);
+  });
+
   const el = h(
     'div',
     { class: 'screen' },
@@ -242,6 +298,7 @@ export function chats(app, archived = false) {
       ? header('Archived', { back: '#/' })
       : header('Chats', {
           actions: [
+            fold,
             h('a', { class: 'icon', href: '#/search', 'aria-label': 'Search' }, icon('search')),
             h('a', { class: 'icon', href: '#/settings', 'aria-label': 'Settings' }, icon('settings')),
           ],
@@ -249,9 +306,13 @@ export function chats(app, archived = false) {
     !archived && notice,
     h('main', { class: 'scroll' }, list),
     !archived && fab,
+    !archived && resizer,
   );
 
   function update() {
+    const folded = !archived && applySide(el.closest('.layout'));
+    fold.setAttribute('aria-label', folded ? 'Expand the chat list' : 'Fold the chat list to pictures');
+    fold.title = fold.getAttribute('aria-label') ?? '';
     const m = app.model;
     const relay = m.state.relay;
     const storage = !app.persisted && !localStorage.getItem(NOTICE_DISMISSED);
@@ -322,7 +383,7 @@ export function chats(app, archived = false) {
           actionButton(app, 'Decline', () => app.engine.leaveGroup(g.id), { class: 'button small' }),
         ),
       ),
-      PHONE.matches ? shown.length > 0 && h('div', { class: 'chat-grid' }, shown.map((c) => tile(app, c))) : shown.map((c) => row(app, c, open)),
+      PHONE.matches && !folded ? shown.length > 0 && h('div', { class: 'chat-grid' }, shown.map((c) => tile(app, c))) : shown.map((c) => row(app, c, open, folded)),
       !shown.length &&
         !invitations.length &&
         !requests.length &&
@@ -336,9 +397,10 @@ export function chats(app, archived = false) {
     );
   }
   update();
-  // A phone turned, or a window resized past the split view.
-  PHONE.addEventListener('change', update);
-  return { el, update, dispose: () => PHONE.removeEventListener('change', update) };
+  // A phone turned, or a window resized past the split view or the fold.
+  const media = [PHONE, SPLIT, WIDE];
+  for (const q of media) q.addEventListener('change', update);
+  return { el, update, dispose: () => media.forEach((q) => q.removeEventListener('change', update)) };
 }
 
 /** @param {App} app @returns {Screen} */
