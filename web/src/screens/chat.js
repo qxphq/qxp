@@ -43,6 +43,16 @@ function reshape(el, w, hgt) {
   el.classList.toggle('portrait', hgt > w);
 }
 
+/**
+ * Keeps a landscape picture's shape while it shows BLANK: the blank's own
+ * 1:1 would win over `width` and `height` (portrait ones are square anyway).
+ * @param {HTMLImageElement} img @param {number} [w] @param {number} [hgt]
+ */
+function keepShape(img, w, hgt) {
+  if (w && hgt && hgt <= w) img.style.aspectRatio = `${w} / ${hgt}`;
+  return img;
+}
+
 /** An empty picture, for a photo unloaded far from the screen. */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -914,7 +924,7 @@ export function chat(app, id, focus) {
         'picture',
         unhide,
         url
-          ? lazyImg(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', width: file.width, height: file.height, draggable: false })), url)
+          ? lazyImg(keepShape(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', width: file.width, height: file.height, draggable: false })), file.width, file.height), url)
           : pending(h('img', { src: photoUrl(/** @type {string} */ (file.thumb)), alt: '', width: file.width, height: file.height, draggable: false })),
       );
     // A hidden video is never loaded: its preview, if any, behind frost.
@@ -927,7 +937,7 @@ export function chat(app, id, focus) {
         file.thumb && h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height, draggable: false }),
       );
     if (url && kind === 'image') {
-      const img = /** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) }));
+      const img = keepShape(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) })), file.width, file.height);
       if (!known) {
         const fit = () => img.getAttribute('src') === url && (reshape(img, img.naturalWidth, img.naturalHeight), img.removeEventListener('load', fit));
         img.addEventListener('load', fit);

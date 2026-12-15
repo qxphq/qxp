@@ -549,6 +549,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const [pane, wide, tall] = await alice.eval(`[document.querySelector('.messages'), ...document.querySelectorAll('.msg.theirs img.media')].map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; })`);
     assert.ok(wide[0] >= pane[0] / 2 && Math.abs(wide[1] - (wide[0] * 3) / 4) < 1, `wide ${wide} in ${pane}`);
     assert.ok(tall[0] >= pane[0] / 2 && Math.abs(tall[1] - tall[0]) < 1, `tall ${tall} in ${pane}`);
+    // Unloaded (far from the screen, or not yet read), it keeps that shape:
+    // nothing moves when it loads.
+    const blank = await alice.eval(`(async () => {
+      const i = document.querySelector('.msg.theirs img.media'), src = i.src;
+      i.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      await i.decode();
+      const r = i.getBoundingClientRect();
+      i.src = src;
+      await i.decode();
+      return [r.width, r.height];
+    })()`);
+    assert.deepEqual(blank, wide);
     const fills = await alice.eval(`(() => { const b = document.querySelector('.msg.theirs .bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
     assert.deepEqual(fills, [0, 0]);
     await alice.shot('07d-files');
