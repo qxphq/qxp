@@ -721,6 +721,25 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.go('#/');
     await bob.until(`document.querySelector('.chat-grid .chat-tile') && !document.querySelector('.list > a.row')`);
     await bob.shot('01b-chats-grid');
+    // On a photo, the caption's text is black where it is bright and white
+    // where it is dark (no strip behind it).
+    assert.deepEqual(await bob.eval(`(async () => {
+      const { shade } = await import('./src/screens/chats.js');
+      const out = [];
+      for (const fill of ['#fff', '#000', '#ffd54f', '#1a237e']) {
+        const c = new OffscreenCanvas(64, 64);
+        const g = c.getContext('2d');
+        g.fillStyle = fill;
+        g.fillRect(0, 0, 64, 64);
+        const img = new Image();
+        img.src = URL.createObjectURL(await c.convertToBlob());
+        await img.decode();
+        const el = document.createElement('div');
+        shade(el, img);
+        out.push(el.className);
+      }
+      return out;
+    })()`), ['on-light', 'on-dark', 'on-light', 'on-dark']);
     await alice.eval(stubStt());
     await bob.click('button[aria-label="Voice message to Alice"]');
     await bob.until(`document.querySelector('.sheet .recording button[aria-label="Send voice message"]')`);
@@ -1076,7 +1095,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.sheet button', 'Use');
     await alice.until(`document.querySelector('.main .row.photo img.avatar')`, 15000);
     assert.ok((await alice.eval(`document.querySelector('.main .row.photo img.avatar').src`)).startsWith('data:image/webp;base64,'));
-    // 256 pixels square, and only the blue middle: the crop was applied.
+    // 512 pixels square, and only the blue middle: the crop was applied.
     await alice.until(`document.querySelector('.main .row.photo img.avatar').naturalWidth === 512`);
     // A tap on one's own photo opens it too.
     await alice.click('.main .row.photo img.avatar');
