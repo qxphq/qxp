@@ -10,6 +10,8 @@
   --fill-2: #e6e6e6;
   --text: #111111;
   --muted: #6e6e73;
+  /* A long press flashes what it held (ui.js onHold). */
+  --held: brightness(0.85);
   --line: #e5e5e5;
   --danger: #d92c2c;
   --quote: rgba(0, 0, 0, 0.06);
@@ -46,6 +48,7 @@ input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -web
     --glass: #3a3a3c;
     --text: #f2f2f2;
     --muted: #8e8e93;
+    --held: brightness(1.6);
     --line: #2c2c2e;
     --danger: #ff5c5c;
     --quote: rgba(255, 255, 255, 0.08);
@@ -398,6 +401,8 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 /* No opacity animation: WebKit does not blur behind a fading element, so
    the frost would only appear once the fade ends. */
 @keyframes dim { from { background-color: transparent; } }
+.held { animation: held 0.3s ease-out; }
+@keyframes held { 30% { filter: var(--held); } }
 @keyframes rise { from { transform: translateY(6px) scale(0.98); } }
 /* Padded into the sheet's margin so a hover fill has room around the text. */
 .sheet .group .row.action {

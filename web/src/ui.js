@@ -927,6 +927,13 @@ export function onHold(el, run) {
   let y = 0;
   let held = false;
   const cancel = () => clearTimeout(timer);
+  // A short flash on what was held (style.css .held).
+  const flash = () => {
+    el.classList.remove('held');
+    void el.offsetWidth;
+    el.classList.add('held');
+  };
+  el.addEventListener('animationend', (e) => e.target === el && el.classList.remove('held'));
   /** @param {Event} e */
   const swallow = (e) => (e.stopPropagation(), e.preventDefault());
   el.addEventListener('pointerdown', (e) => {
@@ -937,6 +944,7 @@ export function onHold(el, run) {
     timer = setTimeout(() => {
       held = true;
       haptic();
+      flash();
       // Closes the keyboard, which would cover the menu.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       run();
@@ -952,7 +960,9 @@ export function onHold(el, run) {
   });
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    if (!held) run();
+    if (held) return;
+    flash();
+    run();
   });
 }
 

@@ -466,6 +466,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`!document.querySelector('.sheet')`);
     // Info on her own message says when Bob got it and read it.
     await alice.menu('.msg.mine .bubble', 'Hi Bob');
+    // What was held flashes briefly.
+    assert.equal(await alice.eval(`getComputedStyle(document.querySelector('.bubble.held')).animationName`), 'held');
+    await alice.until(`!document.querySelector('.held')`, 2000);
     await alice.click('.sheet button', 'Info');
     await alice.until(`(() => { const t = document.querySelector('.sheet')?.innerText ?? ''; return t.includes('Delivered and read') && /✓✓ .*[0-9]/.test(t); })()`);
     await sleep(200);
