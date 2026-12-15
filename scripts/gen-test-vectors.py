@@ -783,7 +783,7 @@ def main():
         ("profile-update", dict(up, name="x" * 257), "name over 256 bytes"),
         ("profile-update", dict(up, bio="x" * 257), "bio over 256 bytes"),
         ("profile-update", dict(up, avatar=b"GIF89a"), "avatar not JPEG or WebP"),
-        ("profile-update", dict(up, avatar=avatar[:3] + bytes(16382)), "avatar over 16384 bytes"),
+        ("profile-update", dict(up, avatar=avatar[:3] + bytes(49150)), "avatar over 49152 bytes"),
         ("peer-hello", dict(hello, relay=dict(bob_dest, url="https://Relay.example")), "relay url not a valid origin"),
         ("peer-hello", dict(hello, relay=dict(bob_dest, v=1)), "destination v is not 0"),
         ("peer-accept", dict(accept, name="x" * 257), "name over 256 bytes"),

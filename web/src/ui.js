@@ -572,7 +572,7 @@ export async function fromHeic(file) {
   }
 }
 
-const AVATAR_SIDE = 256;
+const AVATAR_SIDE = 512;
 
 /**
  * Asks which square of a picture to use: drag to move it, the slider to

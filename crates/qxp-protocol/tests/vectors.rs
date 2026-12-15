@@ -324,7 +324,7 @@ fn profile_update_and_self() {
     same(&with, &v["profile_update"]["profile_update_avatar_body"]);
     let not_image = ProfileUpdate { avatar: Some(b"GIF89a".to_vec()), ..up.clone() };
     assert!(not_image.validate().is_err());
-    let too_big = ProfileUpdate { avatar: Some([[0xff, 0xd8, 0xff].as_slice(), &[0; 16_382]].concat()), ..up };
+    let too_big = ProfileUpdate { avatar: Some([[0xff, 0xd8, 0xff].as_slice(), &[0; 49_150]].concat()), ..up };
     assert_eq!(too_big.validate(), Err(Error::TooLarge("avatar")));
     assert_eq!(event::self_conversation_id(&c.alice.profile_key), h32(&v["self_conversation"]["alice_self_conversation_id"]));
 }

@@ -24,7 +24,7 @@ pub mod bounds {
     pub const NAME: usize = 256;
     pub const BIO: usize = 256;
     pub const SETTINGS: usize = 4096;
-    pub const AVATAR: usize = 16_384;
+    pub const AVATAR: usize = 49_152;
     pub const THUMB: usize = 16_384;
     pub const FILE_TYPE: usize = 256;
     pub const FILE_NAME: usize = 256;

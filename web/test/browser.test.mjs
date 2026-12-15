@@ -1057,7 +1057,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.main .row.photo img.avatar')`, 15000);
     assert.ok((await alice.eval(`document.querySelector('.main .row.photo img.avatar').src`)).startsWith('data:image/webp;base64,'));
     // 256 pixels square, and only the blue middle: the crop was applied.
-    await alice.until(`document.querySelector('.main .row.photo img.avatar').naturalWidth === 256`);
+    await alice.until(`document.querySelector('.main .row.photo img.avatar').naturalWidth === 512`);
     // A tap on one's own photo opens it too.
     await alice.click('.main .row.photo img.avatar');
     await alice.until(`document.querySelector('.viewer img.fill')`);

@@ -246,7 +246,8 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | `text` body text, `edit` text | 8192 bytes |
 | `reaction` emoji | 64 bytes |
 | `name`, `bio` | 256 bytes each |
-| `avatar`, file `thumb` | 16384 bytes |
+| `avatar` | 49152 bytes |
+| File `thumb` | 16384 bytes |
 | `self` record `settings` (§5.2) | 4096 bytes |
 | File `type`, file `name` | 256 bytes each |
 | Blob (§2.4) | 67108864 bytes (64 MiB) |
@@ -797,7 +798,7 @@ initiator. An invalid `peer-hello` is discarded.
 `send_token` is the sender's `peer_token` for that peer on `relay`; the two are
 both present or both absent. `avatar` is the profile's picture: a square JPEG
 or WebP image, recognized by its first bytes (`ff d8 ff`, or `RIFF` and
-`WEBP` at offset 8); clients SHOULD send 256×256 pixels. A body whose avatar
+`WEBP` at offset 8); clients SHOULD send 512×512 pixels. A body whose avatar
 is neither is invalid. Each update is a full snapshot: an absent
 optional field clears the stored value. Because the token differs per peer, a
 profile-update is sent only to that peer, never as a self-copy; the profile's
