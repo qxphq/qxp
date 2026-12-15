@@ -278,10 +278,17 @@ function transcriptView(app, file) {
 /** A byte count for people. @param {number} n */
 const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 
-/** A picture over the whole window; a tap closes it. @param {string} url @param {boolean} [fill] scaled up to the window, for a small one */
-function viewer(url, fill = false) {
+/**
+ * A picture over the whole window; a tap closes it.
+ * @param {string} url @param {boolean} [fill] scaled up to the window, for a small one
+ * @param {() => unknown} [save] a Save button, shown on desktop
+ */
+function viewer(url, fill = false, save) {
   const img = h('img', { src: url, alt: '', draggable: false, class: fill ? 'fill' : null });
-  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture' }, img);
+  const button =
+    save &&
+    h('button', { class: 'icon save', 'aria-label': 'Save', title: 'Save', onpointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onclick: save }, icon('download'));
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture' }, img, button);
   // Fingers: two pinch to zoom (and move), one moves a zoomed picture, or
   // swipes an unzoomed one down to close it; a tap closes or unzooms.
   /** @type {Map<number, { x: number, y: number }>} */
@@ -956,7 +963,7 @@ export function chat(app, id, focus) {
         file.thumb && h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height, draggable: false }),
       );
     if (url && kind === 'image') {
-      const img = keepShape(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url)) })), file.width, file.height);
+      const img = keepShape(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url, false, () => save(file))) })), file.width, file.height);
       if (!known) {
         const fit = () => img.getAttribute('src') === url && (reshape(img, img.naturalWidth, img.naturalHeight), img.removeEventListener('load', fit));
         img.addEventListener('load', fit);

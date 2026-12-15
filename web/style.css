@@ -580,6 +580,9 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 }
 .viewer img { max-width: 100%; max-height: 100%; object-fit: contain; will-change: transform; }
 .viewer img.fill { width: min(100vw, 100vh); height: auto; }
+.viewer .save { display: none; position: absolute; top: var(--s3); right: var(--s3); color: #fff; }
+.viewer .save:hover { background: rgba(255, 255, 255, 0.15); }
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) { .viewer .save { display: inline-grid; } }
 
 /* Onboarding: a centered column at every width */
 .onboarding {
