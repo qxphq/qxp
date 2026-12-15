@@ -1449,6 +1449,25 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const days = await alice.eval(`[...document.querySelectorAll('.messages > .day')].map((d) => d.textContent)`);
     assert.equal(new Set(days).size, days.length, `a day shown twice: ${days}`);
 
+    // Sent while scrolled up, a photo brings the feed to the bottom, as a text does.
+    await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); s.scrollTop = s.scrollHeight / 2; })()`);
+    await sleep(200);
+    const sentImages = await alice.eval(`document.querySelectorAll('.msg.mine img.media').length`);
+    await alice.eval(`(async () => {
+      const c = new OffscreenCanvas(400, 300);
+      c.getContext('2d').fillRect(0, 0, 400, 300);
+      const dt = new DataTransfer();
+      dt.items.add(new File([await c.convertToBlob({ type: 'image/jpeg' })], 'up.jpg', { type: 'image/jpeg' }));
+      const input = document.querySelector('.composer input[capture]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await alice.until(`document.querySelectorAll('.msg.mine img.media').length > ${sentImages}`, 15000);
+    // The composer's upload line goes away in the same frame: it must not
+    // put the feed back where it was.
+    await sleep(500);
+    assert.ok(await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`), 'a photo sent while scrolled up left the feed up');
+
     // With the desktop app's keyring key (crates/qxp-app), a plain state
     // saved before is read, then saved sealed; without the key it fails
     // instead of starting over.

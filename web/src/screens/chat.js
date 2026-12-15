@@ -496,7 +496,12 @@ export function chat(app, id, focus) {
   const banner = h('div', { class: 'banner' });
   const list = h('div', { class: 'messages' });
   const scroller = h('main', { class: 'scroll chat' }, list);
-  const toBottom = () => void (scroller.scrollTop = scroller.scrollHeight);
+  // Resets what the resize observer keeps below too: the composer can
+  // change height in the same frame, after a send say, and restore it.
+  const toBottom = () => {
+    below = 0;
+    scroller.scrollTop = scroller.scrollHeight;
+  };
   const compose = composer(app, id, toBottom);
   // A tap on the chat puts the keyboard back.
   scroller.addEventListener('click', () => compose.closePanel());
