@@ -1095,7 +1095,36 @@ export function chat(app, id, focus) {
     const c = m.conversation(id);
     const old = list.querySelector(`[data-key="${CSS.escape(key)}"]`);
     const msg = m.messages(id).find((x) => msgKey(x) === key);
-    if (c && old && msg) old.replaceWith(bubble(msg, c));
+    if (!c || !old || !msg) return;
+    const fresh = bubble(msg, c);
+    const url = msg.file ? app.engine.fileUrl(msg.file) : msg.gif ? app.engine.gifUrl(msg.gif) : null;
+    const was = old.querySelector('img.media, video.media');
+    const now = fresh.querySelector('img.media, video.media');
+    if (!url || !now) return old.replaceWith(fresh);
+    // The same picture, video, or GIF already shown: kept, so it neither
+    // goes blank nor restarts.
+    if (was && was.tagName === now.tagName && was.getAttribute('src') === url) {
+      now.replaceWith(was);
+      return old.replaceWith(fresh);
+    }
+    // Newly read: it replaces its placeholder once it can be shown.
+    showable(/** @type {HTMLImageElement | HTMLVideoElement} */ (now), url).then(() => old.isConnected && old.replaceWith(fresh));
+  }
+
+  /**
+   * Gives a picture or video its source, resolving once it can be shown
+   * (or after a second, or on failure: then shown as it is).
+   * @param {HTMLImageElement | HTMLVideoElement} el @param {string} url @returns {Promise<unknown>}
+   */
+  function showable(el, url) {
+    el.src = url;
+    if (el instanceof HTMLImageElement) return el.decode().catch(() => {});
+    if (el.loop) el.play().catch(() => {});
+    return new Promise((done) => {
+      el.addEventListener('loadeddata', done, { once: true });
+      el.addEventListener('error', done, { once: true });
+      setTimeout(done, 1000);
+    });
   }
 
   /** Appends one message, with a day divider when the day changes. @param {Message} msg @param {Conversation} c */

@@ -561,6 +561,15 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       return [r.width, r.height];
     })()`);
     assert.deepEqual(blank, wide);
+    // Back in the chat, its pictures (and videos, GIFs) are read again:
+    // each placeholder stays until its picture is ready, never a blank.
+    const filesChat = await alice.eval('location.hash');
+    await alice.eval(`window.blanks = 0; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) for (const i of [n, ...n.querySelectorAll('img.media, video.media')]) if ((i.matches('img.media') && i.getAttribute('src')?.startsWith('data:image/gif')) || (i.matches('video.media') && !i.getAttribute('src'))) window.blanks++; }).observe(document.body, { childList: true, subtree: true })`);
+    await alice.eval(`location.hash = '#/'`);
+    await alice.until(`!document.querySelector('.msg')`);
+    await alice.eval(`location.hash = ${JSON.stringify(filesChat)}`);
+    await alice.until(`[...document.querySelectorAll('.msg.theirs img.media')].filter((i) => i.src.startsWith('blob:') && i.complete).length === 2`, 15000);
+    assert.equal(await alice.eval('window.blanks'), 0);
     const fills = await alice.eval(`(() => { const b = document.querySelector('.msg.theirs .bubble.media-only'); const i = b.querySelector('img').getBoundingClientRect(); const r = b.getBoundingClientRect(); return [r.width - i.width, r.height - i.height].map(Math.round); })()`);
     assert.deepEqual(fills, [0, 0]);
     await alice.shot('07d-files');
