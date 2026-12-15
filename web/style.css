@@ -678,7 +678,7 @@ div.media.gif { position: relative; aspect-ratio: 16 / 9; }
 .chat-tile.on-light .caption { color: #111; }
 .chat-tile.on-dark .caption { color: #fff; }
 .chat-tile .line { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
-.chat-tile .name { flex: 1; min-width: 0; font-size: 1.125rem; }
+.chat-tile .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.375rem; font-weight: 700; }
 .chat-tile .flags { color: inherit; opacity: 0.85; }
 /* The tile's unread count: bigger, in its top-right corner. */
 .chat-tile .tile-badge {
