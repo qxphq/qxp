@@ -513,3 +513,63 @@ fn blobs() {
     assert!(bad(FileRef { name: Some("x".repeat(257)), ..file.clone() }));
     assert!(bad(FileRef { thumb: Some(b"GIF89a".to_vec()), ..file }));
 }
+
+#[test]
+fn history() {
+    let v = vectors();
+    let c = ctx(&v);
+    let d = &v["history"];
+    let s = &v["device_sync"];
+    let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
+    let conv = h32(&v["direct_message"]["conversation_id"]);
+    let message_id = h32(&v["direct_message"]["message_id"]);
+    let asker: [u8; 32] = std::array::from_fn(|i| 0x90 + i as u8);
+    let asked: [u8; 32] = std::array::from_fn(|i| 0xa0 + i as u8);
+    let request: [u8; 32] = std::array::from_fn(|i| 0xd0 + i as u8);
+
+    // §5.2: device records.
+    let device = DeviceRecord {
+        id: asker,
+        name: Some("Firefox · Linux".into()),
+        r#type: DeviceRecord::TYPE.into(),
+        removed: false,
+        seen_at: created_at,
+        updated_at: created_at,
+    };
+    same(&device, &s["device_record"]);
+    same(&DeviceRecord { removed: true, updated_at: created_at + 1, ..device.clone() }, &s["device_removed_record"]);
+    let body: DeviceSync = cbor::from_slice(&cbor::to_vec(&DeviceSync::new(&[SyncRecord::Device(device.clone())])), usize::MAX).unwrap();
+    assert_eq!(body.records().unwrap(), [SyncRecord::Device(device)]);
+
+    // §5.5: request and answers.
+    same(&HistoryRequest { to: asked, from: asker, since: created_at }, &d["history_request_body"]);
+    let part_ct = h(&d["part_ciphertext"]);
+    let photo_ct = h(&v["blob"]["ciphertext"]);
+    same(&HistoryAnswer { bytes: (part_ct.len() + photo_ct.len()) as u64, files: 1, request, accepted: true }, &d["history_answer_body"]);
+    same(&HistoryAnswer { bytes: 0, files: 0, request, accepted: false }, &d["history_declined_body"]);
+
+    // The part: a blob (§2.4) whose plaintext decodes and re-encodes exactly.
+    let part_key = h32(&d["part_key"]);
+    let plain = h(&d["part_plaintext"]);
+    let (part_id, ct) = blob::seal(&plain, &part_key).unwrap();
+    assert_eq!(hex(&ct), hex(&part_ct));
+    let file = HistoryFile::decode(&plain).unwrap();
+    assert_eq!(hex(&cbor::to_vec(&file)), hex(&plain));
+    assert!(is_deterministic(&plain));
+    let photo: TextBody = cbor::from_slice(&h(&v["blob"]["text_photo_body"]), usize::MAX).unwrap();
+    let moved = FileRef { url: "https://relay.two.example".into(), ..photo.file.clone().unwrap() };
+    let first = &file.messages[0];
+    assert_eq!(first.body.file.as_ref(), Some(&moved));
+    assert_eq!((first.sender, first.message_id, first.conversation_id), (c.alice.profile_key, message_id, conv));
+    assert_eq!((first.edited_at, first.received_at), (Some(created_at + 5), created_at + 1));
+    assert_eq!(first.reactions, [HistoryReaction { at: created_at + 9, emoji: "👍".into(), profile: c.bob.profile_key }]);
+    assert!(file.messages[1].deleted && file.messages[1].body.text.is_empty());
+    // §2.4: the same file sealed again under its key is the same blob.
+    let (again, _) = blob::seal(&h(&v["blob"]["plaintext"]), &h32(&v["blob"]["blob_key"])).unwrap();
+    assert_eq!(again, moved.id);
+
+    let part = HistoryPart { id: part_id, key: part_key, url: "https://relay.two.example".into(), size: plain.len() as u64 };
+    let body = HistoryBody { parts: vec![part], request };
+    same(&body, &d["history_body"]);
+    body.validate().unwrap();
+}

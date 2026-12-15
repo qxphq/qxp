@@ -8,10 +8,10 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initSync } from '../pkg/qxp_wasm.js';
+import { b64_encode, initSync, seal_blob } from '../pkg/qxp_wasm.js';
 import { Engine } from '../src/engine.js';
 import { MemoryStore } from '../src/store.js';
-import { Model } from '../src/model.js';
+import { KEEP, Model } from '../src/model.js';
 
 initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.url)) });
 
@@ -350,4 +350,125 @@ test('background loops deliver without explicit syncs', async () => {
   await until(async () => (await b.texts(conv)).at(-1)?.endsWith(': while away'));
   a.engine.close();
   b.engine.close();
+});
+
+/** localStorage for the Model under Node, which has none. */
+function memoryStorage() {
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+
+/** Waits until `f()` is true, for at most `ms`. */
+async function until(f, ms = 10000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) if (await f()) return;
+  throw new Error(`timed out: ${f}`);
+}
+
+test('history moves from one device to another, with files, merged and not unread (§5.5)', async () => {
+  globalThis.localStorage = memoryStorage();
+  const [a1, b1, dm] = await pair();
+  const bob = b1.state.profile;
+  const DAY = 86_400_000;
+  const old = Date.now() - 10 * DAY;
+  const id = () => b64_encode(crypto.getRandomValues(new Uint8Array(32)));
+  const msg = (text, at, extra = {}) => ({ conversation: dm, sender: bob, message_id: id(), created_at: at, received_at: at + 1000, text, reply_to: null, reactions: {}, ...extra });
+
+  // Recent messages both devices get from the mailbox: one Bob later edits
+  // and one he deletes, as only a1 saw (stored there directly).
+  await b1.engine.sendText(dm, 'keep me');
+  await b1.engine.sendText(dm, 'edit me');
+  await b1.engine.sendText(dm, 'delete me');
+  await b1.engine.sync();
+  await a1.engine.sync();
+  const a2 = await Device.recover(a1.engine.recoveryPhrase());
+  await a2.engine.sync();
+  assert.deepEqual((await a2.texts(dm)).slice(-3), ['b: keep me', 'b: edit me', 'b: delete me'].map((t) => t.replace('b:', `${bob}:`)));
+  const byText = async (store, text) => (await store.messages(dm)).find((m) => m.text === text);
+  const edited = await byText(a1.store, 'edit me');
+  const deleted = await byText(a1.store, 'delete me');
+  await a1.store.putMessages([
+    { ...edited, text: 'edited', edited_at: edited.created_at + 5, reactions: { [a1.state.profile]: { emoji: '👍', at: edited.created_at + 6 } } },
+    { ...deleted, text: '', deleted: true },
+  ]);
+
+  // Older than the mailbox keeps: only a1 has them, one with a file whose
+  // blob never reached the relay (kept on a1 only).
+  const plain = crypto.getRandomValues(new Uint8Array(3000));
+  const sealed = seal_blob(plain, undefined);
+  const file = { url: origin, id: sealed.id, key: sealed.key, size: plain.length, type: 'image/png', voice: false };
+  sealed.free();
+  await a1.store.putFile(file.id, new Blob([plain]));
+  const olds = [msg('old one', old), msg('old two', old + 60_000), msg('old photo', old + 120_000, { file })];
+  await a1.store.putMessages(olds);
+
+  // Both devices list each other.
+  await a1.engine.startDevice();
+  await a2.engine.startDevice();
+  for (let i = 0; i < 2; i++) for (const d of [a1, a2]) await d.engine.sync();
+  assert.equal(a2.state.devices.length, 2);
+  assert.equal(a1.state.devices.length, 2);
+
+  const m1 = await Model.load(a1.engine);
+  const m2 = await Model.load(a2.engine);
+  const unreadBefore = m2.conversation(dm)?.unread;
+
+  // a2 asks a1; a1 hears it, says yes, and uploads with progress.
+  const asked = [];
+  a1.engine.on((e) => e.type === 'history_request' && asked.push(e.request));
+  await m2.askHistory(a1.state.device);
+  assert.equal(m2.asked?.status, 'waiting');
+  await a2.engine.sync();
+  await a1.engine.sync();
+  assert.equal(asked.length, 1);
+  const [request] = a1.state.history_requests;
+  assert.equal(request.from, a2.state.device);
+  assert.equal(request.since, 0);
+  /** @type {import('../src/engine.js').Progress[]} */
+  const ticks = [];
+  await a1.engine.sendHistory(request.id, (p) => ticks.push(p));
+  const last = ticks.at(-1);
+  assert.ok(last && last.done === last.total && last.total > plain.length, JSON.stringify(last));
+  assert.equal(last.files, 1);
+  assert.ok(ticks.every((p, i) => i === 0 || p.done >= ticks[i - 1].done), 'progress never goes back');
+  assert.equal(a1.state.history_requests.length, 0);
+  await a1.engine.sync();
+
+  // a2 hears the answer and the history, fetches it, merges, gets the file.
+  await a2.engine.sync();
+  await until(() => m2.asked?.status === 'done' || m2.asked?.status === 'failed');
+  assert.equal(m2.asked?.status, 'done', m2.asked?.error);
+  assert.equal(m2.asked.bytes, last.total);
+  assert.equal(m2.asked.added, 3);
+  const texts = (await a2.store.messages(dm)).map((m) => m.text);
+  assert.deepEqual(texts.slice(0, 3), ['old one', 'old two', 'old photo']);
+  const photo = await byText(a2.store, 'old photo');
+  assert.equal(photo.received_at, olds[2].received_at, 'kept when it first arrived');
+  assert.equal(photo.file.id, file.id);
+  const got = await a2.store.getFile(file.id);
+  assert.deepEqual(new Uint8Array(await got.arrayBuffer()), plain);
+  const e2 = await byText(a2.store, 'edited');
+  assert.equal(e2?.reactions[a1.state.profile]?.emoji, '👍');
+  assert.ok((await a2.store.messages(dm)).find((m) => m.message_id === deleted.message_id)?.deleted);
+  assert.equal(m2.conversation(dm)?.unread, unreadBefore, 'history is not unread');
+  // Sent again, nothing is new.
+  assert.equal(await m2.importHistory(olds), 0);
+
+  // Declined: a2 hears it.
+  await m2.askHistory(a1.state.device);
+  await a2.engine.sync();
+  await a1.engine.sync();
+  await a1.engine.declineHistory(a1.state.history_requests[0].id);
+  await a1.engine.sync();
+  await a2.engine.sync();
+  await until(() => m2.asked?.status === 'declined');
+  assert.equal(a1.state.history_requests.length, 0);
+
+  // Keeping a week only, a2 asks for that week.
+  localStorage.setItem(KEEP, String(7 * DAY));
+  await m2.askHistory(a1.state.device);
+  await a2.engine.sync();
+  await a1.engine.sync();
+  const since = a1.state.history_requests[0].since;
+  assert.ok(Math.abs(since - (Date.now() - 7 * DAY)) < 60_000, String(since));
+  delete globalThis.localStorage;
 });

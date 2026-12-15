@@ -58,8 +58,19 @@ that have joined get them; a device that missed some states shows the net
 change.
 
 Each device can delete its messages after a period (Settings: 1 day to 3
-months), counted from when they arrived there. It is local storage cleanup,
+months), counted from when they first reached one of the profile's devices
+(`received_at`, kept by history transfer). It is local storage cleanup,
 not a protocol feature: other devices and contacts keep their copies.
+
+History transfer (`SPEC.md` §5.5) in the web client: Settings lists the
+profile's devices; "Sync messages" next to one asks it for everything this
+device would keep (`since` from the period above). The device asked shows
+the request in the chat list's notice bar, and as a notification, with
+Decline and Send. Sending counts the bytes first (history parts plus the
+files it still holds), answers with them, then uploads with a progress bar
+in the same place; the asking device shows the same counts while waiting,
+then its download progress. The core keeps device records and requests
+waiting for an answer; the web client packs, uploads, fetches, and merges.
 
 ## Interoperability and bindings
 

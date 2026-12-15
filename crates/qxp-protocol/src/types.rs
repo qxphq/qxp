@@ -776,12 +776,30 @@ pub struct GroupRecord {
     pub status_at: u64,
 }
 
+/// One of the profile's devices (§5.2); optional.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DeviceRecord {
+    #[serde(with = "serde_bytes")]
+    pub id: B32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub r#type: String,
+    /// Removed by the user; absent means false.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_false")]
+    pub removed: bool,
+    /// When the device last ran; only moves forward.
+    pub seen_at: u64,
+    /// When the user last changed `name` or `removed`.
+    pub updated_at: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncRecord {
     Profile(SelfRecord),
     Peer(PeerRecord),
     Invite(InviteRecord),
     Group(GroupRecord),
+    Device(DeviceRecord),
 }
 
 impl SyncRecord {
@@ -791,6 +809,7 @@ impl SyncRecord {
             SyncRecord::Peer(r) => cbor::to_value(r),
             SyncRecord::Invite(r) => cbor::to_value(r),
             SyncRecord::Group(r) => cbor::to_value(r),
+            SyncRecord::Device(r) => cbor::to_value(r),
         }
     }
 
@@ -821,6 +840,10 @@ impl SyncRecord {
                 Ok(SyncRecord::Invite(r))
             }),
             "group" => cbor::from_value::<GroupRecord>(v).map(SyncRecord::Group),
+            "device" => cbor::from_value::<DeviceRecord>(v).and_then(|r| {
+                check_text(&r.name, bounds::NAME, "name")?;
+                Ok(SyncRecord::Device(r))
+            }),
             _ => return None,
         })
     }
@@ -840,4 +863,128 @@ impl InviteRecord {
 
 impl GroupRecord {
     pub const TYPE: &str = "group";
+}
+
+impl DeviceRecord {
+    pub const TYPE: &str = "device";
+}
+
+// --- message history (§5.5) --------------------------------------------------
+
+/// `history-request`: device `from` asks device `to` for its messages from
+/// `since` on.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryRequest {
+    #[serde(with = "serde_bytes")]
+    pub to: B32,
+    #[serde(with = "serde_bytes")]
+    pub from: B32,
+    pub since: u64,
+}
+
+/// `history-answer`: the user's answer to `request`, and what will come.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryAnswer {
+    pub bytes: u64,
+    pub files: u64,
+    #[serde(with = "serde_bytes")]
+    pub request: B32,
+    pub accepted: bool,
+}
+
+/// `history`: the uploaded parts answering `request`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryBody {
+    pub parts: Vec<HistoryPart>,
+    #[serde(with = "serde_bytes")]
+    pub request: B32,
+}
+
+impl HistoryBody {
+    pub fn validate(&self) -> Result<()> {
+        if self.parts.len() > bounds::HISTORY_PARTS {
+            return Err(Error::TooLarge("history parts"));
+        }
+        self.parts.iter().try_for_each(HistoryPart::validate)
+    }
+}
+
+/// A blob (§2.4) holding a `HistoryFile`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryPart {
+    #[serde(with = "serde_bytes")]
+    pub id: B32,
+    #[serde(with = "serde_bytes")]
+    pub key: B32,
+    pub url: String,
+    pub size: u64,
+}
+
+impl HistoryPart {
+    pub fn validate(&self) -> Result<()> {
+        if !is_valid_origin(&self.url) {
+            return Err(Error::InvalidOrigin);
+        }
+        if self.size > crate::blob::MAX_PLAINTEXT as u64 {
+            return Err(Error::TooLarge("blob"));
+        }
+        Ok(())
+    }
+}
+
+/// A history part's plaintext.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryFile {
+    pub messages: Vec<HistoryEntry>,
+}
+
+impl HistoryFile {
+    /// Decodes and checks a part's plaintext.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let f: HistoryFile = cbor::from_slice(bytes, crate::blob::MAX_PLAINTEXT)?;
+        f.messages.iter().try_for_each(HistoryEntry::validate)?;
+        Ok(f)
+    }
+}
+
+/// One `text` message as a device holds it now (§5.5).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryEntry {
+    pub body: TextBody,
+    #[serde(with = "serde_bytes")]
+    pub sender: ProfileKey,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_false")]
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<HistoryReaction>,
+    pub created_at: u64,
+    #[serde(with = "serde_bytes")]
+    pub message_id: B32,
+    pub received_at: u64,
+    #[serde(with = "serde_bytes")]
+    pub conversation_id: B32,
+}
+
+impl HistoryEntry {
+    pub fn validate(&self) -> Result<()> {
+        validate_profile_key(&self.sender)?;
+        self.body.validate()?;
+        for r in &self.reactions {
+            validate_profile_key(&r.profile)?;
+            if r.emoji.is_empty() || r.emoji.len() > bounds::EMOJI {
+                return Err(Error::Invalid("reaction emoji"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryReaction {
+    pub at: u64,
+    pub emoji: String,
+    #[serde(with = "serde_bytes")]
+    pub profile: ProfileKey,
 }

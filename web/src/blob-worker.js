@@ -5,12 +5,12 @@ import init, { open_blob, seal_blob } from '../pkg/qxp_wasm.js';
 
 const ready = init();
 
-/** @param {MessageEvent<{ n: number, op: 'seal', plain: Uint8Array } | { n: number, op: 'open', sealed: Uint8Array, key: string, size: number }>} e */
+/** @param {MessageEvent<{ n: number, op: 'seal', plain: Uint8Array, key?: string } | { n: number, op: 'open', sealed: Uint8Array, key: string, size: number }>} e */
 onmessage = async ({ data: m }) => {
   await ready;
   try {
     if (m.op === 'seal') {
-      const s = seal_blob(m.plain);
+      const s = seal_blob(m.plain, m.key);
       const ciphertext = s.take_ciphertext();
       const reply = { n: m.n, id: s.id, key: s.key, ciphertext };
       s.free();

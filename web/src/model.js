@@ -13,6 +13,19 @@ export const READ_RECEIPTS = 'qxp.read-receipts';
 const TYPING_SHOWN = 6000;
 const TYPING_EVERY = 5000;
 
+/** localStorage key: the history this device asked for (§5.5), see `Asked`. */
+const ASKED = 'qxp.history-asked';
+
+/**
+ * A history transfer's state for the UI (§5.5). `asked`: what this device
+ * asked another for, kept across reloads. `sending`: an upload in progress.
+ * @typedef {import('./engine.js').Progress} Progress
+ * @typedef {{ request: string, device: string, status: 'waiting' | 'declined' | 'accepted' | 'receiving' | 'files' | 'done' | 'failed',
+ *   bytes?: number, files?: number, parts?: import('./engine.js').HistoryPart[], fileRefs?: import('./store.js').FileRef[],
+ *   progress?: Progress, added?: number, error?: string }} Asked
+ * @typedef {{ request: string, progress: Progress | null, error?: string }} Sending
+ */
+
 /** Receipts remembered per reader, for the times in a message's info. */
 const RECEIPT_LOG = 300;
 
@@ -56,6 +69,10 @@ export class Model {
   #typing = new Map();
   /** When this profile last said it was typing, per conversation. @type {Map<string, number>} */
   #typedAt = new Map();
+  /** @type {Asked | null} */
+  asked = null;
+  /** @type {Sending | null} */
+  sending = null;
 
   /** @param {Engine} engine */
   constructor(engine) {
@@ -74,6 +91,8 @@ export class Model {
       else if (e.type === 'typing') this.#typingSeen(e.conversation, e.sender);
       else if (e.type === 'presence') this.#presenceSeen(e.sender, e.online, e.at);
       else if (e.type === 'seen') this.#seen(e.sender, e.at);
+      else if (e.type === 'history_answer') this.#answered(e);
+      else if (e.type === 'history') this.#historyArrived(e.request, e.parts);
       else if (e.type === 'changed') {
         this.#dropRemoved();
         this.#changed();
@@ -95,7 +114,177 @@ export class Model {
     for (const list of m.#messages.values()) list.sort((a, b) => a.created_at - b.created_at);
     m.#meta = await m.store.metas();
     m.#dropRemoved();
+    try {
+      m.asked = JSON.parse(localStorage.getItem(ASKED) ?? 'null');
+    } catch {
+      m.asked = null;
+    }
+    // Cut short by a reload: fetch again; the parts last 7 days.
+    if (m.asked?.status === 'receiving' || m.asked?.status === 'files') m.#receive();
     return m;
+  }
+
+  // --- history (§5.5) -----------------------------------------------------
+
+  /** When progress last redrew the UI. */
+  #drawnAt = 0;
+
+  /** Redraws for progress at most every 250 ms. */
+  #progressed() {
+    const now = Date.now();
+    if (now - this.#drawnAt < 250) return;
+    this.#drawnAt = now;
+    this.#changed();
+  }
+
+  /** @param {Asked | null} asked */
+  #setAsked(asked) {
+    this.asked = asked;
+    if (asked) localStorage.setItem(ASKED, JSON.stringify({ ...asked, progress: undefined }));
+    else localStorage.removeItem(ASKED);
+    this.#changed();
+  }
+
+  /**
+   * Asks device `device` for the messages this device would keep: all, or
+   * those within its deletion period. @param {string} device
+   */
+  async askHistory(device) {
+    const keep = Number(localStorage.getItem(KEEP)) || 0;
+    const request = await this.engine.requestHistory(device, keep ? Date.now() - keep : 0);
+    this.#setAsked({ request, device, status: 'waiting' });
+  }
+
+  /** Forgets the request asked, done or not. */
+  clearAsked() {
+    this.#setAsked(null);
+  }
+
+  /** @param {{ request: string, accepted: boolean, bytes: number, files: number }} e */
+  #answered(e) {
+    if (this.asked?.request !== e.request || this.asked.status !== 'waiting') return;
+    this.#setAsked(e.accepted ? { ...this.asked, status: 'accepted', bytes: e.bytes, files: e.files } : { ...this.asked, status: 'declined' });
+  }
+
+  /** @param {string} request @param {import('./engine.js').HistoryPart[]} parts */
+  #historyArrived(request, parts) {
+    if (this.asked?.request !== request || !['waiting', 'accepted'].includes(this.asked.status)) return;
+    this.#setAsked({ ...this.asked, status: 'receiving', parts });
+    this.#receive();
+  }
+
+  /** Fetches the history asked for, merges it, then fetches its files. */
+  async #receive() {
+    const asked = this.asked;
+    if (!asked?.parts) return;
+    const progress = (/** @type {Progress} */ p) => {
+      if (this.asked?.request === asked.request) {
+        this.asked = { ...this.asked, progress: p };
+        this.#progressed();
+      }
+    };
+    try {
+      let added = asked.added ?? 0;
+      let refs = asked.fileRefs ?? [];
+      if (asked.status === 'receiving') {
+        const messages = await this.engine.fetchHistory(asked.parts, progress);
+        added = await this.importHistory(messages);
+        const files = new Map(messages.flatMap((m) => (m.file && !m.deleted ? [[m.file.id, m.file]] : [])));
+        refs = [...files.values()];
+        this.#setAsked({ ...asked, status: 'files', added, fileRefs: refs });
+      }
+      // Their blobs expire like any other (§2.4): fetch them now.
+      const missing = [];
+      for (const f of refs) if (!(await this.store.getFile(f.id))) missing.push(f);
+      await this.engine.fetchFiles(missing, progress);
+      this.#setAsked({ .../** @type {Asked} */ (this.asked), status: 'done', added, parts: undefined, fileRefs: undefined, progress: undefined });
+    } catch (e) {
+      this.#setAsked({ .../** @type {Asked} */ (this.asked), status: 'failed', error: e instanceof Error ? e.message : String(e), progress: undefined });
+    }
+  }
+
+  /** Tries a failed transfer again. */
+  retryAsked() {
+    if (this.asked?.status !== 'failed' || !this.asked.parts) return;
+    this.#setAsked({ ...this.asked, status: this.asked.added === undefined ? 'receiving' : 'files', error: undefined });
+    this.#receive();
+  }
+
+  /**
+   * Merges messages from another device's history (§5.5) by sender and
+   * ID: new ones are added as read and without notifying, known ones take
+   * a newer edit, a delete, and newer reactions. Returns how many were new.
+   * @param {Message[]} messages
+   */
+  async importHistory(messages) {
+    const now = Date.now();
+    /** @type {Message[]} */
+    const added = [];
+    /** @type {Message[]} */
+    const changed = [];
+    /** @type {Map<string, number>} */
+    const newest = new Map();
+    for (const h of messages) {
+      const m = this.message(h.conversation, h.sender, h.message_id);
+      if (!m) {
+        const msg = { ...h, received_at: Math.min(h.received_at, now), reactions: h.reactions ?? {} };
+        this.#add(msg);
+        added.push(msg);
+        newest.set(msg.conversation, Math.max(newest.get(msg.conversation) ?? 0, msg.received_at));
+        continue;
+      }
+      if (m.deleted) continue;
+      let change = false;
+      if (h.deleted) {
+        if (m.file) this.#dropUnused([m.file.id]);
+        Object.assign(m, { deleted: true, text: '', reactions: {} });
+        delete m.file;
+        change = true;
+      } else {
+        if ((h.edited_at ?? 0) > (m.edited_at ?? 0)) {
+          m.text = h.text;
+          m.edited_at = h.edited_at;
+          change = true;
+        }
+        for (const [who, r] of Object.entries(h.reactions ?? {})) {
+          if ((m.reactions?.[who]?.at ?? 0) < r.at) {
+            m.reactions = { ...m.reactions, [who]: r };
+            change = true;
+          }
+        }
+      }
+      if (change) {
+        m.rev = (m.rev ?? 0) + 1;
+        changed.push(m);
+      }
+    }
+    await this.store.putMessages([...added, ...changed]);
+    // History is not new: nothing it adds is unread.
+    for (const [conversation, at] of newest) {
+      if ((this.meta(conversation).last_read ?? 0) < at) await this.setMeta(conversation, { last_read: at });
+    }
+    this.#changed();
+    return added.length;
+  }
+
+  /**
+   * Sends this device's history for a request to it, with progress.
+   * @param {string} request
+   */
+  async sendHistory(request) {
+    if (this.sending && !this.sending.error) return;
+    this.sending = { request, progress: null };
+    this.#changed();
+    try {
+      await this.engine.sendHistory(request, (p) => {
+        if (this.sending?.request === request) this.sending = { request, progress: p };
+        this.#progressed();
+      });
+      this.sending = null;
+    } catch (e) {
+      this.sending = { request, progress: null, error: e instanceof Error ? e.message : String(e) };
+    }
+    this.#changed();
   }
 
   /** @param {() => void} fn */

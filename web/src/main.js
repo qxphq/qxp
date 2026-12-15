@@ -158,6 +158,30 @@ function notifyRequest(app, sender) {
 }
 
 /**
+ * Notifies a history request to this device (§5.5) while qxp is in the
+ * background; a tap opens the chat list, where it is answered.
+ * @param {App} app @param {string} request
+ */
+function notifyHistory(app, request) {
+  if (localStorage.getItem(NOTIFY) !== '1' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (document.visibilityState === 'visible') return;
+  const s = app.model.state;
+  const ask = s.history_requests.find((a) => a.id === request);
+  if (!ask) return;
+  const from = s.devices.find((d) => d.id === ask.from)?.name || 'Another device';
+  try {
+    const n = new Notification(from, { body: 'Asks for your messages', icon: 'icons/icon-192.png' });
+    n.onclick = () => {
+      window.focus();
+      app.go('#/');
+      n.close();
+    };
+  } catch {
+    // Some browsers (iOS) only notify through a service worker.
+  }
+}
+
+/**
  * Sounds when someone reacts to one of the user's messages while qxp is in
  * view: not for removed reactions, muted chats, or the backlog of a
  * device catching up.
@@ -278,6 +302,7 @@ async function run(engine, persisted) {
   engine.on((e) => {
     if (e.type === 'message') (notify(app, e.message), arrived(app, e.message));
     if (e.type === 'contact_request') notifyRequest(app, e.sender);
+    if (e.type === 'history_request') notifyHistory(app, e.request);
     if (e.type === 'change') reacted(app, e.change);
     if (e.type === 'request_failed') debugLog(`refused: ${e.status}${e.contact_request ? ' (contact request)' : ''}`);
     // Nothing more is saved or read (engine.js #persist): the user must
@@ -393,6 +418,8 @@ async function run(engine, persisted) {
   setInterval(() => document.visibilityState === 'visible' && present(true), 30000);
   show();
   syncUnread();
+  // Listed among the profile's devices (§5.2), named once.
+  engine.startDevice().catch(report);
   engine.start();
   if (document.visibilityState === 'visible') (present(true), closeNotifications());
   // Pushes on: register the endpoint again once connected, as the browser

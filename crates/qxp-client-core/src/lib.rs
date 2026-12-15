@@ -5,6 +5,7 @@
 //! `Core` and loads the last saved state: saving it later would skip the
 //! effects that were lost (web/src/engine.js `#persist`).
 
+mod history;
 pub mod net;
 mod recv;
 pub mod state;
@@ -135,6 +136,13 @@ pub enum Effect {
     /// A group's owner changed it with the state `message_id`, to store and
     /// show in its chat. Every device of a member makes the same one.
     GroupNotice { conversation: Id, sender: ProfileKey, message_id: Id, created_at: u64, changes: Vec<GroupChange> },
+    /// Another device asks this one for its history (§5.5); see
+    /// `history_requests` in the state.
+    HistoryRequest { request: Id },
+    /// A device answered history request `request` (§5.5).
+    HistoryAnswer { request: Id, accepted: bool, bytes: u64, files: u64 },
+    /// A device sent its history for `request` (§5.5).
+    History { request: Id, parts: Vec<HistoryPart> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -402,6 +410,7 @@ impl Core {
             self.set_cursor(origin, item.position);
         }
         self.prune_seen(env.now);
+        self.touch_device(env);
         // Answered on another device: the sender is a peer now (§3.4).
         let peers = &self.state.peers;
         self.state.requests.retain(|k, _| !peers.get(k).is_some_and(Peer::is_active));
@@ -588,6 +597,7 @@ impl Core {
         out.extend(self.state.peers.keys().filter_map(|k| self.peer_record(k)));
         out.extend(self.state.invites.values().map(Self::invite_record));
         out.extend(self.state.groups.values().map(Self::group_record));
+        out.extend(self.state.devices.keys().filter_map(|id| self.device_record(id)));
         out
     }
 

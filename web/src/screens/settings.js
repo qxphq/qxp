@@ -5,7 +5,7 @@ import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
 import { bigAvatar } from './chat.js';
-import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize } from '../ui.js';
+import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize, when } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -43,6 +43,9 @@ export function settings(app) {
   const keep = h('div', { class: 'choices', role: 'group', 'aria-label': 'Delete messages older than' });
   const lastActive = h('p', { class: 'muted small' });
   const accents = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color' });
+  const devices = h('div', { class: 'group' });
+  /** The device being renamed, if any. @type {string | null} */
+  let renaming = null;
   const photo = h('div', { class: 'row photo' });
   const picker = h('input', { type: 'file', accept: 'image/*', hidden: true });
   picker.addEventListener('change', async () => {
@@ -153,6 +156,11 @@ export function settings(app) {
             confirm: 'Clear the GIFs kept on this device? They are fetched from GIPHY again when shown.',
           }),
         ),
+      ),
+      card(
+        'Devices',
+        h('p', { class: 'muted small' }, 'Your devices with this profile. A new device gets the last 7 days of messages; to get older ones with their files, sync from another device. It asks you there first.'),
+        devices,
       ),
       card(
         'Transcription',
@@ -319,8 +327,82 @@ export function settings(app) {
   }
   app.engine.fetchExpiry().catch(() => {});
 
+  /** The profile's devices (§5.2): rename, remove, and sync messages from (§5.5). */
+  function drawDevices() {
+    const s = app.model.state;
+    const list = s.devices.filter((d) => !d.removed).sort((a, b) => Number(b.id === s.device) - Number(a.id === s.device) || b.seen_at - a.seen_at);
+    const asked = app.model.asked;
+    const busy = asked && !['done', 'declined', 'failed'].includes(asked.status);
+    fill(
+      devices,
+      list.map((d) => {
+        const here = d.id === s.device;
+        if (renaming === d.id) {
+          const input = h('input', { type: 'text', value: d.name ?? '', maxlength: 64, 'aria-label': 'Device name' });
+          setTimeout(() => input.focus());
+          return h(
+            'div',
+            { class: 'row' },
+            h('div', { class: 'grow' }, input),
+            h('button', { class: 'text-button', onclick: () => ((renaming = null), drawDevices()) }, 'Cancel'),
+            actionButton(app, 'Save', async () => {
+              const name = input.value.trim();
+              if (name) await app.engine.renameDevice(d.id, name);
+              renaming = null;
+              drawDevices();
+            }, { class: 'button small primary' }),
+          );
+        }
+        const top = h(
+          'div',
+          { class: 'row' },
+          h(
+            'div',
+            { class: 'grow' },
+            h('div', null, d.name || 'Unnamed device'),
+            h('div', { class: 'muted small' }, here ? 'This device' : d.seen_at ? `Last active ${when(d.seen_at)}` : ''),
+          ),
+          h('button', { class: 'text-button', onclick: () => ((renaming = d.id), drawDevices()) }, 'Rename'),
+        );
+        if (here) return top;
+        // Its actions on a line of their own: they fit a phone.
+        return h(
+          'div',
+          { class: 'device' },
+          top,
+          h(
+            'div',
+            { class: 'row' },
+            actionButton(app, 'Remove', () => app.engine.removeDevice(d.id), {
+              class: 'text-button danger',
+              confirm: `Remove “${d.name || 'this device'}” from the list? Do this for a device you lost or reset; one that still runs comes back.`,
+            }),
+            h('div', { class: 'grow' }),
+            syncButton(d),
+          ),
+        );
+      }),
+    );
+    /** @param {import('../engine.js').Device} d */
+    function syncButton(d) {
+      const b = actionButton(
+        app,
+        'Sync messages',
+        async () => {
+          await app.model.askHistory(d.id);
+          app.toast(`Asked “${d.name || 'the device'}”. Confirm there; progress shows in the chat list.`);
+        },
+        { class: 'button small' },
+      );
+      // One request at a time.
+      b.disabled = !!busy;
+      return b;
+    }
+  }
+
   function update() {
     drawAway();
+    if (!renaming) drawDevices();
     const s = app.model.state;
     // Synced to the user's other devices (§5.2).
     const current = s.settings?.accent && s.settings.accent in ACCENTS ? s.settings.accent : 'mint';

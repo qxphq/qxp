@@ -322,12 +322,15 @@ export function chats(app, archived = false) {
     const notNow = h('button', { class: 'text-button', onclick: () => (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Not now');
     const turnOn = h('button', { class: 'button small primary', onclick: async () => (await setNotifications(app, true)) && (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Turn on');
     const homeScreen = 'standalone' in navigator && !navigator.standalone;
+    const history = relay?.ready && historyNotice(app, update);
     fill(
       notice,
       relay?.gone
         ? h('span', { class: 'grow' }, 'Your account was deleted after going unused, with its messages. Your contacts can no longer reach it. Create a new profile to use qxp again.')
         : !relay?.ready
         ? h('span', { class: 'grow' }, 'Connecting to your relay…')
+        : history
+        ? history
         : ask && 'Notification' in window
         ? [h('span', { class: 'grow' }, 'Get notified of new messages'), notNow, turnOn]
         : ask && homeScreen
@@ -432,4 +435,69 @@ export function search(app) {
   const el = h('div', { class: 'screen' }, header('Search', { back: '#/' }), h('div', { class: 'pad-x' }, input), h('main', { class: 'scroll' }, results));
   queueMicrotask(() => input.focus());
   return { el, update };
+}
+
+/** A byte count as people read it: "320 MB". @param {number} n */
+export function size(n) {
+  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
+  if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
+}
+
+/** A transfer's progress in one line. @param {string} what @param {import('../engine.js').Progress | null | undefined} p */
+function progressLine(what, p) {
+  if (!p?.total) return `${what}…`;
+  const pct = Math.floor((100 * p.done) / p.total);
+  const files = p.files ? ` · file ${Math.min(p.file + 1, p.files)} of ${p.files}` : '';
+  return `${what}… ${pct}% · ${size(p.done)} of ${size(p.total)}${files}`;
+}
+
+/**
+ * The notice bar's history line (§5.5), most urgent first: this device
+ * sending, a request to it waiting for the user, then what it asked for.
+ * @param {App} app @param {() => void} redraw
+ */
+function historyNotice(app, redraw) {
+  const m = app.model;
+  const name = (/** @type {string} */ id) => `“${m.state.devices.find((d) => d.id === id)?.name || 'Another device'}”`;
+  const close = (/** @type {() => void} */ f) => h('button', { class: 'icon small', 'aria-label': 'Dismiss', onclick: () => (f(), redraw()) }, icon('close'));
+  const ask = m.state.history_requests[0];
+  const sending = m.sending;
+  if (sending && !sending.error) return h('span', { class: 'grow' }, progressLine('Sending your messages', sending.progress));
+  if (ask) {
+    const days = ask.since ? Math.max(1, Math.round((ask.at - ask.since) / 86_400_000)) : 0;
+    const what = days ? `your messages from the last ${days} ${days === 1 ? 'day' : 'days'}` : 'all your messages';
+    const send = actionButton(app, sending?.error || ask.accepted ? 'Retry' : 'Send', () => m.sendHistory(ask.id), { class: 'button small primary' });
+    const decline = actionButton(app, 'Decline', () => app.engine.declineHistory(ask.id), { class: 'text-button' });
+    const text = sending?.error
+      ? `Sending your messages to ${name(ask.from)} stopped: ${sending.error}`
+      : ask.accepted
+        ? `Sending your messages to ${name(ask.from)} stopped.`
+        : `${name(ask.from)} asks for ${what}, with files.`;
+    return [h('span', { class: 'grow' }, text), decline, send];
+  }
+  const a = m.asked;
+  if (!a) return null;
+  const from = name(a.device);
+  switch (a.status) {
+    case 'waiting':
+      return [h('span', { class: 'grow' }, `Waiting for ${from} to send your messages…`), h('button', { class: 'text-button', onclick: () => (m.clearAsked(), redraw()) }, 'Cancel')];
+    case 'accepted':
+      return h('span', { class: 'grow' }, `${from} is sending ${size(a.bytes ?? 0)} with ${a.files ?? 0} ${a.files === 1 ? 'file' : 'files'}…`);
+    case 'receiving':
+      return h('span', { class: 'grow' }, progressLine('Receiving your messages', a.progress));
+    case 'files':
+      return h('span', { class: 'grow' }, progressLine('Fetching files', a.progress));
+    case 'declined':
+      return [h('span', { class: 'grow' }, `${from} declined to send your messages.`), close(() => m.clearAsked())];
+    case 'failed':
+      return [
+        h('span', { class: 'grow' }, `Syncing messages failed: ${a.error}`),
+        h('button', { class: 'text-button', onclick: () => m.clearAsked() }, 'Dismiss'),
+        a.parts ? h('button', { class: 'button small primary', onclick: () => m.retryAsked() }, 'Retry') : null,
+      ];
+    case 'done':
+      return [h('span', { class: 'grow' }, `Messages synced from ${from}: ${(a.added ?? 0).toLocaleString()} added.`), close(() => m.clearAsked())];
+  }
+  return null;
 }

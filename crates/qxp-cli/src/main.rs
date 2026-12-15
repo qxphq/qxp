@@ -336,6 +336,8 @@ impl App {
             match e {
                 // Receipts, typing, and presence are for people watching a screen.
                 Effect::Message(_) | Effect::Change(_) | Effect::Receipt(_) | Effect::Typing { .. } | Effect::Presence { .. } | Effect::Seen { .. } => {}
+                // The CLI lists no device of its own, so no history is asked of it (§5.5).
+                Effect::HistoryRequest { .. } | Effect::HistoryAnswer { .. } | Effect::History { .. } => {}
                 Effect::InviteReady(inv) => println!("{}", b64::encode(&inv)),
                 Effect::GroupInvite(gid) => eprintln!("group invitation: {} {} (group-join to accept)", short(&gid), self.group_name(&gid)),
                 Effect::ContactRequest(k) => eprintln!("contact request: {} (see requests)", short(&k)),
@@ -779,7 +781,15 @@ fn run() -> Res<()> {
 
 fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
     let reply = a.opt("--reply").map(|id| app.message(&id).map(|r| r.message_id)).transpose()?;
-    let body = |text: String, file: Option<FileRef>, contact: Option<Contact>| TextBody { file, text, reply_to: reply, forwarded: false, location: None, gif: None, contact };
+    let body = |text: String, file: Option<FileRef>, contact: Option<Contact>| TextBody {
+        file,
+        text,
+        reply_to: reply,
+        forwarded: false,
+        location: None,
+        gif: None,
+        contact,
+    };
     match cmd {
         "sync" => {}
         "provision" => {

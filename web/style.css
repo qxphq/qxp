@@ -274,6 +274,10 @@ a.row[aria-current] { background: var(--fill); }
 .section-title, .disclosure summary { color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
 .group .row { min-height: 48px; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
 .group .row:last-child { border-bottom: 0; }
+/* A device in Settings: its name, then its actions, as one item. */
+.group .device > .row { min-height: 0; border-bottom: 0; }
+.group .device { padding-bottom: var(--s3); border-bottom: 1px solid color-mix(in srgb, var(--muted) 25%, transparent); }
+.group .device:last-child { border-bottom: 0; padding-bottom: 0; }
 img.avatar { object-fit: cover; }
 .group .avatar { --size: 36px; }
 label.row { color: var(--text); font-size: 1.0625rem; }

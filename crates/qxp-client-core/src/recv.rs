@@ -51,7 +51,7 @@ impl Core {
                 match ev.kind.as_str() {
                     kind::DEVICE_SYNC => self.on_sync(env, &ev),
                     kind::DEVICE_SYNC_REQUEST => self.on_sync_request(env),
-                    _ => {}
+                    _ => self.on_history(&ev, at),
                 }
             }
         } else if ev.kind == kind::GROUP_STATE {
@@ -323,6 +323,7 @@ impl Core {
                     let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None });
                     inv.consumed |= r.consumed;
                 }
+                SyncRecord::Device(r) => self.on_device_record(env, r),
                 SyncRecord::Group(r) => {
                     let Ok(v) = event::verify(&r.event) else { continue };
                     let at = v.event.created_at.min(now);

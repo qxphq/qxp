@@ -2,7 +2,7 @@
 // long-polls the mailbox, and stores every change through a Store.
 // The WASM module must be initialized before an Engine is created.
 
-import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, gif_url, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
+import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, gif_url, history_pack, history_unpack, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
 import { fileKind } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
@@ -51,6 +51,30 @@ import { fileKind } from './store.js';
  * @property {Group[]} groups
  * @property {ContactRequest[]} requests Waiting for the user's answer (§3.4).
  * @property {number} queued Requests not yet accepted by a relay.
+ * @property {string | null} device This device's ID in `devices`.
+ * @property {Device[]} devices The profile's devices (§5.2), this one too.
+ * @property {HistoryAsk[]} history_requests History requests to this
+ *   device waiting for the user (§5.5).
+ */
+
+/**
+ * One of the profile's devices (§5.2).
+ * @typedef {{ id: string, name: string | null, removed: boolean, seen_at: number }} Device
+ */
+
+/**
+ * A history request to this device (§5.5): `id` is the request's.
+ * @typedef {{ id: string, from: string, since: number, at: number, accepted: boolean }} HistoryAsk
+ */
+
+/**
+ * A history part (§5.5): a blob of messages.
+ * @typedef {{ id: string, key: string, url: string, size: number }} HistoryPart
+ */
+
+/**
+ * How far a history transfer is, in bytes and files (§5.5).
+ * @typedef {{ done: number, total: number, file: number, files: number }} Progress
  */
 
 /**
@@ -98,6 +122,9 @@ import { fileKind } from './store.js';
  *   | { type: 'seen', sender: string, at: number }
  *   | { type: 'file', id: string }
  *   | { type: 'gif', id: string }
+ *   | { type: 'history_request', request: string }
+ *   | { type: 'history_answer', request: string, accepted: boolean, bytes: number, files: number }
+ *   | { type: 'history', request: string, parts: HistoryPart[] }
  *   | { type: 'save_failed' }} EngineEvent
  */
 
@@ -140,6 +167,9 @@ export const bounds = () => (known ??= JSON.parse(coreBounds()));
  * @property {(line: string) => void} [log] Notes rare events for the
  *   app's log: the relay failing and coming back, files that fail.
  */
+
+/** The largest history part's plaintext (§5.5): small, for steady progress. */
+const HISTORY_PART = 8 * 1024 * 1024;
 
 /** Long-poll wait, in seconds. */
 const WAIT = 25;
@@ -965,6 +995,168 @@ export class Engine {
     });
   }
 
+  // --- devices and history (§5.2, §5.5) --------------------------------------
+
+  /** Names this device once, as the browser and system it runs in. */
+  startDevice() {
+    return this.#act((c) => c.start_device(deviceName()));
+  }
+
+  /** @param {string} id @param {string} name */
+  renameDevice(id, name) {
+    return this.#act((c) => c.rename_device(id, name));
+  }
+
+  /** @param {string} id */
+  removeDevice(id) {
+    return this.#act((c) => c.remove_device(id));
+  }
+
+  /**
+   * Asks device `to` for its messages from `since` on; returns the request's ID.
+   * @param {string} to @param {number} since
+   */
+  requestHistory(to, since) {
+    return this.#act((c) => c.request_history(to, since));
+  }
+
+  /** Declines a history request to this device. @param {string} request */
+  declineHistory(request) {
+    return this.#act((c) => c.answer_history(request, false, 0, 0));
+  }
+
+  /** Files uploaded again for history this session, so a retry skips them. @type {Set<string>} */
+  #uploaded = new Set();
+
+  /**
+   * Answers a history request with yes and sends the history (§5.5): the
+   * messages from `since` on in parts, and the files this device still
+   * has, uploaded again to its relay. Reports progress as it uploads.
+   * @param {string} request @param {(p: Progress) => void} onProgress
+   */
+  async sendHistory(request, onProgress) {
+    const ask = this.state.history_requests.find((a) => a.id === request);
+    const origin = this.state.relay?.origin;
+    if (!ask || !origin) throw new Error('This request is gone.');
+    const messages = (await this.store.allMessages()).filter((m) => !m.notice && m.created_at >= ask.since).sort((a, b) => a.created_at - b.created_at);
+    /** @type {Map<string, { file: FileRef, data: Blob }>} */
+    const files = new Map();
+    for (const m of messages) {
+      if (!m.file || m.deleted || files.has(m.file.id)) continue;
+      const data = await this.store.getFile(m.file.id);
+      if (data) files.set(m.file.id, { file: m.file, data });
+    }
+    const entries = messages.map((m) => (m.file && files.has(m.file.id) ? { ...m, file: { ...m.file, url: origin } } : m));
+    const parts = /** @type {Uint8Array[]} */ (history_pack(JSON.stringify(entries), HISTORY_PART));
+    const sizes = [...files.values()].map((f) => f.file.size + 16);
+    const total = parts.reduce((n, p) => n + p.length + 16, 0) + sizes.reduce((n, s) => n + s, 0);
+    await this.#act((c) => c.answer_history(request, true, total, files.size));
+    let done = 0;
+    let file = 0;
+    const report = (/** @type {number} */ partial) => onProgress({ done: done + partial, total, file, files: files.size });
+    report(0);
+    for (const { file: f, data } of files.values()) {
+      if (!this.#uploaded.has(f.id)) {
+        // The same key gives the same blob (§2.4), so the message's file stays valid.
+        const sealed = await sealBlob(new Uint8Array(await data.arrayBuffer()), f.key);
+        if (sealed.id === f.id) await this.#upload(sealed.id, sealed.ciphertext, report);
+        this.#uploaded.add(f.id);
+      }
+      done += f.size + 16;
+      file++;
+      report(0);
+    }
+    /** @type {HistoryPart[]} */
+    const out = [];
+    for (const p of parts) {
+      const size = p.length;
+      const sealed = await sealBlob(p);
+      await this.#upload(sealed.id, sealed.ciphertext, report);
+      out.push({ id: sealed.id, key: sealed.key, url: origin, size });
+      done += size + 16;
+      report(0);
+    }
+    await this.#act((c) => c.send_history(request, JSON.stringify(out)));
+  }
+
+  /**
+   * Uploads a sealed blob to this profile's relay, reporting the bytes sent.
+   * @param {string} id @param {Uint8Array} ciphertext @param {(sent: number) => void} onProgress
+   */
+  async #upload(id, ciphertext, onProgress) {
+    /** @type {{ method: string, url: string, authorization: string }} */
+    const up = JSON.parse(this.client.blob_upload(id));
+    const url = this.#url(up.url);
+    // fetch cannot report upload progress; XMLHttpRequest can.
+    if (typeof XMLHttpRequest === 'undefined') {
+      const res = await fetch(url, { method: up.method, headers: { authorization: up.authorization, 'content-type': 'application/octet-stream' }, body: /** @type {Uint8Array<ArrayBuffer>} */ (ciphertext) }).catch(() => null);
+      if (!res?.ok) throw new Error(res ? `The relay refused the upload (${res.status}).` : "Couldn't reach the relay.");
+      return;
+    }
+    await new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open(up.method, url);
+      x.setRequestHeader('authorization', up.authorization);
+      x.setRequestHeader('content-type', 'application/octet-stream');
+      x.upload.onprogress = (e) => onProgress(e.loaded);
+      x.onload = () => (x.status >= 200 && x.status < 300 ? resolve(undefined) : reject(new Error(`The relay refused the upload (${x.status}).`)));
+      x.onerror = () => reject(new Error("Couldn't reach the relay."));
+      x.send(/** @type {Uint8Array<ArrayBuffer>} */ (ciphertext));
+    });
+  }
+
+  /**
+   * Fetches and opens history parts (§5.5), reporting the bytes received.
+   * Fails on a part that is gone or not valid.
+   * @param {HistoryPart[]} parts @param {(p: Progress) => void} onProgress
+   * @returns {Promise<Message[]>} the messages, `received_at` as sent
+   */
+  async fetchHistory(parts, onProgress) {
+    const total = parts.reduce((n, p) => n + p.size + 16, 0);
+    let done = 0;
+    /** @type {Message[]} */
+    const out = [];
+    for (const p of parts) {
+      const res = await fetch(this.#url(blob_url(p.url, p.id))).catch(() => null);
+      if (!res) throw new Error("Couldn't reach the relay.");
+      if (res.status === 404) throw new Error('The history is no longer on the relay.');
+      if (!res.ok || !res.body) throw new Error(`The relay refused the history (${res.status}).`);
+      const sealed = new Uint8Array(p.size + 16);
+      let at = 0;
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done: end, value } = await reader.read();
+        if (end) break;
+        if (at + value.length > sealed.length) throw new Error('The history is damaged.');
+        sealed.set(value, at);
+        at += value.length;
+        onProgress({ done: done + at, total, file: 0, files: 0 });
+      }
+      const plain = await openBlob(sealed.subarray(0, at), p.key, p.size).catch(() => {
+        throw new Error('The history is damaged.');
+      });
+      out.push(...JSON.parse(history_unpack(plain)));
+      done += p.size + 16;
+    }
+    return out;
+  }
+
+  /**
+   * Fetches files this device does not have yet, one by one, reporting
+   * how many are done; one that fails is skipped.
+   * @param {FileRef[]} files @param {(p: Progress) => void} onProgress
+   */
+  async fetchFiles(files, onProgress) {
+    const total = files.reduce((n, f) => n + f.size, 0);
+    let done = 0;
+    for (const [i, f] of files.entries()) {
+      onProgress({ done, total, file: i, files: files.length });
+      await this.loadFile(f).catch(() => {});
+      done += f.size;
+    }
+    onProgress({ done, total, file: files.length, files: files.length });
+  }
+
   /** Runs the send and long-poll loops until `close()`. */
   async start() {
     this.fetchMissingFiles().catch(() => {});
@@ -1095,18 +1287,19 @@ function toWorker(msg, transfer) {
 
 /**
  * Seals a file (§2.4): in the worker, so a large one does not freeze the
- * page; in place where there are no workers (the Node tests).
- * @param {Uint8Array} plain moved, not usable after
+ * page; in place where there are no workers (the Node tests). With `key`,
+ * under the file's own key again, for the same blob.
+ * @param {Uint8Array} plain moved, not usable after @param {string} [key]
  * @returns {Promise<{ id: string, key: string, ciphertext: Uint8Array }>}
  */
-async function sealBlob(plain) {
+async function sealBlob(plain, key) {
   if (typeof Worker === 'undefined') {
-    const s = seal_blob(plain);
+    const s = seal_blob(plain, key);
     const out = { id: s.id, key: s.key, ciphertext: s.take_ciphertext() };
     s.free();
     return out;
   }
-  const r = await toWorker({ op: 'seal', plain }, [/** @type {ArrayBuffer} */ (plain.buffer)]);
+  const r = await toWorker({ op: 'seal', plain, key }, [/** @type {ArrayBuffer} */ (plain.buffer)]);
   return { id: /** @type {string} */ (r.id), key: /** @type {string} */ (r.key), ciphertext: /** @type {Uint8Array} */ (r.ciphertext) };
 }
 
@@ -1118,6 +1311,14 @@ async function sealBlob(plain) {
 async function openBlob(sealed, key, size) {
   if (typeof Worker === 'undefined') return open_blob(sealed, key, size);
   return /** @type {Uint8Array} */ ((await toWorker({ op: 'open', sealed, key, size }, [/** @type {ArrayBuffer} */ (sealed.buffer)])).plain);
+}
+
+/** This device's default name (§5.2): its browser and system, as "Firefox · Linux". */
+export function deviceName() {
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const app = /** @type {{ qxpApp?: boolean }} */ (globalThis).qxpApp ? 'qxp app' : /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${app} · ${os}` : app;
 }
 
 /**

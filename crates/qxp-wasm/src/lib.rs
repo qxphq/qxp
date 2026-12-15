@@ -22,7 +22,7 @@ use qxp_client_core::{ChangeKind, Core, Effect, Env, GroupChange};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
 use qxp_protocol::relay::RelayCredentials;
-use qxp_protocol::types::{Contact, Destination, FileRef, Gif, GroupStatus, Location, TextBody};
+use qxp_protocol::types::{Contact, Destination, FileRef, Gif, GroupStatus, HistoryEntry, HistoryFile, HistoryPart, HistoryReaction, Location, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -127,11 +127,11 @@ impl FileView {
 }
 
 /// A place in degrees, as the UI shows it (§5.4).
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct LocationView {
     lat: f64,
     lon: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     accuracy: Option<u64>,
 }
 
@@ -143,13 +143,15 @@ impl From<Location> for LocationView {
 }
 
 /// A GIPHY animation, with the address to fetch it from (§5.4).
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct GifView {
     id: String,
+    /// Built from `id`; ignored when read.
+    #[serde(default)]
     url: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     width: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     height: Option<u64>,
 }
 
@@ -160,12 +162,12 @@ impl From<Gif> for GifView {
 }
 
 /// A contact card (§5.4): the profile and where it receives.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct ContactView {
     profile: String,
     origin: String,
     mailbox: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
 }
 
@@ -274,6 +276,22 @@ enum EffectView {
         created_at: u64,
         changes: Vec<GroupChangeView>,
     },
+    /// Another device asks this one for its history (§5.5).
+    HistoryRequest {
+        request: String,
+    },
+    /// A device answered history request `request` (§5.5).
+    HistoryAnswer {
+        request: String,
+        accepted: bool,
+        bytes: u64,
+        files: u64,
+    },
+    /// A device sent its history for `request` (§5.5).
+    History {
+        request: String,
+        parts: Vec<PartView>,
+    },
 }
 
 #[derive(Serialize)]
@@ -315,6 +333,142 @@ struct StateView {
     /// Contact requests waiting for an answer (§3.4).
     requests: Vec<RequestView>,
     queued: usize,
+    /// This device's ID in `devices`, once started.
+    device: Option<String>,
+    /// The profile's devices (§5.2), this one included.
+    devices: Vec<DeviceView>,
+    /// History requests to this device waiting for the user (§5.5).
+    history_requests: Vec<HistoryAskView>,
+}
+
+#[derive(Serialize)]
+struct DeviceView {
+    id: String,
+    name: Option<String>,
+    removed: bool,
+    /// When it last ran; 0 if not known yet.
+    seen_at: u64,
+}
+
+#[derive(Serialize)]
+struct HistoryAskView {
+    /// The request's message ID.
+    id: String,
+    /// The asking device.
+    from: String,
+    since: u64,
+    at: u64,
+    accepted: bool,
+}
+
+/// A history part (§5.5): a blob holding messages.
+#[derive(Serialize, Deserialize)]
+struct PartView {
+    id: String,
+    key: String,
+    url: String,
+    size: u64,
+}
+
+/// A stored message as the web client holds it (`Message` in
+/// web/src/store.js), for history parts (§5.5). Other fields are ignored.
+#[derive(Serialize, Deserialize)]
+struct HistoryView {
+    conversation: String,
+    sender: String,
+    message_id: String,
+    created_at: u64,
+    received_at: u64,
+    text: String,
+    #[serde(default)]
+    reply_to: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    forwarded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<FileView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    location: Option<LocationView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gif: Option<GifView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    contact: Option<ContactView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edited_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    deleted: bool,
+    /// Per profile; an empty emoji is a removed reaction.
+    #[serde(default)]
+    reactions: std::collections::BTreeMap<String, ReactionView>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ReactionView {
+    emoji: String,
+    at: u64,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl HistoryView {
+    fn into_entry(self) -> Result<HistoryEntry, JsError> {
+        let body = if self.deleted {
+            TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None }
+        } else {
+            TextBody {
+                file: self.file.map(FileView::into_ref).transpose()?,
+                text: self.text,
+                reply_to: self.reply_to.as_deref().map(decode32).transpose()?,
+                forwarded: self.forwarded,
+                location: self.location.map(|l| Location::from_degrees(l.lat, l.lon, l.accuracy)),
+                gif: self.gif.map(|g| Gif { id: g.id, width: g.width, height: g.height }),
+                contact: self.contact.map(|c| contact(&c.profile, c.origin, &c.mailbox, c.name)).transpose()?,
+            }
+        };
+        let mut reactions = vec![];
+        if !self.deleted {
+            for (k, r) in self.reactions {
+                if !r.emoji.is_empty() {
+                    reactions.push(HistoryReaction { at: r.at, emoji: r.emoji, profile: decode32(&k)? });
+                }
+            }
+        }
+        let entry = HistoryEntry {
+            body,
+            sender: decode32(&self.sender)?,
+            deleted: self.deleted,
+            edited_at: self.edited_at.filter(|_| !self.deleted),
+            reactions,
+            created_at: self.created_at,
+            message_id: decode32(&self.message_id)?,
+            received_at: self.received_at,
+            conversation_id: decode32(&self.conversation)?,
+        };
+        entry.validate().map_err(err)?;
+        Ok(entry)
+    }
+
+    fn from_entry(e: HistoryEntry) -> Self {
+        let b = e.body;
+        HistoryView {
+            conversation: b64::encode(&e.conversation_id),
+            sender: b64::encode(&e.sender),
+            message_id: b64::encode(&e.message_id),
+            created_at: e.created_at,
+            received_at: e.received_at,
+            text: b.text,
+            reply_to: b.reply_to.map(|r| b64::encode(&r)),
+            forwarded: b.forwarded,
+            file: b.file.map(FileView::from),
+            location: b.location.map(LocationView::from),
+            gif: b.gif.map(GifView::from),
+            contact: b.contact.map(ContactView::from),
+            edited_at: e.edited_at,
+            deleted: e.deleted,
+            reactions: e.reactions.into_iter().map(|r| (b64::encode(&r.profile), ReactionView { emoji: r.emoji, at: r.at })).collect(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -473,6 +627,13 @@ impl Client {
                 })
                 .collect(),
             queued: s.outbox.len(),
+            device: s.device.as_ref().map(key),
+            devices: s.devices.iter().map(|(id, d)| DeviceView { id: key(id), name: d.name.clone(), removed: d.removed, seen_at: d.seen_at }).collect(),
+            history_requests: s
+                .history_requests
+                .iter()
+                .map(|(id, a)| HistoryAskView { id: key(id), from: key(&a.from), since: a.since, at: a.at, accepted: a.accepted })
+                .collect(),
         })
     }
 
@@ -528,6 +689,14 @@ impl Client {
                     changes: changes.into_iter().map(GroupChangeView::from).collect(),
                 },
                 Effect::Typing { conversation, sender } => EffectView::Typing { conversation: b64::encode(&conversation), sender: b64::encode(&sender) },
+                Effect::HistoryRequest { request } => EffectView::HistoryRequest { request: b64::encode(&request) },
+                Effect::HistoryAnswer { request, accepted, bytes, files } => {
+                    EffectView::HistoryAnswer { request: b64::encode(&request), accepted, bytes, files }
+                }
+                Effect::History { request, parts } => EffectView::History {
+                    request: b64::encode(&request),
+                    parts: parts.into_iter().map(|p| PartView { id: b64::encode(&p.id), key: b64::encode(&p.key), url: p.url, size: p.size }).collect(),
+                },
             })
             .collect();
         json(&views)
@@ -666,6 +835,46 @@ impl Client {
     /// Sets, in milliseconds, how long the mailbox may go unused (§2.5).
     pub fn set_expiry(&mut self, inactive_after: u64) -> Result<(), JsError> {
         self.run(|c, _| c.set_expiry(inactive_after)).map_err(err)
+    }
+
+    /// Gives this device its ID once, and `name` if it has none (§5.2).
+    pub fn start_device(&mut self, name: &str) {
+        self.run(|c, env| c.start_device(env, name));
+    }
+
+    pub fn rename_device(&mut self, id: &str, name: &str) -> Result<(), JsError> {
+        let id = decode32(id)?;
+        self.run(|c, env| c.rename_device(env, &id, name)).map_err(err)
+    }
+
+    /// Removes a lost device from the list (§5.2).
+    pub fn remove_device(&mut self, id: &str) -> Result<(), JsError> {
+        let id = decode32(id)?;
+        self.run(|c, env| c.remove_device(env, &id)).map_err(err)
+    }
+
+    /// Asks device `to` for its messages from `since` on (§5.5). Returns
+    /// the request's ID.
+    pub fn request_history(&mut self, to: &str, since: f64) -> Result<String, JsError> {
+        let to = decode32(to)?;
+        self.run(|c, env| c.request_history(env, &to, since as u64)).map(|id| b64::encode(&id)).map_err(err)
+    }
+
+    /// The user's answer to a history request to this device (§5.5).
+    pub fn answer_history(&mut self, request: &str, accepted: bool, bytes: f64, files: f64) -> Result<(), JsError> {
+        let request = decode32(request)?;
+        self.run(|c, env| c.answer_history(env, &request, accepted, bytes as u64, files as u64)).map_err(err)
+    }
+
+    /// Sends the uploaded history parts (JSON array of `PartView`).
+    pub fn send_history(&mut self, request: &str, parts: &str) -> Result<(), JsError> {
+        let request = decode32(request)?;
+        let views: Vec<PartView> = serde_json::from_str(parts).map_err(err)?;
+        let parts = views
+            .into_iter()
+            .map(|p| Ok(HistoryPart { id: decode32(&p.id)?, key: decode32(&p.key)?, url: p.url, size: p.size }))
+            .collect::<Result<Vec<_>, JsError>>()?;
+        self.run(|c, env| c.send_history(env, &request, parts)).map_err(err)
     }
 
     /// Removes a peer on all of this profile's devices (§5.2).
@@ -911,10 +1120,11 @@ impl SealedBlob {
     }
 }
 
-/// Encrypts a file under a new random key (§2.4).
+/// Encrypts a file under a new random key, or under its own `key` again
+/// (base64url) to upload it again (§2.4).
 #[wasm_bindgen]
-pub fn seal_blob(plaintext: &[u8]) -> Result<SealedBlob, JsError> {
-    let key = random();
+pub fn seal_blob(plaintext: &[u8], key: Option<String>) -> Result<SealedBlob, JsError> {
+    let key = key.as_deref().map(decode32).transpose()?.unwrap_or_else(random);
     let (id, ciphertext) = blob::seal(plaintext, &key).map_err(err)?;
     Ok(SealedBlob { id: b64::encode(&id), key: b64::encode(&key), ciphertext })
 }
@@ -924,6 +1134,46 @@ pub fn seal_blob(plaintext: &[u8]) -> Result<SealedBlob, JsError> {
 #[wasm_bindgen]
 pub fn open_blob(ciphertext: &[u8], key: &str, size: f64) -> Result<Vec<u8>, JsError> {
     blob::open(ciphertext, &decode32(key)?, size as u64).map_err(err)
+}
+
+/// History part plaintexts (§5.5) for stored messages (a JSON array of
+/// `HistoryView`), each at most `max` bytes. Fails on an invalid message.
+#[wasm_bindgen]
+pub fn history_pack(messages: &str, max: usize) -> Result<js_sys::Array, JsError> {
+    let views: Vec<HistoryView> = serde_json::from_str(messages).map_err(err)?;
+    let max = max.min(blob::MAX_PLAINTEXT) - 16;
+    let out = js_sys::Array::new();
+    let mut part: Vec<HistoryEntry> = vec![];
+    let mut size = 0;
+    let flush = |part: &mut Vec<HistoryEntry>| {
+        let bytes = qxp_protocol::cbor::to_vec(&HistoryFile { messages: std::mem::take(part) });
+        out.push(&js_sys::Uint8Array::from(&bytes[..]));
+    };
+    for v in views {
+        let e = v.into_entry()?;
+        let n = qxp_protocol::cbor::to_vec(&e).len();
+        if n > max {
+            return Err(JsError::new("message too large for a history part"));
+        }
+        if !part.is_empty() && size + n > max {
+            flush(&mut part);
+            size = 0;
+        }
+        size += n;
+        part.push(e);
+    }
+    if !part.is_empty() {
+        flush(&mut part);
+    }
+    Ok(out)
+}
+
+/// The messages in a history part's plaintext (§5.5), as a JSON array of
+/// `HistoryView`; fails if it is not valid.
+#[wasm_bindgen]
+pub fn history_unpack(plaintext: &[u8]) -> Result<String, JsError> {
+    let f = HistoryFile::decode(plaintext).map_err(err)?;
+    Ok(json(&f.messages.into_iter().map(HistoryView::from_entry).collect::<Vec<_>>()))
 }
 
 /// Encrypts the saved core state under `key`, the desktop app's key from

@@ -51,7 +51,9 @@ fn main() {
 
 fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // Opened blank: the page loads once notifications are allowed (below).
-    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse().unwrap()));
+    // Marks the app, so the page names this device "qxp app · Linux" (§5.2).
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse().unwrap()))
+        .initialization_script(format!("if (location.origin === '{ORIGIN}') Object.defineProperty(window, 'qxpApp', {{ value: true }});"));
     match state_key() {
         // Set before the page's own scripts run, on qxp.chat only.
         Ok(key) => {

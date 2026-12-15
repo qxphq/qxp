@@ -19,6 +19,9 @@ pub mod kind {
     pub const GROUP_JOIN: &str = "group-join";
     pub const DEVICE_SYNC: &str = "device-sync";
     pub const DEVICE_SYNC_REQUEST: &str = "device-sync-request";
+    pub const HISTORY_REQUEST: &str = "history-request";
+    pub const HISTORY_ANSWER: &str = "history-answer";
+    pub const HISTORY: &str = "history";
     pub const TYPING: &str = "typing";
     pub const PRESENCE: &str = "presence";
 }

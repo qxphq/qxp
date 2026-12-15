@@ -8,8 +8,9 @@ closed, with desktop notifications.
 (quit), one running copy, and
 what the page needs from the webview: notifications that stay allowed
 across starts, the microphone for voice messages, and other sites opened in
-the browser, and a key from the system keyring. The page runs as in a
-browser, with no bridge to native code beyond that key.
+the browser, a key from the system keyring, and `window.qxpApp`, so the
+page names this device "qxp app" in the device list (`SPEC.md` §5.2). The
+page runs as in a browser, with no bridge to native code beyond those.
 
 **Out of scope:** anything the web client does (see `web/`), packages, and
 other platforms for now.

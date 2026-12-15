@@ -595,6 +595,8 @@ def main():
         {"type": "invite", "invite": invite, "consumed": True},
         {"type": "group", "status": "joined", "status_at": created_at, "event": signed_state},
     ]
+    device_record = {"type": "device", "id": bytes(range(0x90, 0xB0)), "name": "Firefox · Linux",
+                     "seen_at": created_at, "updated_at": created_at}
     v["device_sync"] = {
         "note": "Alice's device-sync body with one record of each type; the group "
                 "record carries her signed group-state event for the successor state "
@@ -607,6 +609,9 @@ def main():
             for status in ("pending", "joined", "left")
         },
         "peer_removed_record": hx(cbor(dict(records[1], removed=True, removed_at=created_at + 1))),
+        # §5.2: one of Alice's devices, named, and one marked removed.
+        "device_record": hx(cbor(device_record)),
+        "device_removed_record": hx(cbor(dict(device_record, removed=True, updated_at=created_at + 1))),
         # §5.2: the malformed peer record (name too long) is skipped, the self record kept.
         "skip_malformed_record_body": hx(cbor({"records": [dict(records[1], name="x" * 257), records[0]]})),
     }
@@ -665,6 +670,39 @@ def main():
         "text_location_body": hx(cbor({"text": "", "location": {"lat": 141507400, "lon": 179872200, "accuracy": 12}})),
         "text_gif_body": hx(cbor({"text": "", "gif": {"id": "qxpTestGif0", "width": 356, "height": 200}})),
     }
+    # Message history (§5.5): device 9091..af asks device a0a1..bf; the
+    # history holds a photo moved to Alice's relay, with an edit and Bob's
+    # reaction, and a deleted text.
+    asker, asked = bytes(range(0x90, 0xB0)), bytes(range(0xA0, 0xC0))
+    request_id = bytes(range(0xD0, 0xF0))
+    part_key = bytes(range(0x70, 0x90))
+    moved = dict(photo, url="https://relay.two.example")
+    entries = [
+        {"body": {"text": "the view, edited", "file": moved}, "sender": A, "edited_at": created_at + 5,
+         "reactions": [{"at": created_at + 9, "emoji": "👍", "profile": B}], "created_at": created_at,
+         "message_id": message_id, "received_at": created_at + 1, "conversation_id": conv},
+        {"body": {"text": ""}, "sender": B, "deleted": True, "created_at": created_at + 2,
+         "message_id": bytes(range(0xE0, 0x100)), "received_at": created_at + 3, "conversation_id": conv},
+    ]
+    part_plain = cbor({"messages": entries})
+    part_ct = ChaCha20Poly1305(part_key).encrypt(bytes(12), part_plain, b"qxp-blob-v0")
+    part = {"id": sha256(b"qxp-blob-id-v0" + part_ct), "key": part_key, "url": "https://relay.two.example",
+            "size": len(part_plain)}
+    v["history"] = {
+        "note": "Alice's device 9091..af asks her device a0a1..bf for everything since "
+                "created_at; the request event's message_id is d0d1..ef. The part holds "
+                "direct_message's photo (blob), moved to her new relay, edited and with "
+                "Bob's reaction, and a message Bob deleted.",
+        "history_request_body": hx(cbor({"to": asked, "from": asker, "since": created_at})),
+        "history_answer_body": hx(cbor({"bytes": len(part_ct) + len(blob_ct), "files": 1,
+                                        "request": request_id, "accepted": True})),
+        "history_declined_body": hx(cbor({"bytes": 0, "files": 0, "request": request_id, "accepted": False})),
+        "part_plaintext": hx(part_plain),
+        "part_key": hx(part_key),
+        "part_ciphertext": hx(part_ct),
+        "history_body": hx(cbor({"parts": [part], "request": request_id})),
+    }
+
     tampered_blob = bytearray(blob_ct)
     tampered_blob[0] ^= 1
     tampered_blob = bytes(tampered_blob)

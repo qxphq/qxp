@@ -254,8 +254,9 @@ reject oversized input before parsing, decrypting, or allocating for it.
 
 A group-state (§5.3) MUST NOT list more than 128 members, a read response
 (§2.3) MUST NOT hold more than 256 items, a request inbox (§3.4) holds at
-most 7 requests, and a `device-sync` event (§5.2)
-MUST NOT hold more than 256 records. Each of these objects also obeys its size
+most 7 requests, a `device-sync` event (§5.2)
+MUST NOT hold more than 256 records, and a `history` event (§5.5) MUST NOT
+hold more than 256 parts. Each of these objects also obeys its size
 bound; a count limit is a ceiling, not a target.
 
 ### 0.3 Keys and signatures
@@ -333,7 +334,8 @@ the mailbox already exists. The device registers `self_token` (§2.2), reads
 the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
 
 Reading from the start returns every packet the relay still holds, so a new
-device sees recent history up to the relay's `max_ttl` (§2.1). Contacts,
+device sees recent history up to the relay's `max_ttl` (§2.1); older
+messages come only from another device's history (§5.5). Contacts,
 invitations, and groups older than that reach it only through device sync from
 another device of the profile. If no other device remains, that state is lost
 and the profile re-invites the peers it wants back. Peers it no longer knows
@@ -652,6 +654,10 @@ returns:
 ```
 
 Uploading the same blob again is idempotent and MAY move `expires_at` later.
+Encrypting the same plaintext again under its own `blob_key` yields the same
+ciphertext and `blob_id`; that is not a second use of the key, so any
+device holding a file MAY upload it again, to its own relay, to make it
+fetchable for another 7 days (§5.5).
 Fetching needs no capability:
 
 ```text
@@ -968,6 +974,9 @@ Each record is a snapshot of one item:
 { "type": "group", "status": "pending" | "joined" | "left",
   "status_at": uint,
   "event": h'the owner's signed group-state event, as received' }
+
+{ "type": "device", "id": h'32 bytes', "name": text?, "removed": bool?,
+  "seen_at": uint, "updated_at": uint }
 ```
 
 Each value carries its own date, and a record changes a stored value only if
@@ -988,6 +997,10 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
   as if it had arrived from the owner (§5.3), except for relay work
   (registering or revoking tokens, sending `group-join`): the device that
   sent the record did it. `status` (§5.3) is dated by `status_at`.
+- `device`, keyed by `id`: one of the profile's devices, so the user can
+  see them and pick one (§5.5). `name` and `removed` are dated by
+  `updated_at`, when the user last changed them; `seen_at`, when the device
+  last ran, only moves forward.
 
 `settings` holds the clients' preferences for the user's own devices, such
 as a color; it is never sent to peers and the protocol does not read it. It
@@ -1005,6 +1018,13 @@ was deleted (§2.5), so it is shown as a deleted account and sent nothing
 more. Each device learns this from its own 410; it is not synced. A
 `peer-hello`, `peer-accept`, or `profile-update` from the peer dated after
 that (§3.1, §3.2) means it lives on elsewhere and clears the mark.
+
+Device records are optional. A device that sends them picks a random
+32-byte `id` once, sends its record when it first reads its mailbox, when
+its user renames it, and at most once a day to move `seen_at`. Any device
+may mark another `removed`, for one that is lost; a device that receives a
+newer record marking itself removed while it still runs sends its record
+again with `removed` false. A `name` obeys the `name` bound (§0.2).
 
 Records of an unknown `type`, and malformed records, are ignored; the
 other records still apply. Send tokens are derived (§2.2), so
@@ -1112,8 +1132,10 @@ content, leave the group.
 | `group-state` | group | old and new members, including self |
 | `group-join` | group | the group owner only |
 | `device-sync`, `device-sync-request` | self | own profile only |
+| `history-request`, `history-answer`, `history` | self | own profile only |
 
-All of these kinds are required except `typing` and `presence`. The `text` body is:
+All of these kinds are required except `typing`, `presence`, and the
+history kinds (§5.5). The `text` body is:
 
 ```js
 { "text": text, "reply_to": h'message_id'?, "file": file?, "forwarded": bool?,
@@ -1233,6 +1255,70 @@ An event of a known kind in a conversation the table does not allow is
 discarded. Unknown kinds are retained as unsupported or ignored without
 invalidating later events.
 
+### 5.5 Message history
+
+A new device sees only what its relay still holds (§1.2). To get older
+messages, the user asks one of the profile's other devices, picked from the
+device records (§5.2), to send its history; that device's user confirms
+first. All of this is optional.
+
+The asking device sends to the self conversation:
+
+```js
+{ "to": h'device id', "from": h'device id', "since": uint }   // history-request
+```
+
+`to` is the device asked, `from` the asking one, and `since` the oldest
+`created_at` wanted (0 for all). Every other device ignores the request. The
+device asked keeps it, shows it to its user until answered, and drops it
+once it is 7 days old. Its user's answer:
+
+```js
+{ "bytes": uint, "files": uint, "request": h'message_id', "accepted": bool }
+```
+
+`request` is the `history-request` event's `message_id`. Accepted, `bytes`
+and `files` say how much will be uploaded and how many files that holds, so
+the asking device can show progress; declined, both are 0. An accepted
+device then uploads its history and sends:
+
+```js
+{ "parts": [part, ...], "request": h'message_id' }   // history
+
+part = { "id": h'blob_id', "key": h'blob_key', "url": text, "size": uint }
+```
+
+Each part is a blob (§2.4) at `url`, the sending device's relay, whose
+`size`-byte plaintext is:
+
+```js
+{ "messages": [entry, ...] }
+
+entry = { "body": text_body, "sender": h'profile_key', "deleted": bool?,
+          "edited_at": uint?, "reactions": [reaction, ...]?,
+          "created_at": uint, "message_id": h'32 bytes',
+          "received_at": uint, "conversation_id": h'32 bytes' }
+
+reaction = { "at": uint, "emoji": text, "profile": h'profile_key' }
+```
+
+An entry is one `text` event (§5.4) as the sending device holds it now:
+`body` with the latest edit applied (an empty `text` and no `file` if
+deleted, and nothing attached), `edited_at` the `created_at` of that edit, and `reactions` the
+latest non-empty reaction per profile with its `created_at`. `received_at`
+is when it first reached one of the profile's devices. The sending device
+includes every `text` message it holds with `created_at` at or after
+`since`. For each `file` it still has, it uploads the blob again to its own
+relay (§2.4) and sets `url` to that relay; other files keep theirs and may
+be gone.
+
+The asking device fetches the parts, rejects one whose plaintext is not
+valid, and merges each entry by `(sender, message_id)`: an unknown message
+is added with its `received_at` (capped at its own clock, §0.4); a known one
+takes a newer `edited_at`, a delete, and per profile the newer reaction.
+Entries are not new: they never notify and are not unread. It SHOULD fetch
+their files soon, as their blobs expire like any other (§2.4).
+
 ## 6. Optional push and extensions
 
 This section is optional for a first implementation. It explains how a relay
@@ -1350,7 +1436,12 @@ its chosen period loses its mailbox for good; its contacts mark it gone
 **Silent loss.** Packets expire after their TTL whether or not a device read
 them, so a device offline longer than the TTL misses events without notice. It
 SHOULD send `device-sync-request` when it has been offline longer than 7
-days (§2.3), or the relay's `max_ttl` if known.
+days (§2.3), or the relay's `max_ttl` if known. The messages it missed come
+back only if the user asks another device for its history (§5.5).
+
+**History.** Whoever has the recovery phrase can ask a device for its
+history (§5.5), so a device sends it only after its user confirms the
+request, which names the asking device.
 
 **Blobs.** A blob lives at the sender's relay, so that relay sees the IP
 address of every device that fetches it, and when: it learns roughly how
@@ -1409,7 +1500,8 @@ reproducibility; production MUST generate them randomly.
 | `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, one with a `location`, and one with a `gif` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
-| `device_sync` | `device-sync` records of each type, group status, a removed peer, and a malformed record that is skipped (§5.2, §5.3) |
+| `device_sync` | `device-sync` records of each type, group status, a removed peer, a device record, and a malformed record that is skipped (§5.2, §5.3) |
+| `history` | `history-request`, `history-answer` (accepted and declined), and `history` bodies, and a part's plaintext and blob with a file moved to another relay, an edit, a reaction, and a delete (§5.5) |
 | `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), a `peer-hello` with the wrong secret (§3.1), invalid event bodies by kind (§0.1, §0.2, §3.2, §5.3, §5.4), and invalid base64url (§2) |
 
 The file is generated by `scripts/gen-test-vectors.py`, which first checks its

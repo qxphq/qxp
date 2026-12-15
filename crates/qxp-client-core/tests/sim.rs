@@ -1486,3 +1486,127 @@ async fn groups_from_before_derived_conversation_ids_are_dropped() {
     assert!(Core::load(&bytes).unwrap().state().groups.is_empty());
     assert!(Core::load(&w.devices["a1"].core.save()).unwrap().state().groups.contains_key(&conv));
 }
+
+/// Each device's ID, after `start_device` with `name`.
+async fn start_devices(w: &mut World, names: &[(&'static str, &'static str)]) -> BTreeMap<&'static str, [u8; 32]> {
+    for (dev, name) in names {
+        w.with(dev, |c, env| c.start_device(env, name));
+    }
+    w.settle().await;
+    names.iter().map(|(dev, _)| (*dev, w.devices[dev].core.state().device.unwrap())).collect()
+}
+
+fn history_effects(w: &World, dev: &str) -> Vec<Effect> {
+    w.devices[dev]
+        .effects
+        .iter()
+        .filter(|e| matches!(e, Effect::HistoryRequest { .. } | Effect::HistoryAnswer { .. } | Effect::History { .. }))
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn devices_are_listed_renamed_and_removed() {
+    let mut w = alice_and_bob().await;
+    let ids = start_devices(&mut w, &[("a1", "Firefox · Linux"), ("a2", "Safari · iPhone")]).await;
+    // A second start keeps the ID and the name.
+    w.with("a1", |c, env| c.start_device(env, "Other"));
+    assert_eq!(w.devices["a1"].core.state().device, Some(ids["a1"]));
+    for d in ["a1", "a2"] {
+        let devices = &w.devices[d].core.state().devices;
+        assert_eq!(devices.len(), 2, "{d}");
+        assert_eq!(devices[&ids["a1"]].name.as_deref(), Some("Firefox · Linux"));
+        assert_eq!(devices[&ids["a2"]].name.as_deref(), Some("Safari · iPhone"));
+        assert!(devices.values().all(|x| x.seen_at > 0 && !x.removed));
+    }
+    // Bob's devices never see Alice's.
+    assert!(w.devices["b1"].core.state().devices.is_empty());
+
+    // A rename on any device reaches the others.
+    w.with("a1", |c, env| c.rename_device(env, &ids["a2"], "Phone")).unwrap();
+    w.settle().await;
+    assert_eq!(w.devices["a2"].core.state().devices[&ids["a2"]].name.as_deref(), Some("Phone"));
+
+    // seen_at moves at most once a day.
+    let seen = w.devices["a1"].core.state().devices[&ids["a2"]].seen_at;
+    w.advance(3_600_000);
+    w.settle().await;
+    assert_eq!(w.devices["a1"].core.state().devices[&ids["a2"]].seen_at, seen);
+    w.advance(86_400_000);
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().devices[&ids["a2"]].seen_at > seen);
+
+    // A device is not removed from itself; one removed while it runs comes back.
+    assert!(w.with("a1", |c, env| c.remove_device(env, &ids["a1"])).is_err());
+    w.with("a1", |c, env| c.remove_device(env, &ids["a2"])).unwrap();
+    w.devices.get_mut("a2").unwrap().online = false;
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().devices[&ids["a2"]].removed);
+    w.devices.get_mut("a2").unwrap().online = true;
+    w.settle().await;
+    for d in ["a1", "a2"] {
+        assert!(!w.devices[d].core.state().devices[&ids["a2"]].removed, "{d}");
+    }
+
+    // A recovered device learns the list from device sync, and adds itself.
+    w.recover("a3", 1, R1).await;
+    let a3 = start_devices(&mut w, &[("a3", "Chrome · Android")]).await["a3"];
+    for d in ["a1", "a2", "a3"] {
+        let devices = &w.devices[d].core.state().devices;
+        assert_eq!(devices.len(), 3, "{d}");
+        assert_eq!(devices[&a3].name.as_deref(), Some("Chrome · Android"));
+        assert_eq!(devices[&ids["a2"]].name.as_deref(), Some("Phone"));
+    }
+}
+
+#[tokio::test]
+async fn history_is_asked_answered_and_sent() {
+    let mut w = alice_and_bob().await;
+    w.recover("a3", 1, R1).await;
+    let ids = start_devices(&mut w, &[("a1", "old"), ("a2", "new"), ("a3", "other")]).await;
+    // Not to itself, nor to a device it does not know.
+    assert!(w.with("a2", |c, env| c.request_history(env, &ids["a2"], 0)).is_err());
+    assert!(w.with("a2", |c, env| c.request_history(env, &[7; 32], 0)).is_err());
+
+    let req = w.with("a2", |c, env| c.request_history(env, &ids["a1"], 1234)).unwrap();
+    w.settle().await;
+    // Only the device asked keeps it and tells its user.
+    assert_eq!(history_effects(&w, "a1"), [Effect::HistoryRequest { request: req }]);
+    let ask = &w.devices["a1"].core.state().history_requests[&req];
+    assert_eq!((ask.from, ask.since, ask.accepted), (ids["a2"], 1234, false));
+    for d in ["a2", "a3", "b1"] {
+        assert!(history_effects(&w, d).is_empty(), "{d}");
+        assert!(w.devices[d].core.state().history_requests.is_empty(), "{d}");
+    }
+
+    // Not sent before the user says yes.
+    let part = qxp_protocol::types::HistoryPart { id: [1; 32], key: [2; 32], url: R1.into(), size: 99 };
+    assert!(w.with("a1", |c, env| c.send_history(env, &req, vec![part.clone()])).is_err());
+    w.with("a1", |c, env| c.answer_history(env, &req, true, 5000, 3)).unwrap();
+    w.settle().await;
+    assert!(history_effects(&w, "a2").contains(&Effect::HistoryAnswer { request: req, accepted: true, bytes: 5000, files: 3 }));
+    // Accepted, it waits for the upload, also across a restart.
+    assert!(w.devices["a1"].core.state().history_requests[&req].accepted);
+    w.with("a1", |c, env| c.send_history(env, &req, vec![part.clone()])).unwrap();
+    w.settle().await;
+    assert!(history_effects(&w, "a2").contains(&Effect::History { request: req, parts: vec![part] }));
+    assert!(w.devices["a1"].core.state().history_requests.is_empty());
+    assert!(!history_effects(&w, "b1").iter().any(|e| matches!(e, Effect::History { .. })));
+
+    // Declined: the request goes, and the asking device hears so with no counts.
+    let req = w.with("a2", |c, env| c.request_history(env, &ids["a1"], 0)).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.answer_history(env, &req, false, 5000, 3)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().history_requests.is_empty());
+    assert!(history_effects(&w, "a2").contains(&Effect::HistoryAnswer { request: req, accepted: false, bytes: 0, files: 0 }));
+
+    // Unanswered for 7 days, it goes.
+    let req = w.with("a2", |c, env| c.request_history(env, &ids["a1"], 0)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().history_requests.contains_key(&req));
+    w.advance(7 * 86_400_000);
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().history_requests.is_empty());
+    assert!(w.with("a1", |c, env| c.answer_history(env, &req, true, 1, 1)).is_err());
+}

@@ -851,6 +851,43 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice2.until(`document.body.innerText.includes('Club')`, 20000);
     await alice2.shot('13-recovered');
 
+    // History (§5.5): a message older than the mailbox keeps is on Alice's
+    // first device only. She names it in Settings; the new one asks it,
+    // she confirms there, and it arrives.
+    await alice.eval(`(async () => {
+      const { IdbStore } = await import('./src/store.js');
+      const { b64_encode } = await import('./pkg/qxp_wasm.js');
+      const s = await IdbStore.open();
+      const from = (await s.allMessages()).find((m) => !m.notice && m.text === 'Hi Alice');
+      const at = Date.now() - 30 * 86400000;
+      await s.putMessages([{ ...from, message_id: b64_encode(crypto.getRandomValues(new Uint8Array(32))), created_at: at, received_at: at, text: 'From long ago', reactions: {} }]);
+      s.db.close();
+    })()`);
+    await alice.reload();
+    await alice.go('#/settings');
+    await alice.until(`[...document.querySelectorAll('.main .row')].some((r) => r.textContent.includes('This device'))`, 15000);
+    await alice.eval(`[...document.querySelectorAll('.main .row')].find((r) => r.textContent.includes('This device')).querySelector('button').click()`);
+    await alice.type('.main input[aria-label="Device name"]', 'Laptop');
+    await alice.click('.main .row button', 'Save');
+    await alice2.go('#/settings');
+    await alice2.until(`document.querySelector('.main').innerText.includes('Laptop')`, 20000);
+    await alice2.eval(`[...document.querySelectorAll('.section-title')].find((t) => t.textContent === 'Devices').scrollIntoView()`);
+    await alice2.shot('13b-devices');
+    await spaced(alice2);
+    await alice2.click('.main button', 'Sync messages');
+    await alice2.go('#/');
+    await alice2.until(`document.querySelector('.notice')?.textContent.includes('Waiting for “Laptop”')`);
+    await alice.go('#/');
+    await alice.until(`document.querySelector('.notice')?.textContent.includes('asks for all your messages')`, 20000);
+    await alice.shot('13c-history-request');
+    await alice.click('.notice button', 'Send');
+    await alice.until(`!document.querySelector('.notice')?.textContent.includes('asks for')`, 20000);
+    await alice2.until(`document.querySelector('.notice')?.textContent.includes('Messages synced from “Laptop”')`, 30000);
+    await alice2.shot('13d-history-synced');
+    await alice2.click('a.row .name', 'Carol');
+    await alice2.until(`[...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('From long ago'))`, 15000);
+    await alice2.go('#/');
+
     // A push while qxp is closed: the service worker decrypts what waits and
     // shows who wrote what. Subscribing is stubbed (headless Chrome has no
     // push service); the push itself comes through DevTools.

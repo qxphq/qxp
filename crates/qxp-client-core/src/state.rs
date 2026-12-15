@@ -148,4 +148,38 @@ pub struct State {
     /// When this device last read its mailbox, to the hour; 0 if never.
     #[serde(default)]
     pub read_at: u64,
+    /// This device's ID in device records (§5.2), once `start_device` ran.
+    #[serde(default)]
+    pub device: Option<Id>,
+    /// The profile's devices, this one included, by ID (§5.2).
+    #[serde(default)]
+    pub devices: BTreeMap<Id, DeviceInfo>,
+    /// History requests to this device waiting for the user, by the
+    /// request's `message_id` (§5.5). Never synced.
+    #[serde(default)]
+    pub history_requests: BTreeMap<Id, HistoryAsk>,
+}
+
+/// One of the profile's devices (§5.2).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeviceInfo {
+    pub name: Option<String>,
+    pub removed: bool,
+    /// When it last ran.
+    pub seen_at: u64,
+    /// When the user last changed `name` or `removed`.
+    pub updated_at: u64,
+}
+
+/// A `history-request` to this device (§5.5).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryAsk {
+    /// The asking device.
+    pub from: Id,
+    /// The oldest `created_at` wanted.
+    pub since: u64,
+    /// When it arrived (§0.4 capped).
+    pub at: u64,
+    /// The user said yes; the history is not sent yet.
+    pub accepted: bool,
 }
