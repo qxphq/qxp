@@ -18,12 +18,12 @@ set -eu
 cd "$(dirname "$0")/.."
 
 # The app's and the CLI's files (not READMEs or tests), the Nix inputs, the
-# icon, this script, and the versions of the crates they are built from
+# icons (the splash shows icon.svg), this script, and the versions of the crates they are built from
 # (not of the rest of the workspace).
 stamp() {
     {
         find crates/qxp-app crates/qxp-cli/src crates/qxp-cli/Cargo.toml -type f ! -path 'crates/qxp-app/gen/*' ! -name '*.md' | LC_ALL=C sort | xargs sha256sum
-        sha256sum flake.nix flake.lock web/icons/icon-512.png scripts/build-app.sh
+        sha256sum flake.nix flake.lock web/icon.svg web/icons/icon-512.png scripts/build-app.sh
         cargo tree --locked --offline -p qxp-app -p qxp-cli -e normal,build --prefix none --target all | sed 's/ (.*//' | LC_ALL=C sort -u
     } | sha256sum | cut -c1-12
 }

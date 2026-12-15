@@ -8,10 +8,19 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
-use webkit2gtk::{NotificationExt, SecurityOrigin, SettingsExt, WebContextExt, WebViewExt};
+use webkit2gtk::{LoadEvent, NotificationExt, SecurityOrigin, SettingsExt, WebContextExt, WebViewExt};
 
 /// The web client this app shows.
 const ORIGIN: &str = "https://qxp.chat";
+
+/// Shown while the web client loads: black, with the logo where the page's
+/// own start screen (`.booting` in web/style.css) has it.
+const SPLASH: &str = concat!(
+    "<!doctype html><style>html{height:100%;background:#000}",
+    "body{margin:0;height:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding-bottom:15vh}",
+    "svg{width:84px;height:84px}</style>",
+    include_str!("../../../web/icon.svg"),
+);
 
 fn main() {
     tauri::Builder::default()
@@ -42,6 +51,8 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // Opened blank: the page loads once notifications are allowed (below).
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse().unwrap()))
         .title("qxp")
+        // Black, not white, before anything is drawn.
+        .background_color(tauri::window::Color(0, 0, 0, 255))
         .inner_size(1000.0, 720.0)
         .min_inner_size(320.0, 480.0)
         // Other sites open in the browser, never in this window.
@@ -82,7 +93,15 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             notification.connect_clicked(move |_| present(&shown));
             false
         });
-        view.load_uri(ORIGIN);
+        // The splash first; the web client once it is shown, so the window
+        // shows the splash until the web client draws.
+        let loaded = std::cell::Cell::new(false);
+        view.connect_load_changed(move |view, event| {
+            if event == LoadEvent::Finished && !loaded.replace(true) {
+                view.load_uri(ORIGIN);
+            }
+        });
+        view.load_html(SPLASH, None);
     })?;
     Ok(window)
 }
