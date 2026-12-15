@@ -6,9 +6,10 @@
 //! The one addition: a key from the system keyring, which the page saves
 //! its state encrypted with (`stateCrypt` in web/src/main.js).
 
+use std::path::{Path, PathBuf};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use webkit2gtk::{LoadEvent, NotificationExt, SecurityOrigin, SettingsExt, WebContextExt, WebViewExt};
 
@@ -82,8 +83,21 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             NewWindowResponse::Deny
         })
         // A download (a backup, an exported chat) goes to the Downloads
-        // folder under a name not taken yet, as wry picks it.
-        .on_download(|_, _| true)
+        // folder; its folder opens once it is saved.
+        .on_download(|webview, event| {
+            match event {
+                DownloadEvent::Requested { destination, .. } => {
+                    let name = destination.file_name().map(PathBuf::from).unwrap_or_else(|| "download".into());
+                    *destination = free_name(&downloads(&webview.app_handle().path().download_dir().ok()), &name);
+                }
+                DownloadEvent::Finished { path, success, .. } => match (success, path.as_deref().and_then(Path::parent)) {
+                    (true, Some(dir)) => open_folder(dir),
+                    _ => eprintln!("qxp: a download failed: {path:?}"),
+                },
+                _ => {}
+            }
+            true
+        })
         .on_permission_request(|_, kind| match kind {
             // Voice messages need the microphone.
             PermissionKind::Notifications | PermissionKind::Microphone => PermissionResponse::Allow,
@@ -191,6 +205,32 @@ fn present(window: &WebviewWindow) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+}
+
+/// Where downloads go: the desktop's Downloads folder (XDG) if it exists,
+/// else ~/Downloads if it exists, else the home folder. Never the folder the
+/// app was started in, wry's fallback.
+fn downloads(xdg: &Option<PathBuf>) -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
+    [xdg.clone(), Some(home.join("Downloads"))].into_iter().flatten().find(|d| d.is_dir()).unwrap_or(home)
+}
+
+/// `name` in `dir`, numbered as "name (1).ext" if taken.
+fn free_name(dir: &Path, name: &Path) -> PathBuf {
+    let stem = name.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = name.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut path = dir.join(name);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    path
+}
+
+/// Shows a folder in the file manager.
+fn open_folder(dir: &Path) {
+    let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
 }
 
 /// Web links only: a page must not start other programs.
