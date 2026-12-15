@@ -16,7 +16,7 @@ import { fileKind, summary } from '../store.js';
 import { sttConfig, transcribe } from '../stt.js';
 import { clock } from '../recorder.js';
 import { composer } from './composer.js';
-import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, flash, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -260,7 +260,7 @@ function transcriptView(app, file) {
         },
         (e) => {
           label.disabled = false;
-          label.textContent = 'Transcription failed · Retry';
+          label.textContent = 'Failed · Retry';
           label.title = explain(e);
           label.onclick = (ev) => {
             ev.stopPropagation();
@@ -1118,10 +1118,10 @@ export function chat(app, id, focus) {
     const msg = m.messages(id).find((x) => msgKey(x) === key);
     if (!c || !old || !msg) return;
     const fresh = bubble(msg, c);
-    // A reaction new here, or given by one more, flashes.
+    // A reaction new here, or given by one more, grows in (style.css .pop).
     const before = new Map([...old.querySelectorAll('.reactions [data-emoji]')].map((e) => [/** @type {HTMLElement} */ (e).dataset.emoji, Number(/** @type {HTMLElement} */ (e).dataset.count)]));
     for (const e of /** @type {NodeListOf<HTMLElement>} */ (fresh.querySelectorAll('.reactions [data-emoji]')))
-      if (Number(e.dataset.count) > (before.get(e.dataset.emoji) ?? 0)) flash(e);
+      if (Number(e.dataset.count) > (before.get(e.dataset.emoji) ?? 0)) e.classList.add('pop');
     const url = msg.file ? app.engine.fileUrl(msg.file) : msg.gif ? app.engine.gifUrl(msg.gif) : null;
     const was = old.querySelector('img.media, video.media');
     const now = fresh.querySelector('img.media, video.media');

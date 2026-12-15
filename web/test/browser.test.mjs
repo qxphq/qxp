@@ -494,8 +494,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
         return put.call(this, v, k);
       };
     })()`);
-    // A new reaction flashes where it arrives; a reload shows it still.
-    const flashed = `window.flashed = []; document.addEventListener('animationstart', (e) => e.animationName === 'held' && window.flashed.push(e.target.dataset.emoji))`;
+    // A new reaction grows in where it arrives; a reload shows it still.
+    const flashed = `window.flashed = []; document.addEventListener('animationstart', (e) => e.animationName === 'pop' && window.flashed.push(e.target.dataset.emoji))`;
     await bob.eval(flashed);
     await alice.click('.react-pick button', '👍');
     await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
@@ -511,7 +511,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.eval(flashed);
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
     await sleep(500);
-    assert.deepEqual(await bob.eval('window.flashed'), [], 'a reaction flashed on a reload');
+    assert.deepEqual(await bob.eval('window.flashed'), [], 'a reaction grew in on a reload');
     // Bob edits it; Alice sees the new text, marked edited.
     await bob.menu('.msg.mine .bubble', 'Hey Alice');
     await bob.click('.sheet button', 'Edit');
@@ -710,7 +710,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`!document.querySelector('.sheet')`, 15000);
     await alice.until(`${voices} === ${heard + 1}`, 15000);
     // An answer without text is a failure to retry, not a transcript.
-    await alice.until(`[...document.querySelectorAll('.msg.theirs .voice-row .text-button')].at(-1)?.textContent === 'Transcription failed · Retry'`, 15000);
+    await alice.until(`[...document.querySelectorAll('.msg.theirs .voice-row .text-button')].at(-1)?.textContent === 'Failed · Retry'`, 15000);
     await bob.click('button[aria-label="Voice message to Alice"]');
     await bob.until(`document.querySelector('.sheet .recording button[aria-label="Transcribe"]')`);
     await sleep(700);

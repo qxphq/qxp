@@ -916,7 +916,7 @@ export async function copy(app, text) {
 
 /**
  * A short brightness flash on `el` (style.css .held): what a long press
- * holds, a new reaction.
+ * holds.
  * @param {Element} el
  */
 export function flash(el) {
