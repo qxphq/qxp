@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the desktop app's downloads, served at https://<host>/app/ by
+# Builds the desktop app's downloads (the app, and the qxp CLI), served at https://<host>/app/ by
 # scripts/deploy-relay.sh:
 #
 #   scripts/build-app.sh stamp                 the fingerprint of what goes into the app
@@ -8,7 +8,7 @@
 # <dir> gets, x86_64 only:
 #   qxp-app-x86_64.pkg.tar.zst  Arch: sudo pacman -U https://<host>/app/qxp-app-x86_64.pkg.tar.zst
 #   nix.tar.gz                  Nix: nix profile add https://<host>/app/nix.tar.gz
-#   qxp-app-nix.tar.gz          the Nix-built binary that flake fetches
+#   qxp-app-nix.tar.gz          the Nix-built binaries that flake fetches
 #   stamp                       the fingerprint they were built from
 #
 # The deploy rebuilds only when the fingerprint differs from the server's:
@@ -17,13 +17,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# The app's files (not its README), its Nix inputs, the icon, this script, and the versions
-# of the crates it is built from (not of the rest of the workspace).
+# The app's and the CLI's files (not READMEs or tests), the Nix inputs, the
+# icon, this script, and the versions of the crates they are built from
+# (not of the rest of the workspace).
 stamp() {
     {
-        find crates/qxp-app -type f ! -path 'crates/qxp-app/gen/*' ! -name '*.md' | LC_ALL=C sort | xargs sha256sum
+        find crates/qxp-app crates/qxp-cli/src crates/qxp-cli/Cargo.toml -type f ! -path 'crates/qxp-app/gen/*' ! -name '*.md' | LC_ALL=C sort | xargs sha256sum
         sha256sum flake.nix flake.lock web/icons/icon-512.png scripts/build-app.sh
-        cargo tree --locked --offline -p qxp-app -e normal,build --prefix none --target all | sed 's/ (.*//' | LC_ALL=C sort -u
+        cargo tree --locked --offline -p qxp-app -p qxp-cli -e normal,build --prefix none --target all | sed 's/ (.*//' | LC_ALL=C sort -u
     } | sha256sum | cut -c1-12
 }
 
@@ -48,8 +49,9 @@ trap 'rm -rf "$TMP"' EXIT
 echo "   nix build"
 BUILT=$(nix build --no-link --print-out-paths .#default)
 mkdir -p "$TMP/qxp-app/bin"
-# The binary itself, not its wrapper: the flake below wraps it again.
+# The binaries themselves, not their wrappers: the flake below wraps them again.
 cp "$BUILT/bin/.qxp-app-wrapped" "$TMP/qxp-app/bin/qxp-app"
+cp "$BUILT/bin/.qxp-wrapped" "$TMP/qxp-app/bin/qxp"
 cp -r "$BUILT/share" "$TMP/qxp-app/"
 chmod -R u+w "$TMP/qxp-app"
 tar -C "$TMP" -czf "$OUT/qxp-app-nix.tar.gz" qxp-app

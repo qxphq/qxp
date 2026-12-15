@@ -72,7 +72,8 @@ impl Net {
     }
 
     fn texts(&self, dev: &str, target: &str) -> Vec<String> {
-        self.qxp(dev, &["messages", target]).lines().map(|l| l.split_once(' ').unwrap().1.to_string()).collect()
+        // ID, date, and time first: then who and the text.
+        self.qxp(dev, &["messages", target]).lines().map(|l| l.splitn(4, ' ').nth(3).unwrap().to_string()).collect()
     }
 }
 
@@ -109,12 +110,14 @@ fn two_profiles_two_devices() {
 
     // Handshake.
     let invite = net.qxp("a1", &["invite"]);
-    let invite = line_with(&invite, "invite ");
+    let invite = invite.trim();
     net.qxp("b1", &["accept", invite]);
     net.qxp("a1", &["sync"]);
     net.qxp("b1", &["sync"]);
     let alice = line_with(&net.qxp("a1", &["whoami"]), "profile ").to_string();
     let bob = line_with(&net.qxp("b1", &["whoami"]), "profile ").to_string();
+    // Listed by their first 8 characters.
+    let (alice, bob) = (&alice[..8], &bob[..8]);
     assert_eq!(net.qxp("a1", &["peers"]).trim(), format!("{bob} bob"));
     assert_eq!(net.qxp("b1", &["peers"]).trim(), format!("{alice} alice"));
     assert_eq!(net.qxp("b2", &["peers"]).trim(), format!("{alice} alice"));
@@ -123,10 +126,10 @@ fn two_profiles_two_devices() {
     net.qxp("b1", &["send", "alice", "hi alice"]);
     net.qxp("a1", &["send", "bob", "hi bob"]);
     net.qxp("b2", &["send", "alice", "from bob's phone"]);
-    let dm = ["me: hi alice", "alice: hi bob", "me: from bob's phone"];
+    let dm = ["me → alice: hi alice", "alice: hi bob", "me → alice: from bob's phone"];
     assert_eq!(net.texts("b1", "alice"), dm);
     assert_eq!(net.texts("b2", "alice"), dm);
-    assert_eq!(net.texts("a1", "bob"), ["bob: hi alice", "me: hi bob", "bob: from bob's phone"]);
+    assert_eq!(net.texts("a1", "bob"), ["bob: hi alice", "me → bob: hi bob", "bob: from bob's phone"]);
 
     // Recovery: Alice's second device restores her peers by device sync and
     // takes part from then on.
@@ -136,7 +139,7 @@ fn two_profiles_two_devices() {
     assert_eq!(net.qxp("a2", &["peers"]).trim(), format!("{bob} bob"));
     net.qxp("a2", &["send", "bob", "new laptop"]);
     assert_eq!(net.texts("b1", "alice").last().unwrap(), "alice: new laptop");
-    assert_eq!(net.texts("a1", "bob").last().unwrap(), "me: new laptop");
+    assert_eq!(net.texts("a1", "bob").last().unwrap(), "me → bob: new laptop");
 
     // Group: Alice's laptop creates it; Bob joins on his phone.
     let gid = net.qxp("a2", &["group-create", "club", "bob"]).trim().to_string();
@@ -162,17 +165,47 @@ fn two_profiles_two_devices() {
     net.qxp("b2", &["send-file", "alice", src.to_str().unwrap(), "the", "view"]);
     let listed = net.texts("a2", "bob");
     let last = listed.last().unwrap().clone();
-    assert!(last.starts_with("bob: the view [file ") && last.ends_with(" photo.jpg image/jpeg 200000 bytes]"), "{last}");
-    let mid = last.split(' ').nth(4).unwrap();
+    assert_eq!(last, "bob: the view [file photo.jpg image/jpeg 196 KB]");
+    let mid = net.qxp("a2", &["messages", "bob", "--last", "1"]).split(' ').next().unwrap().to_string();
     let dst = net.dir.join("saved.jpg");
-    net.qxp("a2", &["save-file", mid, dst.to_str().unwrap()]);
+    net.qxp("a2", &["save-file", &mid, dst.to_str().unwrap()]);
     assert_eq!(std::fs::read(&dst).unwrap(), photo);
     net.qxp("a1", &["sync"]);
+
+    // Agents: unread shows each new message once, and waits for one.
+    net.qxp("a1", &["unread"]);
+    assert_eq!(net.qxp("a1", &["unread"]), "");
+    net.qxp("b1", &["send", "alice", "ping"]);
+    let unread = net.qxp("a1", &["unread", "bob"]);
+    let ping = unread.split(' ').next().unwrap().to_string();
+    assert!(unread.trim_end().ends_with(" bob: ping"), "{unread}");
+    assert_eq!(net.qxp("a1", &["unread"]), "");
+    std::thread::scope(|s| {
+        let waiting = s.spawn(|| net.qxp("a1", &["unread", "--wait", "20"]));
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        net.qxp("b2", &["send", "alice", "still there?"]);
+        let got = waiting.join().unwrap();
+        assert!(got.trim_end().ends_with(" bob: still there?"), "{got}");
+    });
+    // A reply, a reaction, an edit, text from stdin, a delete.
+    let pong = net.qxp("a1", &["send", "bob", "pong", "--reply", &ping]).trim().to_string();
+    net.qxp("a1", &["typing", "bob"]);
+    net.qxp("b1", &["sync"]);
+    net.qxp("b1", &["react", &pong, "👍"]);
+    net.qxp("a1", &["edit", &pong, "pong!"]);
+    net.qxp("a1", &["sync"]);
+    assert_eq!(net.texts("b1", "alice").last().unwrap(), &format!("alice: pong! (reply to {ping}) (edited) {{👍 me}}"));
+    assert_eq!(net.texts("a1", "bob").last().unwrap(), &format!("me → bob: pong! (reply to {ping}) (edited) {{👍 bob}}"));
+    let lines = net.qxp_stdin("a1", &["send", "bob", "-"], "two\nlines \\o/\n").trim().to_string();
+    assert_eq!(net.texts("b1", "alice").last().unwrap(), "alice: two\\nlines \\\\o/");
+    net.qxp("a1", &["delete", &lines]);
+    assert_eq!(net.texts("b1", "alice").last().unwrap(), "alice: (deleted)");
+    let last = net.texts("a2", "bob").last().unwrap().clone();
 
     // Block: Alice's phone blocks Bob; his messages no longer arrive.
     net.qxp("a1", &["block", "bob"]);
     net.qxp("a2", &["sync"]);
-    assert_eq!(net.qxp("a2", &["peers"]).trim(), format!("{bob} bob blocked"));
+    assert_eq!(net.qxp("a2", &["peers"]).trim(), format!("{bob} bob (blocked)"));
     net.qxp("b2", &["send", "alice", "are you there?"]);
     net.qxp("a1", &["sync"]);
     for dev in ["a1", "a2"] {

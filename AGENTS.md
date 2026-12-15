@@ -26,7 +26,7 @@ crates/
   qxp-protocol/     pure primitives, no I/O
   qxp-relay/        relay server
   qxp-client-core/  client state machine, no I/O
-  qxp-cli/          reference client (thin platform adapter)
+  qxp-cli/          command line client, for people and agents
   qxp-wasm/         WASM bindings for the web client
   qxp-app/          Linux desktop app: the web client in a tray window
 web/                the web client (PWA)

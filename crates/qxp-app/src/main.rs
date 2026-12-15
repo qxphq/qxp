@@ -21,6 +21,7 @@ fn main() {
         .setup(|app| {
             let window = open_window(app.handle())?;
             tray(app.handle())?;
+            shortcuts(app.handle(), &window)?;
             window.on_window_event({
                 let window = window.clone();
                 move |event| {
@@ -84,6 +85,26 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         view.load_uri(ORIGIN);
     })?;
     Ok(window)
+}
+
+/// Ctrl+W hides the window to the tray, as closing it does; Ctrl+Q quits.
+/// Caught on the window, before the page sees them.
+fn shortcuts(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    use gtk::gdk::{ModifierType, keys::constants as key};
+    use gtk::prelude::*;
+    let (app, window) = (app.clone(), window.clone());
+    window.gtk_window()?.connect_key_press_event(move |_, event| {
+        if !event.state().contains(ModifierType::CONTROL_MASK) {
+            return gtk::glib::Propagation::Proceed;
+        }
+        match event.keyval().to_lower() {
+            key::w => _ = window.hide(),
+            key::q => app.exit(0),
+            _ => return gtk::glib::Propagation::Proceed,
+        }
+        gtk::glib::Propagation::Stop
+    });
+    Ok(())
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {

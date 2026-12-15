@@ -1,5 +1,5 @@
 {
-  description = "qxp: the desktop app for Linux";
+  description = "qxp: the desktop app for Linux, and the qxp command line client";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -16,7 +16,11 @@
           version = "0.0.0";
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
-          cargoBuildFlags = [ "-p" "qxp-app" ];
+          cargoBuildFlags = [ "-p" "qxp-app" "-p" "qxp-cli" ];
+
+          # The CLI's TLS library (aws-lc-sys) built from its own source and
+          # linked in, not looked up on the system.
+          env.AWS_LC_SYS_USE_SYSTEM = "0";
 
           # The tests are the workspace's, run by `cargo test`; none are the app's.
           doCheck = false;

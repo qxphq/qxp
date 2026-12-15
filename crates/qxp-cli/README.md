@@ -1,26 +1,37 @@
 # qxp-cli
 
-A reference client for the terminal: a thin adapter that runs
-`qxp-client-core` with SQLite storage and a blocking HTTP client.
+The `qxp` command line client, for people and for AI agents: a thin
+adapter that runs `qxp-client-core` with SQLite storage and a blocking HTTP
+client. It is also the model for other adapters and the quickest way to try
+a relay by hand.
 
-**In scope:** one-shot commands for every core action (create, recover,
-provision, invite, accept, send, files, groups, block, remove), listing stored messages
-as they arrived (reactions, edits and deletes are not applied),
-and a sync that sends and reads until nothing changes. It is the model for
-other adapters and the quickest way to try a relay by hand.
+**In scope:** one-shot commands for every core action a chat needs
+(profiles, contacts and requests, messages with replies, reactions, edits
+and deletes, files, groups, blocking), waiting for new messages
+(`unread --wait`), read receipts and typing, and compact output: one line
+per item, short IDs, newlines escaped.
 
-**Out of scope:** a live interface, notifications, and anything the core
-does not do.
+**Out of scope:** what only people looking at a screen need: presence,
+GIF search, places, group pictures, mute, pin, archive, push and
+notifications.
 
 ```sh
-qxp --dir alice create
-qxp --dir alice provision <record>
-qxp --dir alice send bob "hello"
+qxp create
+qxp provision <record>
+qxp unread --wait 60
+qxp send bob "hello" --reply Ab3dE5fG
 ```
 
-`QXP_PLAIN_HTTP=1` sends `https://` origins over plain http, for a local
-relay. Run `qxp` without arguments for all commands.
+The profile is `--dir DIR`, else `$QXP_DIR`, else `~/.local/share/qxp-cli`.
+One command runs per profile at a time; another waits its turn.
+`qxp --help` lists the commands; `qxp skill` prints a `SKILL.md` for
+agents (save it as `~/.claude/skills/qxp/SKILL.md`, or wherever an agent
+loads skills from). `QXP_PLAIN_HTTP=1` sends `https://` origins over plain
+http, for a local relay.
+
+Installed with the desktop app (`crates/qxp-app`), or built with
+`cargo build -p qxp-cli`.
 
 **Tests:** `cargo test -p qxp-cli` runs two profiles with two devices each
-against a real relay: handshake, direct messages, recovery, a group, and a
-block.
+against a real relay: handshake, direct messages, recovery, a group, a
+file, unread and waiting, a reply, reaction, edit, delete, and a block.

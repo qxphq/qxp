@@ -13,6 +13,8 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 # The same WebKitGTK bindings Tauri uses, for notification permissions.
 webkit2gtk = { version = "3", features = ["v2_40"] }
+# The same GTK bindings, for the window's keyboard shortcuts.
+gtk = "0.19"
 
 [build-dependencies]
 tauri-build = "2"

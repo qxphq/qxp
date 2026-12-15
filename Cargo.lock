@@ -3024,6 +3024,7 @@ dependencies = [
 name = "qxp-app"
 version = "0.0.0"
 dependencies = [
+ "gtk",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
