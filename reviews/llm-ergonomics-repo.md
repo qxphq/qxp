@@ -17,7 +17,7 @@ Verify with depth:
 - `AGENTS.md`: every rule is true today — the vector workflow and its exact
   command, `scripts/test-web.sh`, the `.qxp` CLI commands (do the flags and
   subcommands exist in `crates/qxp-cli/src/main.rs`?), the §8 table rule,
-  the `github-push.sh` rule, and the pointer to this review pipeline.
+  and the pointer to this review pipeline.
 - Doc map: `SPEC.md` is normative, `ARCHITECTURE.md` non-normative, the
   plans non-normative. Check every doc says so, none contradicts the spec,
   and the plans are current: steps described as future that are done, steps

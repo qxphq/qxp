@@ -53,8 +53,6 @@ Each has a `README.md` with its scope and commands.
   The generator needs the `cryptography` Python package.
 - When code exposes an ambiguity in the spec, fix `SPEC.md` first, then the
   code. When a rule has no vector yet, add one to the generator.
-- `scripts/github-push.sh` force-pushes a single squashed commit to the public
-  repo. Run it only when asked.
 - `reviews/` holds one brief per review concern and `progress.md`, the queue.
   On "next review", follow `.agents/skills/next-review/SKILL.md`.
 
