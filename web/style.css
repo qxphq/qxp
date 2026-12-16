@@ -476,7 +476,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .compose-row { display: flex; align-items: flex-end; gap: var(--s2); }
 /* The browser sizes the composer to its text as it lays it out, so iOS
    never sees the caret on a line under the edge (autosize() elsewhere). */
-.compose-row textarea { field-sizing: content; max-height: 160px; padding: 9px 16px; border-radius: 20px; }
+.compose-row textarea { field-sizing: content; max-height: 160px; padding: 7px 16px; border-radius: 20px; }
 .send { width: 40px; height: 40px; }
 .send .svg-icon { width: 20px; height: 20px; stroke-width: 2.4; }
 /* Files (§2.4): the attach button, upload status, and voice recording. */
