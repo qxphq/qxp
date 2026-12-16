@@ -406,3 +406,10 @@ fn the_open_tab_is_marked() {
     let x = bar[..bar.find("Alice").unwrap()].chars().count() as u16;
     assert_eq!(buf[(x, 0)].bg, crate::tui::draw::ACCENT_BG, "the open tab has the accent bar");
 }
+
+#[test]
+fn many_notifications_at_once_are_one() {
+    let notes = |n: usize| (0..n).map(|i| ("Alice".to_string(), format!("m{i}"))).collect::<Vec<_>>();
+    assert_eq!(group_notes(notes(5)), notes(5));
+    assert_eq!(group_notes(notes(7)), vec![("7 new messages".to_string(), "Alice: m0\nAlice: m1\nAlice: m2\n…".to_string())]);
+}

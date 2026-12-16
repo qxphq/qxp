@@ -50,6 +50,22 @@ pub fn is_audio(f: &qxp_protocol::types::FileRef) -> bool {
     f.voice || f.r#type.starts_with("audio/")
 }
 
+/// More notifications than this at once are sent as one.
+const GROUP_NOTES: usize = 5;
+/// The notifications' icon, from the freedesktop icon names.
+const NOTE_ICON: &str = "mail-message-new";
+
+/// Notifications to send: as they are, or more than `GROUP_NOTES` as one
+/// that counts them and shows the first three.
+fn group_notes(notes: Vec<(String, String)>) -> Vec<(String, String)> {
+    if notes.len() <= GROUP_NOTES {
+        return notes;
+    }
+    let mut body: Vec<String> = notes.iter().take(3).map(|(t, b)| format!("{t}: {b}")).collect();
+    body.push("…".into());
+    vec![(format!("{} new messages", notes.len()), body.join("\n"))]
+}
+
 /// How often old messages are deleted, past what this device keeps.
 const CLEANUP_EVERY: Duration = Duration::from_secs(3600);
 /// This device's settings (`store::pref`).
@@ -199,6 +215,8 @@ pub struct App {
     cleaned: Instant,
     /// Voice messages being transcribed, by blob ID.
     pub transcribing: std::collections::HashSet<Id>,
+    /// Notifications to send (`flush_notes`): title and text.
+    notes: Vec<(String, String)>,
     pub images: images::Images,
     pub hits: mouse::Hits,
     /// Mouse selection; any key or a scroll ends it.
@@ -267,6 +285,7 @@ impl App {
             jobs: 0,
             cleaned: Instant::now(),
             transcribing: Default::default(),
+            notes: vec![],
         };
         if app.p.is_some() {
             app.start()?;
@@ -306,6 +325,7 @@ impl App {
                     self.error(e);
                 }
             }
+            self.flush_notes();
             if let Some((text, then)) = self.editor.take() {
                 let edited = edit_in_editor(term, &text);
                 if let Err(e) = edited.and_then(|t| then(self, t)) {
@@ -778,16 +798,31 @@ impl App {
         self.notify(&title, text);
     }
 
-    fn notify(&self, title: &str, body: &str) {
-        // A bell marks the window (tmux too), even without notifications.
+    /// Queues a notification; `flush_notes` sends what came in together.
+    fn notify(&mut self, title: &str, body: &str) {
+        self.notes.push((title.to_string(), body.to_string()));
+    }
+
+    /// Sends the queued notifications: each one, or
+    /// past `GROUP_NOTES` (catching up after a while away) one that counts
+    /// them and shows the first few. A bell marks the window (tmux too),
+    /// even without notifications.
+    fn flush_notes(&mut self) {
+        let notes = std::mem::take(&mut self.notes);
+        if notes.is_empty() {
+            return;
+        }
         print!("\x07");
         let _ = std::io::stdout().flush();
         if !self.notifies() {
             return;
         }
-        let (title, body) = (title.to_string(), body.to_string());
+        let notes = group_notes(notes);
+        // D-Bus round trips stay off the UI thread.
         std::thread::spawn(move || {
-            let _ = notify_rust::Notification::new().appname("qxp").summary(&title).body(&body).show();
+            for (title, body) in notes {
+                let _ = notify_rust::Notification::new().appname("qxp").icon(NOTE_ICON).summary(&title).body(&body).show();
+            }
         });
     }
 

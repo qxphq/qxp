@@ -139,7 +139,8 @@ CONFIG
     icons = "plain"            "nerd" for Nerd Font glyphs
     download_dir = "~/Downloads"
     notify = true              desktop notifications for new messages
-                               (not for muted chats, nor the chat on screen)
+                               (not for muted chats, nor the chat on screen;
+                               more than 5 at once come as one)
     receipts = true            send read receipts and typing
     device_name = "Terminal"   this device's name in your device list
     pictures = true            show pictures in chats
