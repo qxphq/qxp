@@ -516,7 +516,7 @@ export function chat(app, id, focus) {
   const list = h('div', { class: 'messages' });
   // Someone typing: a bubble of pulsing dots under the last message.
   const typingBubble = h('div', { class: 'typing-msg', hidden: true, 'aria-live': 'polite' });
-  const scroller = h('main', { class: 'scroll chat' }, list, typingBubble);
+  const scroller = h('main', { class: 'scroll chat' }, h('div', { class: 'thread' }, list, typingBubble));
   // Resets what the resize observer keeps below too: the composer can
   // change height in the same frame, after a send say, and restore it.
   const toBottom = () => {
