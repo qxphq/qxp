@@ -17,6 +17,8 @@ mod keys;
 mod mouse;
 mod net;
 mod pages;
+#[cfg(test)]
+mod tests;
 
 use crate::config::Config;
 use crate::store::{self, Chat};
@@ -185,7 +187,6 @@ pub struct App {
 
 pub fn run(cfg: Config, dir: String) -> Result<(), String> {
     let (db, saved) = qxp_cli::App::open(&dir)?;
-    let (tx, rx) = channel();
     let p = match saved {
         Some(state) => Some(qxp_cli::App::new(db, Core::load(&state).map_err(err)?)?),
         None => {
@@ -193,44 +194,7 @@ pub fn run(cfg: Config, dir: String) -> Result<(), String> {
             None
         }
     };
-    let mut app = App {
-        images: images::Images::new(&cfg),
-        cfg,
-        dir,
-        p,
-        net: Net::new(tx),
-        rx,
-        chats: vec![],
-        side: vec![],
-        side_sel: 0,
-        side_off: 0,
-        focus: Focus::Side,
-        view: View::Setup,
-        chat: None,
-        page_sel: 0,
-        page_off: 0,
-        popup: None,
-        status: None,
-        typing: HashMap::new(),
-        seen: HashMap::new(),
-        show_archived: false,
-        drafts: HashMap::new(),
-        quit: false,
-        focused: true,
-        editor: None,
-        typing_sent: None,
-        invite: None,
-        hits: Default::default(),
-        selection: None,
-        selected_text: String::new(),
-        jobs: 0,
-        narrow: false,
-    };
-    if app.p.is_some() {
-        app.start()?;
-    } else {
-        app.focus = Focus::Main;
-    }
+    let mut app = App::new(cfg, dir, p)?;
 
     enable_raw_mode().map_err(err)?;
     let mut out = std::io::stdout();
@@ -245,6 +209,50 @@ pub fn run(cfg: Config, dir: String) -> Result<(), String> {
 }
 
 impl App {
+    /// The app for a profile, started; with none, the setup page.
+    fn new(cfg: Config, dir: String, p: Option<qxp_cli::App>) -> Res<App> {
+        let (tx, rx) = channel();
+        let mut app = App {
+            images: images::Images::new(&cfg),
+            cfg,
+            dir,
+            p,
+            net: Net::new(tx),
+            rx,
+            chats: vec![],
+            side: vec![],
+            side_sel: 0,
+            side_off: 0,
+            focus: Focus::Side,
+            view: View::Setup,
+            chat: None,
+            page_sel: 0,
+            page_off: 0,
+            popup: None,
+            status: None,
+            typing: HashMap::new(),
+            seen: HashMap::new(),
+            show_archived: false,
+            drafts: HashMap::new(),
+            quit: false,
+            focused: true,
+            editor: None,
+            typing_sent: None,
+            invite: None,
+            hits: Default::default(),
+            selection: None,
+            selected_text: String::new(),
+            jobs: 0,
+            narrow: false,
+        };
+        if app.p.is_some() {
+            app.start()?;
+        } else {
+            app.focus = Focus::Main;
+        }
+        Ok(app)
+    }
+
     fn run_loop(&mut self, term: &mut ratatui::DefaultTerminal) -> Result<(), String> {
         while !self.quit {
             term.draw(|f| draw::draw(f, self)).map_err(err)?;
@@ -783,15 +791,5 @@ pub fn when(ms: u64) -> String {
         t.format("%a").to_string()
     } else {
         t.format("%d.%m.%y").to_string()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn base64_pads() {
-        assert_eq!(super::base64(b"a"), "YQ==");
-        assert_eq!(super::base64(b"ab"), "YWI=");
-        assert_eq!(super::base64(b"abc"), "YWJj");
     }
 }

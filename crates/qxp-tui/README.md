@@ -36,11 +36,19 @@ cargo build -p qxp-tui
 | `src/tui/keys.rs` | key dispatch, line editing, hint line and help |
 | `src/tui/mouse.rs` | clicks, wheel, drag-to-copy; `Hits` recorded by `draw` |
 | `src/tui/images.rs` | pictures: protocol choice, decoded cache in memory |
+| `src/tui/tests.rs` | screen tests: what is drawn, and what keys and the mouse do |
 | `hm-module.nix` | Home Manager module: `programs.qxp-tui` |
 | `src/tui/draw/` | rendering: `mod` (layout, sidebar, pages, status), `chat`, `popups`, `theme` |
 
 Only the UI thread touches the core and the database; network threads
 hand back outcomes, which `App::step` applies.
+
+## Tests
+
+`cargo test -p qxp-tui` runs the TUI's own behaviour (`src/tui/tests.rs`):
+a profile in a temporary folder, drawn into an in-memory terminal, with
+the screens, keys, composer and mouse checked on the text drawn. Rules of
+the core and the adapter are tested in their crates, not here.
 
 ## Manual testing
 

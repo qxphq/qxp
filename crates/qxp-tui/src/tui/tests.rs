@@ -1,0 +1,262 @@
+//! The TUI's own behaviour, on a profile in a temporary folder drawn into
+//! an in-memory terminal: what the screens show, and what keys, the mouse,
+//! and the composer do to them. The core's rules are tested in the core.
+
+use super::*;
+use crate::config::{Config, IconSet};
+use qxp_cli::rusqlite::params;
+use qxp_client_core::state::{Peer, RelayState, State};
+use qxp_protocol::b64;
+use qxp_protocol::cbor::{self, Value};
+use qxp_protocol::event::dm_conversation_id;
+use qxp_protocol::keys::ProfileKeys;
+use qxp_protocol::types::{Destination, TextBody};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+/// A relay nobody answers on: sends fail at once and are retried later.
+const ORIGIN: &str = "https://127.0.0.1:9";
+
+fn key(seed: u8) -> ProfileKey {
+    ProfileKeys::from_seed([seed; 16]).profile_key
+}
+
+fn peer(name: &str) -> Peer {
+    Peer {
+        relay: Some(Destination { v: 0, url: ORIGIN.into(), mailbox_id: [9; 32] }),
+        send_token: Some([8; 32]),
+        name: Some(name.into()),
+        ..Default::default()
+    }
+}
+
+struct Fixture {
+    app: App,
+    /// The chat with Alice.
+    conv: Id,
+    bob: ProfileKey,
+    me: ProfileKey,
+    _dir: TempDir,
+}
+
+/// A folder removed when the test ends.
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Me with contacts Alice and Bob (pinned); Alice sent two messages, the
+/// second unread, and I answered the first.
+fn fixture() -> Fixture {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("qxp-tui-test-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let seed = [1; 16];
+    let (me, alice, bob) = (key(1), key(2), key(3));
+    let bob_chat = dm_conversation_id(&me, &bob);
+    let settings = Value::Map(vec![(Value::Text("pinned".into()), Value::Text(b64::encode(&bob_chat)))]);
+    let mut state = State { seed, relay: Some(RelayState { origin: ORIGIN.into(), cursor: 0, ready: true }), ..Default::default() };
+    state.me.settings = Some(cbor::to_vec(&settings));
+    state.peers.insert(alice, peer("Alice"));
+    state.peers.insert(bob, peer("Bob"));
+    let (db, _) = qxp_cli::App::open(dir.to_str().unwrap()).unwrap();
+    let p = qxp_cli::App::new(db, Core::load(&cbor::to_vec(&state)).unwrap()).unwrap();
+    let conv = dm_conversation_id(&me, &alice);
+    let msg = |sender: &ProfileKey, id: u8, at: u64, text: &str, reply: Option<Id>, reported: bool| {
+        let body = TextBody { text: text.into(), file: None, reply_to: reply, forwarded: false, location: None, gif: None, contact: None };
+        p.db.execute(
+            "INSERT INTO messages (sender, message_id, conversation, created_at, text, body, reported) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![sender, [id; 32], conv, at as i64, text, cbor::to_vec(&body), reported],
+        )
+        .unwrap();
+    };
+    let t = 1_700_000_000_000;
+    msg(&alice, 1, t, "hello there", None, true);
+    msg(&me, 2, t + 1000, "hi Alice", Some([1; 32]), true);
+    msg(&alice, 3, t + 2000, "are you around?", None, false);
+    p.db.execute("UPDATE messages SET edited_at = 1 WHERE message_id = ?1", [&[2u8; 32][..]]).unwrap();
+    p.db.execute("INSERT INTO reactions VALUES (?1, ?2, '👍', 5)", params![[1u8; 32], me]).unwrap();
+    let cfg = Config { icons: IconSet::Plain, notify: false, pictures: false, ..Config::default() };
+    let app = App::new(cfg, dir.to_string_lossy().into_owned(), Some(p)).unwrap();
+    Fixture { app, conv, bob, me, _dir: TempDir(dir) }
+}
+
+/// The screen as text, one line per row.
+fn screen(app: &mut App, w: u16, h: u16) -> String {
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    term.draw(|f| draw::draw(f, app)).unwrap();
+    let buf = term.backend().buffer();
+    (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>().trim_end().to_string()).collect::<Vec<_>>().join("\n")
+}
+
+fn press(app: &mut App, code: KeyCode) {
+    keys::on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn typed(app: &mut App, text: &str) {
+    text.chars().for_each(|c| press(app, KeyCode::Char(c)));
+}
+
+fn click(app: &mut App, kind: MouseEventKind, x: u16, y: u16) {
+    mouse::on_mouse(app, MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE });
+}
+
+fn row_of(screen: &str, text: &str) -> u16 {
+    screen.lines().position(|l| l.contains(text)).unwrap_or_else(|| panic!("{text:?} not on screen:\n{screen}")) as u16
+}
+
+#[test]
+fn sidebar_lists_pinned_first_with_unread_counts() {
+    let mut f = fixture();
+    let s = screen(&mut f.app, 110, 26);
+    let (bob, alice) = (row_of(&s, "^ Bob"), row_of(&s, "Alice "));
+    assert!(row_of(&s, "People") < row_of(&s, "Chats"));
+    assert!(bob < alice, "pinned first:\n{s}");
+    let side = s.lines().nth(alice as usize).unwrap().split('│').next().unwrap();
+    assert!(side.trim_end().ends_with('1'), "one unread:\n{s}");
+}
+
+#[test]
+fn chat_shows_senders_replies_edits_and_reactions() {
+    let mut f = fixture();
+    let conv = f.conv;
+    actions::open_chat(&mut f.app, conv);
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("Alice  ") && s.contains("You  "), "sender lines:\n{s}");
+    assert!(s.contains("↪ Alice: hello there"), "reply quote:\n{s}");
+    assert!(s.contains("hi Alice (edited)"), "edited:\n{s}");
+    // A wide emoji's second cell reads as a space here.
+    assert!(s.contains("👍  1"), "reaction:\n{s}");
+    assert!(s.contains("─ Tue 14 Nov 2023 ─") || s.contains("Nov 2023"), "day divider:\n{s}");
+}
+
+#[test]
+fn opening_a_chat_marks_it_read() {
+    let mut f = fixture();
+    let conv = f.conv;
+    assert_eq!(f.app.chat_by_id(&conv).unwrap().unread, 1);
+    actions::open_chat(&mut f.app, conv);
+    assert_eq!(f.app.focus, Focus::Compose);
+    assert_eq!(f.app.chat_by_id(&conv).unwrap().unread, 0);
+}
+
+#[test]
+fn composer_sends_and_the_message_shows_as_sent() {
+    let mut f = fixture();
+    actions::open_chat(&mut f.app, f.conv);
+    typed(&mut f.app, "on my way");
+    assert!(screen(&mut f.app, 110, 26).contains("› on my way"));
+    press(&mut f.app, KeyCode::Enter);
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("on my way ·"), "sent, not yet delivered:\n{s}");
+    assert!(!s.contains("› on my way"), "draft cleared:\n{s}");
+}
+
+#[test]
+fn reply_and_edit_from_the_selected_message() {
+    let mut f = fixture();
+    actions::open_chat(&mut f.app, f.conv);
+    press(&mut f.app, KeyCode::Up); // empty draft: select the last message
+    assert_eq!(f.app.focus, Focus::Main);
+    press(&mut f.app, KeyCode::Char('r'));
+    assert!(screen(&mut f.app, 110, 26).contains("Replying to Alice: are you around?"));
+    press(&mut f.app, KeyCode::Esc); // cancels the reply
+    press(&mut f.app, KeyCode::Esc); // back to the messages
+    press(&mut f.app, KeyCode::Char('k'));
+    press(&mut f.app, KeyCode::Char('e'));
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("Editing: hi Alice") && s.contains("› hi Alice"), "edit loads the text:\n{s}");
+}
+
+#[test]
+fn enter_on_a_message_opens_its_menu_and_digits_pick() {
+    let mut f = fixture();
+    actions::open_chat(&mut f.app, f.conv);
+    press(&mut f.app, KeyCode::Esc);
+    press(&mut f.app, KeyCode::Char('k'));
+    press(&mut f.app, KeyCode::Enter);
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("╭ Message") && s.contains("1 Reply") && !s.contains("Edit"), "someone else's message:\n{s}");
+    press(&mut f.app, KeyCode::Char('1'));
+    assert!(f.app.popup.is_none());
+    assert_eq!(f.app.focus, Focus::Compose);
+}
+
+#[test]
+fn narrow_screens_show_one_pane() {
+    let mut f = fixture();
+    let s = screen(&mut f.app, 70, 20);
+    assert!(s.contains("People") && !s.contains("│"), "sidebar alone:\n{s}");
+    actions::open_chat(&mut f.app, f.conv);
+    let s = screen(&mut f.app, 70, 20);
+    assert!(!s.contains("People") && s.contains("are you around?"), "chat alone:\n{s}");
+}
+
+#[test]
+fn people_and_settings_pages() {
+    let mut f = fixture();
+    f.app.side_sel = 0;
+    f.app.open_selected();
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("Invite someone") && s.contains("Alice") && s.contains(&qxp_cli::short(&f.bob)), "people:\n{s}");
+    press(&mut f.app, KeyCode::Char('j'));
+    f.app.side_sel = 1;
+    f.app.open_selected();
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("Profile key") && s.contains(&b64::encode(&f.me)), "settings:\n{s}");
+    assert!(s.contains("Terminal") && s.contains("this device"), "this device listed:\n{s}");
+}
+
+#[test]
+fn pin_and_archive_move_the_chat() {
+    let mut f = fixture();
+    let conv = f.conv;
+    f.app.side_sel = f.app.side.iter().position(|r| matches!(r, SideRow::Chat(i) if f.app.chats[*i].id == conv)).unwrap();
+    press(&mut f.app, KeyCode::Char('a'));
+    assert!(!screen(&mut f.app, 110, 26).contains("Alice"), "archived chats are hidden");
+    press(&mut f.app, KeyCode::Char('A'));
+    let s = screen(&mut f.app, 110, 26);
+    assert!(row_of(&s, "Archived") < row_of(&s, "Alice"), "shown under Archived:\n{s}");
+}
+
+#[test]
+fn mouse_selects_rows_and_copies_a_drag() {
+    let mut f = fixture();
+    let s = screen(&mut f.app, 110, 26);
+    let y = row_of(&s, "Alice");
+    click(&mut f.app, MouseEventKind::Down(MouseButton::Left), 3, y);
+    click(&mut f.app, MouseEventKind::Up(MouseButton::Left), 3, y);
+    assert_eq!(f.app.view, View::Chat(f.conv));
+    let s = screen(&mut f.app, 110, 26);
+    let y = row_of(&s, "are you around?");
+    let line = s.lines().nth(y as usize).unwrap();
+    let x = line[..line.find("are").unwrap()].chars().count() as u16;
+    click(&mut f.app, MouseEventKind::Down(MouseButton::Left), x, y);
+    assert_eq!(f.app.chat.as_ref().unwrap().sel, Some(2), "a click selects the message");
+    click(&mut f.app, MouseEventKind::Drag(MouseButton::Left), x + 6, y);
+    screen(&mut f.app, 110, 26);
+    assert_eq!(f.app.selected_text, "are you");
+}
+
+#[test]
+fn setup_without_a_profile() {
+    let dir = TempDir(std::env::temp_dir().join(format!("qxp-tui-test-setup-{}", std::process::id())));
+    let cfg = Config { notify: false, pictures: false, ..Config::default() };
+    let mut app = App::new(cfg, dir.0.to_string_lossy().into_owned(), None).unwrap();
+    let s = screen(&mut app, 110, 26);
+    assert!(s.contains("Restore") && s.contains("New profile") && !s.contains("Chats"), "{s}");
+    press(&mut app, KeyCode::Enter);
+    typed(&mut app, "not a phrase");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.status.as_ref().is_some_and(|s| s.1 && s.0.contains("not a recovery phrase")));
+}
+
+#[test]
+fn base64_pads() {
+    assert_eq!(base64(b"a"), "YQ==");
+    assert_eq!(base64(b"ab"), "YWI=");
+    assert_eq!(base64(b"abc"), "YWJj");
+}
