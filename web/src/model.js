@@ -1,6 +1,7 @@
 // What the UI shows: the engine's state plus the stored messages and local
 // conversation settings, cached in memory and kept current from engine events.
 
+import { chat_list_set } from '../pkg/qxp_wasm.js';
 import { isMuted, listed } from './store.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
@@ -531,20 +532,16 @@ export class Model {
     ];
     const list = /** @type {Conversation[]} */ (ids.map((id) => this.conversation(id)).filter(Boolean));
     const at = (/** @type {Conversation} */ c) => c.last?.received_at ?? 0;
-    const pinned = this.#pinned();
+    const pinned = new Set(list.filter((c) => this.isPinned(c.id)).map((c) => c.id));
     return list.sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)) || at(b) - at(a));
   }
 
   // Pinned, muted, and archived chats are the same on all the user's
   // devices: per-chat synced settings (§5.2).
 
-  #pinned() {
-    return listed(this.state.settings, 'pinned');
-  }
-
   /** @param {string} id */
   isPinned(id) {
-    return this.#pinned().has(id);
+    return listed(this.state.settings, 'pinned', id);
   }
 
   /** @param {string} id @param {boolean} on */
@@ -564,7 +561,7 @@ export class Model {
 
   /** @param {string} id */
   isArchived(id) {
-    return listed(this.state.settings, 'archived').has(id);
+    return listed(this.state.settings, 'archived', id);
   }
 
   /** @param {string} id @param {boolean} on */
@@ -577,11 +574,7 @@ export class Model {
    * drops mutes that ended. @param {string} key @param {string} id @param {string | null} value
    */
   #list(key, id, value) {
-    const items = listed(this.state.settings, key);
-    items.delete(id);
-    if (value !== null) items.set(id, value);
-    const tokens = [...items].filter(([, v]) => !v || Number(v) > Date.now()).map(([k, v]) => (v ? `${k}:${v}` : k));
-    return this.engine.setSetting(key, tokens.length ? tokens.join(' ') : null);
+    return this.engine.setSetting(key, chat_list_set(this.state.settings?.[key] ?? '', id, value ?? undefined, Date.now()) ?? null);
   }
 
   /** Groups waiting for the user to join or decline: pending and listing them. */

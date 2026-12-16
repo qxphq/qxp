@@ -55,6 +55,11 @@ Each has a `README.md` with its scope and commands.
   The generator needs the `cryptography` Python package.
 - When code exposes an ambiguity in the spec, fix `SPEC.md` first, then the
   code. When a rule has no vector yet, add one to the generator.
+- Clients stay in step (`ARCHITECTURE.md`, "Clients"): a format another
+  device reads goes in `qxp-client-core`, never in a client. A fix or
+  feature in one client: check the others (`web/src/engine.js`,
+  `store.js`, `model.js`; `crates/qxp-cli/src/lib.rs`; `crates/qxp-tui`)
+  and update the feature table.
 - `reviews/` holds one brief per review concern and `progress.md`, the queue.
   On "next review", follow `.agents/skills/next-review/SKILL.md`.
 

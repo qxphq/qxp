@@ -331,7 +331,7 @@ impl App {
     }
 
     pub fn shares_presence(&self) -> bool {
-        self.p.as_ref().is_some_and(|p| p.core.state().relay.as_ref().is_some_and(|r| r.ready) && store::setting(p, "presence").as_deref() != Some("off"))
+        self.p.as_ref().is_some_and(|p| p.core.state().relay.as_ref().is_some_and(|r| r.ready) && p.core.shares_presence())
     }
 
     /// Runs one core call, then handles its effects, refreshes the screen's
@@ -526,7 +526,7 @@ impl App {
             }
         }
         let mut parts = vec![];
-        for plain in store::pack_history(entries)? {
+        for plain in qxp_client_core::pack_history(entries, qxp_client_core::HISTORY_PART).map_err(err)? {
             let key = p.step(|_, env| (env.random)())?;
             let (id, ct) = qxp_protocol::blob::seal(&plain, &key).map_err(err)?;
             let (url, req) = p.core.blob_upload(&id).map_err(err)?;

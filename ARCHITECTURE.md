@@ -70,7 +70,59 @@ Decline and Send. Sending counts the bytes first (history parts plus the
 files it still holds), answers with them, then uploads with a progress bar
 in the same place; the asking device shows the same counts while waiting,
 then its download progress. The core keeps device records and requests
-waiting for an answer; the web client packs, uploads, fetches, and merges.
+waiting for an answer; the clients pack (the core's `pack_history`),
+upload, fetch, and merge. The terminal client answers the same way from
+its Settings page, and fetches each file again to put it on its relay,
+since it keeps no files.
+
+## Clients
+
+The clients are the web client (also inside the desktop app, `qxp-app`),
+the terminal client (`qxp-tui`), and the command line client (`qxp-cli`);
+the last two share `qxp-cli`'s library as their adapter. They are each
+other's devices, so they must agree on everything one device writes and
+another reads.
+
+- **One copy of every shared format.** What one device writes and another
+  reads lives in `qxp-client-core`, never in a client: the protocol's
+  objects, the shared settings below, and history parts (`pack_history`).
+  The web client reaches them through `qxp-wasm`. Each is pinned by a
+  vector (`SPEC.md` §8) or a core test.
+- **What is left to each client** is how it shows things: unread counts,
+  receipts per message, notifications, local cleanup.
+
+Shared settings (`SPEC.md` §5.2 `settings`, read only by clients;
+`qxp_client_core::settings`):
+
+| Key | Value |
+|---|---|
+| `pinned`, `archived` | conversation IDs (base64url), separated by spaces |
+| `muted` | the same; an ID may end with `:` and the end of the mute in Unix ms |
+| `presence` | `off`: do not share when the user is online |
+| `accent` | the web client's color name |
+
+Features by client (`-`: left out on purpose):
+
+| Feature | Web | TUI | CLI |
+|---|---|---|---|
+| Messages, replies, reactions, edits, deletes | yes | yes | yes |
+| Forward | yes | yes | - |
+| Files | yes | yes | yes |
+| Pictures shown | yes | yes | - |
+| Voice messages: record / play | yes | - / open | send file |
+| GIF search, places | yes | - | - |
+| Contact cards, requests | yes | yes | yes |
+| Groups | yes | yes, no picture | yes |
+| Receipts and typing | yes | yes | send only |
+| Presence | yes | yes | - |
+| Pin, mute, archive | yes | yes | - |
+| Devices, history to and from | yes | yes | - |
+| Push notifications | yes | - | - |
+| Desktop notifications | yes | yes | - |
+| Search, export, backup, message cleanup | yes | - | - |
+| Speech to text | yes | - | - |
+
+A change to what a client does updates this table.
 
 ## Interoperability and bindings
 

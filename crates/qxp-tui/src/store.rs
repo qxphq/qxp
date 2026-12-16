@@ -1,22 +1,20 @@
 //! What the TUI reads and writes beyond the shared adapter (`qxp_cli::App`):
-//! the chat list, a chat's messages, what is read, synced per-chat settings
-//! (§5.2), and merging history from another device (§5.5).
+//! the chat list, a chat's messages, what is read, and history to and from
+//! another device (§5.5). Formats shared with other clients are the core's
+//! (`qxp_client_core::settings`, `pack_history`).
 //!
 //! Invariants: a message counts as unread while it is from someone else,
 //! not deleted, and not `reported`; reading it here or on another device of
-//! the profile (an own read receipt) sets `reported`. Per-chat settings use
-//! the web client's format: `pinned`, `muted`, `archived` each hold
-//! space-separated base64url conversation IDs, a mute with `:<until ms>`.
+//! the profile (an own read receipt) sets `reported`.
 
 use qxp_cli::rusqlite::params;
 use qxp_cli::{App, Res, Row, err, now_ms};
+use qxp_client_core::settings;
 use qxp_client_core::state::Id;
-use qxp_protocol::b64;
-use qxp_protocol::cbor::{self, Value};
+use qxp_protocol::cbor;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{GroupStatus, HistoryEntry, HistoryFile, HistoryReaction};
-use std::collections::BTreeMap;
+use qxp_protocol::types::{GroupStatus, HistoryEntry, HistoryReaction};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
@@ -43,16 +41,16 @@ pub struct Chat {
 pub fn chats(app: &App) -> Res<Vec<Chat>> {
     let me = app.core.profile_key();
     let s = app.core.state();
-    let (pinned, muted, archived) = (listed(app, "pinned"), listed(app, "muted"), listed(app, "archived"));
+    let now = now_ms();
+    let listed = |key, id: &Id| app.core.chat_listed(key, id, now);
     let mut out = vec![];
     let mut add = |id: Id, kind: Kind, name: String, inactive: bool| -> Res<()> {
-        let key = b64::encode(&id);
         out.push(Chat {
             last: app.rows("WHERE conversation = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1", [&id[..]])?.pop(),
             unread: unread(app, &id)?,
-            pinned: pinned.contains_key(&key),
-            muted: muted.get(&key).is_some_and(|until| until.is_empty() || until.parse::<u64>().is_ok_and(|t| t > now_ms())),
-            archived: archived.contains_key(&key),
+            pinned: listed(settings::PINNED, &id),
+            muted: listed(settings::MUTED, &id),
+            archived: listed(settings::ARCHIVED, &id),
             id,
             kind,
             name,
@@ -98,48 +96,6 @@ pub fn read_up_to(app: &App, conv: &Id, at: u64) -> Res<()> {
     Ok(())
 }
 
-// --- synced settings (§5.2) ---------------------------------------------------
-
-/// A text setting shared by the profile's devices.
-pub fn setting(app: &App, key: &str) -> Option<String> {
-    app.core.settings().into_iter().find_map(|(k, v)| match (k, v) {
-        (Value::Text(k), Value::Text(v)) if k == key => Some(v),
-        _ => None,
-    })
-}
-
-/// A per-chat setting: conversation ID → value (empty, or a mute's end).
-pub fn listed(app: &App, key: &str) -> BTreeMap<String, String> {
-    let v = setting(app, key).unwrap_or_default();
-    v.split(' ')
-        .filter(|t| !t.is_empty())
-        .map(|t| match t.split_once(':') {
-            Some((id, v)) => (id.to_string(), v.to_string()),
-            None => (t.to_string(), String::new()),
-        })
-        .collect()
-}
-
-/// Lists a chat in a per-chat setting with `value`, or unlists it (None);
-/// drops mutes that ended.
-pub fn set_listed(app: &mut App, key: &str, conv: &Id, value: Option<String>) -> Res<()> {
-    let mut items = listed(app, key);
-    let id = b64::encode(conv);
-    items.remove(&id);
-    if let Some(v) = value {
-        items.insert(id, v);
-    }
-    let now = now_ms();
-    let tokens: Vec<String> = items
-        .into_iter()
-        .filter(|(_, v)| v.is_empty() || v.parse::<u64>().is_ok_and(|t| t > now))
-        .map(|(k, v)| if v.is_empty() { k } else { format!("{k}:{v}") })
-        .collect();
-    let value = (!tokens.is_empty()).then(|| Value::Text(tokens.join(" ")));
-    let key = key.to_string();
-    app.step(|c, env| c.set_setting(env, &key, value))?.map_err(err)
-}
-
 // --- history (§5.5) -----------------------------------------------------------
 
 /// Stores history from another device: messages not held yet, as read,
@@ -178,9 +134,6 @@ pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
     tx.commit().map_err(err)?;
     Ok(added)
 }
-
-/// The largest history part's plaintext, as the web client packs them.
-const HISTORY_PART: usize = 8 * 1024 * 1024;
 
 /// Every stored message from `since` on, oldest first, as history entries.
 pub fn history_entries(app: &App, since: u64) -> Res<Vec<HistoryEntry>> {
@@ -226,59 +179,4 @@ pub fn history_entries(app: &App, since: u64) -> Res<Vec<HistoryEntry>> {
         }
     }
     Ok(out)
-}
-
-/// Packs entries into history parts' plaintexts (§5.5), each below the
-/// part size.
-pub fn pack_history(entries: Vec<HistoryEntry>) -> Res<Vec<Vec<u8>>> {
-    let max = HISTORY_PART.min(qxp_protocol::blob::MAX_PLAINTEXT) - 16;
-    let mut parts = vec![];
-    let mut part: Vec<HistoryEntry> = vec![];
-    let mut size = 0;
-    for e in entries {
-        let n = cbor::to_vec(&e).len();
-        if n > max {
-            continue;
-        }
-        if !part.is_empty() && size + n > max {
-            parts.push(cbor::to_vec(&HistoryFile { messages: std::mem::take(&mut part) }));
-            size = 0;
-        }
-        size += n;
-        part.push(e);
-    }
-    if !part.is_empty() {
-        parts.push(cbor::to_vec(&HistoryFile { messages: part }));
-    }
-    if parts.len() > qxp_protocol::bounds::HISTORY_PARTS {
-        return Err("Too many messages to send at once.".into());
-    }
-    Ok(parts)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use qxp_protocol::types::TextBody;
-
-    #[test]
-    fn history_packs_and_opens() {
-        let sender = qxp_protocol::keys::ProfileKeys::from_seed([7; 16]).profile_key;
-        let text = TextBody { text: "hi".into(), file: None, reply_to: None, forwarded: false, location: None, gif: None, contact: None };
-        let e = HistoryEntry {
-            body: text,
-            sender,
-            deleted: false,
-            edited_at: None,
-            reactions: vec![HistoryReaction { at: 2, emoji: "👍".into(), profile: sender }],
-            created_at: 1,
-            message_id: [1; 32],
-            received_at: 1,
-            conversation_id: [2; 32],
-        };
-        let parts = pack_history(vec![e.clone(), e.clone()]).unwrap();
-        assert_eq!(parts.len(), 1);
-        assert_eq!(HistoryFile::decode(&parts[0]).unwrap().messages, vec![e.clone(), e]);
-        assert!(pack_history(vec![]).unwrap().is_empty());
-    }
 }

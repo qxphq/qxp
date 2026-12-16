@@ -1141,31 +1141,26 @@ pub fn open_blob(ciphertext: &[u8], key: &str, size: f64) -> Result<Vec<u8>, JsE
 #[wasm_bindgen]
 pub fn history_pack(messages: &str, max: usize) -> Result<js_sys::Array, JsError> {
     let views: Vec<HistoryView> = serde_json::from_str(messages).map_err(err)?;
-    let max = max.min(blob::MAX_PLAINTEXT) - 16;
+    let entries = views.into_iter().map(HistoryView::into_entry).collect::<Result<Vec<_>, _>>()?;
     let out = js_sys::Array::new();
-    let mut part: Vec<HistoryEntry> = vec![];
-    let mut size = 0;
-    let flush = |part: &mut Vec<HistoryEntry>| {
-        let bytes = qxp_protocol::cbor::to_vec(&HistoryFile { messages: std::mem::take(part) });
-        out.push(&js_sys::Uint8Array::from(&bytes[..]));
-    };
-    for v in views {
-        let e = v.into_entry()?;
-        let n = qxp_protocol::cbor::to_vec(&e).len();
-        if n > max {
-            return Err(JsError::new("message too large for a history part"));
-        }
-        if !part.is_empty() && size + n > max {
-            flush(&mut part);
-            size = 0;
-        }
-        size += n;
-        part.push(e);
-    }
-    if !part.is_empty() {
-        flush(&mut part);
+    for part in qxp_client_core::pack_history(entries, max).map_err(err)? {
+        out.push(&js_sys::Uint8Array::from(&part[..]));
     }
     Ok(out)
+}
+
+/// Whether conversation `id` is in a per-chat setting's list `text` and in
+/// force at `now` (qxp_client_core::settings).
+#[wasm_bindgen]
+pub fn chat_listed(text: &str, id: &str, now: f64) -> bool {
+    qxp_client_core::settings::is_listed(text, id, now as u64)
+}
+
+/// The per-chat list `text` with `id` listed with `value` ('' for none), or
+/// unlisted (undefined); undefined if it is then empty.
+#[wasm_bindgen]
+pub fn chat_list_set(text: &str, id: &str, value: Option<String>, now: f64) -> Option<String> {
+    qxp_client_core::settings::set_listed(text, id, value.as_deref(), now as u64)
 }
 
 /// The messages in a history part's plaintext (§5.5), as a JSON array of

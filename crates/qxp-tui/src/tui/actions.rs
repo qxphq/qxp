@@ -6,8 +6,8 @@ use super::pages::Target;
 use super::{Act, App, Draft, Focus, Input, Menu, Pick, Popup, SideRow, Then, View, copy};
 use crate::store::{self, Kind};
 use qxp_cli::{Res, err, now_ms};
-use qxp_client_core::Core;
 use qxp_client_core::state::Id;
+use qxp_client_core::{Core, settings};
 use qxp_protocol::b64;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
 use qxp_protocol::types::{GroupStatus, TextBody};
@@ -135,7 +135,7 @@ pub fn page_enter(app: &mut App) -> Res<()> {
         }),
         Target::Presence => {
             let value = app.shares_presence().then(|| qxp_protocol::cbor::Value::Text("off".into()));
-            app.step(|c, env| c.set_setting(env, "presence", value))?.map_err(err)?;
+            app.step(|c, env| c.set_setting(env, settings::PRESENCE, value))?.map_err(err)?;
         }
         Target::Phrase => confirm(app, "Show the recovery phrase? Anyone who sees it can take over this profile.", |app| {
             let phrase = app.p().core.recovery_phrase();
@@ -312,7 +312,7 @@ pub fn current_chat(app: &App) -> Option<Id> {
 pub fn toggle_pin(app: &mut App) -> Res<()> {
     let Some(id) = current_chat(app) else { return Ok(()) };
     let on = !app.chat_by_id(&id).is_some_and(|c| c.pinned);
-    store::set_listed(app.p.as_mut().ok_or("no profile")?, "pinned", &id, on.then(String::new))?;
+    app.step(|c, env| c.set_chat_listed(env, settings::PINNED, &id, on.then_some("")))?.map_err(err)?;
     app.refresh();
     app.info(if on { "Pinned" } else { "Unpinned" }.into());
     Ok(())
@@ -321,7 +321,7 @@ pub fn toggle_pin(app: &mut App) -> Res<()> {
 pub fn toggle_archive(app: &mut App) -> Res<()> {
     let Some(id) = current_chat(app) else { return Ok(()) };
     let on = !app.chat_by_id(&id).is_some_and(|c| c.archived);
-    store::set_listed(app.p.as_mut().ok_or("no profile")?, "archived", &id, on.then(String::new))?;
+    app.step(|c, env| c.set_chat_listed(env, settings::ARCHIVED, &id, on.then_some("")))?.map_err(err)?;
     app.refresh();
     app.info(if on { "Archived (A shows archived chats)" } else { "Unarchived" }.into());
     Ok(())
@@ -332,7 +332,7 @@ pub fn mute(app: &mut App) {
     let muted = app.chat_by_id(&id).is_some_and(|c| c.muted);
     let set = move |until: Option<String>, msg: &'static str| {
         act(move |app: &mut App| {
-            store::set_listed(app.p.as_mut().ok_or("no profile")?, "muted", &id, until)?;
+            app.step(|c, env| c.set_chat_listed(env, settings::MUTED, &id, until.as_deref()))?.map_err(err)?;
             app.refresh();
             app.info(msg.into());
             Ok(())

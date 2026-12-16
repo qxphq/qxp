@@ -6,7 +6,7 @@ use crate::state::{HistoryAsk, Id};
 use crate::{ActionError, Core, Effect, Env, Result};
 use qxp_protocol::bounds;
 use qxp_protocol::event::{Event, kind};
-use qxp_protocol::types::{DeviceRecord, HistoryAnswer, HistoryBody, HistoryPart, HistoryRequest, SyncRecord};
+use qxp_protocol::types::{DeviceRecord, HistoryAnswer, HistoryBody, HistoryEntry, HistoryFile, HistoryPart, HistoryRequest, SyncRecord};
 
 /// A device moves its `seen_at` at most this often (§5.2).
 const DAY: u64 = 86_400_000;
@@ -163,6 +163,39 @@ impl Core {
     }
 }
 
+/// The largest history part's plaintext clients make: small, for steady
+/// progress.
+pub const HISTORY_PART: usize = 8 * 1024 * 1024;
+
+/// History part plaintexts (§5.5) holding `entries` in order, each at most
+/// `max` bytes (and below a blob's limit). Fails on an entry too large for
+/// a part, or too many parts for one `history` event.
+pub fn pack_history(entries: Vec<HistoryEntry>, max: usize) -> Result<Vec<Vec<u8>>> {
+    let max = max.min(qxp_protocol::blob::MAX_PLAINTEXT) - 16;
+    let mut parts = vec![];
+    let mut part: Vec<HistoryEntry> = vec![];
+    let mut size = 0;
+    for e in entries {
+        let n = qxp_protocol::cbor::to_vec(&e).len();
+        if n > max {
+            return Err(ActionError::Invalid("message too large for a history part"));
+        }
+        if !part.is_empty() && size + n > max {
+            parts.push(qxp_protocol::cbor::to_vec(&HistoryFile { messages: std::mem::take(&mut part) }));
+            size = 0;
+        }
+        size += n;
+        part.push(e);
+    }
+    if !part.is_empty() {
+        parts.push(qxp_protocol::cbor::to_vec(&HistoryFile { messages: part }));
+    }
+    if parts.len() > bounds::HISTORY_PARTS {
+        return Err(ActionError::Invalid("too many messages for one history"));
+    }
+    Ok(parts)
+}
+
 /// At most `max` bytes, cut at a character boundary.
 fn truncate(s: &str, max: usize) -> String {
     let mut end = s.len().min(max);
@@ -170,4 +203,23 @@ fn truncate(s: &str, max: usize) -> String {
         end -= 1;
     }
     s[..end].to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The packer makes exactly the part in the vectors (§8 `history`).
+    #[test]
+    fn packs_the_vector_part() {
+        let vectors = include_str!("../../../test-vectors.json");
+        let at = vectors.find("\"part_plaintext\": \"").expect("in the vectors") + "\"part_plaintext\": \"".len();
+        let hex = &vectors[at..at + vectors[at..].find('"').unwrap()];
+        let plain: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let entries = HistoryFile::decode(&plain).unwrap().messages;
+        assert_eq!(pack_history(entries.clone(), HISTORY_PART).unwrap(), vec![plain]);
+        // A small part size splits them, one entry per part.
+        let one = qxp_protocol::cbor::to_vec(&entries[0]).len();
+        assert_eq!(pack_history(entries, one + 16).unwrap().len(), 2);
+    }
 }

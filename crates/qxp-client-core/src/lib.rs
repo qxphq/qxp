@@ -8,7 +8,10 @@
 mod history;
 pub mod net;
 mod recv;
+pub mod settings;
 pub mod state;
+
+pub use history::{HISTORY_PART, pack_history};
 
 use net::{Followup, HttpRequest, Op, Outcome, Request};
 use qxp_protocol::event::{self, Event, kind};

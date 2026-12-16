@@ -2,6 +2,8 @@
 // together in one transaction after every core call (ARCHITECTURE.md), plus
 // per-conversation settings that never leave the device.
 
+import { chat_listed } from '../pkg/qxp_wasm.js';
+
 /**
  * @typedef {object} Message
  * @property {string} conversation
@@ -101,20 +103,15 @@ export function fileKind(f) {
 }
 
 /**
- * A per-chat synced setting (§5.2): space-separated conversation IDs, each
- * with an optional `:value`. Conversation → value ('' if none).
- * @param {Record<string, string> | undefined} settings @param {string} key
+ * Whether a chat is in a per-chat synced setting (§5.2) now: `pinned`,
+ * `muted` (for good or until a time), or `archived`. The format is the
+ * core's (qxp_client_core::settings), shared with the other clients.
+ * @param {Record<string, string> | undefined} settings @param {string} key @param {string} id
  */
-export const listed = (settings, key) => new Map((settings?.[key] ?? '').split(' ').filter(Boolean).map((t) => /** @type {[string, string]} */ ([t.split(':')[0], t.split(':')[1] ?? ''])));
+export const listed = (settings, key, id) => chat_listed(settings?.[key] ?? '', id, Date.now());
 
-/**
- * Whether a chat is muted now: listed in the `muted` setting, for good or
- * until a time (ms). @param {Record<string, string> | undefined} settings @param {string} id
- */
-export function isMuted(settings, id) {
-  const until = listed(settings, 'muted').get(id);
-  return until !== undefined && (!until || Number(until) > Date.now());
-}
+/** Whether a chat is muted now. @param {Record<string, string> | undefined} settings @param {string} id */
+export const isMuted = (settings, id) => listed(settings, 'muted', id);
 
 /**
  * A message in one line, for lists and notifications.
