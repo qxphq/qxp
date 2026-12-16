@@ -1,5 +1,5 @@
 {
-  description = "qxp: the desktop app for Linux";
+  description = "qxp: the desktop app and the terminal client for Linux";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -11,6 +11,24 @@
     in
     {
       packages = each (pkgs: {
+        # The terminal client: `nix build .#qxp-tui`.
+        qxp-tui = pkgs.rustPlatform.buildRustPackage {
+          pname = "qxp-tui";
+          version = "0.0.0";
+          src = ./.;
+          cargoLock.lockFile = ./Cargo.lock;
+          cargoBuildFlags = [ "-p" "qxp-tui" ];
+          doCheck = false;
+          # nixpkgs has rustls's crypto (aws-lc-sys) and SQLite link its own.
+          nativeBuildInputs = [ pkgs.pkg-config ];
+          buildInputs = [ pkgs.aws-lc pkgs.sqlite ];
+          meta = {
+            description = "qxp chat in the terminal";
+            mainProgram = "qxp-tui";
+            platforms = pkgs.lib.platforms.linux;
+          };
+        };
+
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "qxp-app";
           version = "0.0.0";

@@ -1,0 +1,115 @@
+qxp-tui: qxp chat in the terminal
+
+  qxp-tui [--dir DIR]       run (DIR: the profile; see "Files")
+  qxp-tui --help            this text
+
+qxp is end-to-end encrypted chat for small trusted groups. qxp-tui is one
+of your devices, next to the app on your phone or computer: it has its own
+copy of your contacts, groups and settings, and gets new messages as they
+arrive while it runs.
+
+SETUP
+
+  The first start offers two ways in:
+
+  Restore      the 12-word recovery phrase of a profile you have, then the
+               address of its relay (https://...). Your contacts and groups
+               come from your other devices; older messages do not. To get
+               them: Settings → Devices → another device → "Ask it for all
+               its messages", then accept on that device.
+  New profile  paste an invitation someone sent you (it also adds them as a
+               contact), or a provisioning record from a relay's operator.
+               Write the recovery phrase down when it shows.
+
+SCREEN
+
+  Left: People, Settings, then your chats, pinned first, then by the latest
+  message; a number counts unread messages. Right: what is selected. The
+  bottom line shows the keys that apply; ? shows them all.
+
+  In a chat, messages show their sender and time above each group sent
+  close together, then the text, a file or contact card, and reactions. Your own end with
+  · sent, ✓ delivered, ✓✓ read (with plain icons; Nerd Font glyphs with
+  icons = "nerd"). A chat open on screen counts as read, and its senders
+  get read receipts (see receipts below).
+
+KEYS
+
+  Everywhere
+    Tab            next pane: chats, page, composer
+    ?              all keys
+    q              quit (Ctrl+C from the composer)
+
+  Chat list
+    j/k ↓/↑        move; the chat shows on the right
+    Enter l →      open: the composer of a chat, or the page
+    p m a          pin, mute, archive (on all your devices)
+    A              show or hide archived chats
+    .              chat menu: contact info, block, remove; group members,
+                   change members (owner), leave
+
+  Messages
+    i              write
+    j/k ↓/↑        select a message; G or Esc: back to the newest
+    Enter          the selected message's actions
+    r e d          reply, edit, delete for everyone (edit and delete: your own)
+    +              react, or remove your reaction
+    y              copy the text (OSC 52: needs a terminal that allows it)
+    f              forward
+    o s            open (xdg-open) or save the file, into download_dir
+    F              send a file; Tab completes the path
+    C              send a contact card
+    g              load all older messages; k at the top loads more
+
+  Composer
+    Enter          send
+    Alt+Enter      new line (Ctrl+J too)
+    Ctrl+E         write in $VISUAL or $EDITOR
+    Ctrl+F         send a file, the text as its caption
+    Ctrl+U Ctrl+W  delete to the start, delete a word
+    Esc            cancel the reply or edit; then back to the messages
+    ↑              on an empty draft: select the last message
+
+  Popups
+    j/k Enter      choose; 1-9 picks a menu item directly
+    Space          mark a person, where several can be chosen
+    y              copy, in an invitation or the recovery phrase
+    Esc            close
+
+PEOPLE
+
+  Invite someone        makes an invitation and copies it: send it to one
+                        person; it works once
+  Add from invitation   paste one you were sent
+  New group             a name, then its members
+  Contact requests      people who got your card from someone: Enter answers
+  Group invitations     Enter joins or declines
+  Contacts              Enter: message, copy key, block, remove
+
+SETTINGS
+
+  Name and bio (your contacts see them), your profile key, the relay (Enter
+  moves to another one with a record or invitation for it), sharing when
+  you are online, the recovery phrase, and your devices. Requests from
+  another device for this one's messages can only be declined here: answer
+  them from a device with the qxp app.
+
+CONFIG
+
+  ~/.config/qxp-tui/config.toml ($QXP_TUI_CONFIG overrides); every key is
+  optional:
+
+    icons = "plain"            "nerd" for Nerd Font glyphs
+    download_dir = "~/Downloads"
+    notify = true              desktop notifications for new messages
+                               (not for muted chats, nor the chat on screen)
+    receipts = true            send read receipts and typing
+    device_name = "Terminal"   this device's name in your device list
+
+FILES
+
+  The profile is --dir DIR, else $QXP_TUI_DIR, else ~/.local/share/qxp-tui.
+  It holds the recovery phrase: only you may read it. One qxp-tui runs per
+  profile; it is not the qxp command line client's profile.
+
+  QXP_PLAIN_HTTP=1 sends https:// origins over plain http (a local relay).

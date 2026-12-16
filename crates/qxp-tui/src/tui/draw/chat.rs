@@ -1,0 +1,340 @@
+//! The open chat: title with who is typing or last seen, the messages
+//! (bottom-anchored, with day dividers, senders, replies, files, reactions
+//! and receipts), and the composer.
+
+use super::theme::*;
+use crate::store::Kind;
+use crate::tui::{App, Focus, TYPING, last_seen};
+use chrono::{Local, TimeZone};
+use qxp_cli::Row;
+use qxp_protocol::keys::ProfileKey;
+use qxp_protocol::types::GroupStatus;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+/// A new sender line after this long without messages.
+const GAP: u64 = 5 * 60_000;
+/// The composer grows up to this many lines.
+const COMPOSER_MAX: usize = 6;
+
+fn local(ms: u64) -> chrono::DateTime<Local> {
+    Local.timestamp_millis_opt(ms as i64).single().unwrap_or_default()
+}
+
+fn sender_color(k: &ProfileKey) -> Style {
+    Style::default().fg(SENDERS[k[0] as usize % SENDERS.len()]).add_modifier(Modifier::BOLD)
+}
+
+pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
+    let Some(c) = app.chat.as_ref() else { return };
+    let id = c.id;
+    let Some(chat) = app.chat_by_id(&id).cloned() else { return };
+    let ic = icons(app);
+    let p = app.p();
+    let me = app.me();
+    let focused = app.focus == Focus::Main;
+
+    // Title: name, then who is typing, or presence, or the group's members.
+    let typing: Vec<String> = app.typing.iter().filter(|((conv, _), at)| *conv == id && at.elapsed() < TYPING).map(|((_, k), _)| p.peer_name(k)).collect();
+    let sub = if !typing.is_empty() && matches!(chat.kind, Kind::Direct(_)) {
+        "typing…".to_string()
+    } else if !typing.is_empty() {
+        format!("{} typing…", typing.join(", "))
+    } else {
+        match &chat.kind {
+            Kind::Direct(k) => {
+                let peer = p.core.state().peers.get(k);
+                match peer {
+                    Some(x) if x.blocked => "blocked".into(),
+                    Some(x) if x.gone => "deleted account".into(),
+                    Some(x) if x.send_token.is_none() => "waiting for them to accept".into(),
+                    _ if app.shares_presence() => last_seen(app.seen.get(k)),
+                    _ => String::new(),
+                }
+            }
+            Kind::Group(GroupStatus::Pending) => "invited: . to join".into(),
+            Kind::Group(GroupStatus::Left) => "you left".into(),
+            Kind::Group(_) => {
+                let g = &p.core.state().groups[&id];
+                format!("{} members", g.state.members.len())
+            }
+        }
+    };
+    let mut title = vec![Span::styled(chat.name.clone(), title_style(focused || app.focus == Focus::Compose))];
+    if !sub.is_empty() {
+        title.push(Span::styled(format!("  {sub}"), dim()));
+    }
+    let content = pane(f, area, Line::from(title));
+
+    // The composer, at the bottom.
+    let draft = app.drafts.get(&id).cloned().unwrap_or_default();
+    let w = content.width as usize;
+    let mut banner = None;
+    if let Some(target) = draft.edit.or(draft.reply) {
+        let who = c.rows.iter().find(|r| r.message_id == target);
+        let what = who.map(|r| crate::tui::summary(&r.body)).unwrap_or_else(|| "earlier message".into());
+        let label = if draft.edit.is_some() {
+            "Editing".to_string()
+        } else {
+            format!("{} Replying to {}", ic.reply, who.map_or("?".into(), |r| if r.sender == me { "yourself".into() } else { p.peer_name(&r.sender) }))
+        };
+        banner = Some(Line::from(vec![Span::styled(format!("{label}: "), accent()), Span::styled(cut(&what, w.saturating_sub(width(&label) + 2)), dim())]));
+    }
+    let composing = app.focus == Focus::Compose;
+    let text_w = w.saturating_sub(2).max(4);
+    let (input_lines, cursor) = layout_input(&draft.text, draft.cursor, text_w);
+    let shown = input_lines.len().clamp(1, COMPOSER_MAX);
+    let comp_h = 1 + shown + usize::from(banner.is_some());
+    let can_write = !chat.inactive && !matches!(chat.kind, Kind::Group(GroupStatus::Pending));
+    let comp_h = if can_write { comp_h } else { 0 };
+    let [msgs_area, comp_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(comp_h as u16)]).areas(content);
+    if can_write {
+        let first = cursor.0.saturating_sub(shown - 1).min(input_lines.len().saturating_sub(shown));
+        let mut lines = vec![Line::styled("─".repeat(w), dim())];
+        lines.extend(banner);
+        let prompt = Style::default().fg(if composing { ACCENT } else { ratatui::style::Color::DarkGray });
+        if draft.text.is_empty() && !composing {
+            lines.push(Line::from(vec![Span::styled("› ", prompt), Span::styled("i to write", dim())]));
+        } else {
+            for (i, l) in input_lines.iter().enumerate().skip(first).take(shown) {
+                lines.push(Line::from(vec![Span::styled(if i == first { "› " } else { "  " }, prompt), Span::raw(l.clone())]));
+            }
+        }
+        let top = comp_area.y + comp_area.height - shown as u16;
+        f.render_widget(Paragraph::new(lines), comp_area);
+        if composing && app.popup.is_none() {
+            f.set_cursor_position(Position::new(comp_area.x + 2 + cursor.1 as u16, top + (cursor.0 - first) as u16));
+        }
+    }
+
+    // The messages.
+    let c = app.chat.as_ref().expect("open");
+    let receipts = Receipts::of(app, &chat.kind, &id);
+    let mut lines: Vec<(Line<'static>, Option<usize>)> = vec![];
+    let mw = w.saturating_sub(2);
+    if c.more {
+        lines.push((Line::styled("  ↑ older messages: k at the top, or g", dim()), None));
+    }
+    if c.rows.is_empty() {
+        lines.push((Line::styled("  No messages yet.", dim()), None));
+    }
+    let mut prev: Option<&Row> = None;
+    for (i, r) in c.rows.iter().enumerate() {
+        let day = local(r.created_at).date_naive();
+        if prev.is_none_or(|p| local(p.created_at).date_naive() != day) {
+            let label = local(r.created_at).format(" %a %e %b %Y ").to_string();
+            let side = w.saturating_sub(width(&label)) / 2;
+            lines.push((Line::raw(""), None));
+            lines.push((Line::styled(format!("{}{label}{}", "─".repeat(side), "─".repeat(side)), dim()), None));
+        }
+        let new_head = prev.is_none_or(|p| p.sender != r.sender || r.created_at.saturating_sub(p.created_at) > GAP || local(p.created_at).date_naive() != day);
+        if new_head {
+            lines.push((Line::raw(""), None));
+            let name = if r.sender == me { "You".to_string() } else { p.peer_name(&r.sender) };
+            let style = if r.sender == me {
+                accent()
+            } else if matches!(chat.kind, Kind::Group(_)) {
+                sender_color(&r.sender)
+            } else {
+                header()
+            };
+            lines.push((Line::from(vec![Span::styled(name, style), Span::styled(format!("  {}", local(r.created_at).format("%H:%M")), dim())]), Some(i)));
+        }
+        let b = &r.body;
+        let mut body: Vec<Line<'static>> = vec![];
+        if let Some(rid) = b.reply_to {
+            let quoted = c.rows.iter().find(|x| x.message_id == rid);
+            let q = quoted.map_or("earlier message".to_string(), |x| {
+                format!("{}: {}", if x.sender == me { "You".into() } else { p.peer_name(&x.sender) }, crate::tui::summary(&x.body))
+            });
+            body.push(Line::styled(cut(&format!("{} {q}", ic.reply), mw), dim()));
+        }
+        if b.forwarded {
+            body.push(Line::styled(format!("{} Forwarded", ic.forward), dim().add_modifier(Modifier::ITALIC)));
+        }
+        if r.deleted {
+            body.push(Line::styled("Message deleted", dim().add_modifier(Modifier::ITALIC)));
+        } else {
+            if let Some(file) = &b.file {
+                let kind = if file.voice { "Voice message".to_string() } else { file.name.clone().unwrap_or_else(|| "File".into()) };
+                body.push(Line::styled(cut(&format!("{} {kind} · {} · {}", ic.file, file.r#type, qxp_cli::size(file.size)), mw), Style::default().fg(KEY)));
+            }
+            if let Some(card) = &b.contact {
+                body.push(Line::styled(format!("{} Contact: {}", ic.contact, card.name.as_deref().unwrap_or("Someone")), Style::default().fg(KEY)));
+            }
+            if let Some(l) = &b.location {
+                let (lat, lon) = l.degrees();
+                body.push(Line::styled(format!("{} Location {lat:.5}, {lon:.5}", ic.place), Style::default().fg(KEY)));
+            }
+            if b.gif.is_some() {
+                body.push(Line::styled("GIF", Style::default().fg(KEY)));
+            }
+            if !b.text.is_empty() {
+                body.extend(wrap(&b.text, mw).into_iter().map(Line::raw));
+            }
+            if body.is_empty() {
+                body.push(Line::raw(""));
+            }
+        }
+        // Edited and receipts after the last line, when they fit.
+        let mut tail = vec![];
+        if r.edited && !r.deleted {
+            tail.push(Span::styled(" (edited)", dim()));
+        }
+        if r.sender == me && !r.deleted {
+            let mark = receipts.mark(r.created_at, ic);
+            tail.push(Span::styled(format!(" {}", mark.0), mark.1));
+        }
+        let last = body.last_mut().expect("a line");
+        let tail_w: usize = tail.iter().map(|s| s.width()).sum();
+        if last.width() + tail_w <= mw {
+            last.spans.extend(tail);
+        } else if !tail.is_empty() {
+            body.push(Line::from(tail));
+        }
+        if let Some(rs) = c.reactions.get(&r.message_id) {
+            let mut counts: Vec<(String, usize, bool)> = vec![];
+            for (e, k) in rs {
+                match counts.iter_mut().find(|(x, _, _)| x == e) {
+                    Some(c) => {
+                        c.1 += 1;
+                        c.2 |= *k == me;
+                    }
+                    None => counts.push((e.clone(), 1, *k == me)),
+                }
+            }
+            let spans: Vec<Span> = counts
+                .into_iter()
+                .flat_map(|(e, n, mine)| {
+                    let st = if mine { Style::default().fg(ACCENT) } else { dim() };
+                    [Span::raw(e), Span::styled(format!(" {n}  "), st)]
+                })
+                .collect();
+            body.push(Line::from(spans));
+        }
+        for mut l in body {
+            l.spans.insert(0, Span::raw("  "));
+            lines.push((l, Some(i)));
+        }
+        prev = Some(r);
+    }
+
+    // Scroll: the newest at the bottom, or keep the selection in view.
+    let h = msgs_area.height as usize;
+    let total = lines.len();
+    let c = app.chat.as_mut().expect("open");
+    let top = match c.sel {
+        None => total.saturating_sub(h),
+        Some(s) => {
+            let a = lines.iter().position(|(_, r)| *r == Some(s)).unwrap_or(0);
+            let b = lines.iter().rposition(|(_, r)| *r == Some(s)).unwrap_or(a) + 1;
+            let mut top = c.top.min(total.saturating_sub(h));
+            if a < top || b - a > h {
+                top = a;
+            } else if b > top + h {
+                top = b - h;
+            }
+            top
+        }
+    };
+    c.top = top;
+    let sel = c.sel;
+    let out: Vec<Line> = lines
+        .into_iter()
+        .skip(top)
+        .take(h)
+        .map(|(l, r)| {
+            let is_sel = sel.is_some() && r == sel;
+            if is_sel && !focused {
+                let mut l = l;
+                if let Some(first) = l.spans.first_mut() {
+                    *first = Span::styled("▌ ", accent());
+                }
+                l
+            } else {
+                highlight(l, w, is_sel, focused)
+            }
+        })
+        .collect();
+    // Few messages sit at the bottom, above the composer.
+    let pad = h.saturating_sub(out.len()) as u16;
+    let area = Rect::new(msgs_area.x, msgs_area.y + pad, msgs_area.width, msgs_area.height - pad);
+    f.render_widget(Paragraph::new(out), area);
+}
+
+/// Splits the draft into display lines and finds the cursor's line and column.
+fn layout_input(text: &str, cursor: usize, w: usize) -> (Vec<String>, (usize, usize)) {
+    let mut lines = vec![String::new()];
+    let mut pos = (0, 0);
+    for (i, ch) in text.chars().enumerate() {
+        if i == cursor {
+            pos = (lines.len() - 1, width(lines.last().expect("a line")));
+        }
+        if ch == '\n' {
+            lines.push(String::new());
+            continue;
+        }
+        let cur = lines.last_mut().expect("a line");
+        if width(cur) + width(&ch.to_string()) > w {
+            lines.push(String::new());
+        }
+        lines.last_mut().expect("a line").push(ch);
+    }
+    if cursor >= text.chars().count() {
+        let last = lines.last().expect("a line");
+        pos = if width(last) >= w { (lines.len(), 0) } else { (lines.len() - 1, width(last)) };
+        if pos.0 == lines.len() {
+            lines.push(String::new());
+        }
+    }
+    (lines, pos)
+}
+
+/// How far the others' receipts reach in a chat (§5.4).
+struct Receipts {
+    delivered: u64,
+    read: u64,
+}
+
+impl Receipts {
+    /// For a group, how far the furthest member got.
+    fn of(app: &App, kind: &Kind, conv: &qxp_client_core::state::Id) -> Receipts {
+        let p = app.p();
+        let others: Vec<ProfileKey> = match kind {
+            Kind::Direct(k) => vec![*k],
+            Kind::Group(_) => {
+                p.core.state().groups.get(conv).map(|g| g.state.members.iter().map(|m| m.profile).filter(|k| *k != app.me()).collect()).unwrap_or_default()
+            }
+        };
+        let at = |read| others.iter().map(|k| p.receipt_at(conv, k, read).unwrap_or(0)).max().unwrap_or(0);
+        let read = at(true);
+        Receipts { delivered: at(false).max(read), read }
+    }
+
+    fn mark(&self, created_at: u64, ic: &Icons) -> (&'static str, Style) {
+        if self.read >= created_at {
+            (ic.read, Style::default().fg(ACCENT))
+        } else if self.delivered >= created_at {
+            (ic.delivered, dim())
+        } else {
+            (ic.sent, dim())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::layout_input;
+
+    #[test]
+    fn input_cursor() {
+        assert_eq!(layout_input("", 0, 10), (vec![String::new()], (0, 0)));
+        assert_eq!(layout_input("ab\ncd", 4, 10).1, (1, 1));
+        let (lines, pos) = layout_input("abcdef", 6, 3);
+        assert_eq!(lines, vec!["abc", "def", ""]);
+        assert_eq!(pos, (2, 0));
+    }
+}

@@ -9,7 +9,7 @@ share that behavior without coupling platform code to the core.
 ```text
 qxp-protocol       Pure protocol primitives
 qxp-client-core    Client state machine and durable-state rules
-platform adapters  CLI, web (PWA)
+platform adapters  CLI and TUI (sharing qxp-cli's library), web (PWA)
 ```
 
 `qxp-protocol` owns deterministic-CBOR encoding, duplicate-key rejection,

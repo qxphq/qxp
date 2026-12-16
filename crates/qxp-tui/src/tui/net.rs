@@ -1,0 +1,154 @@
+//! Network work off the UI thread. The UI thread owns the core and the
+//! database; threads here only do HTTP and hand the outcome back as a
+//! `Done`, which the run loop applies with `App::step`.
+//!
+//! Invariants: each queued request is in flight at most once (`inflight`);
+//! one mailbox read at a time (`polling`); after a failure the next try of
+//! the same request, or the next read, waits `RETRY`.
+
+use qxp_cli::{Http, LONG_POLL_SECS, Res};
+use qxp_client_core::Core;
+use qxp_client_core::net::{HttpRequest, Outcome};
+use qxp_protocol::types::{FileRef, HistoryEntry, HistoryFile, HistoryPart, TextBody};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+use std::thread;
+use std::time::Duration;
+
+const RETRY: Duration = Duration::from_secs(5);
+
+// Few live at a time; a history is the big one.
+#[allow(clippy::large_enum_variant)]
+pub enum Done {
+    /// A queued request's outcome.
+    Response(u64, Outcome),
+    /// A mailbox read's outcome, from the relay at the origin.
+    Read(String, Outcome),
+    /// A file is on the relay: the message naming it can go.
+    Uploaded(qxp_client_core::state::Id, Res<TextBody>),
+    /// A received file was saved; open it if asked.
+    Saved(Res<PathBuf>, bool),
+    /// History parts were fetched and opened (§5.5).
+    History(Res<Vec<HistoryEntry>>),
+}
+
+pub struct Net {
+    pub http: Http,
+    tx: Sender<Done>,
+    inflight: HashSet<u64>,
+    failed: HashSet<u64>,
+    polling: bool,
+    /// The last read failed: the relay seems unreachable.
+    pub offline: bool,
+}
+
+impl Net {
+    pub fn new(tx: Sender<Done>) -> Self {
+        Net { http: Http::new(), tx, inflight: HashSet::new(), failed: HashSet::new(), polling: false, offline: false }
+    }
+
+    /// Sends each lane's head that is not in flight yet.
+    pub fn pump(&mut self, core: &Core) {
+        for (id, req) in core.pending() {
+            if !self.inflight.insert(id) {
+                continue;
+            }
+            let delay = self.failed.contains(&id);
+            let (http, tx) = (self.http.clone(), self.tx.clone());
+            thread::spawn(move || {
+                if delay {
+                    thread::sleep(RETRY);
+                }
+                let _ = tx.send(Done::Response(id, http.send(&req)));
+            });
+        }
+    }
+
+    pub fn responded(&mut self, id: u64, out: &Outcome) {
+        self.inflight.remove(&id);
+        if matches!(out, Outcome::Retry) {
+            self.failed.insert(id);
+        } else {
+            self.failed.remove(&id);
+        }
+    }
+
+    /// Starts a long-polled read unless one is running or there is no mailbox.
+    pub fn poll(&mut self, core: &Core) {
+        if self.polling {
+            return;
+        }
+        let (Some(req), Some(relay)) = (core.read_request(LONG_POLL_SECS, None), core.state().relay.as_ref()) else { return };
+        let origin = relay.origin.clone();
+        self.polling = true;
+        let delay = self.offline;
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            if delay {
+                thread::sleep(RETRY);
+            }
+            let _ = tx.send(Done::Read(origin, http.send(&req)));
+        });
+    }
+
+    pub fn read_done(&mut self, out: &Outcome) {
+        self.polling = false;
+        self.offline = matches!(out, Outcome::Retry);
+    }
+
+    /// Uploads a sealed file; `body` names it once it is there.
+    pub fn upload(&self, conv: qxp_client_core::state::Id, req: HttpRequest, sealed: Vec<u8>, body: TextBody) {
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let res = http.put_blob(&req, &sealed).map(|_| body);
+            let _ = tx.send(Done::Uploaded(conv, res));
+        });
+    }
+
+    /// Fetches a received file into `dest`.
+    pub fn save(&self, file: FileRef, dest: PathBuf, open: bool) {
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let res = http.download(&file).and_then(|data| {
+                if let Some(dir) = dest.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&dest, data).map_err(|e| e.to_string())?;
+                Ok(dest)
+            });
+            let _ = tx.send(Done::Saved(res, open));
+        });
+    }
+
+    /// Fetches and opens history parts (§5.5).
+    pub fn history(&self, parts: Vec<HistoryPart>) {
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let mut out = vec![];
+            for p in parts {
+                let file = FileRef {
+                    id: p.id,
+                    key: p.key,
+                    url: p.url,
+                    name: None,
+                    size: p.size,
+                    r#type: "application/octet-stream".into(),
+                    thumb: None,
+                    voice: false,
+                    width: None,
+                    height: None,
+                    duration: None,
+                };
+                match http.download(&file).and_then(|b| HistoryFile::decode(&b).map_err(|_| "the history is damaged".to_string())) {
+                    Ok(f) => out.extend(f.messages),
+                    Err(e) => {
+                        let _ = tx.send(Done::History(Err(e)));
+                        return;
+                    }
+                }
+            }
+            let _ = tx.send(Done::History(Ok(out)));
+        });
+    }
+}

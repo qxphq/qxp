@@ -3,7 +3,8 @@
 The `qxp` command line client, for people and for AI agents: a thin
 adapter that runs `qxp-client-core` with SQLite storage and a blocking HTTP
 client. It is also the model for other adapters and the quickest way to try
-a relay by hand.
+a relay by hand. Its library (`src/lib.rs`: storage, sync, files) is
+shared with `qxp-tui`; the binary (`src/main.rs`) adds the commands.
 
 **In scope:** one-shot commands for every core action a chat needs
 (profiles, contacts and requests, messages with replies, reactions, edits

@@ -1,0 +1,740 @@
+//! The terminal UI: app state (`App` and its types) and the run loop. The
+//! behaviour is split over child modules, which share `App`'s fields:
+//!
+//! - `net`: HTTP threads · `pages`: the rows of the People, Settings, and
+//!   setup pages · `actions`: what keys do · `keys`: key dispatch and key
+//!   docs · `draw`: rendering
+//!
+//! Invariants: only this thread touches the core and the database; every
+//! core call goes through `App::step`, which then handles the effects,
+//! refreshes what the screen shows, and sends what got queued. Every change
+//! sets a status message; `$EDITOR` runs with the terminal handed over.
+
+mod actions;
+mod draw;
+mod keys;
+mod net;
+mod pages;
+
+use crate::config::Config;
+use crate::store::{self, Chat};
+use net::{Done, Net};
+use qxp_cli::{Res, Row, err};
+use qxp_client_core::state::Id;
+use qxp_client_core::{Core, Effect, Env, GroupChange};
+use qxp_protocol::keys::ProfileKey;
+use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange, Event, KeyEventKind};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+/// How long a status message stays (or until the next key).
+const STATUS: Duration = Duration::from_secs(5);
+/// How long "typing" shows after the last typing event (§5.4).
+const TYPING: Duration = Duration::from_secs(6);
+/// How often this device tells others it is typing.
+const TYPING_EVERY: Duration = Duration::from_secs(4);
+/// Messages loaded when a chat opens, and added per "load more".
+const PAGE: usize = 300;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Focus {
+    Side,
+    /// The page on the right: a chat's messages, People, or Settings.
+    Main,
+    /// A chat's composer.
+    Compose,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    /// No profile yet: restore or create one.
+    Setup,
+    Chat(Id),
+    People,
+    Settings,
+}
+
+/// A sidebar row; all but `Header` and `Blank` are selectable.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SideRow {
+    People,
+    Settings,
+    Header(&'static str),
+    Blank,
+    /// An index into `App::chats`.
+    Chat(usize),
+}
+
+/// The open chat's loaded messages.
+pub struct ChatView {
+    pub id: Id,
+    pub rows: Vec<Row>,
+    pub reactions: HashMap<Id, Vec<(String, ProfileKey)>>,
+    /// The selected message (index into `rows`); none: the newest is shown.
+    pub sel: Option<usize>,
+    pub limit: usize,
+    /// More messages than loaded exist.
+    pub more: bool,
+    /// First visible line, kept across frames.
+    pub top: usize,
+}
+
+/// A chat's composer.
+#[derive(Default, Clone)]
+pub struct Draft {
+    pub text: String,
+    /// Cursor position in chars.
+    pub cursor: usize,
+    pub reply: Option<Id>,
+    /// Editing this own message instead of sending a new one.
+    pub edit: Option<Id>,
+}
+
+pub type Then = Box<dyn FnOnce(&mut App, String) -> Res<()>>;
+pub type Act = Box<dyn FnOnce(&mut App) -> Res<()>>;
+pub type Picked = Box<dyn FnOnce(&mut App, Vec<ProfileKey>) -> Res<()>>;
+
+pub struct Input {
+    pub title: String,
+    pub hint: String,
+    pub text: String,
+    pub cursor: usize,
+    pub then: Then,
+}
+
+pub struct Menu {
+    pub title: String,
+    pub items: Vec<(String, Act)>,
+    pub sel: usize,
+}
+
+/// Choosing people, for a group or a contact card.
+pub struct Pick {
+    pub title: String,
+    pub items: Vec<(ProfileKey, String, bool)>,
+    pub sel: usize,
+    /// Several may be chosen (Space), else Enter takes the selected one.
+    pub multi: bool,
+    pub then: Picked,
+}
+
+pub enum Popup {
+    Help(u16),
+    Input(Input),
+    Confirm(String, Act),
+    Menu(Menu),
+    Pick(Pick),
+    /// Text to read, such as an invitation or the recovery phrase.
+    Info {
+        title: String,
+        text: String,
+    },
+}
+
+pub struct App {
+    pub cfg: Config,
+    pub dir: String,
+    /// The profile; none until setup.
+    pub p: Option<qxp_cli::App>,
+    net: Net,
+    rx: Receiver<Done>,
+    pub chats: Vec<Chat>,
+    pub side: Vec<SideRow>,
+    pub side_sel: usize,
+    pub side_off: usize,
+    pub focus: Focus,
+    pub view: View,
+    pub chat: Option<ChatView>,
+    pub page_sel: usize,
+    pub page_off: usize,
+    pub popup: Option<Popup>,
+    pub status: Option<(String, bool, Instant)>,
+    pub typing: HashMap<(Id, ProfileKey), Instant>,
+    /// Contacts' presence (§5.4): online, and when.
+    pub seen: HashMap<ProfileKey, (bool, u64)>,
+    pub show_archived: bool,
+    pub drafts: HashMap<Id, Draft>,
+    pub quit: bool,
+    /// The terminal has the focus (when it reports it).
+    pub focused: bool,
+    /// Text to edit in `$EDITOR`, and what to do with the result.
+    pub editor: Option<(String, Then)>,
+    typing_sent: Option<(Id, Instant)>,
+    /// The invitation a new profile was made with: its inviter is added
+    /// once the mailbox exists.
+    pub invite: Option<Vec<u8>>,
+    /// Background jobs running: uploads, saves, history.
+    pub jobs: usize,
+    /// The screen is narrow: one pane at a time.
+    pub narrow: bool,
+}
+
+pub fn run(cfg: Config, dir: String) -> Result<(), String> {
+    let (db, saved) = qxp_cli::App::open(&dir)?;
+    let (tx, rx) = channel();
+    let p = match saved {
+        Some(state) => Some(qxp_cli::App::new(db, Core::load(&state).map_err(err)?)?),
+        None => {
+            drop(db);
+            None
+        }
+    };
+    let mut app = App {
+        cfg,
+        dir,
+        p,
+        net: Net::new(tx),
+        rx,
+        chats: vec![],
+        side: vec![],
+        side_sel: 0,
+        side_off: 0,
+        focus: Focus::Side,
+        view: View::Setup,
+        chat: None,
+        page_sel: 0,
+        page_off: 0,
+        popup: None,
+        status: None,
+        typing: HashMap::new(),
+        seen: HashMap::new(),
+        show_archived: false,
+        drafts: HashMap::new(),
+        quit: false,
+        focused: true,
+        editor: None,
+        typing_sent: None,
+        invite: None,
+        jobs: 0,
+        narrow: false,
+    };
+    if app.p.is_some() {
+        app.start()?;
+    } else {
+        app.focus = Focus::Main;
+    }
+
+    enable_raw_mode().map_err(err)?;
+    let mut out = std::io::stdout();
+    execute!(out, EnterAlternateScreen, EnableBracketedPaste, EnableFocusChange).map_err(err)?;
+    let mut term = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(out)).map_err(err)?;
+    let res = app.run_loop(&mut term);
+    app.stop();
+    disable_raw_mode().ok();
+    execute!(std::io::stdout(), DisableFocusChange, DisableBracketedPaste, LeaveAlternateScreen).ok();
+    term.show_cursor().ok();
+    res
+}
+
+impl App {
+    fn run_loop(&mut self, term: &mut ratatui::DefaultTerminal) -> Result<(), String> {
+        while !self.quit {
+            term.draw(|f| draw::draw(f, self)).map_err(err)?;
+            if event::poll(Duration::from_millis(150)).map_err(err)? {
+                match event::read().map_err(err)? {
+                    Event::Key(k) if k.kind != KeyEventKind::Release => {
+                        if self.status.as_ref().is_some_and(|s| s.2.elapsed() > Duration::from_millis(300)) {
+                            self.status = None;
+                        }
+                        keys::on_key(self, k);
+                    }
+                    Event::Paste(s) => keys::on_paste(self, &s),
+                    Event::FocusGained => {
+                        self.focused = true;
+                        self.mark_read();
+                    }
+                    Event::FocusLost => self.focused = false,
+                    _ => {}
+                }
+            }
+            while let Ok(d) = self.rx.try_recv() {
+                if let Err(e) = self.done(d) {
+                    self.error(e);
+                }
+            }
+            if let Some((text, then)) = self.editor.take() {
+                let edited = edit_in_editor(term, &text);
+                if let Err(e) = edited.and_then(|t| then(self, t)) {
+                    self.error(e);
+                }
+            }
+            if self.status.as_ref().is_some_and(|s| s.2.elapsed() > STATUS) {
+                self.status = None;
+            }
+            self.typing.retain(|_, at| at.elapsed() < TYPING);
+        }
+        Ok(())
+    }
+
+    /// The profile is ready: name this device, say it is here, and connect.
+    fn start(&mut self) -> Res<()> {
+        let name = self.cfg.device_name.clone();
+        self.step(|c, env| c.start_device(env, &name))?;
+        if self.shares_presence() {
+            let _ = self.step(|c, env| c.presence(env, true))?;
+        }
+        if self.view == View::Setup {
+            self.view = View::Settings;
+            self.focus = Focus::Side;
+        }
+        self.refresh();
+        self.side_sel = self.side.iter().position(|r| matches!(r, SideRow::Chat(_))).unwrap_or(0);
+        self.open_selected();
+        Ok(())
+    }
+
+    /// Leaving: says so to contacts and sends what is queued, briefly.
+    fn stop(&mut self) {
+        if self.shares_presence() {
+            let _ = self.step(|c, env| c.presence(env, false));
+        }
+        let Some(p) = self.p.as_mut() else { return };
+        let deadline = Instant::now() + Duration::from_secs(3);
+        for (id, req) in p.core.pending() {
+            if Instant::now() > deadline {
+                break;
+            }
+            let out = p.http.send(&req);
+            let _ = p.step(|c, env| c.on_response(env, id, out));
+        }
+    }
+
+    pub fn p(&self) -> &qxp_cli::App {
+        self.p.as_ref().expect("a profile")
+    }
+
+    pub fn me(&self) -> ProfileKey {
+        self.p().core.profile_key()
+    }
+
+    pub fn shares_presence(&self) -> bool {
+        self.p.as_ref().is_some_and(|p| p.core.state().relay.as_ref().is_some_and(|r| r.ready) && store::setting(p, "presence").as_deref() != Some("off"))
+    }
+
+    /// Runs one core call, then handles its effects, refreshes the screen's
+    /// data, and sends what got queued.
+    pub fn step<T>(&mut self, f: impl FnOnce(&mut Core, &mut Env) -> T) -> Res<T> {
+        let p = self.p.as_mut().ok_or("no profile")?;
+        let out = p.step(f)?;
+        self.after_step();
+        Ok(out)
+    }
+
+    fn after_step(&mut self) {
+        let effects = std::mem::take(&mut self.p.as_mut().expect("a profile").events);
+        let mut changed = false;
+        for e in effects {
+            changed |= self.effect(e);
+        }
+        if changed {
+            self.refresh();
+        }
+        let ready = self.p.as_ref().is_some_and(|p| p.core.state().relay.as_ref().is_some_and(|r| r.ready));
+        if let Some(inv) = self.invite.take_if(|_| ready) {
+            if let Err(e) = self.step(|c, env| c.accept_invite(env, &inv)).and_then(|r| r.map_err(err)) {
+                self.error(e);
+            }
+        }
+        let p = self.p.as_ref().expect("a profile");
+        self.net.pump(&p.core);
+        self.net.poll(&p.core);
+    }
+
+    /// Shows one effect; true if stored data changed.
+    fn effect(&mut self, e: Effect) -> bool {
+        let me = self.me();
+        match e {
+            Effect::Message(m) => {
+                if m.sender != me {
+                    self.notify_message(&m.conversation, &m.sender, &summary(&m.text));
+                    let open = self.view == View::Chat(m.conversation);
+                    if !open {
+                        // Delivered, not read: a courtesy, so failures are ignored.
+                        let _ = self.step(|c, env| c.receipt(env, m.conversation, m.sender, m.message_id, false));
+                    }
+                    self.typing.remove(&(m.conversation, m.sender));
+                }
+                true
+            }
+            Effect::Change(_) => true,
+            Effect::Receipt(r) => {
+                if r.sender == me && r.read {
+                    let p = self.p();
+                    if let Ok(at) = p.receipt_at(&r.conversation, &me, true) {
+                        let _ = store::read_up_to(p, &r.conversation, at);
+                    }
+                }
+                true
+            }
+            Effect::Typing { conversation, sender } => {
+                self.typing.insert((conversation, sender), Instant::now());
+                false
+            }
+            Effect::Presence { sender, online, at } => {
+                self.seen.insert(sender, (online, at));
+                false
+            }
+            Effect::Seen { sender, at } => {
+                let e = self.seen.entry(sender).or_insert((false, at));
+                e.1 = e.1.max(at);
+                false
+            }
+            Effect::InviteReady(inv) => {
+                let text = qxp_protocol::b64::encode(&inv);
+                copy(&text);
+                self.popup =
+                    Some(Popup::Info { title: "Invitation".into(), text: format!("Copied. Send it to one person you trust; it works once.\n\n{text}") });
+                false
+            }
+            Effect::GroupInvite(gid) => {
+                let name = self.p().group_name(&gid);
+                self.info(format!("Invited to the group {name}: People to join"));
+                self.notify("Group invitation", &name);
+                true
+            }
+            Effect::ContactRequest(k) => {
+                let name = self.p().core.state().requests.get(&k).and_then(|r| r.hello.name.clone()).unwrap_or_else(|| "Someone".into());
+                self.info(format!("Contact request from {name}: People to answer"));
+                self.notify("Contact request", &name);
+                true
+            }
+            Effect::GroupNotice { conversation, changes, .. } => {
+                let p = self.p();
+                let group = p.group_name(&conversation);
+                let what: Vec<String> = changes
+                    .into_iter()
+                    .map(|c| match c {
+                        GroupChange::Name(Some(n)) => format!("named {n}"),
+                        GroupChange::Name(None) => "name removed".into(),
+                        GroupChange::Avatar(set) => if set { "picture changed" } else { "picture removed" }.into(),
+                        GroupChange::Added(k) => format!("{} added", p.peer_name(&k)),
+                        GroupChange::Joined(k) => format!("{} joined", p.peer_name(&k)),
+                        GroupChange::Gone(k) => format!("{} left", p.peer_name(&k)),
+                    })
+                    .collect();
+                self.info(format!("{group}: {}", what.join(", ")));
+                true
+            }
+            Effect::RequestFailed { request, status } => {
+                self.error(format!("The relay refused a request to {} ({status})", request.dest.url));
+                true
+            }
+            Effect::HistoryRequest { .. } => {
+                self.info("Another device asks for this one's messages: Settings".into());
+                false
+            }
+            Effect::HistoryAnswer { accepted, bytes, files, .. } => {
+                if accepted {
+                    self.info(format!("History coming: {}, {files} files", qxp_cli::size(bytes)));
+                } else {
+                    self.error("The other device declined to send its messages".into());
+                }
+                false
+            }
+            Effect::History { parts, .. } => {
+                self.jobs += 1;
+                self.info("Fetching history…".into());
+                self.net.history(parts);
+                false
+            }
+        }
+    }
+
+    /// Applies what a network thread did.
+    fn done(&mut self, d: Done) -> Res<()> {
+        match d {
+            Done::Response(id, out) => {
+                self.net.responded(id, &out);
+                self.step(|c, env| c.on_response(env, id, out))?;
+            }
+            Done::Read(origin, out) => {
+                self.net.read_done(&out);
+                self.step(|c, env| c.on_read(env, &origin, out))?;
+            }
+            Done::Uploaded(conv, body) => {
+                self.jobs -= 1;
+                let body = body?;
+                self.step(|c, env| c.send_text(env, conv, body))?.map_err(err)?;
+                self.info("Sent".into());
+            }
+            Done::Saved(path, open) => {
+                self.jobs -= 1;
+                let path = path?;
+                if open {
+                    let _ = std::process::Command::new("xdg-open").arg(&path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+                }
+                self.info(format!("Saved to {}", path.display()));
+            }
+            Done::History(entries) => {
+                self.jobs -= 1;
+                let n = store::merge_history(self.p.as_mut().ok_or("no profile")?, entries?)?;
+                self.refresh();
+                self.info(format!("{n} messages added from history"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Rebuilds the chat list, the sidebar, and the open chat from storage.
+    pub fn refresh(&mut self) {
+        let Some(p) = self.p.as_ref() else { return };
+        let selected = self.side.get(self.side_sel).copied().map(|r| self.side_key(r));
+        match store::chats(p) {
+            Ok(c) => self.chats = c,
+            Err(e) => return self.error(e),
+        }
+        let mut side = vec![SideRow::People, SideRow::Settings, SideRow::Blank, SideRow::Header("Chats")];
+        side.extend((0..self.chats.len()).filter(|&i| !self.chats[i].archived).map(SideRow::Chat));
+        let archived: Vec<_> = (0..self.chats.len()).filter(|&i| self.chats[i].archived).collect();
+        if self.show_archived && !archived.is_empty() {
+            side.push(SideRow::Blank);
+            side.push(SideRow::Header("Archived"));
+            side.extend(archived.into_iter().map(SideRow::Chat));
+        }
+        self.side = side;
+        // Keep the same row selected when chats move.
+        if let Some(i) = selected.and_then(|key| self.side.iter().position(|r| self.side_key(*r) == key)) {
+            self.side_sel = i;
+        }
+        self.side_sel = self.side_sel.min(self.side.len().saturating_sub(1));
+        self.load_chat();
+        self.mark_read();
+    }
+
+    /// What a sidebar row stands for, stable across refreshes.
+    fn side_key(&self, r: SideRow) -> Option<Id> {
+        match r {
+            SideRow::Chat(i) => self.chats.get(i).map(|c| c.id),
+            SideRow::People => Some([1; 32]),
+            SideRow::Settings => Some([2; 32]),
+            _ => None,
+        }
+    }
+
+    /// Reloads the open chat's messages, keeping the selection.
+    pub fn load_chat(&mut self) {
+        let View::Chat(id) = self.view else {
+            self.chat = None;
+            return;
+        };
+        let p = self.p();
+        let keep = self.chat.as_ref().filter(|c| c.id == id);
+        let limit = keep.map_or(PAGE, |c| c.limit);
+        let sel_id = keep.and_then(|c| c.sel.and_then(|i| c.rows.get(i)).map(|r| r.message_id));
+        let top = keep.map_or(usize::MAX, |c| c.top);
+        let rows = match store::chat_rows(p, &id, limit + 1) {
+            Ok(r) => r,
+            Err(e) => return self.error(e),
+        };
+        let more = rows.len() > limit;
+        let rows: Vec<Row> = rows.into_iter().skip(usize::from(more)).collect();
+        let reactions = rows.iter().filter_map(|r| p.reactions(&r.message_id).ok().filter(|v| !v.is_empty()).map(|v| (r.message_id, v))).collect();
+        let sel = sel_id.and_then(|m| rows.iter().position(|r| r.message_id == m));
+        self.chat = Some(ChatView { id, rows, reactions, sel, limit, more, top });
+    }
+
+    /// Marks the open chat read when it is on screen, and tells the senders.
+    pub fn mark_read(&mut self) {
+        let Some(c) = self.chat.as_ref() else { return };
+        if !self.focused || (self.narrow && self.focus == Focus::Side) {
+            return;
+        }
+        let me = self.me();
+        let new: Vec<&Row> = c.rows.iter().filter(|r| !r.reported && r.sender != me).collect();
+        if new.is_empty() {
+            return;
+        }
+        let mut latest: HashMap<ProfileKey, (u64, Id)> = HashMap::new();
+        for r in &new {
+            let e = latest.entry(r.sender).or_insert((r.created_at, r.message_id));
+            if r.created_at >= e.0 {
+                *e = (r.created_at, r.message_id);
+            }
+        }
+        let conv = c.id;
+        if let Err(e) = self.p().mark_reported(&new) {
+            return self.error(e);
+        }
+        for r in self.chat.as_mut().expect("open").rows.iter_mut() {
+            r.reported = true;
+        }
+        let read = self.cfg.receipts;
+        for (author, (_, target)) in latest {
+            let _ = self.step(|c, env| c.receipt(env, conv, author, target, read));
+        }
+        self.refresh_counts();
+    }
+
+    /// Updates the unread counts only.
+    fn refresh_counts(&mut self) {
+        let Some(p) = self.p.as_ref() else { return };
+        for c in self.chats.iter_mut() {
+            c.unread = store::unread(p, &c.id).unwrap_or(c.unread);
+        }
+    }
+
+    /// Tells the chat's others this device is typing, at most every few seconds.
+    pub fn typing(&mut self, conv: Id) {
+        if !self.cfg.receipts || self.typing_sent.is_some_and(|(c, at)| c == conv && at.elapsed() < TYPING_EVERY) {
+            return;
+        }
+        self.typing_sent = Some((conv, Instant::now()));
+        let _ = self.step(|c, env| c.typing(env, conv));
+    }
+
+    pub fn chat_by_id(&self, id: &Id) -> Option<&Chat> {
+        self.chats.iter().find(|c| c.id == *id)
+    }
+
+    // --- status and notifications ---------------------------------------------
+
+    pub fn info(&mut self, m: String) {
+        self.status = Some((m, false, Instant::now()));
+    }
+
+    pub fn error(&mut self, m: String) {
+        self.status = Some((m, true, Instant::now()));
+    }
+
+    fn notify_message(&mut self, conv: &Id, sender: &ProfileKey, text: &str) {
+        let Some(chat) = self.chat_by_id(conv) else { return };
+        if chat.muted || (self.focused && self.view == View::Chat(*conv)) {
+            return;
+        }
+        let title = match chat.kind {
+            store::Kind::Group(_) => format!("{} · {}", self.p().peer_name(sender), chat.name),
+            store::Kind::Direct(_) => chat.name.clone(),
+        };
+        self.notify(&title, text);
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        // A bell marks the window (tmux too), even without notifications.
+        print!("\x07");
+        let _ = std::io::stdout().flush();
+        if !self.cfg.notify {
+            return;
+        }
+        let (title, body) = (title.to_string(), body.to_string());
+        std::thread::spawn(move || {
+            let _ = notify_rust::Notification::new().appname("qxp").summary(&title).body(&body).show();
+        });
+    }
+
+    /// Opens what the selected sidebar row stands for, on the right.
+    pub fn open_selected(&mut self) {
+        let view = match self.side.get(self.side_sel) {
+            Some(SideRow::People) => View::People,
+            Some(SideRow::Settings) => View::Settings,
+            Some(SideRow::Chat(i)) => View::Chat(self.chats[*i].id),
+            _ => return,
+        };
+        if view != self.view {
+            self.view = view;
+            self.page_sel = 0;
+            self.page_off = 0;
+            self.chat = None;
+            self.load_chat();
+            self.mark_read();
+        }
+    }
+}
+
+/// A message in one line, for lists and notifications.
+pub fn summary(b: &qxp_protocol::types::TextBody) -> String {
+    let text = b.text.replace('\n', " ");
+    if b.location.is_some() {
+        return format!("Location {text}").trim_end().into();
+    }
+    if b.gif.is_some() {
+        return format!("GIF {text}").trim_end().into();
+    }
+    if let Some(c) = &b.contact {
+        return format!("Contact: {}", c.name.as_deref().unwrap_or("Someone"));
+    }
+    match &b.file {
+        Some(f) if f.voice => "Voice message".into(),
+        Some(f) if text.is_empty() => format!("File: {}", f.name.as_deref().unwrap_or(&f.r#type)),
+        Some(_) => format!("File: {text}"),
+        None => text,
+    }
+}
+
+/// Copies text to the clipboard through the terminal (OSC 52).
+pub fn copy(s: &str) {
+    let mut out = std::io::stdout();
+    let _ = write!(out, "\x1b]52;c;{}\x07", base64(s.as_bytes()));
+    let _ = out.flush();
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = c.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Hands the terminal to `$VISUAL`/`$EDITOR` to edit `text`.
+fn edit_in_editor(term: &mut ratatui::DefaultTerminal, text: &str) -> Res<String> {
+    let path = std::env::temp_dir().join(format!("qxp-tui-{}.txt", std::process::id()));
+    std::fs::write(&path, text).map_err(err)?;
+    let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| "vi".into());
+    disable_raw_mode().ok();
+    execute!(std::io::stdout(), LeaveAlternateScreen).ok();
+    let status = std::process::Command::new("sh").arg("-c").arg(format!("{editor} \"$1\"")).arg("sh").arg(&path).status();
+    enable_raw_mode().ok();
+    execute!(std::io::stdout(), EnterAlternateScreen).ok();
+    term.clear().ok();
+    let out = std::fs::read_to_string(&path).map_err(err);
+    let _ = std::fs::remove_file(&path);
+    match status {
+        Ok(s) if s.success() => Ok(out?.trim_end_matches('\n').to_string()),
+        _ => Err("the editor failed".into()),
+    }
+}
+
+/// When a contact was last here, in words.
+pub fn last_seen(seen: Option<&(bool, u64)>) -> String {
+    match seen {
+        Some((true, _)) => "online".into(),
+        Some((false, at)) => format!("last seen {}", when(*at)),
+        None => String::new(),
+    }
+}
+
+/// A time as the chat list shows it: the time today, else the date.
+pub fn when(ms: u64) -> String {
+    use chrono::{Local, TimeZone};
+    let Some(t) = Local.timestamp_millis_opt(ms as i64).single() else { return String::new() };
+    let now = Local::now();
+    if t.date_naive() == now.date_naive() {
+        t.format("%H:%M").to_string()
+    } else if now.signed_duration_since(t).num_days() < 6 {
+        t.format("%a").to_string()
+    } else {
+        t.format("%d.%m.%y").to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_pads() {
+        assert_eq!(super::base64(b"a"), "YQ==");
+        assert_eq!(super::base64(b"ab"), "YWI=");
+        assert_eq!(super::base64(b"abc"), "YWJj");
+    }
+}
