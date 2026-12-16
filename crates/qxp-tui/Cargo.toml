@@ -10,7 +10,10 @@ qxp-client-core = { path = "../qxp-client-core" }
 qxp-cli = { path = "../qxp-cli" }
 chrono = "0.4.45"
 dirs = "7.0.0"
+# Pictures: decoding the formats qxp clients send, and drawing them.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 notify-rust = "4.19.0"
 ratatui = "0.30.2"
+ratatui-image = { version = "11", default-features = false, features = ["crossterm"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1.2.2"

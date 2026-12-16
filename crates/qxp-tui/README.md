@@ -10,11 +10,11 @@ the user's profile.
 reactions, edits, deletes, forwards, files, contact cards, read receipts
 and typing; contacts, contact requests, invitations, groups; pinned, muted
 and archived chats (synced, §5.2); profile, relay move, presence, devices,
-and fetching history from another device (§5.5); desktop notifications.
+and history to and from another device (§5.5); pictures drawn in the
+terminal; the mouse; desktop notifications.
 
-**Out of scope:** pictures shown inline, GIFs, voice, places, push, export
-and backup, and sending this device's history to another one (requests are
-declined).
+**Out of scope:** GIF search, recording voice, sharing places, push,
+export and backup.
 
 ```sh
 cargo build -p qxp-tui
@@ -34,6 +34,9 @@ cargo build -p qxp-tui
 | `src/tui/pages.rs` | rows of the setup, People and Settings pages |
 | `src/tui/actions.rs` | what keys do: setup, rows, chats, messages, composer |
 | `src/tui/keys.rs` | key dispatch, line editing, hint line and help |
+| `src/tui/mouse.rs` | clicks, wheel, drag-to-copy; `Hits` recorded by `draw` |
+| `src/tui/images.rs` | pictures: protocol choice, decoded cache in memory |
+| `hm-module.nix` | Home Manager module: `programs.qxp-tui` |
 | `src/tui/draw/` | rendering: `mod` (layout, sidebar, pages, status), `chat`, `popups`, `theme` |
 
 Only the UI thread touches the core and the database; network threads

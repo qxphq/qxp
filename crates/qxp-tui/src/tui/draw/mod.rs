@@ -26,6 +26,7 @@ const SIDE_WIDTH: u16 = 30;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
+    app.hits = Default::default();
     let [body, bottom] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(area);
     app.narrow = body.width < NARROW;
     if app.p.is_none() {
@@ -41,6 +42,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         draw_right(f, app, r);
     }
     draw_status(f, app, bottom);
+    super::mouse::paint_selection(f.buffer_mut(), app);
     if app.popup.is_some() {
         popups::draw_popup(f, app, area);
     }
@@ -61,6 +63,7 @@ fn draw_side(f: &mut Frame, app: &mut App, area: Rect) {
         title.push(Span::styled(format!("  {}offline", prefix(ic.offline)), red()));
     }
     let content = pane(f, area, Line::from(title));
+    app.hits.side = content;
     let w = content.width as usize;
     let h = content.height as usize;
     app.side_off = follow(app.side_off, app.side_sel, h);
@@ -131,8 +134,10 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     let w = content.width as usize;
     let lw = entries.iter().filter_map(|e| if let Entry::Item { label, .. } = e { Some(width(label)) } else { None }).max().unwrap_or(0).min(w / 3).max(12);
     let mut lines = vec![];
+    let mut rows = vec![];
     let mut sel_line = 0;
     for (i, e) in entries.iter().enumerate() {
+        rows.push(pages::selectable(&entries).iter().position(|&s| s == i));
         let line = match e {
             Entry::Header(t) if t.is_empty() => Line::styled("None yet.", dim()),
             Entry::Header(t) => Line::styled(t.clone(), header()),
@@ -156,6 +161,8 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     }
     let h = content.height as usize;
     app.page_off = follow(app.page_off, sel_line, h);
+    app.hits.page = content;
+    app.hits.page_rows = rows.into_iter().skip(app.page_off).take(h).collect();
     f.render_widget(Paragraph::new(lines).scroll((app.page_off as u16, 0)), content);
 }
 

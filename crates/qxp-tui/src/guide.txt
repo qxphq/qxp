@@ -28,7 +28,10 @@ SCREEN
   bottom line shows the keys that apply; ? shows them all.
 
   In a chat, messages show their sender and time above each group sent
-  close together, then the text, a file or contact card, and reactions. Your own end with
+  close together, then the text, a picture, file or contact card, and
+  reactions. Pictures are drawn with the terminal's graphics (kitty,
+  sixel, iTerm2) or, inside tmux and elsewhere, with half blocks; they are
+  kept in memory only. Your own end with
   · sent, ✓ delivered, ✓✓ read (with plain icons; Nerd Font glyphs with
   icons = "nerd"). A chat open on screen counts as read, and its senders
   get read receipts (see receipts below).
@@ -70,6 +73,11 @@ KEYS
     Esc            cancel the reply or edit; then back to the messages
     ↑              on an empty draft: select the last message
 
+  Mouse
+    click          select a row; click it again to open it
+    wheel          move the selection
+    drag           select text in a pane; release copies it (OSC 52)
+
   Popups
     j/k Enter      choose; 1-9 picks a menu item directly
     Space          mark a person, where several can be chosen
@@ -90,9 +98,10 @@ SETTINGS
 
   Name and bio (your contacts see them), your profile key, the relay (Enter
   moves to another one with a record or invitation for it), sharing when
-  you are online, the recovery phrase, and your devices. Requests from
-  another device for this one's messages can only be declined here: answer
-  them from a device with the qxp app.
+  you are online, the recovery phrase, and your devices. When another of
+  your devices asks for this one's messages, Enter answers: "Send them"
+  sends every message here, and puts each file still on a relay on yours
+  again so it keeps working.
 
 CONFIG
 
@@ -105,6 +114,11 @@ CONFIG
                                (not for muted chats, nor the chat on screen)
     receipts = true            send read receipts and typing
     device_name = "Terminal"   this device's name in your device list
+    pictures = true            show pictures in chats
+    picture_protocol = "auto"  or "kitty", "sixel", "iterm2", "halfblocks"
+
+  With Nix: the flake's homeManagerModules.qxp-tui takes these as
+  programs.qxp-tui.settings and installs the package.
 
 FILES
 

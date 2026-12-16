@@ -12,7 +12,9 @@
 
 mod actions;
 mod draw;
+mod images;
 mod keys;
+mod mouse;
 mod net;
 mod pages;
 
@@ -23,7 +25,9 @@ use qxp_cli::{Res, Row, err};
 use qxp_client_core::state::Id;
 use qxp_client_core::{Core, Effect, Env, GroupChange};
 use qxp_protocol::keys::ProfileKey;
-use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange, Event, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event, KeyEventKind,
+};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
 use std::collections::HashMap;
@@ -171,6 +175,12 @@ pub struct App {
     pub jobs: usize,
     /// The screen is narrow: one pane at a time.
     pub narrow: bool,
+    pub images: images::Images,
+    pub hits: mouse::Hits,
+    /// Mouse selection; any key or a scroll ends it.
+    pub selection: Option<mouse::Selection>,
+    /// Text of the selection as last drawn; copied on release.
+    pub selected_text: String,
 }
 
 pub fn run(cfg: Config, dir: String) -> Result<(), String> {
@@ -184,6 +194,7 @@ pub fn run(cfg: Config, dir: String) -> Result<(), String> {
         }
     };
     let mut app = App {
+        images: images::Images::new(&cfg),
         cfg,
         dir,
         p,
@@ -209,6 +220,9 @@ pub fn run(cfg: Config, dir: String) -> Result<(), String> {
         editor: None,
         typing_sent: None,
         invite: None,
+        hits: Default::default(),
+        selection: None,
+        selected_text: String::new(),
         jobs: 0,
         narrow: false,
     };
@@ -220,12 +234,12 @@ pub fn run(cfg: Config, dir: String) -> Result<(), String> {
 
     enable_raw_mode().map_err(err)?;
     let mut out = std::io::stdout();
-    execute!(out, EnterAlternateScreen, EnableBracketedPaste, EnableFocusChange).map_err(err)?;
+    execute!(out, EnterAlternateScreen, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture).map_err(err)?;
     let mut term = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(out)).map_err(err)?;
     let res = app.run_loop(&mut term);
     app.stop();
     disable_raw_mode().ok();
-    execute!(std::io::stdout(), DisableFocusChange, DisableBracketedPaste, LeaveAlternateScreen).ok();
+    execute!(std::io::stdout(), DisableMouseCapture, DisableFocusChange, DisableBracketedPaste, LeaveAlternateScreen).ok();
     term.show_cursor().ok();
     res
 }
@@ -234,14 +248,19 @@ impl App {
     fn run_loop(&mut self, term: &mut ratatui::DefaultTerminal) -> Result<(), String> {
         while !self.quit {
             term.draw(|f| draw::draw(f, self)).map_err(err)?;
+            for f in std::mem::take(&mut self.images.queue) {
+                self.net.picture(f);
+            }
             if event::poll(Duration::from_millis(150)).map_err(err)? {
                 match event::read().map_err(err)? {
                     Event::Key(k) if k.kind != KeyEventKind::Release => {
                         if self.status.as_ref().is_some_and(|s| s.2.elapsed() > Duration::from_millis(300)) {
                             self.status = None;
                         }
+                        self.selection = None;
                         keys::on_key(self, k);
                     }
+                    Event::Mouse(m) => mouse::on_mouse(self, m),
                     Event::Paste(s) => keys::on_paste(self, &s),
                     Event::FocusGained => {
                         self.focused = true;
@@ -334,10 +353,10 @@ impl App {
             self.refresh();
         }
         let ready = self.p.as_ref().is_some_and(|p| p.core.state().relay.as_ref().is_some_and(|r| r.ready));
-        if let Some(inv) = self.invite.take_if(|_| ready) {
-            if let Err(e) = self.step(|c, env| c.accept_invite(env, &inv)).and_then(|r| r.map_err(err)) {
-                self.error(e);
-            }
+        if let Some(inv) = self.invite.take_if(|_| ready)
+            && let Err(e) = self.step(|c, env| c.accept_invite(env, &inv)).and_then(|r| r.map_err(err))
+        {
+            self.error(e);
         }
         let p = self.p.as_ref().expect("a profile");
         self.net.pump(&p.core);
@@ -475,7 +494,45 @@ impl App {
                 self.refresh();
                 self.info(format!("{n} messages added from history"));
             }
+            Done::Picture(file, img) => self.images.insert(&file, img),
+            Done::HistoryFiles(request, uploaded) => {
+                let res = self.history_parts(request, uploaded);
+                if res.is_err() {
+                    self.jobs -= 1;
+                }
+                res?;
+            }
+            Done::HistoryParts(request, parts) => {
+                self.jobs -= 1;
+                let parts = parts?;
+                self.step(|c, env| c.send_history(env, &request, parts))?.map_err(err)?;
+                self.info("Messages sent to the other device".into());
+            }
         }
+        Ok(())
+    }
+
+    /// Sending history (§5.5), once the files are on this profile's relay:
+    /// packs the messages, pointing files that are there to it, seals the
+    /// parts, and uploads them.
+    fn history_parts(&mut self, request: Id, uploaded: std::collections::HashSet<Id>) -> Res<()> {
+        let p = self.p.as_mut().ok_or("no profile")?;
+        let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
+        let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
+        let mut entries = store::history_entries(p, since)?;
+        for e in entries.iter_mut() {
+            if let Some(f) = e.body.file.as_mut().filter(|f| uploaded.contains(&f.id)) {
+                f.url = origin.clone();
+            }
+        }
+        let mut parts = vec![];
+        for plain in store::pack_history(entries)? {
+            let key = p.step(|_, env| (env.random)())?;
+            let (id, ct) = qxp_protocol::blob::seal(&plain, &key).map_err(err)?;
+            let (url, req) = p.core.blob_upload(&id).map_err(err)?;
+            parts.push((qxp_protocol::types::HistoryPart { id, key, url, size: plain.len() as u64 }, req, ct));
+        }
+        self.net.history_parts(request, parts);
         Ok(())
     }
 
@@ -693,10 +750,10 @@ fn edit_in_editor(term: &mut ratatui::DefaultTerminal, text: &str) -> Res<String
     std::fs::write(&path, text).map_err(err)?;
     let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| "vi".into());
     disable_raw_mode().ok();
-    execute!(std::io::stdout(), LeaveAlternateScreen).ok();
+    execute!(std::io::stdout(), DisableMouseCapture, LeaveAlternateScreen).ok();
     let status = std::process::Command::new("sh").arg("-c").arg(format!("{editor} \"$1\"")).arg("sh").arg(&path).status();
     enable_raw_mode().ok();
-    execute!(std::io::stdout(), EnterAlternateScreen).ok();
+    execute!(std::io::stdout(), EnterAlternateScreen, EnableMouseCapture).ok();
     term.clear().ok();
     let out = std::fs::read_to_string(&path).map_err(err);
     let _ = std::fs::remove_file(&path);

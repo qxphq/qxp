@@ -9,6 +9,7 @@
 use qxp_cli::{Http, LONG_POLL_SECS, Res};
 use qxp_client_core::Core;
 use qxp_client_core::net::{HttpRequest, Outcome};
+use qxp_client_core::state::Id;
 use qxp_protocol::types::{FileRef, HistoryEntry, HistoryFile, HistoryPart, TextBody};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -31,6 +32,12 @@ pub enum Done {
     Saved(Res<PathBuf>, bool),
     /// History parts were fetched and opened (§5.5).
     History(Res<Vec<HistoryEntry>>),
+    /// A picture was fetched and decoded, or could not be.
+    Picture(FileRef, Option<image::DynamicImage>),
+    /// Sending history (§5.5): the files now on this profile's relay.
+    HistoryFiles(Id, HashSet<Id>),
+    /// Sending history: the parts are uploaded.
+    HistoryParts(Id, Res<Vec<HistoryPart>>),
 }
 
 pub struct Net {
@@ -121,6 +128,15 @@ impl Net {
         });
     }
 
+    /// Fetches and decodes a picture.
+    pub fn picture(&self, file: FileRef) {
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let img = if file.r#type.starts_with("image/") { http.download(&file).ok().and_then(|b| image::load_from_memory(&b).ok()) } else { None };
+            let _ = tx.send(Done::Picture(file, img));
+        });
+    }
+
     /// Fetches and opens history parts (§5.5).
     pub fn history(&self, parts: Vec<HistoryPart>) {
         let (http, tx) = (self.http.clone(), self.tx.clone());
@@ -149,6 +165,43 @@ impl Net {
                 }
             }
             let _ = tx.send(Done::History(Ok(out)));
+        });
+    }
+
+    /// Sending history: fetches each file from where it is and uploads it
+    /// again to this profile's relay with the same key, so the same blob ID
+    /// (§2.4) and the message's file stay valid. A file that cannot be
+    /// fetched is skipped.
+    pub fn history_files(&self, request: Id, files: Vec<(FileRef, HttpRequest)>) {
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let mut ok = HashSet::new();
+            for (f, req) in files {
+                let sealed = http.download(&f).and_then(|data| qxp_protocol::blob::seal(&data, &f.key).map_err(|_| "too large".to_string()));
+                if let Ok((id, ct)) = sealed
+                    && id == f.id
+                    && http.put_blob(&req, &ct).is_ok()
+                {
+                    ok.insert(f.id);
+                }
+            }
+            let _ = tx.send(Done::HistoryFiles(request, ok));
+        });
+    }
+
+    /// Sending history: uploads the sealed parts.
+    pub fn history_parts(&self, request: Id, parts: Vec<(HistoryPart, HttpRequest, Vec<u8>)>) {
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let mut out = vec![];
+            for (part, req, ct) in parts {
+                if let Err(e) = http.put_blob(&req, &ct) {
+                    let _ = tx.send(Done::HistoryParts(request, Err(e)));
+                    return;
+                }
+                out.push(part);
+            }
+            let _ = tx.send(Done::HistoryParts(request, Ok(out)));
         });
     }
 }

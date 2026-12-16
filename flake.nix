@@ -55,5 +55,8 @@
           };
         };
       });
+
+      # programs.qxp-tui: the package and its config.toml.
+      homeManagerModules.qxp-tui = import ./crates/qxp-tui/hm-module.nix self;
     };
 }

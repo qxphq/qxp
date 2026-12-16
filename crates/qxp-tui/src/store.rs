@@ -15,7 +15,7 @@ use qxp_protocol::b64;
 use qxp_protocol::cbor::{self, Value};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{GroupStatus, HistoryEntry};
+use qxp_protocol::types::{GroupStatus, HistoryEntry, HistoryFile, HistoryReaction};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -177,4 +177,108 @@ pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
     }
     tx.commit().map_err(err)?;
     Ok(added)
+}
+
+/// The largest history part's plaintext, as the web client packs them.
+const HISTORY_PART: usize = 8 * 1024 * 1024;
+
+/// Every stored message from `since` on, oldest first, as history entries.
+pub fn history_entries(app: &App, since: u64) -> Res<Vec<HistoryEntry>> {
+    let rows = app.rows("WHERE created_at >= ?1 ORDER BY created_at, rowid", [since as i64])?;
+    let mut out = vec![];
+    for r in rows {
+        let edited_at: Option<i64> = app
+            .db
+            .query_row("SELECT edited_at FROM messages WHERE sender = ?1 AND message_id = ?2", params![r.sender, r.message_id], |x| x.get(0))
+            .map_err(err)?;
+        let mut stmt = app.db.prepare("SELECT emoji, sender, created_at FROM reactions WHERE message_id = ?1 AND emoji != ''").map_err(err)?;
+        let reactions = stmt
+            .query_map([&r.message_id[..]], |x| Ok((x.get::<_, String>(0)?, x.get::<_, Vec<u8>>(1)?, x.get::<_, i64>(2)?)))
+            .map_err(err)?
+            .filter_map(|x| x.ok().and_then(|(emoji, k, at)| Some(HistoryReaction { at: at as u64, emoji, profile: k.try_into().ok()? })))
+            .collect();
+        let mut body = r.body;
+        if r.deleted {
+            body = qxp_protocol::types::TextBody {
+                text: String::new(),
+                file: None,
+                reply_to: body.reply_to,
+                forwarded: false,
+                location: None,
+                gif: None,
+                contact: None,
+            };
+        }
+        let e = HistoryEntry {
+            body,
+            sender: r.sender,
+            deleted: r.deleted,
+            edited_at: edited_at.map(|t| t as u64),
+            reactions,
+            created_at: r.created_at,
+            message_id: r.message_id,
+            received_at: r.created_at,
+            conversation_id: r.conversation,
+        };
+        // One that no longer passes the checks (an old row) is left out.
+        if e.validate().is_ok() {
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
+/// Packs entries into history parts' plaintexts (§5.5), each below the
+/// part size.
+pub fn pack_history(entries: Vec<HistoryEntry>) -> Res<Vec<Vec<u8>>> {
+    let max = HISTORY_PART.min(qxp_protocol::blob::MAX_PLAINTEXT) - 16;
+    let mut parts = vec![];
+    let mut part: Vec<HistoryEntry> = vec![];
+    let mut size = 0;
+    for e in entries {
+        let n = cbor::to_vec(&e).len();
+        if n > max {
+            continue;
+        }
+        if !part.is_empty() && size + n > max {
+            parts.push(cbor::to_vec(&HistoryFile { messages: std::mem::take(&mut part) }));
+            size = 0;
+        }
+        size += n;
+        part.push(e);
+    }
+    if !part.is_empty() {
+        parts.push(cbor::to_vec(&HistoryFile { messages: part }));
+    }
+    if parts.len() > qxp_protocol::bounds::HISTORY_PARTS {
+        return Err("Too many messages to send at once.".into());
+    }
+    Ok(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qxp_protocol::types::TextBody;
+
+    #[test]
+    fn history_packs_and_opens() {
+        let sender = qxp_protocol::keys::ProfileKeys::from_seed([7; 16]).profile_key;
+        let text = TextBody { text: "hi".into(), file: None, reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+        let e = HistoryEntry {
+            body: text,
+            sender,
+            deleted: false,
+            edited_at: None,
+            reactions: vec![HistoryReaction { at: 2, emoji: "👍".into(), profile: sender }],
+            created_at: 1,
+            message_id: [1; 32],
+            received_at: 1,
+            conversation_id: [2; 32],
+        };
+        let parts = pack_history(vec![e.clone(), e.clone()]).unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(HistoryFile::decode(&parts[0]).unwrap().messages, vec![e.clone(), e]);
+        assert!(pack_history(vec![]).unwrap().is_empty());
+    }
 }

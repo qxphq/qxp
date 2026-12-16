@@ -146,12 +146,34 @@ pub fn page_enter(app: &mut App) -> Res<()> {
         Target::HistoryAsk(id) => menu(
             app,
             "Send this device's messages?",
-            vec![(
-                "Decline (sending is not supported here: answer from another device)".into(),
-                act(move |app| app.step(|c, env| c.answer_history(env, &id, false, 0, 0))?.map_err(err)),
-            )],
+            vec![
+                ("Send them".into(), act(move |app| send_history(app, id))),
+                ("Decline".into(), act(move |app| app.step(|c, env| c.answer_history(env, &id, false, 0, 0))?.map_err(err))),
+            ],
         ),
     }
+    Ok(())
+}
+
+/// Answers a history request with yes (§5.5): says how much comes, then
+/// puts the files on this profile's relay; the parts follow (`App::done`).
+fn send_history(app: &mut App, request: Id) -> Res<()> {
+    let p = app.p();
+    let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
+    let entries = store::history_entries(p, since)?;
+    let mut files: Vec<qxp_protocol::types::FileRef> = vec![];
+    for f in entries.iter().filter_map(|e| e.body.file.as_ref()) {
+        if !files.iter().any(|x| x.id == f.id) {
+            files.push(f.clone());
+        }
+    }
+    let total = entries.iter().map(|e| qxp_protocol::cbor::to_vec(e).len() as u64).sum::<u64>() + files.iter().map(|f| f.size + 16).sum::<u64>();
+    let jobs = files.iter().map(|f| p.core.blob_upload(&f.id).map(|(_, req)| (f.clone(), req)).map_err(err)).collect::<Res<Vec<_>>>()?;
+    let n = files.len() as u64;
+    app.step(|c, env| c.answer_history(env, &request, true, total, n))?.map_err(err)?;
+    app.jobs += 1;
+    app.net.history_files(request, jobs);
+    app.info(format!("Sending {} messages and {n} files…", entries.len()));
     Ok(())
 }
 
@@ -558,7 +580,14 @@ pub fn attach(app: &mut App) {
         let path = expand(path.trim());
         let data = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        let sealed = app.p.as_mut().ok_or("no profile")?.seal(&data, qxp_cli::guess_type(&path.to_string_lossy()).into(), name, false)?;
+        let mut sealed = app.p.as_mut().ok_or("no profile")?.seal(&data, qxp_cli::guess_type(&path.to_string_lossy()).into(), name, false)?;
+        // A picture's size lets other clients lay it out before it loads.
+        if sealed.file.r#type.starts_with("image/")
+            && let Ok((w, h)) =
+                image::ImageReader::new(std::io::Cursor::new(&data)).with_guessed_format().map_err(err).and_then(|r| r.into_dimensions().map_err(err))
+        {
+            (sealed.file.width, sealed.file.height) = (Some(w as u64), Some(h as u64));
+        }
         let d = app.drafts.remove(&conv).unwrap_or_default();
         let body = TextBody {
             text: d.text.trim().to_string(),

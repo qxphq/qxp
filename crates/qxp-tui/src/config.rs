@@ -21,6 +21,11 @@ pub struct Config {
     pub receipts: bool,
     /// This device's name in the profile's device list (§5.2).
     pub device_name: String,
+    /// Show pictures in chats.
+    pub pictures: bool,
+    /// How to draw them: "auto" (from the environment), "kitty", "sixel",
+    /// "iterm2", or "halfblocks".
+    pub picture_protocol: String,
 }
 
 impl Default for Config {
@@ -31,6 +36,8 @@ impl Default for Config {
             notify: true,
             receipts: true,
             device_name: "Terminal".into(),
+            pictures: true,
+            picture_protocol: "auto".into(),
         }
     }
 }

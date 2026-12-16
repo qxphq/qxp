@@ -122,6 +122,8 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         lines.push((Line::styled("  No messages yet.", dim()), None));
     }
     let mut prev: Option<&Row> = None;
+    // Pictures: their first line, message, file, columns and rows.
+    let mut pics: Vec<(usize, usize, qxp_protocol::types::FileRef, u16, u16)> = vec![];
     for (i, r) in c.rows.iter().enumerate() {
         let day = local(r.created_at).date_naive();
         if prev.is_none_or(|p| local(p.created_at).date_naive() != day) {
@@ -158,6 +160,14 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         if r.deleted {
             body.push(Line::styled("Message deleted", dim().add_modifier(Modifier::ITALIC)));
         } else {
+            if let Some(file) = b.file.as_ref().filter(|f| app.images.enabled() && crate::tui::images::is_picture(f)) {
+                let (cols, rows) = app.images.size(file, mw as u16);
+                if rows > 0 {
+                    pics.push((body.len(), i, file.clone(), cols, rows));
+                    body.push(Line::styled("picture…", dim()));
+                    body.extend((1..rows).map(|_| Line::raw("")));
+                }
+            }
             if let Some(file) = &b.file {
                 let kind = if file.voice { "Voice message".to_string() } else { file.name.clone().unwrap_or_else(|| "File".into()) };
                 body.push(Line::styled(cut(&format!("{} {kind} · {} · {}", ic.file, file.r#type, qxp_cli::size(file.size)), mw), Style::default().fg(KEY)));
@@ -215,6 +225,9 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
                 .collect();
             body.push(Line::from(spans));
         }
+        for p in pics.iter_mut().filter(|p| p.1 == i) {
+            p.0 += lines.len();
+        }
         for mut l in body {
             l.spans.insert(0, Span::raw("  "));
             lines.push((l, Some(i)));
@@ -242,10 +255,10 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     };
     c.top = top;
     let sel = c.sel;
-    let out: Vec<Line> = lines
+    let visible: Vec<_> = lines.into_iter().skip(top).take(h).collect();
+    let rows: Vec<Option<usize>> = visible.iter().map(|(_, r)| *r).collect();
+    let out: Vec<Line> = visible
         .into_iter()
-        .skip(top)
-        .take(h)
         .map(|(l, r)| {
             let is_sel = sel.is_some() && r == sel;
             if is_sel && !focused {
@@ -263,6 +276,20 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     let pad = h.saturating_sub(out.len()) as u16;
     let area = Rect::new(msgs_area.x, msgs_area.y + pad, msgs_area.width, msgs_area.height - pad);
     f.render_widget(Paragraph::new(out), area);
+    // Pictures fully in view are drawn over their blank lines.
+    for (line, _, file, cols, rows) in pics {
+        if line < top || line + rows as usize > top + area.height as usize {
+            continue;
+        }
+        let y = area.y + (line - top) as u16;
+        let r = Rect::new(area.x + 2, y, cols.min(area.width.saturating_sub(2)), rows);
+        if let Some(proto) = app.images.get(&file) {
+            f.render_stateful_widget(ratatui_image::StatefulImage::default(), r, proto);
+        }
+    }
+    app.hits.chat = area;
+    app.hits.chat_rows = rows;
+    app.hits.compose = comp_area;
 }
 
 /// Splits the draft into display lines and finds the cursor's line and column.
