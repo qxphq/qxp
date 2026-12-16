@@ -85,7 +85,9 @@ another reads.
 
 - **One copy of every shared format.** What one device writes and another
   reads lives in `qxp-client-core`, never in a client: the protocol's
-  objects, the shared settings below, and history parts (`pack_history`).
+  objects, the shared settings below, history parts (`pack_history`),
+  messages as JSON (`views`), and backups (`backup`: a plain tar of
+  `messages.json` and the files, which any client restores).
   The web client reaches them through `qxp-wasm`. Each is pinned by a
   vector (`SPEC.md` §8) or a core test.
 - **What is left to each client** is how it shows things: unread counts,
@@ -119,8 +121,11 @@ Features by client (`-`: left out on purpose):
 | Devices, history to and from | yes | yes | - |
 | Push notifications | yes | - | - |
 | Desktop notifications | yes | yes | - |
-| Search, export, backup, message cleanup | yes | - | - |
-| Speech to text | yes | - | - |
+| Search | yes | - | - |
+| Export, message cleanup | yes | yes | - |
+| Backup and restore | desktop app | yes | - |
+| Profile photo, account deletion when away | yes | yes | photo |
+| Transcribing voice messages (own server) | yes | yes | - |
 
 A change to what a client does updates this table.
 

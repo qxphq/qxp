@@ -4011,6 +4011,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_bytes",
+ "serde_json",
  "tokio",
  "tower",
 ]
@@ -4062,7 +4063,9 @@ dependencies = [
  "ratatui",
  "ratatui-image",
  "serde",
+ "serde_json",
  "toml",
+ "ureq",
 ]
 
 [[package]]

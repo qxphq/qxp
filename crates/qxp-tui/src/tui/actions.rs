@@ -100,18 +100,11 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             })
         }),
         Target::Request(k) => {
-            let name = app.p().core.state().requests.get(&k).and_then(|r| r.hello.name.clone()).unwrap_or_else(|| "Someone".into());
-            menu(
-                app,
-                &format!("{name} asks to be a contact"),
-                vec![
-                    ("Accept".into(), act(move |app| app.step(|c, env| c.accept_request(env, &k))?.map_err(err))),
-                    ("Decline".into(), act(move |app| app.step(|c, _| c.decline_request(&k))?.map_err(err))),
-                ],
-            );
+            app.step(|c, env| c.accept_request(env, &k))?.map_err(err)?;
+            app.info("Accepted".into());
         }
-        Target::GroupInvite(id) => group_answer(app, id),
-        Target::Contact(k) => contact_menu(app, k),
+        Target::GroupInvite(id) => join_group(app, id)?,
+        Target::Contact(k) => open_chat(app, qxp_protocol::event::dm_conversation_id(&app.me(), &k)),
         Target::Name | Target::Bio => {
             let me = app.p().core.state().me.clone();
             let (title, cur) = if t == Target::Name { ("Name", me.name.clone()) } else { ("Bio", me.bio.clone()) };
@@ -142,15 +135,220 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             app.popup = Some(Popup::Info { title: "Recovery phrase".into(), text: phrase });
             Ok(())
         }),
-        Target::Device(id) => device_menu(app, id),
-        Target::HistoryAsk(id) => menu(
-            app,
-            "Send this device's messages?",
-            vec![
-                ("Send them".into(), act(move |app| send_history(app, id))),
-                ("Decline".into(), act(move |app| app.step(|c, env| c.answer_history(env, &id, false, 0, 0))?.map_err(err))),
-            ],
-        ),
+        Target::Device(id) => rename_device(app, id),
+        Target::HistoryAsk(id) => send_history(app, id)?,
+        Target::Photo => input(app, "Photo", "a picture file · Tab completes · empty removes the photo", "", |app, path| {
+            let me = app.p().core.state().me.clone();
+            let avatar = if path.trim().is_empty() { None } else { Some(avatar_from(&expand(path.trim()))?) };
+            app.step(|c, env| c.set_profile(env, me.name, me.bio, avatar))?.map_err(err)?;
+            app.info("Saved. Your contacts get the update.".into());
+            Ok(())
+        }),
+        Target::Notify => {
+            let v = if app.notifies() { "off" } else { "on" };
+            store::set_pref(app.p(), super::PREF_NOTIFY, Some(v))?;
+        }
+        Target::Receipts => {
+            let v = if app.receipts() { "off" } else { "on" };
+            store::set_pref(app.p(), super::PREF_RECEIPTS, Some(v))?;
+        }
+        Target::Keep => {
+            let items = super::pages::KEEPS.iter().map(|&(label, ms)| (label.to_string(), act(move |app| set_keep(app, ms)))).collect();
+            menu(app, "Keep messages on this device", items);
+        }
+        Target::Export => {
+            let text = store::export_text(app.p(), &app.chats)?;
+            let path = app.cfg.download_dir.join(format!("qxp-chats-{}.txt", chrono::Local::now().format("%Y-%m-%d")));
+            std::fs::create_dir_all(&app.cfg.download_dir).map_err(err)?;
+            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            app.info(format!("Exported to {}", path.display()));
+        }
+        Target::Backup => backup(app)?,
+        Target::RestoreBackup => input(app, "Restore a backup", "the .tar file · Tab completes", "", |app, path| restore_backup(app, expand(path.trim()))),
+        Target::SttUrl => {
+            let cur = app.pref(super::PREF_STT_URL).unwrap_or_default();
+            input(app, "Transcription server", "such as llm.example.ts.net or localhost:8000 · empty removes it", &cur, |app, url| {
+                let url = url.trim();
+                if !url.is_empty() {
+                    crate::stt::base(url)?;
+                }
+                store::set_pref(app.p(), super::PREF_STT_URL, Some(url).filter(|u| !u.is_empty()))
+            });
+        }
+        Target::SttKey => input(app, "API key", "sent to the server as a bearer token · empty removes it", "", |app, key| {
+            store::set_pref(app.p(), super::PREF_STT_KEY, Some(key.trim()).filter(|k| !k.is_empty()))
+        }),
+        Target::SttModel => {
+            let url = app.pref(super::PREF_STT_URL).ok_or("Set the server address first.")?;
+            app.jobs += 1;
+            app.net.models(url, app.pref(super::PREF_STT_KEY).unwrap_or_default());
+        }
+        Target::Away => {
+            let items = super::pages::AWAY
+                .iter()
+                .map(|&(label, ms)| {
+                    (
+                        label.to_string(),
+                        act(move |app| {
+                            app.step(|c, _| c.set_expiry(ms))?.map_err(err)?;
+                            app.info(format!("The relay deletes the account after {label} unused."));
+                            Ok(())
+                        }),
+                    )
+                })
+                .collect();
+            menu(app, "Delete the account if away for", items);
+        }
+    }
+    Ok(())
+}
+
+/// The model list came: choose one, the likely speech to text one first.
+pub fn pick_model(app: &mut App, ids: Vec<String>) {
+    if ids.is_empty() {
+        return app.error("The server lists no models.".into());
+    }
+    let mut ids = ids;
+    if let Some(i) = ids.iter().position(|id| ["whisper", "stt", "transcri", "speech"].iter().any(|w| id.to_lowercase().contains(w))) {
+        let guess = ids.remove(i);
+        ids.insert(0, guess);
+    }
+    let items = ids
+        .into_iter()
+        .map(|id| {
+            let label = id.clone();
+            (label, act(move |app| store::set_pref(app.p(), super::PREF_STT_MODEL, Some(&id))))
+        })
+        .collect();
+    menu(app, "Speech to text model", items);
+}
+
+/// Keeps messages on this device for `ms` (0: for good), asking first if
+/// that deletes some now.
+fn set_keep(app: &mut App, ms: u64) -> Res<()> {
+    let n = if ms > 0 { store::count_older(app.p(), now_ms().saturating_sub(ms))? } else { 0 };
+    let apply = move |app: &mut App| {
+        store::set_pref(app.p(), super::PREF_KEEP, Some(&ms.to_string()))?;
+        app.cleanup()
+    };
+    if n == 0 {
+        return apply(app);
+    }
+    confirm(app, &format!("Delete {n} messages older than that on this device now? Export or back up first to keep a copy."), apply);
+    Ok(())
+}
+
+/// A profile photo from a picture file: a square, at most 512 pixels, as a
+/// JPEG small enough for the protocol (§0.2), as the web client makes it.
+fn avatar_from(path: &std::path::Path) -> Res<Vec<u8>> {
+    let img = image::ImageReader::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .with_guessed_format()
+        .map_err(err)?
+        .decode()
+        .map_err(|_| "That is not a picture qxp can read.")?;
+    let side = img.width().min(img.height());
+    let square = img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side);
+    let small = square.resize_exact(side.min(512), side.min(512), image::imageops::FilterType::Lanczos3).to_rgb8();
+    for (quality, scale) in [(85, 512), (60, 512), (40, 512), (40, 256)] {
+        let pic =
+            if scale < 512 { image::imageops::resize(&small, scale.min(side), scale.min(side), image::imageops::FilterType::Lanczos3) } else { small.clone() };
+        let mut out = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).encode_image(&pic).map_err(err)?;
+        if out.len() <= qxp_protocol::bounds::AVATAR {
+            return Ok(out);
+        }
+    }
+    Err("That picture could not be made small enough.".into())
+}
+
+/// Backs up every message, and every file a relay still has, to the
+/// download folder (qxp_client_core::backup); files are fetched first,
+/// as this device keeps none.
+fn backup(app: &mut App) -> Res<()> {
+    let p = app.p();
+    let entries = store::history_entries(p, 0)?;
+    let mut files: Vec<qxp_protocol::types::FileRef> = vec![];
+    for f in entries.iter().filter(|e| !e.deleted).filter_map(|e| e.body.file.as_ref()) {
+        if !files.iter().any(|x| x.id == f.id) {
+            files.push(f.clone());
+        }
+    }
+    let chats = app.chats.iter().map(|c| qxp_client_core::backup::ChatTitle { id: b64::encode(&c.id), title: c.name.clone() }).collect();
+    let n = entries.len();
+    let doc = qxp_client_core::backup::messages_json(entries, chats, now_ms());
+    std::fs::create_dir_all(&app.cfg.download_dir).map_err(err)?;
+    let dest = app.cfg.download_dir.join(format!("qxp-backup-{}.tar", chrono::Local::now().format("%Y-%m-%d")));
+    app.jobs += 1;
+    app.net.backup(dest, doc, files.clone());
+    app.info(format!("Backing up {n} messages and fetching {} files…", files.len()));
+    Ok(())
+}
+
+/// Restores a backup from any qxp app: merges its messages like history
+/// (§5.5), then puts its files on this profile's relay, pointing the
+/// messages there, as this device keeps no files.
+fn restore_backup(app: &mut App, path: std::path::PathBuf) -> Res<()> {
+    use qxp_client_core::backup::{self, TarItem};
+    use std::io::{Read, Seek, SeekFrom};
+    let mut tar = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (mut doc, mut files) = (None, std::collections::HashMap::new());
+    let mut at = 0u64;
+    loop {
+        let mut head = [0u8; 512];
+        if tar.read_exact(&mut head).is_err() {
+            break;
+        }
+        let TarItem::Entry { name, size, file } = backup::tar_read(&head).map_err(|_| "This is not a qxp backup.")? else { break };
+        if file && name == backup::MESSAGES {
+            let mut text = String::new();
+            (&mut tar).take(size).read_to_string(&mut text).map_err(|_| "This is not a qxp backup.")?;
+            doc = Some(text);
+        } else if let Some(id) = backup::file_id(&name).filter(|_| file) {
+            files.insert(id, (at + 512, size));
+        }
+        at += 512 + size + backup::tar_padding(size) as u64;
+        tar.seek(SeekFrom::Start(at)).map_err(err)?;
+    }
+    let mut entries = backup::read_messages(&doc.ok_or("This is not a qxp backup.")?).map_err(|_| "This is not a qxp backup.")?;
+    let p = app.p.as_mut().ok_or("no profile")?;
+    let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
+    let mut jobs = vec![];
+    for e in entries.iter_mut() {
+        let Some(f) = e.body.file.as_mut() else { continue };
+        let Some(&(offset, _)) = files.get(&f.id).filter(|(_, size)| *size == f.size) else { continue };
+        if !jobs.iter().any(|(x, _, _): &(qxp_protocol::types::FileRef, u64, _)| x.id == f.id) {
+            let (_, req) = p.core.blob_upload(&f.id).map_err(err)?;
+            jobs.push((f.clone(), offset, req));
+        }
+        f.url = origin.clone();
+    }
+    let n = store::merge_history(p, entries)?;
+    app.refresh();
+    if !jobs.is_empty() {
+        app.jobs += 1;
+        app.net.restore_files(path, jobs);
+    }
+    app.info(format!("{n} messages restored"));
+    Ok(())
+}
+
+/// A letter key on a People or Settings row: what the row's note lists.
+pub fn page_key(app: &mut App, key: char) -> Res<()> {
+    let Some(t) = super::pages::target(app) else { return Ok(()) };
+    match (t, key) {
+        (Target::Request(k), 'x') => app.step(|c, _| c.decline_request(&k))?.map_err(err)?,
+        (Target::GroupInvite(id), 'x') => decline_group(app, id),
+        (Target::Contact(k), 'y') => {
+            copy(&b64::encode(&k));
+            app.info("Profile key copied".into());
+        }
+        (Target::Contact(k), 'b') => toggle_block(app, k)?,
+        (Target::Contact(k), 'x') => remove_contact(app, k),
+        (Target::Device(id), 'h') => ask_history(app, id)?,
+        (Target::Device(id), 'x') => remove_device(app, id)?,
+        (Target::HistoryAsk(id), 'x') => app.step(|c, env| c.answer_history(env, &id, false, 0, 0))?.map_err(err)?,
+        _ => {}
     }
     Ok(())
 }
@@ -177,94 +375,52 @@ fn send_history(app: &mut App, request: Id) -> Res<()> {
     Ok(())
 }
 
-fn group_answer(app: &mut App, id: Id) {
+fn join_group(app: &mut App, id: Id) -> Res<()> {
+    app.step(|c, env| c.join_group(env, &id))?.map_err(err)?;
+    open_chat(app, id);
+    Ok(())
+}
+
+fn decline_group(app: &mut App, id: Id) {
     let name = app.p().group_name(&id);
-    menu(
-        app,
-        &format!("Join {name}?"),
-        vec![
-            (
-                "Join".into(),
-                act(move |app| {
-                    app.step(|c, env| c.join_group(env, &id))?.map_err(err)?;
-                    open_chat(app, id);
-                    Ok(())
-                }),
-            ),
-            ("Decline".into(), act(move |app| app.step(|c, env| c.leave_group(env, &id))?.map_err(err))),
-        ],
-    );
+    confirm(app, &format!("Decline {name}?"), move |app| app.step(|c, env| c.leave_group(env, &id))?.map_err(err));
 }
 
-fn contact_menu(app: &mut App, k: ProfileKey) {
-    let p = app.p();
-    let name = p.peer_name(&k);
-    let blocked = p.core.state().peers.get(&k).is_some_and(|p| p.blocked);
-    let conv = qxp_protocol::event::dm_conversation_id(&app.me(), &k);
-    let mut items: Vec<(String, Act)> = vec![
-        (
-            "Message".into(),
-            act(move |app| {
-                open_chat(app, conv);
-                Ok(())
-            }),
-        ),
-        (
-            "Copy profile key".into(),
-            act(move |app| {
-                copy(&b64::encode(&k));
-                app.info("Copied".into());
-                Ok(())
-            }),
-        ),
-    ];
-    if let Some(bio) = p.core.state().peers.get(&k).and_then(|p| p.bio.clone()) {
-        items.insert(0, (format!("Bio: {}", bio.replace('\n', " ")), act(|_| Ok(()))));
-    }
-    items.push((
-        if blocked { "Unblock" } else { "Block" }.into(),
-        act(move |app| {
-            app.step(|c, env| c.set_blocked(env, &k, !blocked))?.map_err(err)?;
-            app.info(if blocked { "Unblocked" } else { "Blocked: nothing from them reaches you" }.into());
-            Ok(())
-        }),
-    ));
-    items.push((
-        "Remove contact".into(),
-        act(move |app| {
-            confirm(app, &format!("Remove {name}? Their chat goes too, on all your devices."), move |app| {
-                app.step(|c, env| c.remove_peer(env, &k))?.map_err(err)
-            });
-            Ok(())
-        }),
-    ));
-    let title = app.p().peer_name(&k);
-    menu(app, &title, items);
+fn toggle_block(app: &mut App, k: ProfileKey) -> Res<()> {
+    let blocked = app.p().core.state().peers.get(&k).is_some_and(|p| p.blocked);
+    app.step(|c, env| c.set_blocked(env, &k, !blocked))?.map_err(err)?;
+    app.info(if blocked { "Unblocked" } else { "Blocked: nothing from them reaches you" }.into());
+    Ok(())
 }
 
-fn device_menu(app: &mut App, id: Id) {
-    let s = app.p().core.state();
-    let this = s.device == Some(id);
-    let name = s.devices.get(&id).and_then(|d| d.name.clone()).unwrap_or_default();
-    let mut items: Vec<(String, Act)> = vec![(
-        "Rename".into(),
-        act(move |app| {
-            input(app, "Device name", "", &name, move |app, n| app.step(|c, env| c.rename_device(env, &id, n.trim()))?.map_err(err));
-            Ok(())
-        }),
-    )];
-    if !this {
-        items.push((
-            "Ask it for all its messages".into(),
-            act(move |app| {
-                app.step(|c, env| c.request_history(env, &id, 0))?.map_err(err)?;
-                app.info("Asked. Accept on that device; the messages then arrive here.".into());
-                Ok(())
-            }),
-        ));
-        items.push(("Remove from the list (a lost device)".into(), act(move |app| app.step(|c, env| c.remove_device(env, &id))?.map_err(err))));
+fn remove_contact(app: &mut App, k: ProfileKey) {
+    let name = app.p().peer_name(&k);
+    confirm(app, &format!("Remove {name}? Their chat goes too, on all your devices."), move |app| app.step(|c, env| c.remove_peer(env, &k))?.map_err(err));
+}
+
+fn rename_device(app: &mut App, id: Id) {
+    let name = app.p().core.state().devices.get(&id).and_then(|d| d.name.clone()).unwrap_or_default();
+    input(app, "Device name", "", &name, move |app, n| app.step(|c, env| c.rename_device(env, &id, n.trim()))?.map_err(err));
+}
+
+fn ask_history(app: &mut App, id: Id) -> Res<()> {
+    if app.p().core.state().device == Some(id) {
+        return Err("That is this device.".into());
     }
-    menu(app, "Device", items);
+    app.step(|c, env| c.request_history(env, &id, 0))?.map_err(err)?;
+    app.info("Asked. Accept on that device; the messages then arrive here.".into());
+    Ok(())
+}
+
+fn remove_device(app: &mut App, id: Id) -> Res<()> {
+    if app.p().core.state().device == Some(id) {
+        return Err("That is this device.".into());
+    }
+    let name = app.p().core.state().devices.get(&id).and_then(|d| d.name.clone()).unwrap_or_else(|| "this device".into());
+    confirm(app, &format!("Remove {name} from the list? Only for a device you no longer have."), move |app| {
+        app.step(|c, env| c.remove_device(env, &id))?.map_err(err)
+    });
+    Ok(())
 }
 
 /// Choosing contacts that can be reached.
@@ -352,51 +508,56 @@ pub fn mute(app: &mut App) {
     menu(app, "Mute", items);
 }
 
-/// The chat's menu: info and what can be done with it.
-pub fn chat_menu(app: &mut App) {
-    let Some(id) = current_chat(app) else { return };
-    let Some(chat) = app.chat_by_id(&id).cloned() else { return };
-    let mut items: Vec<(String, Act)> = vec![];
-    match chat.kind {
-        Kind::Direct(k) => {
-            return contact_menu(app, k);
+/// A key on the open or selected chat, beyond pin, mute and archive: `I`
+/// info, and for a contact `b` block and `X` remove; for a group `M`
+/// members, `L` leave, and while invited `J` join and `X` decline. False
+/// if the key does nothing here.
+pub fn chat_key(app: &mut App, key: char) -> Res<bool> {
+    let Some(id) = current_chat(app) else { return Ok(false) };
+    let Some(chat) = app.chat_by_id(&id).cloned() else { return Ok(false) };
+    match (chat.kind, key) {
+        (_, 'I') => info(app, id),
+        (Kind::Direct(k), 'b') => toggle_block(app, k)?,
+        (Kind::Direct(k), 'X') => remove_contact(app, k),
+        (Kind::Group(GroupStatus::Pending), 'J') => join_group(app, id)?,
+        (Kind::Group(GroupStatus::Pending), 'X') => decline_group(app, id),
+        (Kind::Group(GroupStatus::Joined), 'M') => {
+            let g = &app.p().core.state().groups[&id];
+            if g.state.owner != app.me() {
+                return Err("Only the group's owner changes its members.".into());
+            }
+            let current: Vec<ProfileKey> = g.state.members.iter().map(|m| m.profile).collect();
+            pick_people(app, "Members", true, current, move |app, members| {
+                app.step(|c, env| c.set_group_members(env, &id, &members))?.map_err(err)?;
+                app.info("Members changed".into());
+                Ok(())
+            })?;
         }
-        Kind::Group(status) => {
-            let p = app.p();
-            let g = &p.core.state().groups[&id];
-            let owner = g.state.owner == app.me();
-            let members: Vec<String> = g.state.members.iter().map(|m| p.peer_name(&m.profile)).collect();
-            items.push((format!("Members: {}", members.join(", ")), act(|_| Ok(()))));
-            if status == GroupStatus::Pending {
-                return group_answer(app, id);
-            }
-            if owner && status == GroupStatus::Joined {
-                let current: Vec<ProfileKey> = g.state.members.iter().map(|m| m.profile).collect();
-                items.push((
-                    "Change members".into(),
-                    act(move |app| {
-                        pick_people(app, "Members", true, current, move |app, members| {
-                            app.step(|c, env| c.set_group_members(env, &id, &members))?.map_err(err)?;
-                            app.info("Members changed".into());
-                            Ok(())
-                        })
-                    }),
-                ));
-            }
-            if status == GroupStatus::Joined {
-                let name = chat.name.clone();
-                items.push((
-                    "Leave group".into(),
-                    act(move |app| {
-                        confirm(app, &format!("Leave {name}?"), move |app| app.step(|c, env| c.leave_group(env, &id))?.map_err(err));
-                        Ok(())
-                    }),
-                ));
-            }
+        (Kind::Group(GroupStatus::Joined), 'L') => {
+            let name = chat.name.clone();
+            confirm(app, &format!("Leave {name}?"), move |app| app.step(|c, env| c.leave_group(env, &id))?.map_err(err));
         }
+        _ => return Ok(false),
     }
-    let title = chat.name.clone();
-    menu(app, &title, items);
+    Ok(true)
+}
+
+/// About a chat: a contact's bio and key, or a group's owner and members.
+fn info(app: &mut App, id: Id) {
+    let Some(chat) = app.chat_by_id(&id).cloned() else { return };
+    let p = app.p();
+    let text = match chat.kind {
+        Kind::Direct(k) => {
+            let bio = p.core.state().peers.get(&k).and_then(|x| x.bio.clone());
+            format!("{}Profile key (y copies it)\n\n{}", bio.map(|b| format!("{b}\n\n")).unwrap_or_default(), b64::encode(&k))
+        }
+        Kind::Group(_) => {
+            let g = &p.core.state().groups[&id];
+            let members: Vec<String> = g.state.members.iter().map(|m| if m.profile == app.me() { "You".into() } else { p.peer_name(&m.profile) }).collect();
+            format!("Owner: {}\n\nMembers: {}", if g.state.owner == app.me() { "You".into() } else { p.peer_name(&g.state.owner) }, members.join(", "))
+        }
+    };
+    app.popup = Some(Popup::Info { title: chat.name, text });
 }
 
 // --- messages -------------------------------------------------------------------
@@ -405,65 +566,6 @@ pub fn chat_menu(app: &mut App) {
 fn selected(app: &App) -> Option<qxp_cli::Row> {
     let c = app.chat.as_ref()?;
     c.rows.get(c.sel?).cloned()
-}
-
-pub fn message_menu(app: &mut App) {
-    let Some(m) = selected(app) else { return };
-    let own = m.sender == app.me();
-    let mut items: Vec<(String, Act)> = vec![(
-        "Reply".into(),
-        act(|app| {
-            reply(app);
-            Ok(())
-        }),
-    )];
-    if !m.deleted {
-        items.push((
-            "React".into(),
-            act(|app| {
-                react(app);
-                Ok(())
-            }),
-        ));
-        items.push((
-            "Copy text".into(),
-            act(|app| {
-                copy_text(app);
-                Ok(())
-            }),
-        ));
-        items.push((
-            "Forward".into(),
-            act(|app| {
-                forward(app);
-                Ok(())
-            }),
-        ));
-    }
-    if m.body.file.is_some() && !m.deleted {
-        items.push(("Open file".into(), act(|app| save_file(app, true))));
-        items.push(("Save file".into(), act(|app| save_file(app, false))));
-    }
-    if m.body.contact.is_some() {
-        items.push(("Add contact".into(), act(add_contact)));
-    }
-    if own && !m.deleted {
-        items.push((
-            "Edit".into(),
-            act(|app| {
-                edit(app);
-                Ok(())
-            }),
-        ));
-        items.push((
-            "Delete for everyone".into(),
-            act(|app| {
-                delete(app);
-                Ok(())
-            }),
-        ));
-    }
-    menu(app, "Message", items);
 }
 
 pub fn reply(app: &mut App) {
@@ -516,6 +618,18 @@ pub fn react(app: &mut App) {
     menu(app, "React", items);
 }
 
+/// Transcribes the selected voice message with this device's server.
+pub fn transcribe(app: &mut App) -> Res<()> {
+    let Some(file) = selected(app).and_then(|m| m.body.file).filter(super::is_audio) else { return Err("That is not a voice message.".into()) };
+    let server = app.stt().ok_or("Set up transcription first: Settings, Transcription.")?;
+    if store::transcript(app.p(), &file.id).is_some() || !app.transcribing.insert(file.id) {
+        return Ok(());
+    }
+    app.jobs += 1;
+    app.net.transcribe(server, file);
+    Ok(())
+}
+
 pub fn copy_text(app: &mut App) {
     let Some(m) = selected(app) else { return };
     copy(&m.body.text);
@@ -554,8 +668,8 @@ pub fn save_file(app: &mut App, open: bool) -> Res<()> {
     Ok(())
 }
 
-fn add_contact(app: &mut App) -> Res<()> {
-    let Some(card) = selected(app).and_then(|m| m.body.contact) else { return Ok(()) };
+pub fn add_contact(app: &mut App) -> Res<()> {
+    let Some(card) = selected(app).and_then(|m| m.body.contact) else { return Err("That message has no contact card.".into()) };
     app.step(|c, env| c.send_request(env, &card))?.map_err(err)?;
     app.info("Contact request sent".into());
     Ok(())

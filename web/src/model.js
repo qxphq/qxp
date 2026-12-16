@@ -1,7 +1,7 @@
 // What the UI shows: the engine's state plus the stored messages and local
 // conversation settings, cached in memory and kept current from engine events.
 
-import { chat_list_set } from '../pkg/qxp_wasm.js';
+import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, tar_header, tar_read } from '../pkg/qxp_wasm.js';
 import { isMuted, listed } from './store.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
@@ -16,10 +16,6 @@ const TYPING_EVERY = 5000;
 
 /** localStorage key: the history this device asked for (§5.5), see `Asked`. */
 const ASKED = 'qxp.history-asked';
-/** The version in a backup's `messages.json` (Model.backup). */
-const BACKUP_VERSION = 1;
-/** A blob ID's length in base64url (§2.4), the start of a backup's file names. */
-const BLOB_ID = 43;
 
 /**
  * A history transfer's state for the UI (§5.5). `asked`: what this device
@@ -753,11 +749,11 @@ export class Model {
     for (const f of refs.values()) if (!(await this.store.getFile(f.id))) missing.push(f);
     await this.engine.fetchFiles(missing, onProgress);
     const chats = [...new Set(messages.map((m) => m.conversation))].map((id) => ({ id, title: this.conversation(id)?.title ?? '' }));
-    const doc = { qxp_backup: BACKUP_VERSION, exported_at: Date.now(), chats, messages: messages.map(({ rev, ...m }) => m) };
-    const parts = tarEntry('messages.json', new Blob([JSON.stringify(doc, null, 1)]));
+    const doc = backup_json(JSON.stringify(messages), JSON.stringify(chats), Date.now());
+    const parts = tarEntry('messages.json', new Blob([doc]));
     for (const f of refs.values()) {
       const data = await this.store.getFile(f.id);
-      if (data) parts.push(...tarEntry(`files/${f.id}-${(f.name ?? '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-50)}`, data));
+      if (data) parts.push(...tarEntry(backup_file_path(f.id, f.name ?? undefined), data));
     }
     // A tar ends with two empty blocks.
     return new Blob([...parts, new Uint8Array(1024)], { type: 'application/x-tar' });
@@ -771,17 +767,20 @@ export class Model {
    */
   async restore(tar, onProgress) {
     const entries = await readTar(tar);
-    /** @type {any} */
-    let doc = null;
+    /** @type {Message[]} */
+    let messages;
     try {
-      doc = JSON.parse((await entries.get('messages.json')?.text()) ?? 'null');
-    } catch {}
-    if (doc?.qxp_backup !== BACKUP_VERSION || !Array.isArray(doc.messages)) throw new Error('This is not a qxp backup.');
-    const messages = this.engine.checkHistory(doc.messages);
+      messages = JSON.parse(backup_read((await entries.get('messages.json')?.text()) ?? ''));
+    } catch {
+      throw new Error('This is not a qxp backup.');
+    }
     const added = await this.importHistory(messages);
     /** @type {Map<string, Blob>} */
     const files = new Map();
-    for (const [name, data] of entries) if (name.startsWith('files/')) files.set(name.slice(6, 6 + BLOB_ID), data);
+    for (const [name, data] of entries) {
+      const id = backup_file_id(name);
+      if (id) files.set(id, data);
+    }
     const refs = [...new Map(messages.flatMap((m) => (m.file && !m.deleted && files.has(m.file.id) ? [[m.file.id, m.file]] : []))).values()];
     const total = refs.reduce((n, f) => n + f.size, 0);
     let done = 0;
@@ -807,52 +806,33 @@ export class Model {
 }
 
 /**
- * One file of a tar (POSIX ustar): its 512-byte header, then its data
+ * One file of a tar: its header (the core's, `tar_header`), then its data
  * padded to a whole block. `name` is ASCII, at most 100 bytes.
  * @param {string} name @param {Blob} data @returns {BlobPart[]}
  */
 function tarEntry(name, data) {
-  const head = new Uint8Array(512);
-  const put = (/** @type {number} */ at, /** @type {string} */ text) => head.set(new TextEncoder().encode(text), at);
-  const octal = (/** @type {number} */ n, /** @type {number} */ width) => n.toString(8).padStart(width - 1, '0');
-  put(0, name.slice(0, 100));
-  put(100, '0000644');
-  put(108, '0000000');
-  put(116, '0000000');
-  put(124, octal(data.size, 12));
-  put(136, octal(Math.floor(Date.now() / 1000), 12));
-  put(148, '        ');
-  put(156, '0');
-  put(257, 'ustar');
-  put(263, '00');
-  // Six octal digits, a NUL, and the space left from summing.
-  put(148, octal(head.reduce((n, b) => n + b, 0), 7));
-  head[154] = 0;
-  return [head, data, new Uint8Array((512 - (data.size % 512)) % 512)];
+  return [/** @type {Uint8Array<ArrayBuffer>} */ (tar_header(name, data.size, Math.floor(Date.now() / 1000))), data, new Uint8Array((512 - (data.size % 512)) % 512)];
 }
 
 /**
  * The regular files in a tar, by name, as slices of it (nothing is read
- * but the headers). Fails on a header that is not valid.
+ * but the headers, through the core's `tar_read`). Fails on a header that
+ * is not valid.
  * @param {Blob} tar @returns {Promise<Map<string, Blob>>}
  */
 async function readTar(tar) {
   /** @type {Map<string, Blob>} */
   const out = new Map();
-  const text = (/** @type {Uint8Array} */ b) => {
-    const end = b.indexOf(0);
-    return new TextDecoder().decode(end < 0 ? b : b.subarray(0, end));
-  };
   for (let at = 0; at + 512 <= tar.size; ) {
-    const head = new Uint8Array(await tar.slice(at, at + 512).arrayBuffer());
-    if (head.every((b) => b === 0)) break;
-    const sum = head.reduce((n, b, i) => n + (i >= 148 && i < 156 ? 32 : b), 0);
-    const size = parseInt(text(head.subarray(124, 136)).trim() || '0', 8);
-    if (sum !== parseInt(text(head.subarray(148, 156)).trim(), 8) || !(size >= 0)) throw new Error('This is not a qxp backup.');
-    const prefix = text(head.subarray(345, 500));
-    const name = (prefix ? `${prefix}/` : '') + text(head.subarray(0, 100));
-    const type = String.fromCharCode(head[156]);
-    if (type === '0' || type === '\0') out.set(name, tar.slice(at + 512, at + 512 + size));
+    let head;
+    try {
+      head = tar_read(new Uint8Array(await tar.slice(at, at + 512).arrayBuffer()));
+    } catch {
+      throw new Error('This is not a qxp backup.');
+    }
+    if (!head) break;
+    const { name, size, file } = JSON.parse(head);
+    if (file) out.set(name, tar.slice(at + 512, at + 512 + size));
     at += 512 + Math.ceil(size / 512) * 512;
   }
   return out;

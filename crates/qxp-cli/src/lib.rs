@@ -68,6 +68,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("deleted", "ALTER TABLE messages ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0"),
     // Shown by `unread` or `messages`; messages stored before count as shown.
     ("reported", "ALTER TABLE messages ADD COLUMN reported INTEGER NOT NULL DEFAULT 0; UPDATE messages SET reported = 1"),
+    // When it first reached one of the profile's devices (kept by history, §5.5).
+    ("received_at", "ALTER TABLE messages ADD COLUMN received_at INTEGER NOT NULL DEFAULT 0; UPDATE messages SET received_at = created_at"),
 ];
 
 /// Long enough for a sync to settle, short enough to stop on a stuck relay.
@@ -275,7 +277,7 @@ impl App {
             match e {
                 Effect::Message(m) => {
                     tx.execute(
-                        "INSERT OR IGNORE INTO messages (sender, message_id, conversation, created_at, text, reply_to, file, body, reported) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        "INSERT OR IGNORE INTO messages (sender, message_id, conversation, created_at, text, reply_to, file, body, reported, received_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                         params![
                             m.sender,
                             m.message_id,
@@ -285,7 +287,8 @@ impl App {
                             m.text.reply_to.map(|r| r.to_vec()),
                             m.text.file.as_ref().map(cbor::to_vec),
                             cbor::to_vec(&m.text),
-                            m.sender == me
+                            m.sender == me,
+                            now_ms() as i64
                         ],
                     )
                     .map_err(err)?;

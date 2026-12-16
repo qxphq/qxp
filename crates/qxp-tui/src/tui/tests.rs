@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::config::{Config, IconSet};
+use crate::store;
 use qxp_cli::rusqlite::params;
 use qxp_client_core::state::{Peer, RelayState, State};
 use qxp_protocol::b64;
@@ -35,6 +36,7 @@ struct Fixture {
     app: App,
     /// The chat with Alice.
     conv: Id,
+    alice: ProfileKey,
     bob: ProfileKey,
     me: ProfileKey,
     _dir: TempDir,
@@ -79,9 +81,9 @@ fn fixture() -> Fixture {
     msg(&alice, 3, t + 2000, "are you around?", None, false);
     p.db.execute("UPDATE messages SET edited_at = 1 WHERE message_id = ?1", [&[2u8; 32][..]]).unwrap();
     p.db.execute("INSERT INTO reactions VALUES (?1, ?2, '👍', 5)", params![[1u8; 32], me]).unwrap();
-    let cfg = Config { icons: IconSet::Plain, notify: false, pictures: false, ..Config::default() };
+    let cfg = Config { icons: IconSet::Plain, notify: false, pictures: false, download_dir: dir.join("downloads"), ..Config::default() };
     let app = App::new(cfg, dir.to_string_lossy().into_owned(), Some(p)).unwrap();
-    Fixture { app, conv, bob, me, _dir: TempDir(dir) }
+    Fixture { app, conv, alice, bob, me, _dir: TempDir(dir) }
 }
 
 /// The screen as text, one line per row.
@@ -172,17 +174,37 @@ fn reply_and_edit_from_the_selected_message() {
 }
 
 #[test]
-fn enter_on_a_message_opens_its_menu_and_digits_pick() {
+fn the_bottom_line_lists_the_keys_for_the_selected_message() {
     let mut f = fixture();
     actions::open_chat(&mut f.app, f.conv);
     press(&mut f.app, KeyCode::Esc);
-    press(&mut f.app, KeyCode::Char('k'));
-    press(&mut f.app, KeyCode::Enter);
+    let last = |s: &str| s.lines().rev().take(2).collect::<Vec<_>>().join("\n");
     let s = screen(&mut f.app, 110, 26);
-    assert!(s.contains("╭ Message") && s.contains("1 Reply") && !s.contains("Edit"), "someone else's message:\n{s}");
-    press(&mut f.app, KeyCode::Char('1'));
-    assert!(f.app.popup.is_none());
-    assert_eq!(f.app.focus, Focus::Compose);
+    assert!(last(&s).contains("I info") && last(&s).contains("b block"), "chat keys:\n{s}");
+    press(&mut f.app, KeyCode::Char('k'));
+    let s = screen(&mut f.app, 110, 26);
+    assert!(last(&s).contains("r reply") && !last(&s).contains("e edit"), "someone else's message:\n{s}");
+    press(&mut f.app, KeyCode::Char('k'));
+    let s = screen(&mut f.app, 110, 26);
+    assert!(last(&s).contains("e edit") && last(&s).contains("d delete"), "own message:\n{s}");
+    press(&mut f.app, KeyCode::Enter);
+    assert!(f.app.popup.is_none(), "no menus");
+    assert_eq!(f.app.focus, Focus::Compose, "Enter replies");
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("Replying to"), "{s}");
+}
+
+#[test]
+fn chat_info_and_contact_keys() {
+    let mut f = fixture();
+    actions::open_chat(&mut f.app, f.conv);
+    press(&mut f.app, KeyCode::Esc);
+    press(&mut f.app, KeyCode::Char('I'));
+    let s = screen(&mut f.app, 110, 26);
+    assert!(s.contains("Profile key") && s.contains(&b64::encode(&f.alice)), "info:\n{s}");
+    press(&mut f.app, KeyCode::Esc);
+    press(&mut f.app, KeyCode::Char('b'));
+    assert!(screen(&mut f.app, 110, 26).contains("Alice  blocked"));
 }
 
 #[test]
@@ -205,7 +227,7 @@ fn people_and_settings_pages() {
     press(&mut f.app, KeyCode::Char('j'));
     f.app.side_sel = 1;
     f.app.open_selected();
-    let s = screen(&mut f.app, 110, 26);
+    let s = screen(&mut f.app, 110, 60);
     assert!(s.contains("Profile key") && s.contains(&b64::encode(&f.me)), "settings:\n{s}");
     assert!(s.contains("Terminal") && s.contains("this device"), "this device listed:\n{s}");
 }
@@ -259,4 +281,113 @@ fn base64_pads() {
     assert_eq!(base64(b"a"), "YQ==");
     assert_eq!(base64(b"ab"), "YWI=");
     assert_eq!(base64(b"abc"), "YWJj");
+}
+
+/// Applies what background jobs hand back until `jobs` is done.
+fn wait_jobs(app: &mut App) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.jobs > 0 && std::time::Instant::now() < deadline {
+        if let Ok(d) = app.rx.recv_timeout(std::time::Duration::from_millis(50))
+            && let Err(e) = app.done(d)
+        {
+            panic!("{e}");
+        }
+    }
+    assert_eq!(app.jobs, 0, "jobs finished");
+}
+
+fn open_settings(app: &mut App) {
+    app.side_sel = app.side.iter().position(|r| *r == SideRow::Settings).unwrap();
+    app.open_selected();
+    app.focus = Focus::Main;
+}
+
+/// Selects the Settings row labelled `label`.
+fn select_row(app: &mut App, label: &str) {
+    let entries = pages::entries(app);
+    let rows = pages::selectable(&entries);
+    app.page_sel =
+        rows.iter().position(|&i| matches!(&entries[i], pages::Entry::Item { label: l, .. } if l == label)).unwrap_or_else(|| panic!("no row {label}"));
+}
+
+#[test]
+fn settings_has_what_a_device_needs() {
+    let mut f = fixture();
+    open_settings(&mut f.app);
+    let s = screen(&mut f.app, 120, 60);
+    for row in [
+        "Photo",
+        "Notifications",
+        "Receipts and typing",
+        "Keep messages",
+        "Export all chats",
+        "Back up",
+        "Restore a backup",
+        "Server address",
+        "Model",
+        "Delete if away for",
+    ] {
+        assert!(s.contains(row), "{row}:\n{s}");
+    }
+    select_row(&mut f.app, "Receipts and typing");
+    assert!(f.app.receipts());
+    press(&mut f.app, KeyCode::Enter);
+    assert!(!f.app.receipts(), "switched off, over the config file");
+    assert_eq!(store::pref(f.app.p(), PREF_RECEIPTS).as_deref(), Some("off"));
+}
+
+#[test]
+fn keeping_messages_shorter_deletes_older_ones_after_asking() {
+    let mut f = fixture();
+    open_settings(&mut f.app);
+    select_row(&mut f.app, "Keep messages");
+    press(&mut f.app, KeyCode::Enter);
+    press(&mut f.app, KeyCode::Char('2')); // 1 day
+    assert!(screen(&mut f.app, 110, 26).contains("Delete 3 messages older than that"));
+    press(&mut f.app, KeyCode::Char('y'));
+    assert_eq!(f.app.keep_ms(), 86_400_000);
+    assert!(f.app.p().rows("", []).unwrap().is_empty());
+}
+
+#[test]
+fn export_writes_the_chats_as_text() {
+    let mut f = fixture();
+    open_settings(&mut f.app);
+    select_row(&mut f.app, "Export all chats");
+    press(&mut f.app, KeyCode::Enter);
+    let file = std::fs::read_dir(&f.app.cfg.download_dir).unwrap().next().unwrap().unwrap().path();
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.contains("# Alice") && text.contains("You: hi Alice (edited)") && text.contains("Alice: are you around?"), "{text}");
+}
+
+#[test]
+fn a_backup_restores_on_another_device() {
+    let mut f = fixture();
+    open_settings(&mut f.app);
+    select_row(&mut f.app, "Back up");
+    press(&mut f.app, KeyCode::Enter);
+    wait_jobs(&mut f.app);
+    let tar = std::fs::read_dir(&f.app.cfg.download_dir).unwrap().next().unwrap().unwrap().path();
+    let mut g = fixture();
+    g.app.p().db.execute("DELETE FROM messages", []).unwrap();
+    open_settings(&mut g.app);
+    select_row(&mut g.app, "Restore a backup");
+    press(&mut g.app, KeyCode::Enter);
+    typed(&mut g.app, tar.to_str().unwrap());
+    press(&mut g.app, KeyCode::Enter);
+    let texts: Vec<String> = g.app.p().rows("ORDER BY created_at", []).unwrap().into_iter().map(|r| r.body.text).collect();
+    assert_eq!(texts, ["hello there", "hi Alice", "are you around?"]);
+    assert!(g.app.status.as_ref().is_some_and(|s| s.0 == "3 messages restored"));
+}
+
+#[test]
+fn the_open_chat_stays_marked_in_the_sidebar() {
+    let mut f = fixture();
+    actions::open_chat(&mut f.app, f.conv);
+    let mut term = Terminal::new(TestBackend::new(110, 26)).unwrap();
+    term.draw(|fr| draw::draw(fr, &mut f.app)).unwrap();
+    let buf = term.backend().buffer();
+    let s = screen(&mut f.app, 110, 26);
+    let y = row_of(&s, "Alice ");
+    assert_eq!(buf[(2, y)].bg, draw::SELECTED_IDLE, "a gray bar while the chat has the focus");
 }

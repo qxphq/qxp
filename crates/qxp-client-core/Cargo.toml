@@ -9,6 +9,8 @@ qxp-protocol = { path = "../qxp-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
 ciborium = "0.2"
+# JSON the clients share outside the protocol: backups (views, backup).
+serde_json = "1"
 
 [dev-dependencies]
 qxp-relay = { path = "../qxp-relay" }

@@ -28,7 +28,8 @@ cargo build -p qxp-tui
 | `src/main.rs` | entry: `--help` prints `guide.txt`, `--dir`, then the TUI |
 | `src/guide.txt` | the help text: setup, keys, config, files |
 | `src/config.rs` | `config.toml` (`QXP_TUI_CONFIG`), profile folder |
-| `src/store.rs` | chat list, a chat's messages, unread, synced per-chat settings, history merge |
+| `src/store.rs` | chat list, a chat's messages, unread, history merge, this device's settings (`prefs`), transcripts, cleanup, export |
+| `src/stt.rs` | speech to text through the user's OpenAI-compatible server |
 | `src/tui/mod.rs` | `App`, the run loop, `step` and effects, refresh, notifications |
 | `src/tui/net.rs` | HTTP off the UI thread: sends, the long-poll read, files, history |
 | `src/tui/pages.rs` | rows of the setup, People and Settings pages |

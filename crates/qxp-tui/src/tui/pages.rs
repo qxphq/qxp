@@ -27,6 +27,17 @@ pub enum Target {
     Phrase,
     Device(Id),
     HistoryAsk(Id),
+    Photo,
+    Notify,
+    Receipts,
+    Keep,
+    Export,
+    Backup,
+    RestoreBackup,
+    SttUrl,
+    SttKey,
+    SttModel,
+    Away,
 }
 
 pub enum Entry {
@@ -75,7 +86,7 @@ fn people(app: &App) -> Vec<Entry> {
         out.push(Entry::Blank);
         out.push(Entry::Header("Contact requests".into()));
         for (k, r) in &s.requests {
-            out.push(item(r.hello.name.clone().unwrap_or_else(|| "Someone".into()), qxp_cli::short(k), "Enter: answer", Target::Request(*k)));
+            out.push(item(r.hello.name.clone().unwrap_or_else(|| "Someone".into()), qxp_cli::short(k), "asks to be a contact", Target::Request(*k)));
         }
     }
     let pending: Vec<_> = s.groups.iter().filter(|(_, g)| g.status == GroupStatus::Pending).collect();
@@ -84,7 +95,7 @@ fn people(app: &App) -> Vec<Entry> {
         out.push(Entry::Header("Group invitations".into()));
         for (id, g) in pending {
             let from = p.peer_name(&g.state.owner);
-            out.push(item(g.state.name.clone().unwrap_or_else(|| "Group".into()), format!("from {from}"), "Enter: answer", Target::GroupInvite(*id)));
+            out.push(item(g.state.name.clone().unwrap_or_else(|| "Group".into()), format!("from {from}"), "", Target::GroupInvite(*id)));
         }
     }
     out.push(Entry::Blank);
@@ -104,28 +115,65 @@ fn people(app: &App) -> Vec<Entry> {
         } else {
             ""
         };
-        let note = match (note, super::last_seen(app.seen.get(k))) {
+        let mut note = match (note, super::last_seen(app.seen.get(k))) {
             ("", seen) => seen,
             (n, _) => n.to_string(),
         };
+        if let Some(bio) = &peer.bio {
+            note = [note, bio.replace('\n', " ")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        }
         out.push(item(p.peer_name(k), qxp_cli::short(k), note, Target::Contact(*k)));
     }
     out
+}
+
+/// How long this device keeps messages: label and ms (0 for good).
+pub const KEEPS: &[(&str, u64)] = &[("Forever", 0), ("1 day", DAY), ("1 week", 7 * DAY), ("1 month", 30 * DAY), ("3 months", 90 * DAY)];
+/// How long the relay waits before deleting an unused account (§2.5).
+pub const AWAY: &[(&str, u64)] = &[("1 month", 30 * DAY), ("3 months", 90 * DAY), ("6 months", 180 * DAY), ("12 months", 365 * DAY)];
+const DAY: u64 = 86_400_000;
+
+fn label(list: &[(&'static str, u64)], ms: u64) -> String {
+    list.iter().find(|(_, v)| *v == ms).map_or_else(|| format!("{} days", ms / DAY), |(l, _)| l.to_string())
 }
 
 fn settings(app: &App) -> Vec<Entry> {
     let p = app.p();
     let s = p.core.state();
     let none = || "-".to_string();
+    let on = |b: bool| if b { "on" } else { "off" };
+    let stt_key = app.pref(super::PREF_STT_KEY).map(|k| "•".repeat(k.chars().count().min(12)));
     let mut out = vec![
         Entry::Header("Profile".into()),
         item("Name", s.me.name.clone().unwrap_or_else(none), "", Target::Name),
         item("Bio", s.me.bio.clone().map(|b| b.replace('\n', " ")).unwrap_or_else(none), "", Target::Bio),
+        item("Photo", if s.me.avatar.is_some() { "set" } else { "-" }, "a picture file; contacts see it", Target::Photo),
         item("Profile key", qxp_protocol::b64::encode(&p.core.profile_key()), "Enter: copy", Target::Key),
+        Entry::Blank,
+        Entry::Header("Notifications and privacy".into()),
+        item("Notifications", on(app.notifies()), "this device", Target::Notify),
+        item("Receipts and typing", on(app.receipts()), "this device: send read receipts and typing", Target::Receipts),
+        item("Share when I'm online", on(app.shares_presence()), "all devices", Target::Presence),
+        Entry::Blank,
+        Entry::Header("Chats and storage".into()),
+        item("Keep messages", label(KEEPS, app.keep_ms()), "on this device", Target::Keep),
+        item("Export all chats", "", "as text, to the download folder", Target::Export),
+        item("Back up", "", "all messages and files, a plain .tar anyone who has it can read", Target::Backup),
+        item("Restore a backup", "", "from any qxp app", Target::RestoreBackup),
+        Entry::Blank,
+        Entry::Header("Transcription".into()),
+        item("Server address", app.pref(super::PREF_STT_URL).unwrap_or_else(none), "OpenAI-compatible speech to text; voice messages go to it", Target::SttUrl),
+        item("API key", stt_key.unwrap_or_else(none), "optional", Target::SttKey),
+        item("Model", app.pref(super::PREF_STT_MODEL).unwrap_or_else(none), "Enter: load the server's models", Target::SttModel),
         Entry::Blank,
         Entry::Header("Account".into()),
         item("Relay", s.relay.as_ref().map_or_else(none, |r| r.origin.clone()), "Enter: move to another relay", Target::Relay),
-        item("Share when I'm online", if app.shares_presence() { "on" } else { "off" }, "all devices", Target::Presence),
+        item(
+            "Delete if away for",
+            s.expiry.as_ref().map_or_else(|| "…".into(), |e| label(AWAY, e.inactive_after)),
+            "the relay deletes the account after this long unused",
+            Target::Away,
+        ),
         item("Recovery phrase", "", "Enter: show", Target::Phrase),
     ];
     if s.mailbox_gone {
@@ -150,12 +198,7 @@ fn settings(app: &App) -> Vec<Entry> {
         out.push(Entry::Header("Requests for this device's messages".into()));
         for (id, a) in &s.history_requests {
             let from = s.devices.get(&a.from).and_then(|d| d.name.clone()).unwrap_or_else(|| "A device".into());
-            out.push(item(
-                from,
-                if a.since == 0 { "all messages".into() } else { format!("since {}", super::when(a.since)) },
-                "Enter: answer",
-                Target::HistoryAsk(*id),
-            ));
+            out.push(item(from, if a.since == 0 { "all messages".into() } else { format!("since {}", super::when(a.since)) }, "", Target::HistoryAsk(*id)));
         }
     }
     out

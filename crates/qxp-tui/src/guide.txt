@@ -24,8 +24,9 @@ SETUP
 SCREEN
 
   Left: People, Settings, then your chats, pinned first, then by the latest
-  message; a number counts unread messages. Right: what is selected. The
-  bottom line shows the keys that apply; ? shows them all.
+  message; a number counts unread messages. Right: what is selected. There
+  are no menus: the bottom lines show the keys for what is selected (a
+  message, a chat, a row); ? shows them all.
 
   In a chat, messages show their sender and time above each group sent
   close together, then the text, a picture, file or contact card, and
@@ -48,18 +49,24 @@ KEYS
     Enter l →      open: the composer of a chat, or the page
     p m a          pin, mute, archive (on all your devices)
     A              show or hide archived chats
-    .              chat menu: contact info, block, remove; group members,
-                   change members (owner), leave
+
+  A chat (selected in the list, or open)
+    I              info: a contact's bio and key, a group's owner and members
+    b X            contact: block or unblock, remove
+    M L            group: change members (owner), leave
+    J X            group invitation: join, decline
 
   Messages
     i              write
     j/k ↓/↑        select a message; G or Esc: back to the newest
-    Enter          the selected message's actions
-    r e d          reply, edit, delete for everyone (edit and delete: your own)
+    Enter r        reply to the selected message
+    e d            edit, delete for everyone (your own)
     +              react, or remove your reaction
     y              copy the text (OSC 52: needs a terminal that allows it)
     f              forward
     o s            open (xdg-open) or save the file, into download_dir
+    c              add the contact on a contact card
+    t              transcribe a voice message (Settings, Transcription)
     F              send a file; Tab completes the path
     C              send a contact card
     g              load all older messages; k at the top loads more
@@ -74,12 +81,12 @@ KEYS
     ↑              on an empty draft: select the last message
 
   Mouse
-    click          select a row; click it again to open it
+    click          select a row; click a page row again to choose it
     wheel          move the selection
     drag           select text in a pane; release copies it (OSC 52)
 
   Popups
-    j/k Enter      choose; 1-9 picks a menu item directly
+    j/k Enter      choose; 1-9 picks directly (reactions, mute, forward)
     Space          mark a person, where several can be chosen
     y              copy, in an invitation or the recovery phrase
     Esc            close
@@ -90,18 +97,33 @@ PEOPLE
                         person; it works once
   Add from invitation   paste one you were sent
   New group             a name, then its members
-  Contact requests      people who got your card from someone: Enter answers
-  Group invitations     Enter joins or declines
-  Contacts              Enter: message, copy key, block, remove
+  Contact requests      people who got your card from someone: Enter
+                        accepts, x declines
+  Group invitations     Enter joins, x declines
+  Contacts              Enter: message; y copy key, b block, x remove
 
 SETTINGS
 
-  Name and bio (your contacts see them), your profile key, the relay (Enter
-  moves to another one with a record or invitation for it), sharing when
-  you are online, the recovery phrase, and your devices. When another of
-  your devices asks for this one's messages, Enter answers: "Send them"
-  sends every message here, and puts each file still on a relay on yours
-  again so it keeps working.
+  Profile        name, bio and photo (your contacts see them), your key
+  Notifications  desktop notifications, receipts and typing (this device;
+                 the config file gives the defaults), sharing when you are
+                 online (all your devices)
+  Chats          how long this device keeps messages (shortening it asks
+                 before deleting older ones); export all chats as text;
+                 back up all messages and files to a .tar, and restore one
+                 made by any qxp app. This device keeps no files: a backup
+                 fetches each one a relay still has, and a restore puts the
+                 backup's files on your relay again.
+  Transcription  your own OpenAI-compatible speech to text server (address,
+                 optional API key, model: Enter loads its models); voice
+                 messages go to it when you press t
+  Account        the relay (Enter moves to another one with a record or
+                 invitation for it), how long the relay waits before deleting
+                 an unused account, the recovery phrase
+  Devices        Enter renames; h asks another device for its messages, x
+                 removes a lost one. When another of your devices asks for
+                 this one's messages, Enter sends every message here, and
+                 puts each file still on a relay on yours again; x declines.
 
 CONFIG
 

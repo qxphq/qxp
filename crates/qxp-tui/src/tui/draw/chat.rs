@@ -55,7 +55,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
                     _ => String::new(),
                 }
             }
-            Kind::Group(GroupStatus::Pending) => "invited: . to join".into(),
+            Kind::Group(GroupStatus::Pending) => "invited: J to join, X to decline".into(),
             Kind::Group(GroupStatus::Left) => "you left".into(),
             Kind::Group(_) => {
                 let g = &p.core.state().groups[&id];
@@ -171,6 +171,13 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             if let Some(file) = &b.file {
                 let kind = if file.voice { "Voice message".to_string() } else { file.name.clone().unwrap_or_else(|| "File".into()) };
                 body.push(Line::styled(cut(&format!("{} {kind} · {} · {}", ic.file, file.r#type, qxp_cli::size(file.size)), mw), Style::default().fg(KEY)));
+                if crate::tui::is_audio(file) {
+                    if let Some(t) = crate::store::transcript(p, &file.id) {
+                        body.extend(wrap(&t, mw).into_iter().map(|l| Line::styled(l, dim().add_modifier(Modifier::ITALIC))));
+                    } else if app.transcribing.contains(&file.id) {
+                        body.push(Line::styled("transcribing…", dim()));
+                    }
+                }
             }
             if let Some(card) = &b.contact {
                 body.push(Line::styled(format!("{} Contact: {}", ic.contact, card.name.as_deref().unwrap_or("Someone")), Style::default().fg(KEY)));

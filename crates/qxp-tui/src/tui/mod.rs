@@ -23,7 +23,7 @@ mod tests;
 use crate::config::Config;
 use crate::store::{self, Chat};
 use net::{Done, Net};
-use qxp_cli::{Res, Row, err};
+use qxp_cli::{Res, Row, err, now_ms};
 use qxp_client_core::state::Id;
 use qxp_client_core::{Core, Effect, Env, GroupChange};
 use qxp_protocol::keys::ProfileKey;
@@ -45,6 +45,20 @@ const TYPING: Duration = Duration::from_secs(6);
 const TYPING_EVERY: Duration = Duration::from_secs(4);
 /// Messages loaded when a chat opens, and added per "load more".
 const PAGE: usize = 300;
+/// A voice message or other recording, which can be transcribed.
+pub fn is_audio(f: &qxp_protocol::types::FileRef) -> bool {
+    f.voice || f.r#type.starts_with("audio/")
+}
+
+/// How often old messages are deleted, past what this device keeps.
+const CLEANUP_EVERY: Duration = Duration::from_secs(3600);
+/// This device's settings (`store::pref`).
+pub const PREF_RECEIPTS: &str = "receipts";
+pub const PREF_NOTIFY: &str = "notify";
+pub const PREF_KEEP: &str = "keep";
+pub const PREF_STT_URL: &str = "stt-url";
+pub const PREF_STT_KEY: &str = "stt-key";
+pub const PREF_STT_MODEL: &str = "stt-model";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
@@ -177,6 +191,10 @@ pub struct App {
     pub jobs: usize,
     /// The screen is narrow: one pane at a time.
     pub narrow: bool,
+    /// When old messages were last deleted (`cleanup`).
+    cleaned: Instant,
+    /// Voice messages being transcribed, by blob ID.
+    pub transcribing: std::collections::HashSet<Id>,
     pub images: images::Images,
     pub hits: mouse::Hits,
     /// Mouse selection; any key or a scroll ends it.
@@ -244,6 +262,8 @@ impl App {
             selected_text: String::new(),
             jobs: 0,
             narrow: false,
+            cleaned: Instant::now(),
+            transcribing: Default::default(),
         };
         if app.p.is_some() {
             app.start()?;
@@ -293,12 +313,62 @@ impl App {
                 self.status = None;
             }
             self.typing.retain(|_, at| at.elapsed() < TYPING);
+            if self.cleaned.elapsed() > CLEANUP_EVERY
+                && let Err(e) = self.cleanup()
+            {
+                self.error(e);
+            }
+        }
+        Ok(())
+    }
+
+    /// A setting of this device: its own (Settings), else none.
+    pub fn pref(&self, key: &str) -> Option<String> {
+        self.p.as_ref().and_then(|p| store::pref(p, key))
+    }
+
+    /// Sends read receipts and typing (Settings, else the config file).
+    pub fn receipts(&self) -> bool {
+        self.pref(PREF_RECEIPTS).map_or(self.cfg.receipts, |v| v == "on")
+    }
+
+    /// Notifies of new messages (Settings, else the config file).
+    pub fn notifies(&self) -> bool {
+        self.pref(PREF_NOTIFY).map_or(self.cfg.notify, |v| v == "on")
+    }
+
+    /// How long this device keeps messages, in ms; 0 for good.
+    pub fn keep_ms(&self) -> u64 {
+        self.pref(PREF_KEEP).and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+
+    /// The speech to text server (address, key, model), if set up.
+    pub fn stt(&self) -> Option<crate::stt::Server> {
+        let url = self.pref(PREF_STT_URL)?;
+        let model = self.pref(PREF_STT_MODEL)?;
+        Some(crate::stt::Server { url, key: self.pref(PREF_STT_KEY).unwrap_or_default(), model })
+    }
+
+    /// Deletes messages older than this device keeps them.
+    pub fn cleanup(&mut self) -> Res<()> {
+        self.cleaned = Instant::now();
+        let keep = self.keep_ms();
+        let Some(p) = self.p.as_mut() else { return Ok(()) };
+        if keep > 0 && store::delete_older(p, now_ms().saturating_sub(keep))? > 0 {
+            self.refresh();
+            if self.chat.is_some() {
+                self.chat = None;
+                self.load_chat();
+            }
         }
         Ok(())
     }
 
     /// The profile is ready: name this device, say it is here, and connect.
     fn start(&mut self) -> Res<()> {
+        store::init(self.p())?;
+        self.cleanup()?;
+        let _ = self.step(|c, _| c.fetch_expiry())?;
         let name = self.cfg.device_name.clone();
         self.step(|c, env| c.start_device(env, &name))?;
         if self.shares_presence() {
@@ -516,6 +586,27 @@ impl App {
                 self.step(|c, env| c.send_history(env, &request, parts))?.map_err(err)?;
                 self.info("Messages sent to the other device".into());
             }
+            Done::Models(ids) => {
+                self.jobs -= 1;
+                actions::pick_model(self, ids?);
+            }
+            Done::Transcript(file, text) => {
+                self.jobs -= 1;
+                self.transcribing.remove(&file);
+                let text = text?;
+                store::set_transcript(self.p(), &file, &text)?;
+                self.info("Transcribed".into());
+            }
+            Done::Backup(res) => {
+                self.jobs -= 1;
+                let (path, files, missing) = res?;
+                let gone = if missing > 0 { format!(" ({missing} no relay has any more)") } else { String::new() };
+                self.info(format!("Backed up with {files} files{gone} to {}", path.display()));
+            }
+            Done::Restored(ok, n) => {
+                self.jobs -= 1;
+                self.info(format!("{ok} of {n} files of the backup are on your relay again"));
+            }
         }
         Ok(())
     }
@@ -627,7 +718,7 @@ impl App {
         for r in self.chat.as_mut().expect("open").rows.iter_mut() {
             r.reported = true;
         }
-        let read = self.cfg.receipts;
+        let read = self.receipts();
         for (author, (_, target)) in latest {
             let _ = self.step(|c, env| c.receipt(env, conv, author, target, read));
         }
@@ -644,7 +735,7 @@ impl App {
 
     /// Tells the chat's others this device is typing, at most every few seconds.
     pub fn typing(&mut self, conv: Id) {
-        if !self.cfg.receipts || self.typing_sent.is_some_and(|(c, at)| c == conv && at.elapsed() < TYPING_EVERY) {
+        if !self.receipts() || self.typing_sent.is_some_and(|(c, at)| c == conv && at.elapsed() < TYPING_EVERY) {
             return;
         }
         self.typing_sent = Some((conv, Instant::now()));
@@ -681,7 +772,7 @@ impl App {
         // A bell marks the window (tmux too), even without notifications.
         print!("\x07");
         let _ = std::io::stdout().flush();
-        if !self.cfg.notify {
+        if !self.notifies() {
             return;
         }
         let (title, body) = (title.to_string(), body.to_string());

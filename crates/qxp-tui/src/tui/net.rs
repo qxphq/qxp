@@ -6,7 +6,7 @@
 //! one mailbox read at a time (`polling`); after a failure the next try of
 //! the same request, or the next read, waits `RETRY`.
 
-use qxp_cli::{Http, LONG_POLL_SECS, Res};
+use qxp_cli::{Http, LONG_POLL_SECS, Res, err};
 use qxp_client_core::Core;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
@@ -38,6 +38,14 @@ pub enum Done {
     HistoryFiles(Id, HashSet<Id>),
     /// Sending history: the parts are uploaded.
     HistoryParts(Id, Res<Vec<HistoryPart>>),
+    /// The speech to text server's models.
+    Models(Res<Vec<String>>),
+    /// A voice message's transcript, by its file's blob ID.
+    Transcript(Id, Res<String>),
+    /// A backup is written: where, files in it, files no relay had.
+    Backup(Res<(PathBuf, usize, usize)>),
+    /// A backup's files are on this profile's relay again: how many.
+    Restored(usize, usize),
 }
 
 pub struct Net {
@@ -202,6 +210,83 @@ impl Net {
                 out.push(part);
             }
             let _ = tx.send(Done::HistoryParts(request, Ok(out)));
+        });
+    }
+
+    pub fn models(&self, url: String, key: String) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(Done::Models(crate::stt::models(&url, &key)));
+        });
+    }
+
+    /// Fetches a voice message and has it transcribed.
+    pub fn transcribe(&self, server: crate::stt::Server, file: FileRef) {
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let text = http.download(&file).and_then(|audio| crate::stt::transcribe(&server, &audio, &file.r#type));
+            let _ = tx.send(Done::Transcript(file.id, text));
+        });
+    }
+
+    /// Writes a backup (qxp_client_core::backup) to `dest`: `doc`, then each
+    /// file a relay still has.
+    pub fn backup(&self, dest: PathBuf, doc: String, files: Vec<FileRef>) {
+        use qxp_client_core::backup;
+        use std::io::Write;
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let run = || -> Res<(PathBuf, usize, usize)> {
+                let part = dest.with_extension("tar.part");
+                let mut out = std::io::BufWriter::new(std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?);
+                let now = qxp_cli::now_ms() / 1000;
+                let mut put = |name: &str, data: &[u8]| -> Res<()> {
+                    out.write_all(&backup::tar_header(name, data.len() as u64, now)).map_err(err)?;
+                    out.write_all(data).map_err(err)?;
+                    out.write_all(&vec![0; backup::tar_padding(data.len() as u64)]).map_err(err)
+                };
+                put(backup::MESSAGES, doc.as_bytes())?;
+                let (mut ok, mut missing) = (0, 0);
+                for f in files {
+                    match http.download(&f) {
+                        Ok(data) => {
+                            put(&backup::file_path(&f.id, f.name.as_deref()), &data)?;
+                            ok += 1;
+                        }
+                        Err(_) => missing += 1,
+                    }
+                }
+                out.write_all(&backup::TAR_END).map_err(err)?;
+                out.into_inner().map_err(err)?.sync_all().map_err(err)?;
+                std::fs::rename(&part, &dest).map_err(err)?;
+                Ok((dest, ok, missing))
+            };
+            let _ = tx.send(Done::Backup(run()));
+        });
+    }
+
+    /// Restoring a backup: puts its files on this profile's relay, each read
+    /// from `path` at its offset.
+    pub fn restore_files(&self, path: PathBuf, files: Vec<(FileRef, u64, HttpRequest)>) {
+        use std::io::{Read, Seek, SeekFrom};
+        let (http, tx) = (self.http.clone(), self.tx.clone());
+        thread::spawn(move || {
+            let n = files.len();
+            let mut ok = 0;
+            if let Ok(mut tar) = std::fs::File::open(&path) {
+                for (f, at, req) in files {
+                    let mut data = vec![0; f.size as usize];
+                    let read = tar.seek(SeekFrom::Start(at)).and_then(|_| tar.read_exact(&mut data));
+                    let sealed = read.ok().and_then(|_| qxp_protocol::blob::seal(&data, &f.key).ok());
+                    if let Some((id, ct)) = sealed
+                        && id == f.id
+                        && http.put_blob(&req, &ct).is_ok()
+                    {
+                        ok += 1;
+                    }
+                }
+            }
+            let _ = tx.send(Done::Restored(ok, n));
         });
     }
 }

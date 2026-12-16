@@ -18,16 +18,21 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+#[cfg(test)]
+pub use theme::SELECTED_IDLE;
 use theme::*;
 
 /// Below this width only one pane shows: the sidebar when focused, else the right pane.
 const NARROW: u16 = 84;
-const SIDE_WIDTH: u16 = 30;
+const SIDE_WIDTH: u16 = 24;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
     app.hits = Default::default();
-    let [body, bottom] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(area);
+    // A blank line above the bottom lines.
+    let mut status = status_lines(app, area.width as usize);
+    status.insert(0, Line::raw(""));
+    let [body, bottom] = Layout::vertical([Constraint::Min(3), Constraint::Length(status.len() as u16)]).areas(area);
     app.narrow = body.width < NARROW;
     if app.p.is_none() {
         draw_page(f, app, body);
@@ -41,7 +46,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         rule(f, sep);
         draw_right(f, app, r);
     }
-    draw_status(f, app, bottom);
+    f.render_widget(Paragraph::new(status), bottom);
     super::mouse::paint_selection(f.buffer_mut(), app);
     if app.popup.is_some() {
         popups::draw_popup(f, app, area);
@@ -104,7 +109,7 @@ fn draw_side(f: &mut Frame, app: &mut App, area: Rect) {
                     line
                 }
             };
-            if sel && !focused { line.patch_style(Style::default().add_modifier(Modifier::BOLD)) } else { highlight(line, w, sel, focused) }
+            highlight(line, w, sel, focused)
         })
         .collect();
     f.render_widget(Paragraph::new(lines), content);
@@ -166,20 +171,30 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(lines).scroll((app.page_off as u16, 0)), content);
 }
 
-/// Bottom line, first that applies: the status message, running jobs, key hints.
-fn draw_status(f: &mut Frame, app: &App, area: Rect) {
-    let line = match &app.status {
-        Some((m, true, _)) => Line::styled(format!(" {m}"), red()),
-        Some((m, false, _)) => Line::styled(format!(" {m}"), Style::default().fg(ratatui::style::Color::Magenta)),
-        None if app.jobs > 0 => Line::styled(format!(" {}working…", prefix(icons(app).sync)), accent()),
-        None => {
-            let mut spans = vec![Span::raw(" ")];
-            for (k, d) in keys::hints(app) {
-                spans.push(Span::styled(*k, key_style()));
-                spans.push(Span::styled(format!(" {d}  "), dim()));
+/// Bottom lines, first that applies: the status message, running jobs,
+/// or the keys for what is selected, wrapped onto two lines if they need them.
+fn status_lines(app: &App, w: usize) -> Vec<Line<'static>> {
+    match &app.status {
+        Some((m, true, _)) => return vec![Line::styled(format!(" {m}"), red())],
+        Some((m, false, _)) => return vec![Line::styled(format!(" {m}"), Style::default().fg(ratatui::style::Color::Magenta))],
+        None if app.jobs > 0 => return vec![Line::styled(format!(" {}working…", prefix(icons(app).sync)), accent())],
+        None => {}
+    }
+    let mut lines = vec![Line::raw(" ")];
+    let mut used = 1;
+    for (k, d) in keys::hints(app) {
+        let n = width(k) + width(d) + 3;
+        if used + n > w && used > 1 {
+            if lines.len() == 2 {
+                break;
             }
-            Line::from(spans)
+            lines.push(Line::raw(" "));
+            used = 1;
         }
-    };
-    f.render_widget(Paragraph::new(line), area);
+        let line = lines.last_mut().expect("one");
+        line.spans.push(Span::styled(k, key_style()));
+        line.spans.push(Span::styled(format!(" {d}  "), dim()));
+        used += n;
+    }
+    lines
 }

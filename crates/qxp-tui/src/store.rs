@@ -107,8 +107,8 @@ pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
         let text = if e.deleted { String::new() } else { e.body.text.clone() };
         added += tx
             .execute(
-                "INSERT OR IGNORE INTO messages (sender, message_id, conversation, created_at, text, reply_to, file, body, edited_at, deleted, reported)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)",
+                "INSERT OR IGNORE INTO messages (sender, message_id, conversation, created_at, text, reply_to, file, body, edited_at, deleted, reported, received_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11)",
                 params![
                     e.sender,
                     e.message_id,
@@ -119,7 +119,8 @@ pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
                     e.body.file.as_ref().map(cbor::to_vec),
                     cbor::to_vec(&e.body),
                     e.edited_at.map(|t| t as i64),
-                    e.deleted
+                    e.deleted,
+                    e.received_at as i64
                 ],
             )
             .map_err(err)?;
@@ -140,9 +141,11 @@ pub fn history_entries(app: &App, since: u64) -> Res<Vec<HistoryEntry>> {
     let rows = app.rows("WHERE created_at >= ?1 ORDER BY created_at, rowid", [since as i64])?;
     let mut out = vec![];
     for r in rows {
-        let edited_at: Option<i64> = app
+        let (edited_at, received_at): (Option<i64>, i64) = app
             .db
-            .query_row("SELECT edited_at FROM messages WHERE sender = ?1 AND message_id = ?2", params![r.sender, r.message_id], |x| x.get(0))
+            .query_row("SELECT edited_at, received_at FROM messages WHERE sender = ?1 AND message_id = ?2", params![r.sender, r.message_id], |x| {
+                Ok((x.get(0)?, x.get(1)?))
+            })
             .map_err(err)?;
         let mut stmt = app.db.prepare("SELECT emoji, sender, created_at FROM reactions WHERE message_id = ?1 AND emoji != ''").map_err(err)?;
         let reactions = stmt
@@ -170,13 +173,95 @@ pub fn history_entries(app: &App, since: u64) -> Res<Vec<HistoryEntry>> {
             reactions,
             created_at: r.created_at,
             message_id: r.message_id,
-            received_at: r.created_at,
+            received_at: if received_at > 0 { received_at as u64 } else { r.created_at },
             conversation_id: r.conversation,
         };
         // One that no longer passes the checks (an old row) is left out.
         if e.validate().is_ok() {
             out.push(e);
         }
+    }
+    Ok(out)
+}
+
+// --- this device's own settings and keeps -------------------------------------
+
+/// Tables only the TUI uses: its settings (`prefs`, which override the
+/// config file), and transcripts of voice messages made here.
+pub fn init(app: &App) -> Res<()> {
+    app.db
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS prefs (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS transcripts (file BLOB PRIMARY KEY, text TEXT NOT NULL);",
+        )
+        .map_err(err)
+}
+
+pub fn pref(app: &App, key: &str) -> Option<String> {
+    app.db.query_row("SELECT value FROM prefs WHERE key = ?1", [key], |r| r.get(0)).ok()
+}
+
+/// Sets a setting of this device; none removes it.
+pub fn set_pref(app: &App, key: &str, value: Option<&str>) -> Res<()> {
+    match value {
+        Some(v) => app.db.execute("INSERT OR REPLACE INTO prefs VALUES (?1, ?2)", [key, v]),
+        None => app.db.execute("DELETE FROM prefs WHERE key = ?1", [key]),
+    }
+    .map_err(err)?;
+    Ok(())
+}
+
+pub fn transcript(app: &App, file: &Id) -> Option<String> {
+    app.db.query_row("SELECT text FROM transcripts WHERE file = ?1", [&file[..]], |r| r.get(0)).ok()
+}
+
+pub fn set_transcript(app: &App, file: &Id, text: &str) -> Res<()> {
+    app.db.execute("INSERT OR REPLACE INTO transcripts VALUES (?1, ?2)", params![&file[..], text]).map_err(err)?;
+    Ok(())
+}
+
+/// How many messages reached this profile before `before` (Unix ms).
+pub fn count_older(app: &App, before: u64) -> Res<usize> {
+    app.db.query_row("SELECT count(*) FROM messages WHERE received_at < ?1", [before as i64], |r| r.get::<_, i64>(0)).map(|n| n as usize).map_err(err)
+}
+
+/// Deletes messages that reached this profile before `before`, on this
+/// device only, with their reactions and transcripts.
+pub fn delete_older(app: &mut App, before: u64) -> Res<usize> {
+    let tx = app.db.transaction().map_err(err)?;
+    let n = tx.execute("DELETE FROM messages WHERE received_at < ?1", [before as i64]).map_err(err)?;
+    if n > 0 {
+        tx.execute("DELETE FROM reactions WHERE message_id NOT IN (SELECT message_id FROM messages)", []).map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    Ok(n)
+}
+
+/// Every chat's messages as plain text, for reading or keeping.
+pub fn export_text(app: &App, chats: &[Chat]) -> Res<String> {
+    let me = app.core.profile_key();
+    let mut out = String::new();
+    for c in chats {
+        let rows = app.rows("WHERE conversation = ?1 ORDER BY created_at, rowid", [&c.id[..]])?;
+        if rows.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("# {}\n\n", c.name));
+        for r in rows {
+            let at = chrono::DateTime::from_timestamp_millis(r.created_at as i64)
+                .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default();
+            let who = if r.sender == me { "You".into() } else { app.peer_name(&r.sender) };
+            let mut text = if r.deleted { "(deleted)".to_string() } else { r.body.text.replace('\n', "\n    ") };
+            if let Some(f) = r.body.file.as_ref().filter(|_| !r.deleted) {
+                text = format!("[file: {}] {text}", f.name.as_deref().unwrap_or(&f.r#type));
+            }
+            if r.edited && !r.deleted {
+                text.push_str(" (edited)");
+            }
+            out.push_str(&format!("{at}  {who}: {}\n", text.trim_end()));
+        }
+        out.push('\n');
     }
     Ok(out)
 }

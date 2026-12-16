@@ -2,15 +2,10 @@
 //! the `?` help (`HELP`). Every key is listed in `HELP` and in `guide.txt`.
 
 use super::actions::{self, current_chat};
-use super::pages::{self, Entry};
+use super::pages::{self, Entry, Target};
 use super::{App, Focus, Popup, SideRow, View};
+use qxp_protocol::types::GroupStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
-pub const HINTS_SIDE: &[(&str, &str)] = &[("j/k", "move"), ("Enter", "open"), ("p", "pin"), ("m", "mute"), ("a", "archive"), ("?", "help"), ("q", "quit")];
-pub const HINTS_CHAT: &[(&str, &str)] =
-    &[("i", "write"), ("j/k", "select"), ("Enter", "actions"), ("r", "reply"), ("+", "react"), ("F", "file"), ("Esc", "back")];
-pub const HINTS_COMPOSE: &[(&str, &str)] = &[("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("Esc", "messages")];
-pub const HINTS_PAGE: &[(&str, &str)] = &[("j/k", "move"), ("Enter", "choose"), ("Esc", "back"), ("?", "help"), ("q", "quit")];
 
 pub const HELP: &[(&str, &str)] = &[
     ("", "Everywhere"),
@@ -25,16 +20,23 @@ pub const HELP: &[(&str, &str)] = &[
     ("m", "mute or unmute"),
     ("a", "archive or unarchive"),
     ("A", "show or hide archived chats"),
-    (".", "chat menu: contact, members, leave"),
+    ("", "A chat (in the list or open)"),
+    ("p m a", "pin, mute, archive"),
+    ("I", "info: a contact's bio and key, a group's members"),
+    ("b / X", "contact: block or unblock / remove"),
+    ("M / L", "group: change members (owner) / leave"),
+    ("J / X", "group invitation: join / decline"),
     ("", "Messages"),
     ("i", "write (the composer)"),
     ("j/k ↓/↑", "select a message; Esc: back to the newest"),
-    ("Enter", "the selected message's actions"),
-    ("r e d", "reply, edit, delete (own)"),
+    ("Enter r", "reply to the selected message"),
+    ("e d", "edit, delete for everyone (own)"),
     ("+", "react"),
     ("y", "copy the text"),
     ("f", "forward"),
     ("o / s", "open / save its file"),
+    ("c", "add the contact on its card"),
+    ("t", "transcribe a voice message (Settings: Transcription)"),
     ("F", "send a file"),
     ("C", "send a contact card"),
     ("g", "load older messages"),
@@ -46,8 +48,12 @@ pub const HELP: &[(&str, &str)] = &[
     ("Ctrl+U/W", "delete to the start / a word"),
     ("Esc", "cancel the reply or edit, then leave"),
     ("↑", "on an empty draft: select the last message"),
+    ("", "People and Settings"),
+    ("Enter", "the row's main action"),
+    ("x", "decline, remove (as the bottom line shows)"),
+    ("b y h", "contact: block, copy key; device: ask for its messages"),
     ("", "Popups"),
-    ("j/k Enter", "choose; 1-9 picks a menu item"),
+    ("j/k Enter", "choose; 1-9 picks"),
     ("Space", "mark a person, where several can be"),
     ("Esc", "close"),
 ];
@@ -140,7 +146,9 @@ fn side(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
             let n = app.chats.iter().filter(|c| c.archived).count();
             app.info(if app.show_archived { format!("{n} archived chats shown") } else { "Archived chats hidden".into() });
         }
-        KeyCode::Char('.') => actions::chat_menu(app),
+        KeyCode::Char(c) => {
+            actions::chat_key(app, c)?;
+        }
         _ => {}
     }
     Ok(())
@@ -183,8 +191,7 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
         KeyCode::Char('G') | KeyCode::End | KeyCode::Esc => c.sel = None,
         KeyCode::Char('i') => app.focus = Focus::Compose,
         KeyCode::Enter if c.sel.is_none() => app.focus = Focus::Compose,
-        KeyCode::Enter => actions::message_menu(app),
-        KeyCode::Char('r') => actions::reply(app),
+        KeyCode::Enter | KeyCode::Char('r') => actions::reply(app),
         KeyCode::Char('e') => actions::edit(app),
         KeyCode::Char('d') => actions::delete(app),
         KeyCode::Char('+') => actions::react(app),
@@ -194,10 +201,14 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
         KeyCode::Char('s') => actions::save_file(app, false)?,
         KeyCode::Char('F') => actions::attach(app),
         KeyCode::Char('C') => actions::share_contact(app)?,
-        KeyCode::Char('.') => actions::chat_menu(app),
+        KeyCode::Char('c') => actions::add_contact(app)?,
+        KeyCode::Char('t') => actions::transcribe(app)?,
         KeyCode::Char('p') => actions::toggle_pin(app)?,
         KeyCode::Char('m') => actions::mute(app),
         KeyCode::Char('a') => actions::toggle_archive(app)?,
+        KeyCode::Char(c) => {
+            actions::chat_key(app, c)?;
+        }
         _ => {}
     }
     Ok(())
@@ -212,6 +223,7 @@ fn page(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
         KeyCode::Char('g') | KeyCode::Home => app.page_sel = 0,
         KeyCode::Char('G') | KeyCode::End => app.page_sel = n.saturating_sub(1),
         KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => actions::page_enter(app)?,
+        KeyCode::Char(c) => actions::page_key(app, c)?,
         _ => {}
     }
     Ok(())
@@ -350,7 +362,7 @@ fn on_popup(app: &mut App, k: KeyEvent) {
         Popup::Input(mut i) => match k.code {
             KeyCode::Enter => (i.then)(app, i.text),
             KeyCode::Esc => Ok(()),
-            KeyCode::Tab if i.title == "Send a file" => {
+            KeyCode::Tab if i.hint.contains("Tab completes") => {
                 i.text = actions::complete_path(&i.text);
                 i.cursor = i.text.chars().count();
                 app.popup = Some(Popup::Input(i));
@@ -435,13 +447,77 @@ pub fn edit_line(text: &mut String, cursor: &mut usize, k: KeyEvent) -> bool {
     false
 }
 
-/// The keys to show in the bottom line.
-pub fn hints(app: &App) -> &'static [(&'static str, &'static str)] {
+/// The keys to show in the bottom line: those that apply to what is selected.
+pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
+    let mut out = vec![];
     match (app.focus, app.view) {
-        (Focus::Compose, _) => HINTS_COMPOSE,
-        (Focus::Side, _) if current_chat(app).is_some() => HINTS_SIDE,
-        (Focus::Main, View::Chat(_)) => HINTS_CHAT,
-        _ => HINTS_PAGE,
+        (Focus::Compose, _) => out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("Esc", "messages")]),
+        (Focus::Side, _) if current_chat(app).is_some() => {
+            out.extend([("j/k", "move"), ("Enter", "open")]);
+            chat_hints(app, &mut out);
+            out.extend([("A", "archived"), ("?", "help"), ("q", "quit")]);
+        }
+        (Focus::Main, View::Chat(_)) => {
+            let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?));
+            match sel {
+                Some(m) => {
+                    out.extend([("j/k", "select"), ("r", "reply")]);
+                    if !m.deleted {
+                        out.extend([("+", "react"), ("y", "copy"), ("f", "forward")]);
+                    }
+                    if let Some(f) = m.body.file.as_ref().filter(|_| !m.deleted) {
+                        out.extend([("o", "open"), ("s", "save")]);
+                        if super::is_audio(f) {
+                            out.push(("t", "transcribe"));
+                        }
+                    }
+                    if m.body.contact.is_some() {
+                        out.push(("c", "add contact"));
+                    }
+                    if m.sender == app.me() && !m.deleted {
+                        out.extend([("e", "edit"), ("d", "delete")]);
+                    }
+                    out.push(("Esc", "newest"));
+                }
+                None => {
+                    out.extend([("i", "write"), ("k", "select"), ("F", "file"), ("C", "contact card")]);
+                    chat_hints(app, &mut out);
+                    out.push(("h", "chats"));
+                }
+            }
+        }
+        _ => {
+            out.extend([("j/k", "move")]);
+            match pages::target(app) {
+                Some(Target::Request(_)) => out.extend([("Enter", "accept"), ("x", "decline")]),
+                Some(Target::GroupInvite(_)) => out.extend([("Enter", "join"), ("x", "decline")]),
+                Some(Target::Contact(_)) => out.extend([("Enter", "message"), ("y", "copy key"), ("b", "block/unblock"), ("x", "remove")]),
+                Some(Target::Device(id)) if app.p.as_ref().is_some_and(|p| p.core.state().device == Some(id)) => out.push(("Enter", "rename")),
+                Some(Target::Device(_)) => out.extend([("Enter", "rename"), ("h", "ask for its messages"), ("x", "remove (lost)")]),
+                Some(Target::HistoryAsk(_)) => out.extend([("Enter", "send them"), ("x", "decline")]),
+                Some(_) => out.push(("Enter", "choose")),
+                None => {}
+            }
+            out.extend([("Esc", "back"), ("?", "help"), ("q", "quit")]);
+        }
+    }
+    out
+}
+
+/// Keys for the open or selected chat, by its kind.
+fn chat_hints(app: &App, out: &mut Vec<(&'static str, &'static str)>) {
+    let Some(c) = current_chat(app).and_then(|id| app.chat_by_id(&id)) else { return };
+    out.extend([("p", "pin"), ("m", "mute"), ("a", "archive"), ("I", "info")]);
+    match c.kind {
+        crate::store::Kind::Direct(_) => out.extend([("b", "block"), ("X", "remove")]),
+        crate::store::Kind::Group(GroupStatus::Pending) => out.extend([("J", "join"), ("X", "decline")]),
+        crate::store::Kind::Group(GroupStatus::Joined) => {
+            if app.p.as_ref().is_some_and(|p| p.core.state().groups.get(&c.id).is_some_and(|g| g.state.owner == app.me())) {
+                out.push(("M", "members"));
+            }
+            out.push(("L", "leave"));
+        }
+        crate::store::Kind::Group(_) => {}
     }
 }
 

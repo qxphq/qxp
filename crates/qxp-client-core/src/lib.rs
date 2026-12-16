@@ -5,11 +5,13 @@
 //! `Core` and loads the last saved state: saving it later would skip the
 //! effects that were lost (web/src/engine.js `#persist`).
 
+pub mod backup;
 mod history;
 pub mod net;
 mod recv;
 pub mod settings;
 pub mod state;
+pub mod views;
 
 pub use history::{HISTORY_PART, pack_history};
 

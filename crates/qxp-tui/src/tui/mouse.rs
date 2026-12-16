@@ -113,10 +113,7 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
                         keys::on_key(app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
                         Ok(())
                     }
-                    Focus::Main if matches!(app.view, View::Chat(_)) => {
-                        actions::message_menu(app);
-                        Ok(())
-                    }
+                    Focus::Main if matches!(app.view, View::Chat(_)) => Ok(()),
                     Focus::Main => actions::page_enter(app),
                     Focus::Compose => Ok(()),
                 };

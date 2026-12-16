@@ -4,6 +4,7 @@
 
 mod config;
 mod store;
+mod stt;
 mod tui;
 
 const GUIDE: &str = include_str!("guide.txt");

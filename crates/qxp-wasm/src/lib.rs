@@ -18,11 +18,12 @@
 
 use qxp_client_core::net::{HttpRequest, Op, Outcome};
 use qxp_client_core::state::Id;
+use qxp_client_core::views::{ContactView, FileView, GifView, HistoryView, LocationView, contact};
 use qxp_client_core::{ChangeKind, Core, Effect, Env, GroupChange};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
 use qxp_protocol::relay::RelayCredentials;
-use qxp_protocol::types::{Contact, Destination, FileRef, Gif, GroupStatus, HistoryEntry, HistoryFile, HistoryPart, HistoryReaction, Location, TextBody};
+use qxp_protocol::types::{Gif, GroupStatus, HistoryFile, HistoryPart, Location, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -63,122 +64,6 @@ impl<'a> Request<'a> {
     fn new(id: u64, r: &'a HttpRequest) -> Self {
         Request { id, method: r.method, url: &r.url, authorization: &r.authorization, body: r.body.as_deref().map(b64::encode) }
     }
-}
-
-/// A text body's `file` (§2.4, §5.4), with bytes as base64url. Mirrored by
-/// `FileRef` in `web/src/store.js`.
-#[derive(Serialize, Deserialize)]
-struct FileView {
-    /// The relay origin holding the blob.
-    url: String,
-    id: String,
-    key: String,
-    size: u64,
-    r#type: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    width: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    height: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    duration: Option<u64>,
-    #[serde(default)]
-    voice: bool,
-    /// JPEG or WebP preview.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    thumb: Option<String>,
-}
-
-impl From<FileRef> for FileView {
-    fn from(f: FileRef) -> Self {
-        FileView {
-            url: f.url,
-            id: b64::encode(&f.id),
-            key: b64::encode(&f.key),
-            size: f.size,
-            r#type: f.r#type,
-            name: f.name,
-            width: f.width,
-            height: f.height,
-            duration: f.duration,
-            voice: f.voice,
-            thumb: f.thumb.as_deref().map(b64::encode),
-        }
-    }
-}
-
-impl FileView {
-    fn into_ref(self) -> Result<FileRef, JsError> {
-        Ok(FileRef {
-            id: decode32(&self.id)?,
-            key: decode32(&self.key)?,
-            url: self.url,
-            name: self.name,
-            size: self.size,
-            r#type: self.r#type,
-            thumb: self.thumb.as_deref().map(decode).transpose()?,
-            voice: self.voice,
-            width: self.width,
-            height: self.height,
-            duration: self.duration,
-        })
-    }
-}
-
-/// A place in degrees, as the UI shows it (§5.4).
-#[derive(Serialize, Deserialize)]
-struct LocationView {
-    lat: f64,
-    lon: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    accuracy: Option<u64>,
-}
-
-impl From<Location> for LocationView {
-    fn from(l: Location) -> Self {
-        let (lat, lon) = l.degrees();
-        LocationView { lat, lon, accuracy: l.accuracy }
-    }
-}
-
-/// A GIPHY animation, with the address to fetch it from (§5.4).
-#[derive(Serialize, Deserialize)]
-struct GifView {
-    id: String,
-    /// Built from `id`; ignored when read.
-    #[serde(default)]
-    url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    width: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    height: Option<u64>,
-}
-
-impl From<Gif> for GifView {
-    fn from(g: Gif) -> Self {
-        GifView { url: g.url(), id: g.id, width: g.width, height: g.height }
-    }
-}
-
-/// A contact card (§5.4): the profile and where it receives.
-#[derive(Serialize, Deserialize)]
-struct ContactView {
-    profile: String,
-    origin: String,
-    mailbox: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
-}
-
-impl From<Contact> for ContactView {
-    fn from(c: Contact) -> Self {
-        ContactView { profile: b64::encode(&c.profile), origin: c.relay.url, mailbox: b64::encode(&c.relay.mailbox_id), name: c.name }
-    }
-}
-
-fn contact(profile: &str, origin: String, mailbox: &str, name: Option<String>) -> Result<Contact, JsError> {
-    Ok(Contact { profile: decode32(profile)?, relay: Destination { v: 0, url: origin, mailbox_id: decode32(mailbox)? }, name })
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -368,107 +253,6 @@ struct PartView {
     key: String,
     url: String,
     size: u64,
-}
-
-/// A stored message as the web client holds it (`Message` in
-/// web/src/store.js), for history parts (§5.5). Other fields are ignored.
-#[derive(Serialize, Deserialize)]
-struct HistoryView {
-    conversation: String,
-    sender: String,
-    message_id: String,
-    created_at: u64,
-    received_at: u64,
-    text: String,
-    #[serde(default)]
-    reply_to: Option<String>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    forwarded: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    file: Option<FileView>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    location: Option<LocationView>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    gif: Option<GifView>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    contact: Option<ContactView>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    edited_at: Option<u64>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    deleted: bool,
-    /// Per profile; an empty emoji is a removed reaction.
-    #[serde(default)]
-    reactions: std::collections::BTreeMap<String, ReactionView>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ReactionView {
-    emoji: String,
-    at: u64,
-}
-
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
-impl HistoryView {
-    fn into_entry(self) -> Result<HistoryEntry, JsError> {
-        let body = if self.deleted {
-            TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None }
-        } else {
-            TextBody {
-                file: self.file.map(FileView::into_ref).transpose()?,
-                text: self.text,
-                reply_to: self.reply_to.as_deref().map(decode32).transpose()?,
-                forwarded: self.forwarded,
-                location: self.location.map(|l| Location::from_degrees(l.lat, l.lon, l.accuracy)),
-                gif: self.gif.map(|g| Gif { id: g.id, width: g.width, height: g.height }),
-                contact: self.contact.map(|c| contact(&c.profile, c.origin, &c.mailbox, c.name)).transpose()?,
-            }
-        };
-        let mut reactions = vec![];
-        if !self.deleted {
-            for (k, r) in self.reactions {
-                if !r.emoji.is_empty() {
-                    reactions.push(HistoryReaction { at: r.at, emoji: r.emoji, profile: decode32(&k)? });
-                }
-            }
-        }
-        let entry = HistoryEntry {
-            body,
-            sender: decode32(&self.sender)?,
-            deleted: self.deleted,
-            edited_at: self.edited_at.filter(|_| !self.deleted),
-            reactions,
-            created_at: self.created_at,
-            message_id: decode32(&self.message_id)?,
-            received_at: self.received_at,
-            conversation_id: decode32(&self.conversation)?,
-        };
-        entry.validate().map_err(err)?;
-        Ok(entry)
-    }
-
-    fn from_entry(e: HistoryEntry) -> Self {
-        let b = e.body;
-        HistoryView {
-            conversation: b64::encode(&e.conversation_id),
-            sender: b64::encode(&e.sender),
-            message_id: b64::encode(&e.message_id),
-            created_at: e.created_at,
-            received_at: e.received_at,
-            text: b.text,
-            reply_to: b.reply_to.map(|r| b64::encode(&r)),
-            forwarded: b.forwarded,
-            file: b.file.map(FileView::from),
-            location: b.location.map(LocationView::from),
-            gif: b.gif.map(GifView::from),
-            contact: b.contact.map(ContactView::from),
-            edited_at: e.edited_at,
-            deleted: e.deleted,
-            reactions: e.reactions.into_iter().map(|r| (b64::encode(&r.profile), ReactionView { emoji: r.emoji, at: r.at })).collect(),
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -920,7 +704,7 @@ impl Client {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
         let file: FileView = serde_json::from_str(file).map_err(err)?;
-        let body = TextBody { file: Some(file.into_ref()?), text, reply_to, forwarded, location: None, gif: None, contact: None };
+        let body = TextBody { file: Some(file.into_ref().map_err(err)?), text, reply_to, forwarded, location: None, gif: None, contact: None };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
 
@@ -991,7 +775,7 @@ impl Client {
     ) -> Result<String, JsError> {
         let conv: Id = decode32(conversation)?;
         let reply_to = reply_to.as_deref().map(decode32).transpose()?;
-        let contact = Some(contact(profile, origin, mailbox, name)?);
+        let contact = Some(contact(profile, origin, mailbox, name).map_err(err)?);
         let body = TextBody { file: None, text, reply_to, forwarded, location: None, gif: None, contact };
         self.run(|c, env| c.send_text(env, conv, body)).map(|id| b64::encode(&id)).map_err(err)
     }
@@ -999,7 +783,7 @@ impl Client {
     /// Sends a contact request (§3.4) to the profile on a contact card;
     /// returns its key.
     pub fn send_request(&mut self, profile: &str, origin: String, mailbox: &str, name: Option<String>) -> Result<String, JsError> {
-        let c = contact(profile, origin, mailbox, name)?;
+        let c = contact(profile, origin, mailbox, name).map_err(err)?;
         self.run(|core, env| core.send_request(env, &c)).map(|k| b64::encode(&k)).map_err(err)
     }
 
@@ -1141,7 +925,7 @@ pub fn open_blob(ciphertext: &[u8], key: &str, size: f64) -> Result<Vec<u8>, JsE
 #[wasm_bindgen]
 pub fn history_pack(messages: &str, max: usize) -> Result<js_sys::Array, JsError> {
     let views: Vec<HistoryView> = serde_json::from_str(messages).map_err(err)?;
-    let entries = views.into_iter().map(HistoryView::into_entry).collect::<Result<Vec<_>, _>>()?;
+    let entries = views.into_iter().map(HistoryView::into_entry).collect::<Result<Vec<_>, _>>().map_err(err)?;
     let out = js_sys::Array::new();
     for part in qxp_client_core::pack_history(entries, max).map_err(err)? {
         out.push(&js_sys::Uint8Array::from(&part[..]));
@@ -1161,6 +945,53 @@ pub fn chat_listed(text: &str, id: &str, now: f64) -> bool {
 #[wasm_bindgen]
 pub fn chat_list_set(text: &str, id: &str, value: Option<String>, now: f64) -> Option<String> {
     qxp_client_core::settings::set_listed(text, id, value.as_deref(), now as u64)
+}
+
+/// A backup's `messages.json` (qxp_client_core::backup) for stored messages
+/// (a JSON array of `HistoryView`) and chat titles (`[{ id, title }]`).
+#[wasm_bindgen]
+pub fn backup_json(messages: &str, chats: &str, exported_at: f64) -> Result<String, JsError> {
+    let views: Vec<HistoryView> = serde_json::from_str(messages).map_err(err)?;
+    let entries = views.into_iter().map(HistoryView::into_entry).collect::<Result<Vec<_>, _>>().map_err(err)?;
+    let chats = serde_json::from_str(chats).map_err(err)?;
+    Ok(qxp_client_core::backup::messages_json(entries, chats, exported_at as u64))
+}
+
+/// The messages of a backup's `messages.json`, checked, as a JSON array of
+/// `HistoryView`; fails if it is not a qxp backup.
+#[wasm_bindgen]
+pub fn backup_read(json_text: &str) -> Result<String, JsError> {
+    let entries = qxp_client_core::backup::read_messages(json_text).map_err(err)?;
+    Ok(json(&entries.into_iter().map(HistoryView::from_entry).collect::<Vec<_>>()))
+}
+
+/// Where a file goes in a backup's tar.
+#[wasm_bindgen]
+pub fn backup_file_path(id: &str, name: Option<String>) -> Result<String, JsError> {
+    Ok(qxp_client_core::backup::file_path(&decode32(id)?, name.as_deref()))
+}
+
+/// The blob ID (base64url) of a file in a backup's tar, from its path.
+#[wasm_bindgen]
+pub fn backup_file_id(path: &str) -> Option<String> {
+    qxp_client_core::backup::file_id(path).map(|id| b64::encode(&id))
+}
+
+/// A tar entry's 512-byte header.
+#[wasm_bindgen]
+pub fn tar_header(name: &str, size: f64, mtime_secs: f64) -> Vec<u8> {
+    qxp_client_core::backup::tar_header(name, size as u64, mtime_secs as u64).to_vec()
+}
+
+/// A tar header read: null at the end, else `{ name, size, file }`; fails
+/// if it is not valid.
+#[wasm_bindgen]
+pub fn tar_read(header: &[u8]) -> Result<Option<String>, JsError> {
+    use qxp_client_core::backup::TarItem;
+    Ok(match qxp_client_core::backup::tar_read(header).map_err(err)? {
+        TarItem::End => None,
+        TarItem::Entry { name, size, file } => Some(json(&serde_json::json!({ "name": name, "size": size, "file": file }))),
+    })
 }
 
 /// The messages in a history part's plaintext (§5.5), as a JSON array of
