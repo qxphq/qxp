@@ -26,7 +26,7 @@ SCREEN
   Tabs along the top: People, Settings, then each chat, pinned first, then
   by the latest message; a number counts unread messages. Below: the open
   tab. A chat ends with its message box: there keys type. Outside it, on a
-  selected message or a row, keys are shortcuts, and ←/→ switch tabs.
+  selected message or a row, keys are shortcuts. Shift+←/→ switch tabs.
   There are no menus: the bottom lines show the keys for what is selected;
   ? shows them all.
 
@@ -42,13 +42,13 @@ SCREEN
 KEYS
 
   Everywhere
-    Tab Shift+Tab  next, previous tab
+    Shift+→/←      next, previous tab (Tab, Shift+Tab too)
     ?              all keys (not while writing)
     q              quit (Ctrl+C while writing)
 
-  Tabs (outside the message box)
-    ←/→ h/l        previous, next tab
-    A              show or hide archived chats (after the others)
+  Tabs
+    A              show or hide archived chats (after the others; not
+                   while writing)
 
   A chat
     p m a          pin, mute, archive (on all your devices)

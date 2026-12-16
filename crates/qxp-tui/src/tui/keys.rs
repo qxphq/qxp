@@ -3,7 +3,7 @@
 //!
 //! In a chat, the message box has the keys while it has the focus: they
 //! type. Outside it, on a selected message or a page row, keys are
-//! shortcuts, and ←/→ switch tabs.
+//! shortcuts. Shift+←/→ switch tabs everywhere.
 
 use super::actions::{self, current_chat};
 use super::pages::{self, Entry, Target};
@@ -14,11 +14,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub const HELP: &[(&str, &str)] = &[
     ("", "Everywhere"),
-    ("Tab Shift+Tab", "next / previous tab"),
+    ("Shift+→/←", "next / previous tab (Tab, Shift+Tab too)"),
     ("?", "this help (not while writing)"),
     ("q, Ctrl+C", "quit (Ctrl+C while writing)"),
     ("", "Tabs: People, Settings, then each chat"),
-    ("←/→ h/l", "previous / next tab (not while writing)"),
     ("A", "show or hide archived chats"),
     ("", "A chat"),
     ("p m a", "pin, mute, archive"),
@@ -68,8 +67,9 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
         app.quit = true;
         return;
     }
-    if app.p.is_some() && matches!(k.code, KeyCode::Tab | KeyCode::BackTab) {
-        return app.switch_tab(k.code == KeyCode::Tab);
+    let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+    if app.p.is_some() && (matches!(k.code, KeyCode::Tab | KeyCode::BackTab) || (shift && matches!(k.code, KeyCode::Left | KeyCode::Right))) {
+        return app.switch_tab(matches!(k.code, KeyCode::Tab | KeyCode::Right));
     }
     let res = match app.focus {
         Focus::Compose => compose(app, k),
@@ -100,10 +100,6 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
         }
         KeyCode::Char('?') => {
             app.popup = Some(Popup::Help(0));
-            return Ok(());
-        }
-        KeyCode::Char('h') | KeyCode::Left | KeyCode::Char('l') | KeyCode::Right if app.p.is_some() => {
-            app.switch_tab(matches!(k.code, KeyCode::Char('l') | KeyCode::Right));
             return Ok(());
         }
         KeyCode::Char('A') if app.p.is_some() => {
@@ -405,7 +401,7 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
     let mut out = vec![];
     match (app.focus, app.view) {
         (Focus::Compose, _) => {
-            out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("↑", "messages"), ("Tab", "next chat")])
+            out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("↑", "messages"), ("⇧←/→", "tabs")])
         }
         (Focus::Main, View::Chat(_)) => {
             let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?));
@@ -430,14 +426,14 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
                     out.push(("Esc", "write"));
                 }
                 None => {
-                    out.extend([("←/→", "tabs"), ("i", "write"), ("↑", "select"), ("F", "file"), ("C", "contact card")]);
+                    out.extend([("⇧←/→", "tabs"), ("i", "write"), ("↑", "select"), ("F", "file"), ("C", "contact card")]);
                     chat_hints(app, &mut out);
                 }
             }
         }
         _ => {
             if app.p.is_some() {
-                out.push(("←/→", "tabs"));
+                out.push(("⇧←/→", "tabs"));
             }
             out.extend([("↑/↓", "move")]);
             match pages::target(app) {

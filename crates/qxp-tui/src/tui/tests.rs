@@ -98,6 +98,10 @@ fn press(app: &mut App, code: KeyCode) {
     keys::on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
 }
 
+fn shift(app: &mut App, code: KeyCode) {
+    keys::on_key(app, KeyEvent::new(code, KeyModifiers::SHIFT));
+}
+
 fn typed(app: &mut App, text: &str) {
     text.chars().for_each(|c| press(app, KeyCode::Char(c)));
 }
@@ -174,9 +178,9 @@ fn reply_and_edit_from_the_selected_message() {
 fn the_bottom_line_lists_the_keys_for_the_selected_message() {
     let mut f = fixture();
     actions::open_chat(&mut f.app, f.conv);
-    press(&mut f.app, KeyCode::Esc);
-    press(&mut f.app, KeyCode::Left);
-    press(&mut f.app, KeyCode::Right); // the tab again, no message selected
+    shift(&mut f.app, KeyCode::Left);
+    press(&mut f.app, KeyCode::Esc); // Bob's tab: out of the box
+    shift(&mut f.app, KeyCode::Right); // Alice's again, no message selected
     let last = |s: &str| s.lines().rev().take(2).collect::<Vec<_>>().join("\n");
     let s = screen(&mut f.app, 110, 26);
     assert!(last(&s).contains("I info") && last(&s).contains("b block"), "chat keys:\n{s}");
@@ -207,7 +211,7 @@ fn chat_info_and_contact_keys() {
 }
 
 #[test]
-fn arrows_switch_tabs_outside_the_message_box() {
+fn shift_arrows_switch_tabs() {
     let mut f = fixture();
     actions::open_chat(&mut f.app, f.conv);
     typed(&mut f.app, "ab");
@@ -218,8 +222,10 @@ fn arrows_switch_tabs_outside_the_message_box() {
     assert_eq!(f.app.focus, Focus::Main, "↑ on the first line: the messages");
     assert_eq!(f.app.chat.as_ref().unwrap().sel, Some(2), "the newest selected");
     press(&mut f.app, KeyCode::Left);
-    assert!(matches!(f.app.view, View::Chat(c) if c != f.conv), "← opens the tab before: Bob");
-    press(&mut f.app, KeyCode::Left);
+    assert_eq!(f.app.view, View::Chat(f.conv), "plain ← does not switch tabs");
+    shift(&mut f.app, KeyCode::Left);
+    assert!(matches!(f.app.view, View::Chat(c) if c != f.conv), "Shift+← opens the tab before: Bob");
+    shift(&mut f.app, KeyCode::Left);
     assert_eq!(f.app.view, View::Settings);
     press(&mut f.app, KeyCode::Tab);
     press(&mut f.app, KeyCode::Tab);
