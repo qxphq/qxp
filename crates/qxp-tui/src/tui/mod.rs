@@ -791,7 +791,6 @@ impl App {
         });
     }
 
-    /// Opens what the selected tab stands for.
     /// Opens the next tab (`forward`) or the one before; Compose stays in
     /// the composer of a chat, else the page has the keys.
     pub fn switch_tab(&mut self, forward: bool) {
@@ -814,6 +813,7 @@ impl App {
         self.mark_read();
     }
 
+    /// Opens what the selected tab stands for.
     pub fn open_selected(&mut self) {
         let view = match self.side.get(self.side_sel) {
             Some(SideRow::People) => View::People,

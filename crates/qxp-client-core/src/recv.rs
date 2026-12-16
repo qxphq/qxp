@@ -57,7 +57,7 @@ impl Core {
         } else if ev.kind == kind::GROUP_STATE {
             self.accept_group_state(env, &signed, &ev, at, false);
         } else if self.state.groups.contains_key(&ev.conversation_id) {
-            self.on_group_content(env, &ev, at);
+            self.on_group_content(&ev, at);
         } else if ev.sender == me {
             // Self-copy of direct-message content.
             if is_content(&ev.kind) && self.dm_peer(&ev.conversation_id).is_some() {
@@ -437,7 +437,7 @@ impl Core {
         }
     }
 
-    fn on_group_content(&mut self, env: &mut Env, ev: &Event, at: u64) {
+    fn on_group_content(&mut self, ev: &Event, at: u64) {
         let me = self.me();
         let g = &self.state.groups[&ev.conversation_id];
         if g.state.member(&ev.sender).is_none() {
@@ -450,21 +450,39 @@ impl Core {
                 if join.validate().is_err() {
                     return;
                 }
-                let mut st = g.state.clone();
-                let i = st.members.iter().position(|m| m.profile == ev.sender).expect("member");
-                if join.is_leave() {
-                    st.members.remove(i);
-                } else if st.members[i].relay != join.relay || st.members[i].send_token != join.send_token {
-                    st.members[i].relay = join.relay;
-                    st.members[i].send_token = join.send_token;
-                } else {
-                    return;
-                }
-                if let Ok(reqs) = self.publish(env, st) {
-                    reqs.into_iter().for_each(|r| self.enqueue(r));
-                }
+                // Applied when read up to date (`apply_joins`): the latest
+                // state may still be on its way.
+                self.state.joins.entry(ev.conversation_id).or_default().insert(ev.sender, join);
             }
             _ => {}
+        }
+    }
+}
+
+impl Core {
+    /// Owner, once the mailbox is read up to date: puts the noted joins
+    /// into each group's latest state, and publishes it if that changes it
+    /// (§5.3). A device that was behind now holds the latest state, so it
+    /// does not undo changes made since.
+    pub(crate) fn apply_joins(&mut self, env: &mut Env) {
+        let me = self.me();
+        for (gid, joins) in std::mem::take(&mut self.state.joins) {
+            let Some(g) = self.state.groups.get(&gid).filter(|g| g.state.owner == me) else { continue };
+            let mut st = g.state.clone();
+            for (k, join) in joins {
+                let Some(i) = st.members.iter().position(|m| m.profile == k) else { continue };
+                if join.is_leave() {
+                    st.members.remove(i);
+                } else {
+                    st.members[i].relay = join.relay;
+                    st.members[i].send_token = join.send_token;
+                }
+            }
+            if st != g.state
+                && let Ok(reqs) = self.publish(env, st)
+            {
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            }
         }
     }
 }

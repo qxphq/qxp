@@ -91,7 +91,7 @@ code { font-family: var(--mono); font-size: 0.82em; }
   background: var(--accent); color: var(--on-accent);
 }
 /* The chat's column: messages, reply bar, status, and composer. */
-.messages, .typing-msg, .reply-bar, .compose-row, .compose-status { width: 100%; max-width: 820px; margin-inline: auto; }
+.messages, .reply-bar, .compose-row, .compose-status { width: 100%; max-width: 820px; margin-inline: auto; }
 
 /* Spacing. Containers own it with gap; elements have no outer margins
    (except the inset .notice and .banner, and margin-inline: auto for

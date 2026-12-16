@@ -419,6 +419,12 @@ impl Core {
         // Answered on another device: the sender is a peer now (§3.4).
         let peers = &self.state.peers;
         self.state.requests.retain(|k, _| !peers.get(k).is_some_and(Peer::is_active));
+        // Read up to date: this read had the newest packet, or nothing
+        // (expired packets leave gaps below `last`).
+        let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
+        if (resp.items.is_empty() || cursor >= resp.last) && !self.state.joins.is_empty() {
+            self.apply_joins(env);
+        }
         if resp.items.is_empty() && self.state.needs_sync_request {
             self.state.needs_sync_request = false;
             if let Ok(reqs) = self.self_event(env, kind::DEVICE_SYNC_REQUEST, &Empty {}) {

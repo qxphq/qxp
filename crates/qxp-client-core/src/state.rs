@@ -158,6 +158,11 @@ pub struct State {
     /// request's `message_id` (§5.5). Never synced.
     #[serde(default)]
     pub history_requests: BTreeMap<Id, HistoryAsk>,
+    /// Owner: `group-join` bodies by group and member, applied once the
+    /// mailbox is read up to date, so a device behind never republishes an
+    /// old state (§5.3). Never synced.
+    #[serde(default)]
+    pub joins: BTreeMap<Id, BTreeMap<ProfileKey, qxp_protocol::types::GroupJoin>>,
 }
 
 /// One of the profile's devices (§5.2).

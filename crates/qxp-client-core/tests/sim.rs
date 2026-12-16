@@ -1610,3 +1610,58 @@ async fn history_is_asked_answered_and_sent() {
     assert!(w.devices["a1"].core.state().history_requests.is_empty());
     assert!(w.with("a1", |c, env| c.answer_history(env, &req, true, 1, 1)).is_err());
 }
+
+/// Whether `dev` holds the group with a picture, and how many times it was
+/// told the picture was removed.
+fn photo(w: &World, dev: &str, gid: &[u8; 32]) -> (bool, usize) {
+    let has = w.devices[dev].core.state().groups.get(gid).is_some_and(|g| g.state.avatar.is_some());
+    let removed = w.devices[dev]
+        .effects
+        .iter()
+        .filter(|e| matches!(e, Effect::GroupNotice { changes, .. } if changes.iter().any(|c| matches!(c, qxp_client_core::GroupChange::Avatar(false)))))
+        .count();
+    (has, removed)
+}
+
+/// A group of Alice's with Bob in it and a picture set after he joined.
+async fn group_with_photo(w: &mut World, offline: Option<&'static str>) -> [u8; 32] {
+    let bob = w.key("b1");
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("g".into()), &[bob])).unwrap();
+    w.settle().await;
+    if let Some(d) = offline {
+        w.devices.get_mut(d).unwrap().online = false;
+    }
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.set_group_avatar(env, &gid, Some(jpeg(7)))).unwrap();
+    w.settle().await;
+    gid
+}
+
+/// A new device of the owner reads an old `group-join` before the state
+/// with the picture: it must not republish the old state (§5.3).
+#[tokio::test]
+async fn a_restored_owner_device_keeps_the_group_picture() {
+    let mut w = alice_and_bob().await;
+    let gid = group_with_photo(&mut w, None).await;
+    w.recover("a3", 1, R1).await;
+    w.settle().await;
+    for d in ["a1", "a2", "a3", "b1", "b2"] {
+        assert_eq!(photo(&w, d, &gid), (true, 0), "{d}");
+    }
+}
+
+/// The same for an owner device that was offline while it changed.
+#[tokio::test]
+async fn an_owner_device_back_online_keeps_the_group_picture() {
+    let mut w = alice_and_bob().await;
+    let gid = group_with_photo(&mut w, Some("a2")).await;
+    w.devices.get_mut("a2").unwrap().online = true;
+    w.settle().await;
+    for d in ["a1", "a2", "b1"] {
+        assert_eq!(photo(&w, d, &gid), (true, 0), "{d}");
+    }
+    // Bob's join still reached the state.
+    let st = &w.devices["a1"].core.state().groups[&gid].state;
+    assert!(st.member(&w.key("b1")).is_some_and(|m| m.relay.is_some()));
+}
