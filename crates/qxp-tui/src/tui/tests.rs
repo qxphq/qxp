@@ -447,3 +447,86 @@ fn a_contact_is_online_while_their_heartbeat_is_fresh() {
     assert!(last_seen(Some(&(true, now - 61_000))).starts_with("last seen "), "a heartbeat a minute old has ended");
     assert!(last_seen(Some(&(false, now))).starts_with("last seen "));
 }
+
+/// A local server for one voice message: its blob at `/v0/blobs/…`, and a
+/// speech to text server that hears "hello there". Answers `n` requests.
+fn voice_server(sealed: Vec<u8>, n: usize) -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(n) {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (mut line, mut first, mut len) = (String::new(), String::new(), 0);
+            while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                if first.is_empty() {
+                    first = line.clone();
+                }
+                if let Some(v) = line.to_lowercase().strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap();
+                }
+                line.clear();
+            }
+            let mut body = vec![0; len];
+            reader.read_exact(&mut body).unwrap();
+            let (kind, answer) = if first.contains("/v0/blobs/") {
+                ("application/octet-stream", sealed.clone())
+            } else {
+                assert!(first.starts_with("POST /v1/audio/transcriptions"), "{first}");
+                assert!(String::from_utf8_lossy(&body).contains("name=\"model\"\r\n\r\nwhisper"));
+                ("application/json", br#"{"text":" hello there "}"#.to_vec())
+            };
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", answer.len());
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(&answer).unwrap();
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn voice_messages_are_transcribed_by_themselves_and_kept() {
+    let mut f = fixture();
+    let audio = b"OggS fake audio".to_vec();
+    let key = [5u8; 32];
+    let (id, sealed) = qxp_protocol::blob::seal(&audio, &key).unwrap();
+    let url = voice_server(sealed, 2);
+    let file = qxp_protocol::types::FileRef {
+        id,
+        key,
+        url: url.clone(),
+        name: None,
+        size: audio.len() as u64,
+        r#type: "audio/ogg".into(),
+        thumb: None,
+        voice: true,
+        width: None,
+        height: None,
+        duration: Some(3),
+    };
+    let body = TextBody { text: String::new(), file: Some(file), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+    f.app
+        .p()
+        .db
+        .execute(
+            "INSERT INTO messages (sender, message_id, conversation, created_at, text, body, reported) VALUES (?1, ?2, ?3, ?4, '', ?5, 1)",
+            params![f.alice, [9u8; 32], f.conv, 1_700_000_100_000i64, cbor::to_vec(&body)],
+        )
+        .unwrap();
+    store::set_pref(f.app.p(), PREF_STT_URL, Some(&url)).unwrap();
+    store::set_pref(f.app.p(), PREF_STT_MODEL, Some("whisper")).unwrap();
+    actions::open_chat(&mut f.app, f.conv);
+    assert!(screen(&mut f.app, 110, 30).contains("transcribing…"), "started when shown");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while f.app.transcribing.contains(&id) && Instant::now() < deadline {
+        if let Ok(d) = f.app.rx.recv_timeout(Duration::from_millis(50)) {
+            f.app.done(d).unwrap();
+        }
+    }
+    assert_eq!(store::transcript(f.app.p(), &id).as_deref(), Some("hello there"), "kept on this device");
+    assert!(screen(&mut f.app, 110, 30).contains("hello there"));
+    // Shown again: from the device, not the server (it answers no more).
+    f.app.load_chat();
+    assert!(!f.app.transcribing.contains(&id));
+}

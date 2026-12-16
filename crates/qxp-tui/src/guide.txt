@@ -67,7 +67,7 @@ KEYS
     f              forward
     o s            open (xdg-open) or save the file, into download_dir
     c              add the contact on a contact card
-    t              transcribe a voice message (Settings, Transcription)
+    t              transcribe a voice message again (after a failure)
     F              send a file; Tab completes the path
     C              send a contact card
     g              load all older messages; k at the top loads more
@@ -123,8 +123,9 @@ SETTINGS
                  fetches each one a relay still has, and a restore puts the
                  backup's files on your relay again.
   Transcription  your own OpenAI-compatible speech to text server (address,
-                 optional API key, model: Enter loads its models); voice
-                 messages go to it when you press t
+                 optional API key, model: Enter loads its models). Voice
+                 messages go to it by themselves, on arrival or when
+                 shown, one at a time; the text is kept on this device
   Account        the relay (Enter moves to another one with a record or
                  invitation for it), how long the relay waits before deleting
                  an unused account, the recovery phrase

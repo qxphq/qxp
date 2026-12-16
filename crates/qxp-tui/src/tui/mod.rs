@@ -27,6 +27,7 @@ use qxp_cli::{Res, Row, err, now_ms};
 use qxp_client_core::state::Id;
 use qxp_client_core::{Core, Effect, Env, GroupChange};
 use qxp_protocol::keys::ProfileKey;
+use qxp_protocol::types::FileRef;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event, KeyEventKind,
 };
@@ -220,8 +221,14 @@ pub struct App {
     pub jobs: usize,
     /// When old messages were last deleted (`cleanup`).
     cleaned: Instant,
-    /// Voice messages being transcribed, by blob ID.
+    /// Voice messages waiting for a transcript, in order (`want_transcript`).
+    stt_queue: std::collections::VecDeque<FileRef>,
+    /// Those waiting or being transcribed, by blob ID.
     pub transcribing: std::collections::HashSet<Id>,
+    /// A transcription is running: one at a time.
+    stt_busy: bool,
+    /// Why transcribing a voice message failed, by blob ID; `t` retries.
+    pub stt_failed: HashMap<Id, String>,
     /// Notifications to send (`flush_notes`): title and text.
     notes: Vec<(String, String)>,
     /// The user's last key, click, or paste.
@@ -295,7 +302,10 @@ impl App {
             selected_text: String::new(),
             jobs: 0,
             cleaned: Instant::now(),
+            stt_queue: Default::default(),
             transcribing: Default::default(),
+            stt_busy: false,
+            stt_failed: HashMap::new(),
             notes: vec![],
             active: Instant::now(),
             online: None,
@@ -383,6 +393,44 @@ impl App {
             (false, None) => {}
         }
         Ok(())
+    }
+
+    /// Transcribes a voice message when a server is set up (Settings), as
+    /// the web client does: queued, one at a time, kept on this device. A
+    /// failed one waits for `t`.
+    pub fn want_transcript(&mut self, file: &FileRef) {
+        if !is_audio(file) || self.transcribing.contains(&file.id) || self.stt_failed.contains_key(&file.id) || self.stt().is_none() {
+            return;
+        }
+        if self.p.as_ref().is_none_or(|p| store::transcript(p, &file.id).is_some()) {
+            return;
+        }
+        self.transcribing.insert(file.id);
+        self.stt_queue.push_back(file.clone());
+        self.next_transcript();
+    }
+
+    /// The server changed: failures may not repeat, and the open chat's voice
+    /// messages are tried.
+    pub fn stt_changed(&mut self) {
+        self.stt_failed.clear();
+        self.load_chat();
+    }
+
+    /// Starts the next queued transcription if none runs.
+    fn next_transcript(&mut self) {
+        if self.stt_busy {
+            return;
+        }
+        let Some(server) = self.stt() else {
+            self.stt_queue.clear();
+            self.transcribing.clear();
+            return;
+        };
+        if let Some(file) = self.stt_queue.pop_front() {
+            self.stt_busy = true;
+            self.net.transcribe(server, file);
+        }
     }
 
     /// A setting of this device: its own (Settings), else none.
@@ -506,6 +554,9 @@ impl App {
         let me = self.me();
         match e {
             Effect::Message(m) => {
+                if let Some(f) = &m.text.file {
+                    self.want_transcript(f);
+                }
                 if m.sender != me {
                     self.notify_message(&m.conversation, &m.sender, &summary(&m.text));
                     let open = self.view == View::Chat(m.conversation);
@@ -654,11 +705,13 @@ impl App {
                 actions::pick_model(self, ids?);
             }
             Done::Transcript(file, text) => {
-                self.jobs -= 1;
+                self.stt_busy = false;
                 self.transcribing.remove(&file);
-                let text = text?;
-                store::set_transcript(self.p(), &file, &text)?;
-                self.info("Transcribed".into());
+                match text {
+                    Ok(text) => store::set_transcript(self.p(), &file, &text)?,
+                    Err(e) => _ = self.stt_failed.insert(file, e),
+                }
+                self.next_transcript();
             }
             Done::Backup(res) => {
                 self.jobs -= 1;
@@ -760,7 +813,11 @@ impl App {
         let rows: Vec<Row> = rows.into_iter().skip(usize::from(more)).collect();
         let reactions = rows.iter().filter_map(|r| p.reactions(&r.message_id).ok().filter(|v| !v.is_empty()).map(|v| (r.message_id, v))).collect();
         let sel = sel_id.and_then(|m| rows.iter().position(|r| r.message_id == m));
+        let audio: Vec<FileRef> = rows.iter().filter(|r| !r.deleted).filter_map(|r| r.body.file.clone()).filter(is_audio).collect();
         self.chat = Some(ChatView { id, rows, reactions, sel, limit, more, top });
+        for f in audio {
+            self.want_transcript(&f);
+        }
     }
 
     /// Marks the open chat read when it is on screen, and tells the senders.

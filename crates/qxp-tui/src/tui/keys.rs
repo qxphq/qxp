@@ -35,7 +35,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("f", "forward"),
     ("o / s", "open / save its file"),
     ("c", "add the contact on its card"),
-    ("t", "transcribe a voice message (Settings: Transcription)"),
+    ("t", "transcribe a voice message again"),
     ("F", "send a file"),
     ("C", "send a contact card"),
     ("g", "load older messages"),
@@ -414,7 +414,7 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
                     if let Some(f) = m.body.file.as_ref().filter(|_| !m.deleted) {
                         out.extend([("o", "open"), ("s", "save")]);
                         if super::is_audio(f) {
-                            out.push(("t", "transcribe"));
+                            out.push(("t", "transcribe again"));
                         }
                     }
                     if m.body.contact.is_some() {

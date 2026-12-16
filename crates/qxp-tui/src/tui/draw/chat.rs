@@ -173,9 +173,12 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
                 body.push(Line::styled(cut(&format!("{} {kind} · {} · {}", ic.file, file.r#type, qxp_cli::size(file.size)), mw), Style::default().fg(KEY)));
                 if crate::tui::is_audio(file) {
                     if let Some(t) = crate::store::transcript(p, &file.id) {
+                        let t = if t.is_empty() { "(No speech)".to_string() } else { t };
                         body.extend(wrap(&t, mw).into_iter().map(|l| Line::styled(l, dim().add_modifier(Modifier::ITALIC))));
                     } else if app.transcribing.contains(&file.id) {
                         body.push(Line::styled("transcribing…", dim()));
+                    } else if let Some(e) = app.stt_failed.get(&file.id) {
+                        body.push(Line::styled(cut(&format!("transcription failed: {e} · t retries"), mw), red()));
                     }
                 }
             }

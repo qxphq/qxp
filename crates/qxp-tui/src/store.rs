@@ -220,6 +220,11 @@ pub fn set_transcript(app: &App, file: &Id, text: &str) -> Res<()> {
     Ok(())
 }
 
+pub fn delete_transcript(app: &App, file: &Id) -> Res<()> {
+    app.db.execute("DELETE FROM transcripts WHERE file = ?1", [&file[..]]).map_err(err)?;
+    Ok(())
+}
+
 /// How many messages reached this profile before `before` (Unix ms).
 pub fn count_older(app: &App, before: u64) -> Res<usize> {
     app.db.query_row("SELECT count(*) FROM messages WHERE received_at < ?1", [before as i64], |r| r.get::<_, i64>(0)).map(|n| n as usize).map_err(err)

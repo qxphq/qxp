@@ -172,11 +172,15 @@ pub fn page_enter(app: &mut App) -> Res<()> {
                 if !url.is_empty() {
                     crate::stt::base(url)?;
                 }
-                store::set_pref(app.p(), super::PREF_STT_URL, Some(url).filter(|u| !u.is_empty()))
+                store::set_pref(app.p(), super::PREF_STT_URL, Some(url).filter(|u| !u.is_empty()))?;
+                app.stt_changed();
+                Ok(())
             });
         }
         Target::SttKey => input(app, "API key", "sent to the server as a bearer token · empty removes it", "", |app, key| {
-            store::set_pref(app.p(), super::PREF_STT_KEY, Some(key.trim()).filter(|k| !k.is_empty()))
+            store::set_pref(app.p(), super::PREF_STT_KEY, Some(key.trim()).filter(|k| !k.is_empty()))?;
+            app.stt_changed();
+            Ok(())
         }),
         Target::SttModel => {
             let url = app.pref(super::PREF_STT_URL).ok_or("Set the server address first.")?;
@@ -217,7 +221,14 @@ pub fn pick_model(app: &mut App, ids: Vec<String>) {
         .into_iter()
         .map(|id| {
             let label = id.clone();
-            (label, act(move |app| store::set_pref(app.p(), super::PREF_STT_MODEL, Some(&id))))
+            (
+                label,
+                act(move |app| {
+                    store::set_pref(app.p(), super::PREF_STT_MODEL, Some(&id))?;
+                    app.stt_changed();
+                    Ok(())
+                }),
+            )
         })
         .collect();
     menu(app, "Speech to text model", items);
@@ -615,15 +626,15 @@ pub fn react(app: &mut App) {
     menu(app, "React", items);
 }
 
-/// Transcribes the selected voice message with this device's server.
+/// Transcribes the selected voice message again, after a failure, or
+/// anew: voice messages are transcribed by themselves once a server is set
+/// up (`App::want_transcript`).
 pub fn transcribe(app: &mut App) -> Res<()> {
     let Some(file) = selected(app).and_then(|m| m.body.file).filter(super::is_audio) else { return Err("That is not a voice message.".into()) };
-    let server = app.stt().ok_or("Set up transcription first: Settings, Transcription.")?;
-    if store::transcript(app.p(), &file.id).is_some() || !app.transcribing.insert(file.id) {
-        return Ok(());
-    }
-    app.jobs += 1;
-    app.net.transcribe(server, file);
+    app.stt().ok_or("Set up transcription first: Settings, Transcription.")?;
+    app.stt_failed.remove(&file.id);
+    store::delete_transcript(app.p(), &file.id)?;
+    app.want_transcript(&file);
     Ok(())
 }
 
