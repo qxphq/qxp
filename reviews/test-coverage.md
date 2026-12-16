@@ -10,7 +10,8 @@ project should keep: relay status codes and idempotency, handshake retries,
 device sync, group-state decisions); `SPEC.md` §8. Then every test:
 `crates/qxp-protocol/tests/vectors.rs` and unit tests in `src/`,
 `crates/qxp-relay/tests/relay.rs`, `crates/qxp-client-core/tests/sim.rs`,
-`crates/qxp-cli/tests/gate.rs`, `web/test/gate.test.mjs`,
+`crates/qxp-cli/tests/gate.rs`, `crates/qxp-tui/src/tui/tests.rs` and the
+TUI's unit tests, `web/test/gate.test.mjs`,
 `browser.test.mjs`, `gif-cache.test.mjs`, `cdp.mjs`, `scale.mjs`, and
 `scripts/test-web.sh`, `scripts/gen-test-vectors.py`.
 
@@ -19,7 +20,7 @@ are `!cmd`s; read their output if the user pastes it.
 
 Verify with depth — map invariants to tests:
 
-- Layer map: for each layer (protocol, relay, core, cli, wasm, web) list
+- Layer map: for each layer (protocol, relay, core, cli, tui, wasm, web) list
   what its tests cover and what they do not. A rule tested only through the
   browser that a unit or `sim.rs` test could pin is a finding (slow, flaky,
   skipped without Chromium).

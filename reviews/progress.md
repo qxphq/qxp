@@ -65,6 +65,12 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 - [x] [Web storage, offline, and push worker](web-storage-and-offline.md)
 - [x] [Media and blobs](media-and-blobs.md)
 
+## Terminal client
+
+- [ ] [Terminal client architecture](tui-architecture.md)
+- [ ] [Terminal client trust and secrets](tui-trust.md)
+- [ ] [Terminal client UX and UI](tui-ux.md)
+
 ## Tests
 
 - [x] [Test coverage and test quality](test-coverage.md)
@@ -78,3 +84,4 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 - [x] [qxp-cli](llm-ergonomics-cli.md)
 - [x] [qxp-wasm](llm-ergonomics-wasm.md)
 - [x] [Web client](llm-ergonomics-web.md)
+- [ ] [qxp-tui](llm-ergonomics-tui.md)
