@@ -50,6 +50,13 @@ pub fn is_audio(f: &qxp_protocol::types::FileRef) -> bool {
     f.voice || f.r#type.starts_with("audio/")
 }
 
+/// Online while used this recently (§5.4).
+const ACTIVE: Duration = Duration::from_secs(60);
+/// How often an online heartbeat goes (§5.4).
+const HEARTBEAT: Duration = Duration::from_secs(30);
+/// A contact's heartbeat says online this long (§5.4).
+const ONLINE_FOR: u64 = 60_000;
+
 /// More notifications than this at once are sent as one.
 const GROUP_NOTES: usize = 5;
 /// The notifications' icon, from the freedesktop icon names.
@@ -217,6 +224,10 @@ pub struct App {
     pub transcribing: std::collections::HashSet<Id>,
     /// Notifications to send (`flush_notes`): title and text.
     notes: Vec<(String, String)>,
+    /// The user's last key, click, or paste.
+    pub active: Instant,
+    /// When the last online heartbeat went (§5.4); none while offline.
+    online: Option<Instant>,
     pub images: images::Images,
     pub hits: mouse::Hits,
     /// Mouse selection; any key or a scroll ends it.
@@ -286,6 +297,8 @@ impl App {
             cleaned: Instant::now(),
             transcribing: Default::default(),
             notes: vec![],
+            active: Instant::now(),
+            online: None,
         };
         if app.p.is_some() {
             app.start()?;
@@ -302,7 +315,11 @@ impl App {
                 self.net.picture(f);
             }
             if event::poll(Duration::from_millis(150)).map_err(err)? {
-                match event::read().map_err(err)? {
+                let ev = event::read().map_err(err)?;
+                if matches!(ev, Event::Key(_) | Event::Mouse(_) | Event::Paste(_)) {
+                    self.active = Instant::now();
+                }
+                match ev {
                     Event::Key(k) if k.kind != KeyEventKind::Release => {
                         if self.status.as_ref().is_some_and(|s| s.2.elapsed() > Duration::from_millis(300)) {
                             self.status = None;
@@ -326,6 +343,9 @@ impl App {
                 }
             }
             self.flush_notes();
+            if let Err(e) = self.presence() {
+                self.error(e);
+            }
             if let Some((text, then)) = self.editor.take() {
                 let edited = edit_in_editor(term, &text);
                 if let Err(e) = edited.and_then(|t| then(self, t)) {
@@ -341,6 +361,26 @@ impl App {
             {
                 self.error(e);
             }
+        }
+        Ok(())
+    }
+
+    /// Online status (§5.4), as the web client's for a visible tab: online
+    /// while the terminal has the focus and the user used it within
+    /// `ACTIVE`, with a heartbeat every `HEARTBEAT`; offline when that ends.
+    fn presence(&mut self) -> Res<()> {
+        let here = self.focused && self.active.elapsed() < ACTIVE && self.shares_presence();
+        match (here, self.online) {
+            (true, Some(at)) if at.elapsed() < HEARTBEAT => {}
+            (true, _) => {
+                self.online = Some(Instant::now());
+                self.step(|c, env| c.presence(env, true))?.map_err(err)?;
+            }
+            (false, Some(_)) => {
+                self.online = None;
+                self.step(|c, env| c.presence(env, false))?.map_err(err)?;
+            }
+            (false, None) => {}
         }
         Ok(())
     }
@@ -394,9 +434,6 @@ impl App {
         let _ = self.step(|c, _| c.fetch_expiry())?;
         let name = self.cfg.device_name.clone();
         self.step(|c, env| c.start_device(env, &name))?;
-        if self.shares_presence() {
-            let _ = self.step(|c, env| c.presence(env, true))?;
-        }
         if self.view == View::Setup {
             self.view = View::Settings;
         }
@@ -409,7 +446,7 @@ impl App {
 
     /// Leaving: says so to contacts and sends what is queued, briefly.
     fn stop(&mut self) {
-        if self.shares_presence() {
+        if self.online.take().is_some() {
             let _ = self.step(|c, env| c.presence(env, false));
         }
         let Some(p) = self.p.as_mut() else { return };
@@ -495,7 +532,10 @@ impl App {
                 false
             }
             Effect::Presence { sender, online, at } => {
-                self.seen.insert(sender, (online, at));
+                // The newest wins (§5.4).
+                if self.seen.get(&sender).is_none_or(|(_, t)| at >= *t) {
+                    self.seen.insert(sender, (online, at));
+                }
                 false
             }
             Effect::Seen { sender, at } => {
@@ -929,11 +969,13 @@ fn edit_in_editor(term: &mut ratatui::DefaultTerminal, text: &str) -> Res<String
     }
 }
 
-/// When a contact was last here, in words.
+/// A contact's presence (§5.4): online while their newest heartbeat is
+/// under a minute old, else when last seen.
 pub fn last_seen(seen: Option<&(bool, u64)>) -> String {
     match seen {
-        Some((true, _)) => "online".into(),
-        Some((false, at)) => format!("last seen {}", when(*at)),
+        Some((true, at)) if qxp_cli::now_ms().saturating_sub(*at) < ONLINE_FOR => "online".into(),
+        Some((_, at)) if *at == 0 => String::new(),
+        Some((_, at)) => format!("last seen {}", when(*at)),
         None => String::new(),
     }
 }

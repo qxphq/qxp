@@ -413,3 +413,31 @@ fn many_notifications_at_once_are_one() {
     assert_eq!(group_notes(notes(5)), notes(5));
     assert_eq!(group_notes(notes(7)), vec![("7 new messages".to_string(), "Alice: m0\nAlice: m1\nAlice: m2\n…".to_string())]);
 }
+
+#[test]
+fn online_while_focused_and_used_within_a_minute() {
+    let mut f = fixture();
+    let presence = |app: &App| app.p().core.state().outbox.len();
+    let before = presence(&f.app);
+    f.app.presence().unwrap();
+    assert!(f.app.online.is_some() && presence(&f.app) > before, "a heartbeat to the contacts");
+    let sent = presence(&f.app);
+    f.app.presence().unwrap();
+    assert_eq!(presence(&f.app), sent, "not again within 30 seconds");
+    f.app.active = Instant::now() - Duration::from_secs(61);
+    f.app.presence().unwrap();
+    assert!(f.app.online.is_none() && presence(&f.app) > sent, "offline after a minute unused");
+    f.app.active = Instant::now();
+    f.app.focused = false;
+    let sent = presence(&f.app);
+    f.app.presence().unwrap();
+    assert!(f.app.online.is_none() && presence(&f.app) == sent, "not while the terminal lacks the focus");
+}
+
+#[test]
+fn a_contact_is_online_while_their_heartbeat_is_fresh() {
+    let now = qxp_cli::now_ms();
+    assert_eq!(last_seen(Some(&(true, now - 10_000))), "online");
+    assert!(last_seen(Some(&(true, now - 61_000))).starts_with("last seen "), "a heartbeat a minute old has ended");
+    assert!(last_seen(Some(&(false, now))).starts_with("last seen "));
+}
