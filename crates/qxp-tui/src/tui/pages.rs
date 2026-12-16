@@ -117,7 +117,7 @@ fn people(app: &App) -> Vec<Entry> {
         } else {
             ""
         };
-        let mut note = match (note, super::last_seen(app.seen.get(k))) {
+        let mut note = match (note, super::presence::last_seen(app.seen.get(k))) {
             ("", seen) => seen,
             (n, _) => n.to_string(),
         };
@@ -144,7 +144,7 @@ fn settings(app: &App) -> Vec<Entry> {
     let s = p.core.state();
     let none = || "-".to_string();
     let on = |b: bool| if b { "on" } else { "off" };
-    let stt_key = app.pref(super::PREF_STT_KEY).map(|k| "•".repeat(k.chars().count().min(12)));
+    let stt_key = app.pref(super::prefs::PREF_STT_KEY).map(|k| "•".repeat(k.chars().count().min(12)));
     let mut out = vec![
         Entry::Header("Profile".into()),
         item("Name", s.me.name.clone().unwrap_or_else(none), "", Target::Name),
@@ -164,9 +164,14 @@ fn settings(app: &App) -> Vec<Entry> {
         item("Restore a backup", "", "from any qxp app", Target::RestoreBackup),
         Entry::Blank,
         Entry::Header("Transcription".into()),
-        item("Server address", app.pref(super::PREF_STT_URL).unwrap_or_else(none), "OpenAI-compatible speech to text; voice messages go to it", Target::SttUrl),
+        item(
+            "Server address",
+            app.pref(super::prefs::PREF_STT_URL).unwrap_or_else(none),
+            "OpenAI-compatible speech to text; voice messages go to it",
+            Target::SttUrl,
+        ),
         item("API key", stt_key.unwrap_or_else(none), "optional", Target::SttKey),
-        item("Model", app.pref(super::PREF_STT_MODEL).unwrap_or_else(none), "Enter: load the server's models", Target::SttModel),
+        item("Model", app.pref(super::prefs::PREF_STT_MODEL).unwrap_or_else(none), "Enter: load the server's models", Target::SttModel),
         Entry::Blank,
         Entry::Header("Account".into()),
         item("Relay", s.relay.as_ref().map_or_else(none, |r| r.origin.clone()), "Enter: move to another relay", Target::Relay),
@@ -189,7 +194,7 @@ fn settings(app: &App) -> Vec<Entry> {
         let note = if this {
             "this device".into()
         } else if d.seen_at > 0 {
-            format!("seen {}", super::when(d.seen_at))
+            format!("seen {}", super::text::when(d.seen_at))
         } else {
             String::new()
         };
@@ -200,7 +205,12 @@ fn settings(app: &App) -> Vec<Entry> {
         out.push(Entry::Header("Requests for this device's messages".into()));
         for (id, a) in &s.history_requests {
             let from = s.devices.get(&a.from).and_then(|d| d.name.clone()).unwrap_or_else(|| "A device".into());
-            out.push(item(from, if a.since == 0 { "all messages".into() } else { format!("since {}", super::when(a.since)) }, "", Target::HistoryAsk(*id)));
+            out.push(item(
+                from,
+                if a.since == 0 { "all messages".into() } else { format!("since {}", super::text::when(a.since)) },
+                "",
+                Target::HistoryAsk(*id),
+            ));
         }
     }
     out

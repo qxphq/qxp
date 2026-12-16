@@ -126,7 +126,7 @@ fn tabs_are_people_settings_then_chats_pinned_first() {
 fn chat_shows_senders_replies_edits_and_reactions() {
     let mut f = fixture();
     let conv = f.conv;
-    actions::open_chat(&mut f.app, conv);
+    actions::chat::open_chat(&mut f.app, conv);
     let s = screen(&mut f.app, 110, 26);
     assert!(s.contains("Alice  ") && s.contains("You  "), "sender lines:\n{s}");
     assert!(s.contains("↪ Alice: hello there"), "reply quote:\n{s}");
@@ -141,7 +141,7 @@ fn opening_a_chat_marks_it_read() {
     let mut f = fixture();
     let conv = f.conv;
     assert_eq!(f.app.chat_by_id(&conv).unwrap().unread, 1);
-    actions::open_chat(&mut f.app, conv);
+    actions::chat::open_chat(&mut f.app, conv);
     assert_eq!(f.app.focus, Focus::Compose);
     assert_eq!(f.app.chat_by_id(&conv).unwrap().unread, 0);
 }
@@ -149,7 +149,7 @@ fn opening_a_chat_marks_it_read() {
 #[test]
 fn composer_sends_and_the_message_shows_as_sent() {
     let mut f = fixture();
-    actions::open_chat(&mut f.app, f.conv);
+    actions::chat::open_chat(&mut f.app, f.conv);
     typed(&mut f.app, "on my way");
     assert!(screen(&mut f.app, 110, 26).contains("› on my way"));
     press(&mut f.app, KeyCode::Enter);
@@ -161,7 +161,7 @@ fn composer_sends_and_the_message_shows_as_sent() {
 #[test]
 fn reply_and_edit_from_the_selected_message() {
     let mut f = fixture();
-    actions::open_chat(&mut f.app, f.conv);
+    actions::chat::open_chat(&mut f.app, f.conv);
     press(&mut f.app, KeyCode::Up); // empty draft: select the last message
     assert_eq!(f.app.focus, Focus::Main);
     press(&mut f.app, KeyCode::Char('r'));
@@ -177,7 +177,7 @@ fn reply_and_edit_from_the_selected_message() {
 #[test]
 fn the_bottom_line_lists_the_keys_for_the_selected_message() {
     let mut f = fixture();
-    actions::open_chat(&mut f.app, f.conv);
+    actions::chat::open_chat(&mut f.app, f.conv);
     shift(&mut f.app, KeyCode::Left);
     press(&mut f.app, KeyCode::Esc); // Bob's tab: out of the box
     shift(&mut f.app, KeyCode::Right); // Alice's again, no message selected
@@ -200,7 +200,7 @@ fn the_bottom_line_lists_the_keys_for_the_selected_message() {
 #[test]
 fn chat_info_and_contact_keys() {
     let mut f = fixture();
-    actions::open_chat(&mut f.app, f.conv);
+    actions::chat::open_chat(&mut f.app, f.conv);
     press(&mut f.app, KeyCode::Esc);
     press(&mut f.app, KeyCode::Char('I'));
     let s = screen(&mut f.app, 110, 26);
@@ -213,7 +213,7 @@ fn chat_info_and_contact_keys() {
 #[test]
 fn shift_arrows_switch_tabs() {
     let mut f = fixture();
-    actions::open_chat(&mut f.app, f.conv);
+    actions::chat::open_chat(&mut f.app, f.conv);
     typed(&mut f.app, "ab");
     press(&mut f.app, KeyCode::Left);
     assert_eq!(f.app.view, View::Chat(f.conv), "in the box, ← moves the cursor");
@@ -253,7 +253,7 @@ fn people_and_settings_pages() {
 #[test]
 fn archiving_moves_the_chat_out_of_the_tabs() {
     let mut f = fixture();
-    actions::open_chat(&mut f.app, f.conv);
+    actions::chat::open_chat(&mut f.app, f.conv);
     press(&mut f.app, KeyCode::Esc);
     press(&mut f.app, KeyCode::Char('a'));
     let bar = |app: &mut App| screen(app, 110, 26).lines().next().unwrap().to_string();
@@ -295,13 +295,6 @@ fn setup_without_a_profile() {
     typed(&mut app, "not a phrase");
     press(&mut app, KeyCode::Enter);
     assert!(app.status.as_ref().is_some_and(|s| s.1 && s.0.contains("not a recovery phrase")));
-}
-
-#[test]
-fn base64_pads() {
-    assert_eq!(base64(b"a"), "YQ==");
-    assert_eq!(base64(b"ab"), "YWI=");
-    assert_eq!(base64(b"abc"), "YWJj");
 }
 
 /// Applies what background jobs hand back until `jobs` is done.
@@ -354,7 +347,7 @@ fn settings_has_what_a_device_needs() {
     assert!(f.app.receipts());
     press(&mut f.app, KeyCode::Enter);
     assert!(!f.app.receipts(), "switched off, over the config file");
-    assert_eq!(store::pref(f.app.p(), PREF_RECEIPTS).as_deref(), Some("off"));
+    assert_eq!(store::pref(f.app.p(), prefs::PREF_RECEIPTS).as_deref(), Some("off"));
 }
 
 #[test]
@@ -439,20 +432,13 @@ fn a_backup_restores_on_another_device() {
 #[test]
 fn the_open_tab_is_marked() {
     let mut f = fixture();
-    actions::open_chat(&mut f.app, f.conv);
+    actions::chat::open_chat(&mut f.app, f.conv);
     let mut term = Terminal::new(TestBackend::new(110, 26)).unwrap();
     term.draw(|fr| draw::draw(fr, &mut f.app)).unwrap();
     let buf = term.backend().buffer();
     let bar = screen(&mut f.app, 110, 26).lines().next().unwrap().to_string();
     let x = bar[..bar.find("Alice").unwrap()].chars().count() as u16;
     assert_eq!(buf[(x, 0)].bg, crate::tui::draw::ACCENT_BG, "the open tab has the accent bar");
-}
-
-#[test]
-fn many_notifications_at_once_are_one() {
-    let notes = |n: usize| (0..n).map(|i| ("Alice".to_string(), format!("m{i}"))).collect::<Vec<_>>();
-    assert_eq!(group_notes(notes(5)), notes(5));
-    assert_eq!(group_notes(notes(7)), vec![("7 new messages".to_string(), "Alice: m0\nAlice: m1\nAlice: m2\n…".to_string())]);
 }
 
 #[test]
@@ -473,14 +459,6 @@ fn online_while_focused_and_used_within_a_minute() {
     let sent = presence(&f.app);
     f.app.presence().unwrap();
     assert!(f.app.online.is_none() && presence(&f.app) == sent, "not while the terminal lacks the focus");
-}
-
-#[test]
-fn a_contact_is_online_while_their_heartbeat_is_fresh() {
-    let now = qxp_cli::now_ms();
-    assert_eq!(last_seen(Some(&(true, now - 10_000))), "online");
-    assert!(last_seen(Some(&(true, now - 61_000))).starts_with("last seen "), "a heartbeat a minute old has ended");
-    assert!(last_seen(Some(&(false, now))).starts_with("last seen "));
 }
 
 /// A local server for one voice message: its blob at `/v0/blobs/…`, and a
@@ -537,9 +515,9 @@ fn voice_messages_are_transcribed_by_themselves_and_kept() {
             params![f.alice, [9u8; 32], f.conv, 1_700_000_100_000i64, cbor::to_vec(&body)],
         )
         .unwrap();
-    store::set_pref(f.app.p(), PREF_STT_URL, Some(&url)).unwrap();
-    store::set_pref(f.app.p(), PREF_STT_MODEL, Some("whisper")).unwrap();
-    actions::open_chat(&mut f.app, f.conv);
+    store::set_pref(f.app.p(), prefs::PREF_STT_URL, Some(&url)).unwrap();
+    store::set_pref(f.app.p(), prefs::PREF_STT_MODEL, Some("whisper")).unwrap();
+    actions::chat::open_chat(&mut f.app, f.conv);
     assert!(screen(&mut f.app, 110, 30).contains("transcribing…"), "started when shown");
     let deadline = Instant::now() + Duration::from_secs(10);
     while f.app.transcribing.contains(&id) && Instant::now() < deadline {

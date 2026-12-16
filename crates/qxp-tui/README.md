@@ -9,12 +9,13 @@ the user's profile.
 **In scope:** restoring or creating a profile, chats with replies,
 reactions, edits, deletes, forwards, files, contact cards, read receipts
 and typing; contacts, contact requests, invitations, groups; pinned, muted
-and archived chats (synced, §5.2); profile, relay move, presence, devices,
-and history to and from another device (§5.5); pictures drawn in the
-terminal; the mouse; desktop notifications.
+and archived chats (synced, §5.2); profile and photo, relay move,
+presence, devices, and history to and from another device (§5.5);
+backups (`qxp_client_core::backup`), export, keeping messages for a while;
+transcribing voice messages; pictures drawn in the terminal; the mouse;
+desktop notifications.
 
-**Out of scope:** GIF search, recording voice, sharing places, push,
-export and backup.
+**Out of scope:** GIF search, recording voice, sharing places, push.
 
 ```sh
 cargo build -p qxp-tui
@@ -27,19 +28,35 @@ cargo build -p qxp-tui
 |---|---|
 | `src/main.rs` | entry: `--help` prints `guide.txt`, `--dir`, then the TUI |
 | `src/guide.txt` | the help text: setup, keys, config, files |
-| `src/config.rs` | `config.toml` (`QXP_TUI_CONFIG`), profile folder |
+| `src/config.rs` | `config.toml` (`QXP_TUI_CONFIG`), XDG folders, profile folder |
 | `src/store.rs` | chat list, a chat's messages, unread, history merge, this device's settings (`prefs`), transcripts, cleanup, export |
 | `src/stt.rs` | speech to text through the user's OpenAI-compatible server |
-| `src/tui/mod.rs` | `App`, the run loop, `step` and effects, refresh, notifications |
-| `src/tui/net.rs` | HTTP off the UI thread: sends, the long-poll read, files, history |
+| `src/tui/mod.rs` | `App` and its types, the run loop, start and stop, `$EDITOR` |
+| `src/tui/sync.rs` | `App::step`, the core's effects, network outcomes |
+| `src/tui/tabs.rs` | the tabs, switching, loading the open chat, marking read |
+| `src/tui/prefs.rs` | this device's settings, deleting old messages |
+| `src/tui/presence.rs` | online status and typing (§5.4) |
+| `src/tui/notify.rs` | desktop notifications, grouped |
+| `src/tui/transcribe.rs` | the transcription queue |
+| `src/tui/text.rs` | one-line summaries, times, the clipboard (OSC 52) |
+| `src/tui/net.rs` | HTTP off the UI thread: sends, the long-poll read, files, history, backups |
 | `src/tui/pages.rs` | rows of the setup, People and Settings pages |
-| `src/tui/actions.rs` | what keys do: setup, rows, chats, messages, composer |
-| `src/tui/keys.rs` | key dispatch, line editing, hint line and help |
+| `src/tui/actions/` | what keys do: `setup`, `rows`, `people`, `settings`, `files`, `chat`, `message` |
+| `src/tui/keys/` | key dispatch (`mod`), popups, line editing, help and hints |
 | `src/tui/mouse.rs` | clicks, wheel, drag-to-copy; `Hits` recorded by `draw` |
 | `src/tui/images.rs` | pictures: protocol choice, decoded cache in memory |
+| `src/tui/draw/` | rendering: `mod` (layout, tabs, pages, status), `chat`, `popups`, `theme` |
 | `src/tui/tests.rs` | screen tests: what is drawn, and what keys and the mouse do |
 | `hm-module.nix` | Home Manager module: `programs.qxp-tui` |
-| `src/tui/draw/` | rendering: `mod` (layout, tabs, pages, status), `chat`, `popups`, `theme` |
+
+## Dependencies
+
+Each earns its place: `ratatui` and `ratatui-image` (drawing, pictures),
+`image` (decoding pictures, the profile photo; `ratatui-image` needs it
+anyway), `notify-rust` (desktop notifications over D-Bus),
+`chrono` (local times; std has no time zones), `toml` and `serde` (the
+config file). `serde_json` and `ureq` (transcription) come with the core
+and the adapter already. Folders come from the XDG variables, not a crate.
 
 Only the UI thread touches the core and the database; network threads
 hand back outcomes, which `App::step` applies.

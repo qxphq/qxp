@@ -208,7 +208,7 @@ fn status_lines(app: &App, w: usize) -> Vec<Line<'static>> {
     }
     let mut lines = vec![Line::raw(" ")];
     let mut used = 1;
-    for (k, d) in keys::hints(app) {
+    for (k, d) in keys::help::hints(app) {
         let n = width(k) + width(d) + 3;
         if used + n > w && used > 1 {
             if lines.len() == 2 {

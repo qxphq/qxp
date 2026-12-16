@@ -4,7 +4,8 @@
 
 use super::theme::*;
 use crate::store::Kind;
-use crate::tui::{App, Focus, TYPING, last_seen};
+use crate::tui::presence::{TYPING, last_seen};
+use crate::tui::{App, Focus};
 use chrono::{Local, TimeZone};
 use qxp_cli::Row;
 use qxp_protocol::keys::ProfileKey;
@@ -37,78 +38,14 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     let me = app.me();
     let focused = app.focus == Focus::Main;
 
-    // Title: name, then who is typing, or presence, or the group's members.
-    let typing: Vec<String> = app.typing.iter().filter(|((conv, _), at)| *conv == id && at.elapsed() < TYPING).map(|((_, k), _)| p.peer_name(k)).collect();
-    let sub = if !typing.is_empty() && matches!(chat.kind, Kind::Direct(_)) {
-        "typing…".to_string()
-    } else if !typing.is_empty() {
-        format!("{} typing…", typing.join(", "))
-    } else {
-        match &chat.kind {
-            Kind::Direct(k) => {
-                let peer = p.core.state().peers.get(k);
-                match peer {
-                    Some(x) if x.blocked => "blocked".into(),
-                    Some(x) if x.gone => "deleted account".into(),
-                    Some(x) if x.send_token.is_none() => "waiting for them to accept".into(),
-                    _ if app.shares_presence() => last_seen(app.seen.get(k)),
-                    _ => String::new(),
-                }
-            }
-            Kind::Group(GroupStatus::Pending) => "invited: J to join, X to decline".into(),
-            Kind::Group(GroupStatus::Left) => "you left".into(),
-            Kind::Group(_) => {
-                let g = &p.core.state().groups[&id];
-                format!("{} members", g.state.members.len())
-            }
-        }
-    };
     let mut title = vec![Span::styled(chat.name.clone(), title_style(focused || app.focus == Focus::Compose))];
+    let sub = subtitle(app, &chat);
     if !sub.is_empty() {
         title.push(Span::styled(format!("  {sub}"), dim()));
     }
     let content = pane(f, area, Line::from(title));
-
-    // The composer, at the bottom.
-    let draft = app.drafts.get(&id).cloned().unwrap_or_default();
+    let (msgs_area, comp_area) = draw_composer(f, app, &chat, content);
     let w = content.width as usize;
-    let mut banner = None;
-    if let Some(target) = draft.edit.or(draft.reply) {
-        let who = c.rows.iter().find(|r| r.message_id == target);
-        let what = who.map(|r| crate::tui::summary(&r.body)).unwrap_or_else(|| "earlier message".into());
-        let label = if draft.edit.is_some() {
-            "Editing".to_string()
-        } else {
-            format!("{} Replying to {}", ic.reply, who.map_or("?".into(), |r| if r.sender == me { "yourself".into() } else { p.peer_name(&r.sender) }))
-        };
-        banner = Some(Line::from(vec![Span::styled(format!("{label}: "), accent()), Span::styled(cut(&what, w.saturating_sub(width(&label) + 2)), dim())]));
-    }
-    let composing = app.focus == Focus::Compose;
-    let text_w = w.saturating_sub(2).max(4);
-    let (input_lines, cursor) = layout_input(&draft.text, draft.cursor, text_w);
-    let shown = input_lines.len().clamp(1, COMPOSER_MAX);
-    let comp_h = 1 + shown + usize::from(banner.is_some());
-    let can_write = !chat.inactive && !matches!(chat.kind, Kind::Group(GroupStatus::Pending));
-    let comp_h = if can_write { comp_h } else { 0 };
-    let [msgs_area, comp_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(comp_h as u16)]).areas(content);
-    if can_write {
-        let first = cursor.0.saturating_sub(shown - 1).min(input_lines.len().saturating_sub(shown));
-        let mut lines = vec![Line::styled("─".repeat(w), dim())];
-        lines.extend(banner);
-        let prompt = Style::default().fg(if composing { ACCENT } else { ratatui::style::Color::DarkGray });
-        if draft.text.is_empty() && !composing {
-            lines.push(Line::from(vec![Span::styled("› ", prompt), Span::styled("i to write", dim())]));
-        } else {
-            for (i, l) in input_lines.iter().enumerate().skip(first).take(shown) {
-                lines.push(Line::from(vec![Span::styled(if i == first { "› " } else { "  " }, prompt), Span::raw(l.clone())]));
-            }
-        }
-        let top = comp_area.y + comp_area.height - shown as u16;
-        f.render_widget(Paragraph::new(lines), comp_area);
-        if composing && app.popup.is_none() {
-            f.set_cursor_position(Position::new(comp_area.x + 2 + cursor.1 as u16, top + (cursor.0 - first) as u16));
-        }
-    }
 
     // The messages.
     let c = app.chat.as_ref().expect("open");
@@ -150,7 +87,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         if let Some(rid) = b.reply_to {
             let quoted = c.rows.iter().find(|x| x.message_id == rid);
             let q = quoted.map_or("earlier message".to_string(), |x| {
-                format!("{}: {}", if x.sender == me { "You".into() } else { p.peer_name(&x.sender) }, crate::tui::summary(&x.body))
+                format!("{}: {}", if x.sender == me { "You".into() } else { p.peer_name(&x.sender) }, crate::tui::text::summary(&x.body))
             });
             body.push(Line::styled(cut(&format!("{} {q}", ic.reply), mw), dim()));
         }
@@ -171,7 +108,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             if let Some(file) = &b.file {
                 let kind = if file.voice { "Voice message".to_string() } else { file.name.clone().unwrap_or_else(|| "File".into()) };
                 body.push(Line::styled(cut(&format!("{} {kind} · {} · {}", ic.file, file.r#type, qxp_cli::size(file.size)), mw), Style::default().fg(KEY)));
-                if crate::tui::is_audio(file) {
+                if crate::tui::transcribe::is_audio(file) {
                     if let Some(t) = crate::store::transcript(p, &file.id) {
                         let t = if t.is_empty() { "(No speech)".to_string() } else { t };
                         body.extend(wrap(&t, mw).into_iter().map(|l| Line::styled(l, dim().add_modifier(Modifier::ITALIC))));
@@ -300,6 +237,87 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     app.hits.chat = area;
     app.hits.chat_rows = rows;
     app.hits.compose = comp_area;
+}
+
+/// Under the chat's name: who is typing, else the contact's state or
+/// presence, or the group's members.
+fn subtitle(app: &App, chat: &crate::store::Chat) -> String {
+    let p = app.p();
+    let id = chat.id;
+    let typing: Vec<String> = app.typing.iter().filter(|((conv, _), at)| *conv == id && at.elapsed() < TYPING).map(|((_, k), _)| p.peer_name(k)).collect();
+    if !typing.is_empty() && matches!(chat.kind, Kind::Direct(_)) {
+        "typing…".to_string()
+    } else if !typing.is_empty() {
+        format!("{} typing…", typing.join(", "))
+    } else {
+        match &chat.kind {
+            Kind::Direct(k) => {
+                let peer = p.core.state().peers.get(k);
+                match peer {
+                    Some(x) if x.blocked => "blocked".into(),
+                    Some(x) if x.gone => "deleted account".into(),
+                    Some(x) if x.send_token.is_none() => "waiting for them to accept".into(),
+                    _ if app.shares_presence() => last_seen(app.seen.get(k)),
+                    _ => String::new(),
+                }
+            }
+            Kind::Group(GroupStatus::Pending) => "invited: J to join, X to decline".into(),
+            Kind::Group(GroupStatus::Left) => "you left".into(),
+            Kind::Group(_) => {
+                let g = &p.core.state().groups[&id];
+                format!("{} members", g.state.members.len())
+            }
+        }
+    }
+}
+
+/// The message box at the bottom of `content`, with the reply or edit it
+/// holds; none in a chat that takes no messages. Returns the messages'
+/// area and the box's.
+fn draw_composer(f: &mut Frame, app: &App, chat: &crate::store::Chat, content: Rect) -> (Rect, Rect) {
+    let (id, ic, p, me) = (chat.id, icons(app), app.p(), app.me());
+    let c = app.chat.as_ref().expect("open");
+    let draft = app.drafts.get(&id).cloned().unwrap_or_default();
+    let w = content.width as usize;
+    let mut banner = None;
+    if let Some(target) = draft.edit.or(draft.reply) {
+        let who = c.rows.iter().find(|r| r.message_id == target);
+        let what = who.map(|r| crate::tui::text::summary(&r.body)).unwrap_or_else(|| "earlier message".into());
+        let label = if draft.edit.is_some() {
+            "Editing".to_string()
+        } else {
+            format!("{} Replying to {}", ic.reply, who.map_or("?".into(), |r| if r.sender == me { "yourself".into() } else { p.peer_name(&r.sender) }))
+        };
+        banner = Some(Line::from(vec![Span::styled(format!("{label}: "), accent()), Span::styled(cut(&what, w.saturating_sub(width(&label) + 2)), dim())]));
+    }
+    let composing = app.focus == Focus::Compose;
+    let text_w = w.saturating_sub(2).max(4);
+    let (input_lines, cursor) = layout_input(&draft.text, draft.cursor, text_w);
+    let shown = input_lines.len().clamp(1, COMPOSER_MAX);
+    let comp_h = 1 + shown + usize::from(banner.is_some());
+    let can_write = !chat.inactive && !matches!(chat.kind, Kind::Group(GroupStatus::Pending));
+    let comp_h = if can_write { comp_h } else { 0 };
+    let [msgs_area, comp_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(comp_h as u16)]).areas(content);
+    if can_write {
+        let first = cursor.0.saturating_sub(shown - 1).min(input_lines.len().saturating_sub(shown));
+        let mut lines = vec![Line::styled("─".repeat(w), dim())];
+        lines.extend(banner);
+        let prompt = Style::default().fg(if composing { ACCENT } else { ratatui::style::Color::DarkGray });
+        if draft.text.is_empty() && !composing {
+            lines.push(Line::from(vec![Span::styled("› ", prompt), Span::styled("i to write", dim())]));
+        } else {
+            for (i, l) in input_lines.iter().enumerate().skip(first).take(shown) {
+                lines.push(Line::from(vec![Span::styled(if i == first { "› " } else { "  " }, prompt), Span::raw(l.clone())]));
+            }
+        }
+        let top = comp_area.y + comp_area.height - shown as u16;
+        f.render_widget(Paragraph::new(lines), comp_area);
+        if composing && app.popup.is_none() {
+            f.set_cursor_position(Position::new(comp_area.x + 2 + cursor.1 as u16, top + (cursor.0 - first) as u16));
+        }
+    }
+
+    (msgs_area, comp_area)
 }
 
 /// Splits the draft into display lines and finds the cursor's line and column.

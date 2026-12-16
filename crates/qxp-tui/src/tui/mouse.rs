@@ -103,14 +103,14 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
                 // Stays highlighted until the next key, click or scroll.
                 app.selection = Some(s);
                 if !app.selected_text.is_empty() {
-                    super::copy(&app.selected_text);
+                    super::text::copy(&app.selected_text);
                     app.info("Copied".into());
                 }
             }
             Some(s) if s.reopen => {
                 let res = match app.focus {
                     Focus::Main if matches!(app.view, View::Chat(_)) => Ok(()),
-                    Focus::Main => actions::page_enter(app),
+                    Focus::Main => actions::rows::page_enter(app),
                     Focus::Compose => Ok(()),
                 };
                 if let Err(e) = res {

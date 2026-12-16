@@ -125,10 +125,10 @@ pub(super) fn draw_popup(f: &mut Frame, app: &mut App, area: Rect) {
 }
 
 fn draw_help(f: &mut Frame, area: Rect, scroll: u16) {
-    let r = centered(area, 64, keys::HELP.len() as u16 + 4);
+    let r = centered(area, 64, keys::help::HELP.len() as u16 + 4);
     f.render_widget(Clear, r);
-    let kw = keys::HELP.iter().map(|(k, _)| width(k)).max().unwrap_or(0);
-    let lines: Vec<Line> = keys::HELP
+    let kw = keys::help::HELP.iter().map(|(k, _)| width(k)).max().unwrap_or(0);
+    let lines: Vec<Line> = keys::help::HELP
         .iter()
         .map(|(k, d)| if k.is_empty() { Line::styled(*d, header()) } else { Line::from(vec![Span::styled(format!("{k:<kw$}  "), key_style()), Span::raw(*d)]) })
         .collect();
