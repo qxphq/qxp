@@ -1,10 +1,10 @@
-//! All rendering: frame layout (sidebar, right pane, status line), the
-//! sidebar, the list pages, and the status line; the chat and popups live
-//! in submodules. Look and feel: no frames
-//! around panes, one blank column of padding on each side of every pane, a
-//! title row (accent when focused) and a blank row on top, dim rules
-//! between panes; rounded frames only around popups. Cyan accent, green
-//! headers, blue keys, hints in the bottom line.
+//! All rendering: frame layout (tab bar, the open tab, bottom lines), the
+//! tabs, the list pages, and the bottom lines; the chat and popups live in
+//! submodules. Look and feel: no frames
+//! around panes, one blank column of padding on each side, a title row
+//! (accent when focused) and a blank row on top, dim rules; rounded frames
+//! only around popups. Cyan accent, green headers, blue keys, hints in the
+//! bottom lines.
 
 mod chat;
 mod popups;
@@ -19,12 +19,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 #[cfg(test)]
-pub use theme::SELECTED_IDLE;
+pub const ACCENT_BG: ratatui::style::Color = theme::ACCENT;
 use theme::*;
-
-/// Below this width only one pane shows: the sidebar when focused, else the right pane.
-const NARROW: u16 = 84;
-const SIDE_WIDTH: u16 = 24;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
@@ -32,19 +28,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // A blank line above the bottom lines.
     let mut status = status_lines(app, area.width as usize);
     status.insert(0, Line::raw(""));
-    let [body, bottom] = Layout::vertical([Constraint::Min(3), Constraint::Length(status.len() as u16)]).areas(area);
-    app.narrow = body.width < NARROW;
+    let tabs = if app.p.is_some() { 2 } else { 0 };
+    let [top, body, bottom] = Layout::vertical([Constraint::Length(tabs), Constraint::Min(3), Constraint::Length(status.len() as u16)]).areas(area);
     if app.p.is_none() {
         draw_page(f, app, body);
-    } else if app.narrow && app.focus == Focus::Side {
-        draw_side(f, app, body);
-    } else if app.narrow {
-        draw_right(f, app, body);
     } else {
-        let [l, sep, r] = Layout::horizontal([Constraint::Length(SIDE_WIDTH), Constraint::Length(1), Constraint::Min(30)]).areas(body);
-        draw_side(f, app, l);
-        rule(f, sep);
-        draw_right(f, app, r);
+        draw_tabs(f, app, top);
+        draw_right(f, app, body);
     }
     f.render_widget(Paragraph::new(status), bottom);
     super::mouse::paint_selection(f.buffer_mut(), app);
@@ -60,68 +50,103 @@ fn draw_right(f: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-fn draw_side(f: &mut Frame, app: &mut App, area: Rect) {
+/// The tab bar: People, Settings, then each chat, pinned first, with
+/// unread counts; it scrolls sideways to keep the open tab in view. A dim
+/// rule under it.
+fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
     let ic = icons(app);
-    let focused = app.focus == Focus::Side;
-    let mut title = vec![Span::styled("qxp", title_style(focused))];
-    if app.net.offline {
-        title.push(Span::styled(format!("  {}offline", prefix(ic.offline)), red()));
-    }
-    let content = pane(f, area, Line::from(title));
-    app.hits.side = content;
-    let w = content.width as usize;
-    let h = content.height as usize;
-    app.side_off = follow(app.side_off, app.side_sel, h);
     let s = app.p().core.state();
     let (requests, invites) = (s.requests.len(), s.groups.values().filter(|g| g.status == qxp_protocol::types::GroupStatus::Pending).count());
     let asks = s.history_requests.len();
-    let lines: Vec<Line> = app
+    // Each item: its spans, and its row in `side` if it is a tab.
+    let items: Vec<(Vec<Span<'static>>, Option<usize>)> = app
         .side
         .iter()
         .enumerate()
-        .skip(app.side_off)
-        .take(h)
-        .map(|(i, row)| {
+        .filter_map(|(i, row)| {
             let sel = i == app.side_sel;
-            let line = match *row {
-                SideRow::Blank => Line::raw(""),
-                SideRow::Header(t) => Line::styled(t, header()),
-                SideRow::People => count_line(format!("{}People", prefix(ic.people)), requests + invites, w, false),
-                SideRow::Settings => count_line(format!("{}Settings", prefix(ic.settings)), asks, w, false),
+            let tab = |name: String, count: usize, dim_it: bool, muted: bool| {
+                let mut style = if dim_it {
+                    dim()
+                } else if count > 0 && !muted {
+                    Style::default().add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default()
+                };
+                if sel {
+                    style = Style::default().fg(ratatui::style::Color::Black).bg(ACCENT).add_modifier(Modifier::BOLD);
+                }
+                let mut spans = vec![Span::styled(format!(" {name}"), style)];
+                if count > 0 {
+                    let c = if sel {
+                        style
+                    } else if muted {
+                        dim()
+                    } else {
+                        Style::default().fg(UNREAD).add_modifier(Modifier::BOLD)
+                    };
+                    spans.push(Span::styled(format!(" {count}"), c));
+                }
+                spans.push(Span::styled(" ", style));
+                (spans, Some(i))
+            };
+            Some(match *row {
+                SideRow::Blank => return None,
+                SideRow::Header("Archived") => (vec![Span::styled(" │ archived:", dim())], None),
+                SideRow::Header(_) => (vec![Span::styled(" │", dim())], None),
+                SideRow::People => tab(format!("{}People", prefix(ic.people)), requests + invites, false, false),
+                SideRow::Settings => tab(format!("{}Settings", prefix(ic.settings)), asks, false, false),
                 SideRow::Chat(c) => {
                     let c = &app.chats[c];
                     let icon = match c.kind {
                         Kind::Direct(_) => ic.person,
                         Kind::Group(_) => ic.group,
                     };
-                    let mut name = format!("{}{}", prefix(icon), c.name);
+                    let mut name = format!("{}{}", prefix(icon), cut(&c.name, 24));
                     if c.pinned {
                         name = format!("{} {name}", ic.pinned);
                     }
-                    let mut line = count_line(name, c.unread, w, c.muted);
-                    if c.inactive {
-                        line = line.patch_style(dim());
-                    }
                     if c.muted && c.unread == 0 {
-                        line.spans.pop();
-                        line.spans.push(Span::styled(ic.muted, dim()));
+                        name = format!("{name} {}", ic.muted);
                     }
-                    line
+                    tab(name, c.unread, c.inactive, c.muted)
                 }
-            };
-            highlight(line, w, sel, focused)
+            })
         })
         .collect();
-    f.render_widget(Paragraph::new(lines), content);
-}
-
-/// A sidebar row: `name`, then a count on the right if any.
-fn count_line(name: String, count: usize, w: usize, muted: bool) -> Line<'static> {
-    let n = if count > 0 { count.to_string() } else { String::new() };
-    let name = fit(&name, w.saturating_sub(width(&n) + 1));
-    let style = if muted { dim() } else { Style::default().fg(UNREAD).add_modifier(Modifier::BOLD) };
-    let name_style = if count > 0 && !muted { Style::default().add_modifier(Modifier::BOLD) } else { Style::default() };
-    Line::from(vec![Span::styled(name, name_style), Span::raw(" "), Span::styled(n, style)])
+    let w = |spans: &[Span]| spans.iter().map(|s| width(&s.content)).sum::<usize>();
+    let avail = area.width.saturating_sub(4) as usize;
+    let sel = items.iter().position(|(_, i)| *i == Some(app.side_sel)).unwrap_or(0);
+    let mut off = app.side_off.min(sel);
+    while off < sel && items[off..=sel].iter().map(|(sp, _)| w(sp)).sum::<usize>() > avail {
+        off += 1;
+    }
+    app.side_off = off;
+    let mut spans = vec![Span::styled(if off > 0 { "‹" } else { " " }, dim())];
+    let mut x = area.x + 1;
+    let mut used = 0;
+    let mut more = false;
+    for (sp, i) in &items[off..] {
+        let n = w(sp);
+        if used + n > avail {
+            more = true;
+            break;
+        }
+        if let Some(i) = i {
+            app.hits.tabs.push((Rect::new(x, area.y, n as u16, 1), *i));
+        }
+        spans.extend(sp.iter().cloned());
+        x += n as u16;
+        used += n;
+    }
+    spans.push(Span::raw(" ".repeat(avail.saturating_sub(used) + 1)));
+    spans.push(Span::styled(if more { "›" } else { " " }, dim()));
+    if app.net.offline {
+        spans.push(Span::styled(format!(" {}offline", prefix(ic.offline)), red()));
+    }
+    let [bar, line] = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
+    f.render_widget(Paragraph::new(Line::from(spans)), bar);
+    f.render_widget(Paragraph::new(Line::styled("─".repeat(area.width as usize), dim())), line);
 }
 
 /// Setup, People, or Settings: rows of label, value, and note.

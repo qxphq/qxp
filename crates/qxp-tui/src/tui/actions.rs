@@ -438,7 +438,7 @@ fn pick_people(app: &mut App, title: &str, multi: bool, chosen: Vec<ProfileKey>,
 
 // --- chats --------------------------------------------------------------------
 
-/// Shows a chat, selecting it in the sidebar.
+/// Opens a chat's tab, in its message box.
 pub fn open_chat(app: &mut App, id: Id) {
     app.refresh();
     if let Some(i) = app.side.iter().position(|r| matches!(r, SideRow::Chat(i) if app.chats[*i].id == id)) {
@@ -454,14 +454,11 @@ pub fn open_chat(app: &mut App, id: Id) {
     app.mark_read();
 }
 
-/// The chat the keys act on: the open one, or the one selected in the sidebar.
+/// The chat the keys act on: the open tab's.
 pub fn current_chat(app: &App) -> Option<Id> {
-    match (app.focus, app.side.get(app.side_sel)) {
-        (Focus::Side, Some(SideRow::Chat(i))) => Some(app.chats[*i].id),
-        _ => match app.view {
-            View::Chat(id) => Some(id),
-            _ => None,
-        },
+    match app.view {
+        View::Chat(id) => Some(id),
+        _ => None,
     }
 }
 

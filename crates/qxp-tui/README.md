@@ -39,7 +39,7 @@ cargo build -p qxp-tui
 | `src/tui/images.rs` | pictures: protocol choice, decoded cache in memory |
 | `src/tui/tests.rs` | screen tests: what is drawn, and what keys and the mouse do |
 | `hm-module.nix` | Home Manager module: `programs.qxp-tui` |
-| `src/tui/draw/` | rendering: `mod` (layout, sidebar, pages, status), `chat`, `popups`, `theme` |
+| `src/tui/draw/` | rendering: `mod` (layout, tabs, pages, status), `chat`, `popups`, `theme` |
 
 Only the UI thread touches the core and the database; network threads
 hand back outcomes, which `App::step` applies.

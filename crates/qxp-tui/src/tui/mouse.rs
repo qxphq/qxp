@@ -1,5 +1,6 @@
-//! The mouse: a click selects a row (on the selected
-//! one, it opens it on release), the wheel moves the selection, and a drag
+//! The mouse: a click opens a tab or selects a row (on
+//! the selected page row, it chooses it on release), the wheel moves the
+//! selection (over the tabs, the tab), and a drag
 //! inside a pane selects text, which release copies (OSC 52). Popups other
 //! than the help need the keyboard.
 //!
@@ -15,7 +16,8 @@ use ratatui::style::Modifier;
 /// Where the panes' rows were drawn.
 #[derive(Default)]
 pub struct Hits {
-    pub side: Rect,
+    /// Each tab's place, and its row in `App::side`.
+    pub tabs: Vec<(Rect, usize)>,
     pub chat: Rect,
     /// The message (index into `ChatView::rows`) of each line of `chat`.
     pub chat_rows: Vec<Option<usize>>,
@@ -43,13 +45,15 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
         return;
     }
     let h = &app.hits;
-    let (in_side, in_chat, in_page, in_compose) = (h.side.contains(at), h.chat.contains(at), h.page.contains(at), h.compose.contains(at));
+    let tab = h.tabs.iter().find(|(r, _)| r.contains(at)).map(|(_, i)| *i);
+    let in_tabs = h.tabs.first().is_some_and(|(r, _)| r.y == at.y);
+    let (in_chat, in_page, in_compose) = (h.chat.contains(at), h.page.contains(at), h.compose.contains(at));
     match m.kind {
         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
             app.selection = None;
             let key = KeyEvent::new(if m.kind == MouseEventKind::ScrollDown { KeyCode::Char('j') } else { KeyCode::Char('k') }, KeyModifiers::NONE);
-            if in_side {
-                app.focus = Focus::Side;
+            if in_tabs {
+                return app.switch_tab(m.kind == MouseEventKind::ScrollDown);
             } else if in_chat || in_page {
                 app.focus = Focus::Main;
             } else {
@@ -60,15 +64,11 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
         MouseEventKind::Down(MouseButton::Left) => {
             app.selection = None;
             let row = |r: Rect| (at.y - r.y) as usize;
-            if in_side {
-                let i = app.side_off + row(app.hits.side);
-                if matches!(app.side.get(i), Some(super::SideRow::People | super::SideRow::Settings | super::SideRow::Chat(_))) {
-                    let reopen = i == app.side_sel && app.focus == Focus::Side;
-                    app.focus = Focus::Side;
-                    app.side_sel = i;
-                    app.open_selected();
-                    start(app, app.hits.side, at, reopen);
-                }
+            if let Some(i) = tab {
+                app.side_sel = i;
+                app.open_selected();
+                app.focus = Focus::Main;
+                keys::to_compose(app);
             } else if in_chat {
                 app.focus = Focus::Main;
                 let idx = app.hits.chat_rows.get(row(app.hits.chat)).copied().flatten();
@@ -109,10 +109,6 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
             }
             Some(s) if s.reopen => {
                 let res = match app.focus {
-                    Focus::Side => {
-                        keys::on_key(app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-                        Ok(())
-                    }
                     Focus::Main if matches!(app.view, View::Chat(_)) => Ok(()),
                     Focus::Main => actions::page_enter(app),
                     Focus::Compose => Ok(()),

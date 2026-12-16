@@ -1,34 +1,34 @@
-//! Key and paste dispatch, and the key docs: the hint line (`HINTS_*`) and
+//! Key and paste dispatch, and the key docs: the bottom lines (`hints`) and
 //! the `?` help (`HELP`). Every key is listed in `HELP` and in `guide.txt`.
+//!
+//! In a chat, the message box has the keys while it has the focus: they
+//! type. Outside it, on a selected message or a page row, keys are
+//! shortcuts, and ←/→ switch tabs.
 
 use super::actions::{self, current_chat};
 use super::pages::{self, Entry, Target};
-use super::{App, Focus, Popup, SideRow, View};
+use super::{App, Focus, Popup, View};
+use crate::store::Kind;
 use qxp_protocol::types::GroupStatus;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 pub const HELP: &[(&str, &str)] = &[
     ("", "Everywhere"),
-    ("Tab", "next pane: chats, page, composer"),
-    ("?", "this help"),
-    ("q, Ctrl+C", "quit (Ctrl+C in the composer)"),
-    ("", "Chat list"),
-    ("j/k ↓/↑", "move (shows the chat)"),
-    ("g/G", "first / last"),
-    ("Enter l →", "open: the composer of a chat"),
-    ("p", "pin or unpin"),
-    ("m", "mute or unmute"),
-    ("a", "archive or unarchive"),
+    ("Tab Shift+Tab", "next / previous tab"),
+    ("?", "this help (not while writing)"),
+    ("q, Ctrl+C", "quit (Ctrl+C while writing)"),
+    ("", "Tabs: People, Settings, then each chat"),
+    ("←/→ h/l", "previous / next tab (not while writing)"),
     ("A", "show or hide archived chats"),
-    ("", "A chat (in the list or open)"),
+    ("", "A chat"),
     ("p m a", "pin, mute, archive"),
     ("I", "info: a contact's bio and key, a group's members"),
     ("b / X", "contact: block or unblock / remove"),
     ("M / L", "group: change members (owner) / leave"),
     ("J / X", "group invitation: join / decline"),
     ("", "Messages"),
-    ("i", "write (the composer)"),
-    ("j/k ↓/↑", "select a message; Esc: back to the newest"),
+    ("↑/↓ k/j", "select a message; ↓ past the newest: the message box"),
+    ("i Esc", "the message box"),
     ("Enter r", "reply to the selected message"),
     ("e d", "edit, delete for everyone (own)"),
     ("+", "react"),
@@ -40,15 +40,16 @@ pub const HELP: &[(&str, &str)] = &[
     ("F", "send a file"),
     ("C", "send a contact card"),
     ("g", "load older messages"),
-    ("", "Composer"),
+    ("", "The message box (keys type)"),
     ("Enter", "send"),
     ("Alt+Enter", "new line"),
     ("Ctrl+E", "write in $EDITOR"),
     ("Ctrl+F", "send a file, the text as its caption"),
     ("Ctrl+U/W", "delete to the start / a word"),
-    ("Esc", "cancel the reply or edit, then leave"),
-    ("↑", "on an empty draft: select the last message"),
+    ("↑", "on the first line: the messages, the newest selected"),
+    ("Esc", "cancel the reply or edit, then the messages"),
     ("", "People and Settings"),
+    ("↑/↓ k/j", "move"),
     ("Enter", "the row's main action"),
     ("x", "decline, remove (as the bottom line shows)"),
     ("b y h", "contact: block, copy key; device: ask for its messages"),
@@ -67,21 +68,11 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
         app.quit = true;
         return;
     }
+    if app.p.is_some() && matches!(k.code, KeyCode::Tab | KeyCode::BackTab) {
+        return app.switch_tab(k.code == KeyCode::Tab);
+    }
     let res = match app.focus {
         Focus::Compose => compose(app, k),
-        _ if k.code == KeyCode::Char('q') => {
-            app.quit = true;
-            Ok(())
-        }
-        _ if k.code == KeyCode::Char('?') => {
-            app.popup = Some(Popup::Help(0));
-            Ok(())
-        }
-        _ if k.code == KeyCode::Tab => {
-            next_focus(app);
-            Ok(())
-        }
-        Focus::Side => side(app, k),
         Focus::Main => main(app, k),
     };
     if let Err(e) = res {
@@ -89,83 +80,49 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
     }
 }
 
-fn next_focus(app: &mut App) {
-    if app.p.is_none() {
-        return;
+/// Into the open chat's message box, if it takes messages.
+pub fn to_compose(app: &mut App) {
+    let writable = current_chat(app).and_then(|id| app.chat_by_id(&id)).is_some_and(|c| !c.inactive && c.kind != Kind::Group(GroupStatus::Pending));
+    if writable {
+        if let Some(c) = app.chat.as_mut() {
+            c.sel = None;
+        }
+        app.focus = Focus::Compose;
     }
-    app.focus = match (app.focus, app.view) {
-        (Focus::Side, _) => Focus::Main,
-        (Focus::Main, View::Chat(_)) => Focus::Compose,
-        _ => Focus::Side,
-    };
-    app.mark_read();
 }
 
-fn side(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
-    let selectable = |r: &SideRow| matches!(r, SideRow::People | SideRow::Settings | SideRow::Chat(_));
-    let mv = |app: &mut App, down: bool| {
-        let mut i = app.side_sel as isize;
-        loop {
-            i += if down { 1 } else { -1 };
-            match app.side.get(i as usize) {
-                _ if i < 0 => return,
-                None => return,
-                Some(r) if selectable(r) => break,
-                _ => {}
-            }
-        }
-        app.side_sel = i as usize;
-        app.open_selected();
-    };
+/// Keys on a tab's page outside the message box.
+fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
     match k.code {
-        KeyCode::Char('j') | KeyCode::Down => mv(app, true),
-        KeyCode::Char('k') | KeyCode::Up => mv(app, false),
-        KeyCode::Char('g') | KeyCode::Home => {
-            app.side_sel = 0;
-            app.open_selected();
+        KeyCode::Char('q') => {
+            app.quit = true;
+            return Ok(());
         }
-        KeyCode::Char('G') | KeyCode::End => {
-            app.side_sel = app.side.iter().rposition(selectable).unwrap_or(0);
-            app.open_selected();
+        KeyCode::Char('?') => {
+            app.popup = Some(Popup::Help(0));
+            return Ok(());
         }
-        KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => {
-            app.open_selected();
-            app.focus = if matches!(app.view, View::Chat(_)) && !app.chats.iter().any(|c| app.view == View::Chat(c.id) && c.inactive) {
-                Focus::Compose
-            } else {
-                Focus::Main
-            };
-            app.mark_read();
+        KeyCode::Char('h') | KeyCode::Left | KeyCode::Char('l') | KeyCode::Right if app.p.is_some() => {
+            app.switch_tab(matches!(k.code, KeyCode::Char('l') | KeyCode::Right));
+            return Ok(());
         }
-        KeyCode::Char('p') => actions::toggle_pin(app)?,
-        KeyCode::Char('m') => actions::mute(app),
-        KeyCode::Char('a') => actions::toggle_archive(app)?,
-        KeyCode::Char('A') => {
+        KeyCode::Char('A') if app.p.is_some() => {
             app.show_archived = !app.show_archived;
             app.refresh();
             let n = app.chats.iter().filter(|c| c.archived).count();
             app.info(if app.show_archived { format!("{n} archived chats shown") } else { "Archived chats hidden".into() });
-        }
-        KeyCode::Char(c) => {
-            actions::chat_key(app, c)?;
+            return Ok(());
         }
         _ => {}
-    }
-    Ok(())
-}
-
-fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
-    if matches!(k.code, KeyCode::Char('h') | KeyCode::Left) || (k.code == KeyCode::Esc && !matches!(app.view, View::Chat(_))) {
-        if app.p.is_some() {
-            app.focus = Focus::Side;
-        }
-        return Ok(());
     }
     let View::Chat(_) = app.view else { return page(app, k) };
     let Some(c) = app.chat.as_mut() else { return Ok(()) };
     let last = c.rows.len().checked_sub(1);
     match k.code {
-        KeyCode::Char('j') | KeyCode::Down => c.sel = c.sel.map(|i| i + 1).filter(|i| Some(*i) <= last),
+        KeyCode::Char('j') | KeyCode::Down => match c.sel {
+            Some(i) if Some(i) < last => c.sel = Some(i + 1),
+            _ => to_compose(app),
+        },
         KeyCode::Char('k') | KeyCode::Up => {
             c.sel = match c.sel {
                 None => last,
@@ -188,9 +145,8 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
             let c = app.chat.as_mut().expect("open");
             c.sel = (!c.rows.is_empty()).then_some(0);
         }
-        KeyCode::Char('G') | KeyCode::End | KeyCode::Esc => c.sel = None,
-        KeyCode::Char('i') => app.focus = Focus::Compose,
-        KeyCode::Enter if c.sel.is_none() => app.focus = Focus::Compose,
+        KeyCode::Char('G') | KeyCode::End | KeyCode::Esc | KeyCode::Char('i') => to_compose(app),
+        KeyCode::Enter if c.sel.is_none() => to_compose(app),
         KeyCode::Enter | KeyCode::Char('r') => actions::reply(app),
         KeyCode::Char('e') => actions::edit(app),
         KeyCode::Char('d') => actions::delete(app),
@@ -222,13 +178,14 @@ fn page(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
         KeyCode::Char('k') | KeyCode::Up => app.page_sel = app.page_sel.saturating_sub(1),
         KeyCode::Char('g') | KeyCode::Home => app.page_sel = 0,
         KeyCode::Char('G') | KeyCode::End => app.page_sel = n.saturating_sub(1),
-        KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => actions::page_enter(app)?,
+        KeyCode::Enter => actions::page_enter(app)?,
         KeyCode::Char(c) => actions::page_key(app, c)?,
         _ => {}
     }
     Ok(())
 }
 
+/// Keys in the message box: they type, but for these.
 fn compose(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
     let View::Chat(conv) = app.view else {
         app.focus = Focus::Main;
@@ -237,22 +194,18 @@ fn compose(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
     let alt = k.modifiers.contains(KeyModifiers::ALT) || k.modifiers.contains(KeyModifiers::SHIFT);
     let d = app.drafts.entry(conv).or_default();
+    let first_line = !d.text.chars().take(d.cursor).any(|c| c == '\n');
     match k.code {
         KeyCode::Enter if alt => insert(&mut d.text, &mut d.cursor, "\n"),
         KeyCode::Char('j') if ctrl => insert(&mut d.text, &mut d.cursor, "\n"),
         KeyCode::Enter => return actions::send_draft(app),
-        KeyCode::Esc => {
-            if d.reply.is_some() || d.edit.is_some() {
-                if d.edit.is_some() {
-                    *d = Default::default();
-                }
-                d.reply = None;
-            } else {
-                app.focus = Focus::Main;
+        KeyCode::Esc if d.reply.is_some() || d.edit.is_some() => {
+            if d.edit.is_some() {
+                *d = Default::default();
             }
+            d.reply = None;
         }
-        KeyCode::Tab => app.focus = Focus::Side,
-        KeyCode::Up if d.text.is_empty() => {
+        KeyCode::Esc | KeyCode::Up if k.code == KeyCode::Esc || first_line => {
             app.focus = Focus::Main;
             if let Some(c) = app.chat.as_mut() {
                 c.sel = c.rows.len().checked_sub(1);
@@ -451,17 +404,14 @@ pub fn edit_line(text: &mut String, cursor: &mut usize, k: KeyEvent) -> bool {
 pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
     let mut out = vec![];
     match (app.focus, app.view) {
-        (Focus::Compose, _) => out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("Esc", "messages")]),
-        (Focus::Side, _) if current_chat(app).is_some() => {
-            out.extend([("j/k", "move"), ("Enter", "open")]);
-            chat_hints(app, &mut out);
-            out.extend([("A", "archived"), ("?", "help"), ("q", "quit")]);
+        (Focus::Compose, _) => {
+            out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("↑", "messages"), ("Tab", "next chat")])
         }
         (Focus::Main, View::Chat(_)) => {
             let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?));
             match sel {
                 Some(m) => {
-                    out.extend([("j/k", "select"), ("r", "reply")]);
+                    out.extend([("↑/↓", "select"), ("r", "reply")]);
                     if !m.deleted {
                         out.extend([("+", "react"), ("y", "copy"), ("f", "forward")]);
                     }
@@ -477,17 +427,19 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
                     if m.sender == app.me() && !m.deleted {
                         out.extend([("e", "edit"), ("d", "delete")]);
                     }
-                    out.push(("Esc", "newest"));
+                    out.push(("Esc", "write"));
                 }
                 None => {
-                    out.extend([("i", "write"), ("k", "select"), ("F", "file"), ("C", "contact card")]);
+                    out.extend([("←/→", "tabs"), ("i", "write"), ("↑", "select"), ("F", "file"), ("C", "contact card")]);
                     chat_hints(app, &mut out);
-                    out.push(("h", "chats"));
                 }
             }
         }
         _ => {
-            out.extend([("j/k", "move")]);
+            if app.p.is_some() {
+                out.push(("←/→", "tabs"));
+            }
+            out.extend([("↑/↓", "move")]);
             match pages::target(app) {
                 Some(Target::Request(_)) => out.extend([("Enter", "accept"), ("x", "decline")]),
                 Some(Target::GroupInvite(_)) => out.extend([("Enter", "join"), ("x", "decline")]),
@@ -498,7 +450,7 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 Some(_) => out.push(("Enter", "choose")),
                 None => {}
             }
-            out.extend([("Esc", "back"), ("?", "help"), ("q", "quit")]);
+            out.extend([("?", "help"), ("q", "quit")]);
         }
     }
     out

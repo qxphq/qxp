@@ -62,8 +62,7 @@ pub const PREF_STT_MODEL: &str = "stt-model";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
-    Side,
-    /// The page on the right: a chat's messages, People, or Settings.
+    /// The open tab's page: a chat's messages, People, or Settings.
     Main,
     /// A chat's composer.
     Compose,
@@ -78,7 +77,8 @@ pub enum View {
     Settings,
 }
 
-/// A sidebar row; all but `Header` and `Blank` are selectable.
+/// A tab, in order; all but `Header` and `Blank` are tabs, which mark where
+/// the chats and the archived chats start.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SideRow {
     People,
@@ -87,6 +87,12 @@ pub enum SideRow {
     Blank,
     /// An index into `App::chats`.
     Chat(usize),
+}
+
+impl SideRow {
+    pub fn is_tab(&self) -> bool {
+        matches!(self, SideRow::People | SideRow::Settings | SideRow::Chat(_))
+    }
 }
 
 /// The open chat's loaded messages.
@@ -189,8 +195,6 @@ pub struct App {
     pub invite: Option<Vec<u8>>,
     /// Background jobs running: uploads, saves, history.
     pub jobs: usize,
-    /// The screen is narrow: one pane at a time.
-    pub narrow: bool,
     /// When old messages were last deleted (`cleanup`).
     cleaned: Instant,
     /// Voice messages being transcribed, by blob ID.
@@ -241,7 +245,7 @@ impl App {
             side: vec![],
             side_sel: 0,
             side_off: 0,
-            focus: Focus::Side,
+            focus: Focus::Main,
             view: View::Setup,
             chat: None,
             page_sel: 0,
@@ -261,7 +265,6 @@ impl App {
             selection: None,
             selected_text: String::new(),
             jobs: 0,
-            narrow: false,
             cleaned: Instant::now(),
             transcribing: Default::default(),
         };
@@ -376,11 +379,11 @@ impl App {
         }
         if self.view == View::Setup {
             self.view = View::Settings;
-            self.focus = Focus::Side;
         }
         self.refresh();
         self.side_sel = self.side.iter().position(|r| matches!(r, SideRow::Chat(_))).unwrap_or(0);
         self.open_selected();
+        self.focus = if matches!(self.view, View::Chat(_)) { Focus::Compose } else { Focus::Main };
         Ok(())
     }
 
@@ -635,7 +638,7 @@ impl App {
         Ok(())
     }
 
-    /// Rebuilds the chat list, the sidebar, and the open chat from storage.
+    /// Rebuilds the chat list, the tabs, and the open chat from storage.
     pub fn refresh(&mut self) {
         let Some(p) = self.p.as_ref() else { return };
         let selected = self.side.get(self.side_sel).copied().map(|r| self.side_key(r));
@@ -652,16 +655,23 @@ impl App {
             side.extend(archived.into_iter().map(SideRow::Chat));
         }
         self.side = side;
-        // Keep the same row selected when chats move.
-        if let Some(i) = selected.and_then(|key| self.side.iter().position(|r| self.side_key(*r) == key)) {
-            self.side_sel = i;
+        // Keep the same tab open when chats move; if it went (archived), the
+        // one before it.
+        match selected.and_then(|key| self.side.iter().position(|r| self.side_key(*r) == key)) {
+            Some(i) => self.side_sel = i,
+            None => {
+                self.side_sel = self.side_sel.min(self.side.len().saturating_sub(1));
+                while self.side_sel > 0 && !self.side[self.side_sel].is_tab() {
+                    self.side_sel -= 1;
+                }
+                self.open_selected();
+            }
         }
-        self.side_sel = self.side_sel.min(self.side.len().saturating_sub(1));
         self.load_chat();
         self.mark_read();
     }
 
-    /// What a sidebar row stands for, stable across refreshes.
+    /// What a tab stands for, stable across refreshes.
     fn side_key(&self, r: SideRow) -> Option<Id> {
         match r {
             SideRow::Chat(i) => self.chats.get(i).map(|c| c.id),
@@ -696,7 +706,7 @@ impl App {
     /// Marks the open chat read when it is on screen, and tells the senders.
     pub fn mark_read(&mut self) {
         let Some(c) = self.chat.as_ref() else { return };
-        if !self.focused || (self.narrow && self.focus == Focus::Side) {
+        if !self.focused {
             return;
         }
         let me = self.me();
@@ -781,7 +791,29 @@ impl App {
         });
     }
 
-    /// Opens what the selected sidebar row stands for, on the right.
+    /// Opens what the selected tab stands for.
+    /// Opens the next tab (`forward`) or the one before; Compose stays in
+    /// the composer of a chat, else the page has the keys.
+    pub fn switch_tab(&mut self, forward: bool) {
+        let n = self.side.len() as isize;
+        let mut i = self.side_sel as isize;
+        loop {
+            i += if forward { 1 } else { -1 };
+            if i < 0 || i >= n {
+                return;
+            }
+            if self.side[i as usize].is_tab() {
+                break;
+            }
+        }
+        self.side_sel = i as usize;
+        self.open_selected();
+        if !matches!(self.view, View::Chat(_)) {
+            self.focus = Focus::Main;
+        }
+        self.mark_read();
+    }
+
     pub fn open_selected(&mut self) {
         let view = match self.side.get(self.side_sel) {
             Some(SideRow::People) => View::People,
