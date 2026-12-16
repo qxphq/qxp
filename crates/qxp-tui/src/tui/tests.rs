@@ -238,13 +238,13 @@ fn shift_arrows_switch_tabs() {
 #[test]
 fn people_and_settings_pages() {
     let mut f = fixture();
-    f.app.side_sel = 0;
-    f.app.open_selected();
+    f.app.tab = 0;
+    f.app.open_tab();
     let s = screen(&mut f.app, 110, 26);
     assert!(s.contains("Invite someone") && s.contains("Alice") && s.contains(&qxp_cli::short(&f.bob)), "people:\n{s}");
     press(&mut f.app, KeyCode::Char('j'));
-    f.app.side_sel = 1;
-    f.app.open_selected();
+    f.app.tab = 1;
+    f.app.open_tab();
     let s = screen(&mut f.app, 110, 60);
     assert!(s.contains("Profile key") && s.contains(&b64::encode(&f.me)), "settings:\n{s}");
     assert!(s.contains("Terminal") && s.contains("this device"), "this device listed:\n{s}");
@@ -318,8 +318,8 @@ fn wait_jobs(app: &mut App) {
 }
 
 fn open_settings(app: &mut App) {
-    app.side_sel = app.side.iter().position(|r| *r == SideRow::Settings).unwrap();
-    app.open_selected();
+    app.tab = 1;
+    app.open_tab();
     app.focus = Focus::Main;
 }
 
@@ -368,6 +368,41 @@ fn keeping_messages_shorter_deletes_older_ones_after_asking() {
     press(&mut f.app, KeyCode::Char('y'));
     assert_eq!(f.app.keep_ms(), 86_400_000);
     assert!(f.app.p().rows("", []).unwrap().is_empty());
+}
+
+#[test]
+fn deleting_old_messages_deletes_their_transcripts() {
+    let mut f = fixture();
+    let file = voice_file([6; 32], "https://127.0.0.1:9");
+    let body = TextBody { text: String::new(), file: Some(file), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+    f.app
+        .p()
+        .db
+        .execute(
+            "INSERT INTO messages (sender, message_id, conversation, created_at, text, body, reported) VALUES (?1, ?2, ?3, 1, '', ?4, 1)",
+            params![f.alice, [9u8; 32], f.conv, cbor::to_vec(&body)],
+        )
+        .unwrap();
+    store::set_transcript(f.app.p(), &[6; 32], "hello").unwrap();
+    store::delete_older(f.app.p_mut(), qxp_cli::now_ms()).unwrap();
+    assert_eq!(store::transcript(f.app.p(), &[6; 32]), None);
+}
+
+/// A voice message's file, at `url`.
+fn voice_file(id: Id, url: &str) -> qxp_protocol::types::FileRef {
+    qxp_protocol::types::FileRef {
+        id,
+        key: [5; 32],
+        url: url.into(),
+        name: None,
+        size: 15,
+        r#type: "audio/ogg".into(),
+        thumb: None,
+        voice: true,
+        width: None,
+        height: None,
+        duration: Some(3),
+    }
 }
 
 #[test]
@@ -492,19 +527,7 @@ fn voice_messages_are_transcribed_by_themselves_and_kept() {
     let key = [5u8; 32];
     let (id, sealed) = qxp_protocol::blob::seal(&audio, &key).unwrap();
     let url = voice_server(sealed, 2);
-    let file = qxp_protocol::types::FileRef {
-        id,
-        key,
-        url: url.clone(),
-        name: None,
-        size: audio.len() as u64,
-        r#type: "audio/ogg".into(),
-        thumb: None,
-        voice: true,
-        width: None,
-        height: None,
-        duration: Some(3),
-    };
+    let file = qxp_protocol::types::FileRef { key, size: audio.len() as u64, ..voice_file(id, &url) };
     let body = TextBody { text: String::new(), file: Some(file), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     f.app
         .p()

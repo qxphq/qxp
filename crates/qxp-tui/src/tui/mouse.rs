@@ -16,7 +16,7 @@ use ratatui::style::Modifier;
 /// Where the panes' rows were drawn.
 #[derive(Default)]
 pub struct Hits {
-    /// Each tab's place, and its row in `App::side`.
+    /// Each tab's place, and its index in `App::tabs`.
     pub tabs: Vec<(Rect, usize)>,
     pub chat: Rect,
     /// The message (index into `ChatView::rows`) of each line of `chat`.
@@ -65,8 +65,8 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
             app.selection = None;
             let row = |r: Rect| (at.y - r.y) as usize;
             if let Some(i) = tab {
-                app.side_sel = i;
-                app.open_selected();
+                app.tab = i;
+                app.open_tab();
                 app.focus = Focus::Main;
                 keys::to_compose(app);
             } else if in_chat {

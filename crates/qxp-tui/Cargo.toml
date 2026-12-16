@@ -9,7 +9,6 @@ qxp-protocol = { path = "../qxp-protocol" }
 qxp-client-core = { path = "../qxp-client-core" }
 qxp-cli = { path = "../qxp-cli" }
 chrono = "0.4.45"
-dirs = "7.0.0"
 # Pictures: decoding the formats qxp clients send, and drawing them.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 notify-rust = "4.19.0"

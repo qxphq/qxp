@@ -11,7 +11,7 @@ mod popups;
 mod theme;
 
 use super::pages::{self, Entry};
-use super::{App, Focus, SideRow, View, keys};
+use super::{App, Focus, Tab, View, keys};
 use crate::store::Kind;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -58,70 +58,70 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
     let s = app.p().core.state();
     let (requests, invites) = (s.requests.len(), s.groups.values().filter(|g| g.status == qxp_protocol::types::GroupStatus::Pending).count());
     let asks = s.history_requests.len();
-    // Each item: its spans, and its row in `side` if it is a tab.
-    let items: Vec<(Vec<Span<'static>>, Option<usize>)> = app
-        .side
-        .iter()
-        .enumerate()
-        .filter_map(|(i, row)| {
-            let sel = i == app.side_sel;
-            let tab = |name: String, count: usize, dim_it: bool, muted: bool| {
-                let mut style = if dim_it {
-                    dim()
-                } else if count > 0 && !muted {
-                    Style::default().add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default()
-                };
-                if sel {
-                    style = Style::default().fg(ratatui::style::Color::Black).bg(ACCENT).add_modifier(Modifier::BOLD);
-                }
-                let mut spans = vec![Span::styled(format!(" {name}"), style)];
-                if count > 0 {
-                    let c = if sel {
-                        style
-                    } else if muted {
-                        dim()
-                    } else {
-                        Style::default().fg(UNREAD).add_modifier(Modifier::BOLD)
-                    };
-                    spans.push(Span::styled(format!(" {count}"), c));
-                }
-                spans.push(Span::styled(" ", style));
-                (spans, Some(i))
+    // Each item: its spans, and its index in `tabs` if it is a tab.
+    let tab = |i: usize, name: String, count: usize, dim_it: bool, muted: bool| {
+        let sel = i == app.tab;
+        let mut style = if dim_it {
+            dim()
+        } else if count > 0 && !muted {
+            Style::default().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        if sel {
+            style = Style::default().fg(ratatui::style::Color::Black).bg(ACCENT).add_modifier(Modifier::BOLD);
+        }
+        let mut spans = vec![Span::styled(format!(" {name}"), style)];
+        if count > 0 {
+            let c = if sel {
+                style
+            } else if muted {
+                dim()
+            } else {
+                Style::default().fg(UNREAD).add_modifier(Modifier::BOLD)
             };
-            Some(match *row {
-                SideRow::Blank => return None,
-                SideRow::Header("Archived") => (vec![Span::styled(" │ archived:", dim())], None),
-                SideRow::Header(_) => (vec![Span::styled(" │", dim())], None),
-                SideRow::People => tab(format!("{}People", prefix(ic.people)), requests + invites, false, false),
-                SideRow::Settings => tab(format!("{}Settings", prefix(ic.settings)), asks, false, false),
-                SideRow::Chat(c) => {
-                    let c = &app.chats[c];
-                    let icon = match c.kind {
-                        Kind::Direct(_) => ic.person,
-                        Kind::Group(_) => ic.group,
-                    };
-                    let mut name = format!("{}{}", prefix(icon), cut(&c.name, 24));
-                    if c.pinned {
-                        name = format!("{} {name}", ic.pinned);
-                    }
-                    if c.muted && c.unread == 0 {
-                        name = format!("{name} {}", ic.muted);
-                    }
-                    tab(name, c.unread, c.inactive, c.muted)
+            spans.push(Span::styled(format!(" {count}"), c));
+        }
+        spans.push(Span::styled(" ", style));
+        (spans, Some(i))
+    };
+    let mut items: Vec<(Vec<Span<'static>>, Option<usize>)> = vec![];
+    for (i, t) in app.tabs.iter().enumerate() {
+        // Separators before the chats and the archived ones.
+        if i == 2 {
+            items.push((vec![Span::styled(" │", dim())], None));
+        }
+        if Some(i) == app.archived_from {
+            items.push((vec![Span::styled(" │ archived:", dim())], None));
+        }
+        items.push(match *t {
+            Tab::People => tab(i, format!("{}People", prefix(ic.people)), requests + invites, false, false),
+            Tab::Settings => tab(i, format!("{}Settings", prefix(ic.settings)), asks, false, false),
+            Tab::Chat(id) => {
+                let c = app.chat_by_id(&id).expect("a tab's chat");
+                let icon = match c.kind {
+                    Kind::Direct(_) => ic.person,
+                    Kind::Group(_) => ic.group,
+                };
+                let mut name = format!("{}{}", prefix(icon), cut(&c.name, 24));
+                if c.pinned {
+                    name = format!("{} {name}", ic.pinned);
                 }
-            })
-        })
-        .collect();
+                if c.muted && c.unread == 0 {
+                    name = format!("{name} {}", ic.muted);
+                }
+                tab(i, name, c.unread, c.inactive, c.muted)
+            }
+        });
+    }
     let w = |spans: &[Span]| spans.iter().map(|s| width(&s.content)).sum::<usize>();
     let avail = area.width.saturating_sub(4) as usize;
-    let sel = items.iter().position(|(_, i)| *i == Some(app.side_sel)).unwrap_or(0);
-    let mut off = app.side_off.min(sel);
+    let sel = items.iter().position(|(_, i)| *i == Some(app.tab)).unwrap_or(0);
+    let mut off = app.tab_off.min(sel);
     while off < sel && items[off..=sel].iter().map(|(sp, _)| w(sp)).sum::<usize>() > avail {
         off += 1;
     }
-    app.side_off = off;
+    app.tab_off = off;
     let mut spans = vec![Span::styled(if off > 0 { "‹" } else { " " }, dim())];
     let mut x = area.x + 1;
     let mut used = 0;
@@ -159,21 +159,22 @@ fn draw_page(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let content = pane(f, area, Line::styled(title, title_style(focused)));
     let entries = pages::entries(app);
-    let n = pages::selectable(&entries).len();
-    app.page_sel = app.page_sel.min(n.saturating_sub(1));
+    let selectable = pages::selectable(&entries);
+    app.page_sel = app.page_sel.min(selectable.len().saturating_sub(1));
     let w = content.width as usize;
     let lw = entries.iter().filter_map(|e| if let Entry::Item { label, .. } = e { Some(width(label)) } else { None }).max().unwrap_or(0).min(w / 3).max(12);
     let mut lines = vec![];
     let mut rows = vec![];
     let mut sel_line = 0;
     for (i, e) in entries.iter().enumerate() {
-        rows.push(pages::selectable(&entries).iter().position(|&s| s == i));
+        let row = selectable.iter().position(|&s| s == i);
+        rows.push(row);
         let line = match e {
-            Entry::Header(t) if t.is_empty() => Line::styled("None yet.", dim()),
+            Entry::Note(t) => Line::styled(*t, dim()),
             Entry::Header(t) => Line::styled(t.clone(), header()),
             Entry::Blank => Line::raw(""),
             Entry::Item { label, value, note, .. } => {
-                let sel = keys::page_selected(app, &entries, i);
+                let sel = row == Some(app.page_sel);
                 if sel {
                     sel_line = lines.len();
                 }

@@ -3,7 +3,8 @@
 //! or opens a popup whose closure does.
 
 use super::pages::Target;
-use super::{Act, App, Draft, Focus, Input, Menu, Pick, Popup, SideRow, Then, View, copy};
+use super::{Act, App, Draft, Focus, Input, Menu, Pick, Popup, Tab, Then, View, copy};
+use crate::config::expand;
 use crate::store::{self, Kind};
 use qxp_cli::{Res, err, now_ms};
 use qxp_client_core::state::Id;
@@ -17,7 +18,19 @@ const REACTIONS: &[&str] = &["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 pub fn input(app: &mut App, title: &str, hint: &str, text: &str, then: impl FnOnce(&mut App, String) -> Res<()> + 'static) {
     let then: Then = Box::new(then);
-    app.popup = Some(Popup::Input(Input { title: title.into(), hint: hint.into(), text: text.into(), cursor: text.chars().count(), then }));
+    app.popup = Some(Popup::Input(Input { title: title.into(), hint: hint.into(), text: text.into(), cursor: text.chars().count(), path: false, then }));
+}
+
+/// Asks for a path, which Tab completes; `~/` is expanded.
+fn input_path(app: &mut App, title: &str, hint: &str, then: impl FnOnce(&mut App, std::path::PathBuf) -> Res<()> + 'static) {
+    input(app, title, &format!("{hint} · Tab completes"), "", move |app, path| then(app, expand(path.trim())));
+    if let Some(Popup::Input(i)) = app.popup.as_mut() {
+        i.path = true;
+    }
+}
+
+fn info(app: &mut App, title: &str, text: String, copy: Option<String>) {
+    app.popup = Some(Popup::Info { title: title.into(), text, copy });
 }
 
 pub fn menu(app: &mut App, title: &str, items: Vec<(String, Act)>) {
@@ -56,10 +69,8 @@ fn create(app: &mut App) {
             app.invite = Some(rec);
         }
         let phrase = app.p().core.recovery_phrase();
-        app.popup = Some(Popup::Info {
-            title: "Recovery phrase".into(),
-            text: format!("Write it down and keep it safe: it restores this profile, and anyone with it can read your chats.\n\n{phrase}"),
-        });
+        let text = format!("Write it down and keep it safe: it restores this profile, and anyone with it can read your chats.\n\n{phrase}");
+        info(app, "Recovery phrase", text, Some(phrase));
         Ok(())
     });
 }
@@ -132,14 +143,14 @@ pub fn page_enter(app: &mut App) -> Res<()> {
         }
         Target::Phrase => confirm(app, "Show the recovery phrase? Anyone who sees it can take over this profile.", |app| {
             let phrase = app.p().core.recovery_phrase();
-            app.popup = Some(Popup::Info { title: "Recovery phrase".into(), text: phrase });
+            info(app, "Recovery phrase", phrase.clone(), Some(phrase));
             Ok(())
         }),
         Target::Device(id) => rename_device(app, id),
         Target::HistoryAsk(id) => send_history(app, id)?,
-        Target::Photo => input(app, "Photo", "a picture file · Tab completes · empty removes the photo", "", |app, path| {
+        Target::Photo => input_path(app, "Photo", "a picture file · empty removes the photo", |app, path| {
             let me = app.p().core.state().me.clone();
-            let avatar = if path.trim().is_empty() { None } else { Some(avatar_from(&expand(path.trim()))?) };
+            let avatar = if path.as_os_str().is_empty() { None } else { Some(avatar_from(&path)?) };
             app.step(|c, env| c.set_profile(env, me.name, me.bio, avatar))?.map_err(err)?;
             app.info("Saved. Your contacts get the update.".into());
             Ok(())
@@ -164,7 +175,7 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             app.info(format!("Exported to {}", path.display()));
         }
         Target::Backup => backup(app)?,
-        Target::RestoreBackup => input(app, "Restore a backup", "the .tar file · Tab completes", "", |app, path| restore_backup(app, expand(path.trim()))),
+        Target::RestoreBackup => input_path(app, "Restore a backup", "the .tar file", restore_backup),
         Target::SttUrl => {
             let cur = app.pref(super::PREF_STT_URL).unwrap_or_default();
             input(app, "Transcription server", "such as llm.example.ts.net or localhost:8000 · empty removes it", &cur, |app, url| {
@@ -277,14 +288,8 @@ fn avatar_from(path: &std::path::Path) -> Res<Vec<u8>> {
 /// download folder (qxp_client_core::backup); files are fetched first,
 /// as this device keeps none.
 fn backup(app: &mut App) -> Res<()> {
-    let p = app.p();
-    let entries = store::history_entries(p, 0)?;
-    let mut files: Vec<qxp_protocol::types::FileRef> = vec![];
-    for f in entries.iter().filter(|e| !e.deleted).filter_map(|e| e.body.file.as_ref()) {
-        if !files.iter().any(|x| x.id == f.id) {
-            files.push(f.clone());
-        }
-    }
+    let entries = store::history_entries(app.p(), 0)?;
+    let files = files_of(&entries);
     let chats = app.chats.iter().map(|c| qxp_client_core::backup::ChatTitle { id: b64::encode(&c.id), title: c.name.clone() }).collect();
     let n = entries.len();
     let doc = qxp_client_core::backup::messages_json(entries, chats, now_ms());
@@ -294,6 +299,13 @@ fn backup(app: &mut App) -> Res<()> {
     app.net.backup(dest, doc, files.clone());
     app.info(format!("Backing up {n} messages and fetching {} files…", files.len()));
     Ok(())
+}
+
+/// The files the messages name, each once. Deleted messages name none
+/// (`store::history_entries`).
+fn files_of(entries: &[qxp_protocol::types::HistoryEntry]) -> Vec<qxp_protocol::types::FileRef> {
+    let mut seen = std::collections::HashSet::new();
+    entries.iter().filter_map(|e| e.body.file.clone()).filter(|f| seen.insert(f.id)).collect()
 }
 
 /// Restores a backup from any qxp app: merges its messages like history
@@ -322,7 +334,7 @@ fn restore_backup(app: &mut App, path: std::path::PathBuf) -> Res<()> {
         tar.seek(SeekFrom::Start(at)).map_err(err)?;
     }
     let mut entries = backup::read_messages(&doc.ok_or("This is not a qxp backup.")?).map_err(|_| "This is not a qxp backup.")?;
-    let p = app.p.as_mut().ok_or("no profile")?;
+    let p = app.p_mut();
     let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
     let mut jobs = vec![];
     for e in entries.iter_mut() {
@@ -370,12 +382,7 @@ fn send_history(app: &mut App, request: Id) -> Res<()> {
     let p = app.p();
     let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
     let entries = store::history_entries(p, since)?;
-    let mut files: Vec<qxp_protocol::types::FileRef> = vec![];
-    for f in entries.iter().filter_map(|e| e.body.file.as_ref()) {
-        if !files.iter().any(|x| x.id == f.id) {
-            files.push(f.clone());
-        }
-    }
+    let files = files_of(&entries);
     let total = entries.iter().map(|e| qxp_protocol::cbor::to_vec(e).len() as u64).sum::<u64>() + files.iter().map(|f| f.size + 16).sum::<u64>();
     let jobs = files.iter().map(|f| p.core.blob_upload(&f.id).map(|(_, req)| (f.clone(), req)).map_err(err)).collect::<Res<Vec<_>>>()?;
     let n = files.len() as u64;
@@ -452,8 +459,8 @@ fn pick_people(app: &mut App, title: &str, multi: bool, chosen: Vec<ProfileKey>,
 /// Opens a chat's tab, in its message box.
 pub fn open_chat(app: &mut App, id: Id) {
     app.refresh();
-    if let Some(i) = app.side.iter().position(|r| matches!(r, SideRow::Chat(i) if app.chats[*i].id == id)) {
-        app.side_sel = i;
+    if let Some(i) = app.tabs.iter().position(|t| *t == Tab::Chat(id)) {
+        app.tab = i;
     } else if app.chat_by_id(&id).is_some_and(|c| c.archived) {
         app.show_archived = true;
         return open_chat(app, id);
@@ -524,7 +531,7 @@ pub fn chat_key(app: &mut App, key: char) -> Res<bool> {
     let Some(id) = current_chat(app) else { return Ok(false) };
     let Some(chat) = app.chat_by_id(&id).cloned() else { return Ok(false) };
     match (chat.kind, key) {
-        (_, 'I') => info(app, id),
+        (_, 'I') => chat_info(app, id),
         (Kind::Direct(k), 'b') => toggle_block(app, k)?,
         (Kind::Direct(k), 'X') => remove_contact(app, k),
         (Kind::Group(GroupStatus::Pending), 'J') => join_group(app, id)?,
@@ -551,21 +558,23 @@ pub fn chat_key(app: &mut App, key: char) -> Res<bool> {
 }
 
 /// About a chat: a contact's bio and key, or a group's owner and members.
-fn info(app: &mut App, id: Id) {
+fn chat_info(app: &mut App, id: Id) {
     let Some(chat) = app.chat_by_id(&id).cloned() else { return };
     let p = app.p();
-    let text = match chat.kind {
+    let (text, copy) = match chat.kind {
         Kind::Direct(k) => {
             let bio = p.core.state().peers.get(&k).and_then(|x| x.bio.clone());
-            format!("{}Profile key (y copies it)\n\n{}", bio.map(|b| format!("{b}\n\n")).unwrap_or_default(), b64::encode(&k))
+            let key = b64::encode(&k);
+            (format!("{}Profile key\n\n{key}", bio.map(|b| format!("{b}\n\n")).unwrap_or_default()), Some(key))
         }
         Kind::Group(_) => {
             let g = &p.core.state().groups[&id];
             let members: Vec<String> = g.state.members.iter().map(|m| if m.profile == app.me() { "You".into() } else { p.peer_name(&m.profile) }).collect();
-            format!("Owner: {}\n\nMembers: {}", if g.state.owner == app.me() { "You".into() } else { p.peer_name(&g.state.owner) }, members.join(", "))
+            let owner = if g.state.owner == app.me() { "You".into() } else { p.peer_name(&g.state.owner) };
+            (format!("Owner: {owner}\n\nMembers: {}", members.join(", ")), None)
         }
     };
-    app.popup = Some(Popup::Info { title: chat.name, text });
+    info(app, &chat.name, text, copy);
 }
 
 // --- messages -------------------------------------------------------------------
@@ -577,7 +586,7 @@ fn selected(app: &App) -> Option<qxp_cli::Row> {
 }
 
 pub fn reply(app: &mut App) {
-    let (Some(m), Some(View::Chat(id))) = (selected(app), Some(app.view)) else { return };
+    let (Some(m), View::Chat(id)) = (selected(app), app.view) else { return };
     let d = app.drafts.entry(id).or_default();
     d.reply = Some(m.message_id);
     d.edit = None;
@@ -669,11 +678,19 @@ pub fn forward(app: &mut App) {
 pub fn save_file(app: &mut App, open: bool) -> Res<()> {
     let Some(m) = selected(app) else { return Ok(()) };
     let Some(file) = m.body.file.clone() else { return Err("That message has no file.".into()) };
-    let name = file.name.clone().map(|n| n.replace('/', "_")).unwrap_or_else(|| format!("qxp-{}", qxp_cli::short(&m.message_id)));
-    let dest = app.cfg.download_dir.join(name);
+    let name =
+        file.name.clone().map(|n| n.replace('/', "_")).filter(|n| !n.starts_with('.')).unwrap_or_else(|| format!("qxp-{}", qxp_cli::short(&m.message_id)));
+    let dest = free_path(&app.cfg.download_dir, &name);
     app.jobs += 1;
     app.net.save(file, dest, open);
     Ok(())
+}
+
+/// `dir/name`, or `dir/stem (n).ext` if that exists: a sender's file
+/// name never replaces one of the user's files.
+fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let (stem, ext) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
+    std::iter::once(dir.join(name)).chain((1..).map(|n| dir.join(format!("{stem} ({n}){ext}")))).find(|p| !p.exists()).expect("a free name")
 }
 
 pub fn add_contact(app: &mut App) -> Res<()> {
@@ -689,7 +706,7 @@ pub fn share_contact(app: &mut App) -> Res<()> {
     pick_people(app, "Share contact", false, vec![], move |app, picked| {
         let Some(k) = picked.first() else { return Ok(()) };
         let card = app.p().core.contact_card(k).map_err(err)?;
-        let body = TextBody { text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: Some(card), file: None };
+        let body = TextBody { contact: Some(card), ..text_body(String::new(), None) };
         app.step(|c, env| c.send_text(env, conv, body))?.map_err(err)?;
         Ok(())
     })
@@ -698,11 +715,10 @@ pub fn share_contact(app: &mut App) -> Res<()> {
 /// Sends a file from disk to the open chat, with the composer's text as its caption.
 pub fn attach(app: &mut App) {
     let View::Chat(conv) = app.view else { return };
-    input(app, "Send a file", "its path · Tab completes", "", move |app, path| {
-        let path = expand(path.trim());
+    input_path(app, "Send a file", "its path", move |app, path| {
         let data = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        let mut sealed = app.p.as_mut().ok_or("no profile")?.seal(&data, qxp_cli::guess_type(&path.to_string_lossy()).into(), name, false)?;
+        let mut sealed = app.p_mut().seal(&data, qxp_cli::guess_type(&path.to_string_lossy()).into(), name, false)?;
         // A picture's size lets other clients lay it out before it loads.
         if sealed.file.r#type.starts_with("image/")
             && let Ok((w, h)) =
@@ -711,27 +727,12 @@ pub fn attach(app: &mut App) {
             (sealed.file.width, sealed.file.height) = (Some(w as u64), Some(h as u64));
         }
         let d = app.drafts.remove(&conv).unwrap_or_default();
-        let body = TextBody {
-            text: d.text.trim().to_string(),
-            reply_to: d.reply,
-            forwarded: false,
-            location: None,
-            gif: None,
-            contact: None,
-            file: Some(sealed.file),
-        };
+        let body = TextBody { file: Some(sealed.file), ..text_body(d.text.trim().to_string(), d.reply) };
         app.jobs += 1;
         app.net.upload(conv, sealed.req, sealed.sealed, body);
         app.info("Uploading…".into());
         Ok(())
     });
-}
-
-pub fn expand(p: &str) -> std::path::PathBuf {
-    match p.strip_prefix("~/") {
-        Some(rest) => dirs::home_dir().unwrap_or_default().join(rest),
-        None => p.into(),
-    }
 }
 
 /// Completes a path in the file prompt: the longest common start of the matches.
@@ -766,6 +767,11 @@ pub fn complete_path(text: &str) -> String {
 
 // --- composer -------------------------------------------------------------------
 
+/// A plain message body.
+fn text_body(text: String, reply_to: Option<Id>) -> TextBody {
+    TextBody { text, reply_to, forwarded: false, location: None, gif: None, contact: None, file: None }
+}
+
 /// Sends the open chat's draft, or saves the edit it holds.
 pub fn send_draft(app: &mut App) -> Res<()> {
     let View::Chat(conv) = app.view else { return Ok(()) };
@@ -777,7 +783,7 @@ pub fn send_draft(app: &mut App) -> Res<()> {
     if let Some(target) = d.edit {
         app.step(|c, env| c.edit(env, conv, target, text))?.map_err(err)?;
     } else {
-        let body = TextBody { text, reply_to: d.reply, forwarded: false, location: None, gif: None, contact: None, file: None };
+        let body = text_body(text, d.reply);
         app.step(|c, env| c.send_text(env, conv, body))?.map_err(err)?;
     }
     app.drafts.remove(&conv);
@@ -800,4 +806,19 @@ pub fn draft_in_editor(app: &mut App) {
             Ok(())
         }),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn saved_files_never_replace_others() {
+        let dir = std::env::temp_dir().join(format!("qxp-tui-free-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::free_path(&dir, "a.txt"), dir.join("a.txt"));
+        std::fs::write(dir.join("a.txt"), "").unwrap();
+        assert_eq!(super::free_path(&dir, "a.txt"), dir.join("a (1).txt"));
+        std::fs::write(dir.join("b"), "").unwrap();
+        assert_eq!(super::free_path(&dir, "b"), dir.join("b (1)"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

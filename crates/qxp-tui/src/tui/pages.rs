@@ -42,6 +42,8 @@ pub enum Target {
 
 pub enum Entry {
     Header(String),
+    /// A dim line, such as "None yet."
+    Note(&'static str),
     Blank,
     /// A selectable row: label, value, and a dim note after it.
     Item {
@@ -103,7 +105,7 @@ fn people(app: &App) -> Vec<Entry> {
     let mut peers: Vec<_> = s.peers.iter().filter(|(_, p)| !p.removed).collect();
     peers.sort_by_key(|(k, _)| p.peer_name(k).to_lowercase());
     if peers.is_empty() {
-        out.push(Entry::Header(String::new()));
+        out.push(Entry::Note("None yet."));
     }
     for (k, peer) in peers {
         let note = if peer.blocked {

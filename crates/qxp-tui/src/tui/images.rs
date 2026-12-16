@@ -13,17 +13,22 @@ use qxp_client_core::state::Id;
 use qxp_protocol::types::FileRef;
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Pictures are never taller than this many rows, nor wider than `MAX_COLS`.
 pub const MAX_ROWS: u16 = 16;
 pub const MAX_COLS: u16 = 48;
 /// Larger files are not fetched on their own; `o` opens them.
 const MAX_FETCH: u64 = 20 * 1024 * 1024;
+/// Decoded pictures kept; past it the oldest go, and are fetched again
+/// when seen again.
+const KEEP: usize = 100;
 
 pub struct Images {
     picker: Option<Picker>,
     protos: HashMap<Id, StatefulProtocol>,
+    /// `protos`' keys, oldest first.
+    order: VecDeque<Id>,
     dims: HashMap<Id, (u32, u32)>,
     pending: HashSet<Id>,
     failed: HashSet<Id>,
@@ -55,7 +60,7 @@ impl Images {
             });
             p
         });
-        Images { picker, protos: HashMap::new(), dims: HashMap::new(), pending: HashSet::new(), failed: HashSet::new(), queue: vec![] }
+        Images { picker, protos: HashMap::new(), order: VecDeque::new(), dims: HashMap::new(), pending: HashSet::new(), failed: HashSet::new(), queue: vec![] }
     }
 
     pub fn enabled(&self) -> bool {
@@ -100,17 +105,15 @@ impl Images {
             (Some(img), Some(p)) => {
                 self.dims.insert(f.id, (img.width(), img.height()));
                 self.protos.insert(f.id, p.new_resize_protocol(img));
+                self.order.push_back(f.id);
             }
             _ => {
                 self.failed.insert(f.id);
             }
         }
-        // Bounds memory: the oldest are fetched again when seen again.
-        if self.protos.len() > 100 {
-            let old: Vec<Id> = self.protos.keys().take(25).copied().collect();
-            for k in old {
-                self.protos.remove(&k);
-            }
+        while self.order.len() > KEEP {
+            let old = self.order.pop_front().expect("over KEEP");
+            self.protos.remove(&old);
         }
     }
 }

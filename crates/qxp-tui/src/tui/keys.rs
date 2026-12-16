@@ -6,7 +6,7 @@
 //! shortcuts. Shift+←/→ switch tabs everywhere.
 
 use super::actions::{self, current_chat};
-use super::pages::{self, Entry, Target};
+use super::pages::{self, Target};
 use super::{App, Focus, Popup, View};
 use crate::store::Kind;
 use qxp_protocol::types::GroupStatus;
@@ -188,11 +188,12 @@ fn compose(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
         return Ok(());
     };
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = k.modifiers.contains(KeyModifiers::ALT) || k.modifiers.contains(KeyModifiers::SHIFT);
+    // Shift+Enter too: terminals that report it.
+    let newline = k.modifiers.contains(KeyModifiers::ALT) || k.modifiers.contains(KeyModifiers::SHIFT);
     let d = app.drafts.entry(conv).or_default();
     let first_line = !d.text.chars().take(d.cursor).any(|c| c == '\n');
     match k.code {
-        KeyCode::Enter if alt => insert(&mut d.text, &mut d.cursor, "\n"),
+        KeyCode::Enter if newline => insert(&mut d.text, &mut d.cursor, "\n"),
         KeyCode::Char('j') if ctrl => insert(&mut d.text, &mut d.cursor, "\n"),
         KeyCode::Enter => return actions::send_draft(app),
         KeyCode::Esc if d.reply.is_some() || d.edit.is_some() => {
@@ -201,12 +202,8 @@ fn compose(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
             }
             d.reply = None;
         }
-        KeyCode::Esc | KeyCode::Up if k.code == KeyCode::Esc || first_line => {
-            app.focus = Focus::Main;
-            if let Some(c) = app.chat.as_mut() {
-                c.sel = c.rows.len().checked_sub(1);
-            }
-        }
+        KeyCode::Esc => to_messages(app),
+        KeyCode::Up if first_line => to_messages(app),
         KeyCode::Char('e') if ctrl => actions::draft_in_editor(app),
         KeyCode::Char('f') if ctrl => actions::attach(app),
         _ => {
@@ -216,6 +213,14 @@ fn compose(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
         }
     }
     Ok(())
+}
+
+/// Out of the message box, onto the newest message.
+fn to_messages(app: &mut App) {
+    app.focus = Focus::Main;
+    if let Some(c) = app.chat.as_mut() {
+        c.sel = c.rows.len().checked_sub(1);
+    }
 }
 
 fn on_popup(app: &mut App, k: KeyEvent) {
@@ -229,14 +234,14 @@ fn on_popup(app: &mut App, k: KeyEvent) {
             };
             Ok(())
         }
-        Popup::Info { title, text } => {
-            match k.code {
-                KeyCode::Char('y') => {
-                    super::copy(text.rsplit("\n\n").next().unwrap_or(&text));
+        Popup::Info { title, text, copy } => {
+            match (k.code, copy) {
+                (KeyCode::Char('y'), Some(c)) => {
+                    super::copy(&c);
                     app.info("Copied".into());
                 }
-                KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => {}
-                _ => app.popup = Some(Popup::Info { title, text }),
+                (KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q'), _) => {}
+                (_, copy) => app.popup = Some(Popup::Info { title, text, copy }),
             }
             Ok(())
         }
@@ -250,12 +255,12 @@ fn on_popup(app: &mut App, k: KeyEvent) {
         },
         Popup::Menu(mut m) => {
             let digit = match k.code {
-                KeyCode::Char(c) => c.to_digit(10).filter(|d| (1..=m.items.len() as u32).contains(d)),
+                KeyCode::Char(c) => c.to_digit(10).map(|d| d as usize).filter(|d| (1..=m.items.len()).contains(d)),
                 _ => None,
             };
             match k.code {
-                _ if digit.is_some() => {
-                    let (_, act) = m.items.swap_remove(digit.expect("checked") as usize - 1);
+                _ if let Some(d) = digit => {
+                    let (_, act) = m.items.swap_remove(d - 1);
                     act(app)
                 }
                 KeyCode::Char('j') | KeyCode::Down => {
@@ -311,7 +316,7 @@ fn on_popup(app: &mut App, k: KeyEvent) {
         Popup::Input(mut i) => match k.code {
             KeyCode::Enter => (i.then)(app, i.text),
             KeyCode::Esc => Ok(()),
-            KeyCode::Tab if i.hint.contains("Tab completes") => {
+            KeyCode::Tab if i.path => {
                 i.text = actions::complete_path(&i.text);
                 i.cursor = i.text.chars().count();
                 app.popup = Some(Popup::Input(i));
@@ -467,12 +472,6 @@ fn chat_hints(app: &App, out: &mut Vec<(&'static str, &'static str)>) {
         }
         crate::store::Kind::Group(_) => {}
     }
-}
-
-/// Whether the page row `i` of `entries` is the selected one.
-pub fn page_selected(app: &App, entries: &[Entry], i: usize) -> bool {
-    let sel = pages::selectable(entries);
-    sel.get(app.page_sel.min(sel.len().saturating_sub(1))) == Some(&i)
 }
 
 #[cfg(test)]

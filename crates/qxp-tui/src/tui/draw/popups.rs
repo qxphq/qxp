@@ -110,14 +110,14 @@ pub(super) fn draw_popup(f: &mut Frame, app: &mut App, area: Rect) {
             };
             list(f, area, &p.title, rows.collect(), p.sel, footer);
         }
-        Some(Popup::Info { title, text }) => {
+        Some(Popup::Info { title, text, copy }) => {
             let w = 72u16.min(area.width.saturating_sub(2));
             let lines = wrap(text, w.saturating_sub(4) as usize);
             let r = centered(area, w, lines.len() as u16 + 4);
             f.render_widget(Clear, r);
             let mut out: Vec<Line> = lines.into_iter().map(|l| Line::styled(l, Style::default().add_modifier(Modifier::BOLD))).collect();
             out.push(Line::raw(""));
-            out.push(keys_line(&[("y", "copy"), ("Enter", "close")]));
+            out.push(keys_line(if copy.is_some() { &[("y", "copy"), ("Enter", "close")] } else { &[("Enter", "close")] }));
             f.render_widget(Paragraph::new(out).wrap(Wrap { trim: false }).block(popup_block(title)), r);
         }
         None => {}

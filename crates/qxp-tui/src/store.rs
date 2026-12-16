@@ -233,10 +233,14 @@ pub fn count_older(app: &App, before: u64) -> Res<usize> {
 /// Deletes messages that reached this profile before `before`, on this
 /// device only, with their reactions and transcripts.
 pub fn delete_older(app: &mut App, before: u64) -> Res<usize> {
+    let files: Vec<Id> = app.rows("WHERE received_at < ?1", [before as i64])?.into_iter().filter_map(|r| r.body.file.map(|f| f.id)).collect();
     let tx = app.db.transaction().map_err(err)?;
     let n = tx.execute("DELETE FROM messages WHERE received_at < ?1", [before as i64]).map_err(err)?;
     if n > 0 {
         tx.execute("DELETE FROM reactions WHERE message_id NOT IN (SELECT message_id FROM messages)", []).map_err(err)?;
+    }
+    for f in files {
+        tx.execute("DELETE FROM transcripts WHERE file = ?1", [&f[..]]).map_err(err)?;
     }
     tx.commit().map_err(err)?;
     Ok(n)

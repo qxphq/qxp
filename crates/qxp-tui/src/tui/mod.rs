@@ -101,22 +101,12 @@ pub enum View {
     Settings,
 }
 
-/// A tab, in order; all but `Header` and `Blank` are tabs, which mark where
-/// the chats and the archived chats start.
+/// A tab: People, Settings, then each chat.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SideRow {
+pub enum Tab {
     People,
     Settings,
-    Header(&'static str),
-    Blank,
-    /// An index into `App::chats`.
-    Chat(usize),
-}
-
-impl SideRow {
-    pub fn is_tab(&self) -> bool {
-        matches!(self, SideRow::People | SideRow::Settings | SideRow::Chat(_))
-    }
+    Chat(Id),
 }
 
 /// The open chat's loaded messages.
@@ -153,6 +143,8 @@ pub struct Input {
     pub hint: String,
     pub text: String,
     pub cursor: usize,
+    /// A path: Tab completes it.
+    pub path: bool,
     pub then: Then,
 }
 
@@ -178,10 +170,12 @@ pub enum Popup {
     Confirm(String, Act),
     Menu(Menu),
     Pick(Pick),
-    /// Text to read, such as an invitation or the recovery phrase.
+    /// Text to read, such as an invitation or the recovery phrase; `y`
+    /// copies `copy`.
     Info {
         title: String,
         text: String,
+        copy: Option<String>,
     },
 }
 
@@ -193,9 +187,13 @@ pub struct App {
     net: Net,
     rx: Receiver<Done>,
     pub chats: Vec<Chat>,
-    pub side: Vec<SideRow>,
-    pub side_sel: usize,
-    pub side_off: usize,
+    pub tabs: Vec<Tab>,
+    /// The open tab, an index into `tabs`.
+    pub tab: usize,
+    /// The first tab the tab bar shows, kept across frames.
+    pub tab_off: usize,
+    /// Where the archived chats' tabs start, while shown.
+    pub archived_from: Option<usize>,
     pub focus: Focus,
     pub view: View,
     pub chat: Option<ChatView>,
@@ -278,9 +276,10 @@ impl App {
             net: Net::new(tx),
             rx,
             chats: vec![],
-            side: vec![],
-            side_sel: 0,
-            side_off: 0,
+            tabs: vec![],
+            tab: 0,
+            tab_off: 0,
+            archived_from: None,
             focus: Focus::Main,
             view: View::Setup,
             chat: None,
@@ -312,8 +311,6 @@ impl App {
         };
         if app.p.is_some() {
             app.start()?;
-        } else {
-            app.focus = Focus::Main;
         }
         Ok(app)
     }
@@ -486,8 +483,8 @@ impl App {
             self.view = View::Settings;
         }
         self.refresh();
-        self.side_sel = self.side.iter().position(|r| matches!(r, SideRow::Chat(_))).unwrap_or(0);
-        self.open_selected();
+        self.tab = self.tabs.iter().position(|t| matches!(t, Tab::Chat(_))).unwrap_or(0);
+        self.open_tab();
         self.focus = if matches!(self.view, View::Chat(_)) { Focus::Compose } else { Focus::Main };
         Ok(())
     }
@@ -508,8 +505,13 @@ impl App {
         }
     }
 
+    /// The profile: every page but setup has one.
     pub fn p(&self) -> &qxp_cli::App {
         self.p.as_ref().expect("a profile")
+    }
+
+    pub fn p_mut(&mut self) -> &mut qxp_cli::App {
+        self.p.as_mut().expect("a profile")
     }
 
     pub fn me(&self) -> ProfileKey {
@@ -523,14 +525,13 @@ impl App {
     /// Runs one core call, then handles its effects, refreshes the screen's
     /// data, and sends what got queued.
     pub fn step<T>(&mut self, f: impl FnOnce(&mut Core, &mut Env) -> T) -> Res<T> {
-        let p = self.p.as_mut().ok_or("no profile")?;
-        let out = p.step(f)?;
+        let out = self.p_mut().step(f)?;
         self.after_step();
         Ok(out)
     }
 
     fn after_step(&mut self) {
-        let effects = std::mem::take(&mut self.p.as_mut().expect("a profile").events);
+        let effects = std::mem::take(&mut self.p_mut().events);
         let mut changed = false;
         for e in effects {
             changed |= self.effect(e);
@@ -544,7 +545,7 @@ impl App {
         {
             self.error(e);
         }
-        let p = self.p.as_ref().expect("a profile");
+        let p = self.p.as_ref().expect("a profile"); // borrows only `p`, not `net`
         self.net.pump(&p.core);
         self.net.poll(&p.core);
     }
@@ -597,8 +598,8 @@ impl App {
             Effect::InviteReady(inv) => {
                 let text = qxp_protocol::b64::encode(&inv);
                 copy(&text);
-                self.popup =
-                    Some(Popup::Info { title: "Invitation".into(), text: format!("Copied. Send it to one person you trust; it works once.\n\n{text}") });
+                let info = format!("Copied. Send it to one person you trust; it works once.\n\n{text}");
+                self.popup = Some(Popup::Info { title: "Invitation".into(), text: info, copy: Some(text) });
                 false
             }
             Effect::GroupInvite(gid) => {
@@ -682,7 +683,7 @@ impl App {
             }
             Done::History(entries) => {
                 self.jobs -= 1;
-                let n = store::merge_history(self.p.as_mut().ok_or("no profile")?, entries?)?;
+                let n = store::merge_history(self.p_mut(), entries?)?;
                 self.refresh();
                 self.info(format!("{n} messages added from history"));
             }
@@ -731,7 +732,7 @@ impl App {
     /// packs the messages, pointing files that are there to it, seals the
     /// parts, and uploads them.
     fn history_parts(&mut self, request: Id, uploaded: std::collections::HashSet<Id>) -> Res<()> {
-        let p = self.p.as_mut().ok_or("no profile")?;
+        let p = self.p_mut();
         let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
         let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
         let mut entries = store::history_entries(p, since)?;
@@ -754,44 +755,30 @@ impl App {
     /// Rebuilds the chat list, the tabs, and the open chat from storage.
     pub fn refresh(&mut self) {
         let Some(p) = self.p.as_ref() else { return };
-        let selected = self.side.get(self.side_sel).copied().map(|r| self.side_key(r));
+        let open = self.tabs.get(self.tab).copied();
         match store::chats(p) {
             Ok(c) => self.chats = c,
             Err(e) => return self.error(e),
         }
-        let mut side = vec![SideRow::People, SideRow::Settings, SideRow::Blank, SideRow::Header("Chats")];
-        side.extend((0..self.chats.len()).filter(|&i| !self.chats[i].archived).map(SideRow::Chat));
-        let archived: Vec<_> = (0..self.chats.len()).filter(|&i| self.chats[i].archived).collect();
-        if self.show_archived && !archived.is_empty() {
-            side.push(SideRow::Blank);
-            side.push(SideRow::Header("Archived"));
-            side.extend(archived.into_iter().map(SideRow::Chat));
+        let chat_tabs = |archived: bool| self.chats.iter().filter(move |c| c.archived == archived).map(|c| Tab::Chat(c.id));
+        let mut tabs: Vec<Tab> = [Tab::People, Tab::Settings].into_iter().chain(chat_tabs(false)).collect();
+        let archived: Vec<Tab> = chat_tabs(true).collect();
+        self.archived_from = (self.show_archived && !archived.is_empty()).then_some(tabs.len());
+        if self.archived_from.is_some() {
+            tabs.extend(archived);
         }
-        self.side = side;
-        // Keep the same tab open when chats move; if it went (archived), the
-        // one before it.
-        match selected.and_then(|key| self.side.iter().position(|r| self.side_key(*r) == key)) {
-            Some(i) => self.side_sel = i,
+        self.tabs = tabs;
+        // The same tab stays open when chats move; if it went (archived,
+        // removed), the one at its place.
+        match open.and_then(|t| self.tabs.iter().position(|x| *x == t)) {
+            Some(i) => self.tab = i,
             None => {
-                self.side_sel = self.side_sel.min(self.side.len().saturating_sub(1));
-                while self.side_sel > 0 && !self.side[self.side_sel].is_tab() {
-                    self.side_sel -= 1;
-                }
-                self.open_selected();
+                self.tab = self.tab.min(self.tabs.len() - 1);
+                self.open_tab();
             }
         }
         self.load_chat();
         self.mark_read();
-    }
-
-    /// What a tab stands for, stable across refreshes.
-    fn side_key(&self, r: SideRow) -> Option<Id> {
-        match r {
-            SideRow::Chat(i) => self.chats.get(i).map(|c| c.id),
-            SideRow::People => Some([1; 32]),
-            SideRow::Settings => Some([2; 32]),
-            _ => None,
-        }
     }
 
     /// Reloads the open chat's messages, keeping the selection.
@@ -926,32 +913,21 @@ impl App {
     /// Opens the next tab (`forward`) or the one before; Compose stays in
     /// the composer of a chat, else the page has the keys.
     pub fn switch_tab(&mut self, forward: bool) {
-        let n = self.side.len() as isize;
-        let mut i = self.side_sel as isize;
-        loop {
-            i += if forward { 1 } else { -1 };
-            if i < 0 || i >= n {
-                return;
-            }
-            if self.side[i as usize].is_tab() {
-                break;
-            }
-        }
-        self.side_sel = i as usize;
-        self.open_selected();
+        let Some(i) = (if forward { self.tab.checked_add(1) } else { self.tab.checked_sub(1) }).filter(|i| *i < self.tabs.len()) else { return };
+        self.tab = i;
+        self.open_tab();
         if !matches!(self.view, View::Chat(_)) {
             self.focus = Focus::Main;
         }
         self.mark_read();
     }
 
-    /// Opens what the selected tab stands for.
-    pub fn open_selected(&mut self) {
-        let view = match self.side.get(self.side_sel) {
-            Some(SideRow::People) => View::People,
-            Some(SideRow::Settings) => View::Settings,
-            Some(SideRow::Chat(i)) => View::Chat(self.chats[*i].id),
-            _ => return,
+    /// Shows the open tab.
+    pub fn open_tab(&mut self) {
+        let view = match self.tabs[self.tab] {
+            Tab::People => View::People,
+            Tab::Settings => View::Settings,
+            Tab::Chat(id) => View::Chat(id),
         };
         if view != self.view {
             self.view = view;
@@ -1008,9 +984,13 @@ fn base64(data: &[u8]) -> String {
 }
 
 /// Hands the terminal to `$VISUAL`/`$EDITOR` to edit `text`.
+/// The file is new and only the user's (a draft may be private).
 fn edit_in_editor(term: &mut ratatui::DefaultTerminal, text: &str) -> Res<String> {
-    let path = std::env::temp_dir().join(format!("qxp-tui-{}.txt", std::process::id()));
-    std::fs::write(&path, text).map_err(err)?;
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = std::env::temp_dir().join(format!("qxp-tui-{}-{}.txt", std::process::id(), now_ms()));
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    file.write_all(text.as_bytes()).map_err(err)?;
+    drop(file);
     let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| "vi".into());
     disable_raw_mode().ok();
     execute!(std::io::stdout(), DisableMouseCapture, LeaveAlternateScreen).ok();
@@ -1031,7 +1011,6 @@ fn edit_in_editor(term: &mut ratatui::DefaultTerminal, text: &str) -> Res<String
 pub fn last_seen(seen: Option<&(bool, u64)>) -> String {
     match seen {
         Some((true, at)) if qxp_cli::now_ms().saturating_sub(*at) < ONLINE_FOR => "online".into(),
-        Some((_, at)) if *at == 0 => String::new(),
         Some((_, at)) => format!("last seen {}", when(*at)),
         None => String::new(),
     }
