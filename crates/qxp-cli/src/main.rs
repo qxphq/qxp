@@ -15,7 +15,7 @@ use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
 use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use std::io::Read;
 
-const USAGE: &str = "usage: qxp [--dir DIR] COMMAND      (agents: run `qxp skill` first)
+const USAGE: &str = "usage: qxp-cli [--dir DIR] COMMAND    (agents: run `qxp-cli skill` first)
 DIR: the profile; default $QXP_DIR, else ~/.local/share/qxp-cli.
 CHAT, PEER, GROUP: a name, or a key or ID prefix from `peers` or `groups`.
 ID: a message's ID as listed (its first 8 characters). TEXT: words, or - for stdin.
@@ -55,24 +55,24 @@ profile
 
 QXP_PLAIN_HTTP=1 sends https:// origins over plain http (local testing).";
 
-/// What `qxp skill` prints: an Agent Skills file, for an agent to load.
+/// What `qxp-cli skill` prints: an Agent Skills file, for an agent to load.
 const SKILL: &str = "---
 name: qxp
-description: Chat with people over qxp with the `qxp` command line client. Use it to read and answer qxp messages, wait for new ones, send files, and manage contacts and groups.
+description: Chat with people over qxp with the `qxp-cli` command line client. Use it to read and answer qxp messages, wait for new ones, send files, and manage contacts and groups.
 ---
 
 # qxp
 
-qxp is end-to-end encrypted chat for small groups. `qxp` is its client for
-the command line: every command does its work, syncs with the relay, and
-exits. Run `qxp --help` for all commands.
+qxp is end-to-end encrypted chat for small groups. `qxp-cli` is its client
+for the command line: every command does its work, syncs with the relay,
+and exits. Run `qxp-cli --help` for all commands.
 
 ## The loop
 
 ```sh
-qxp unread --wait 60          # wait up to 60 s for new messages
-qxp send alice 'On it.' --reply Ab3dE5fG
-qxp typing alice              # before a long task, so they see you work
+qxp-cli unread --wait 60      # wait up to 60 s for new messages
+qxp-cli send alice 'On it.' --reply Ab3dE5fG
+qxp-cli typing alice          # before a long task, so they see you work
 ```
 
 `unread` prints each new message once and marks it read (the sender sees
@@ -103,9 +103,9 @@ characters a message line shows.
 
 ## Writing
 
-- Text with quotes or several lines: `qxp send alice -` reads stdin.
-- Files: `qxp send-file alice ./report.pdf here it is`; received ones:
-  `qxp save-file ID ./path`.
+- Text with quotes or several lines: `qxp-cli send alice -` reads stdin.
+- Files: `qxp-cli send-file alice ./report.pdf here it is`; received ones:
+  `qxp-cli save-file ID ./path`.
 - `react ID 👍`, `edit ID new text`, `delete ID`: edit and delete only
   your own messages.
 
@@ -286,7 +286,7 @@ impl Args {
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("qxp: {e}");
+        eprintln!("qxp-cli: {e}");
         std::process::exit(1);
     }
 }

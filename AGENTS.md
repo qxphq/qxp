@@ -72,9 +72,9 @@ Each has a `README.md` with its scope and commands.
   write the user's name or key into the repo):
 
   ```sh
-  user=$(./target/debug/qxp --dir .qxp peers | cut -d' ' -f1)
-  ./target/debug/qxp --dir .qxp send "$user" "text"
-  ./target/debug/qxp --dir .qxp messages "$user"
+  user=$(./target/debug/qxp-cli --dir .qxp peers | cut -d' ' -f1)
+  ./target/debug/qxp-cli --dir .qxp send "$user" "text"
+  ./target/debug/qxp-cli --dir .qxp messages "$user"
   ```
 
 - `.env` (git-ignored) holds `QXP_PHRASE`, the recovery phrase of that

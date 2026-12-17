@@ -10,7 +10,7 @@
 #       pictures = true;
 #     };
 #   };
-# Every key is described in `qxp-tui --help` (src/guide.txt).
+# Every key is described in `qxp --help` (src/guide.txt).
 self:
 {
   config,

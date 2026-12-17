@@ -1,6 +1,6 @@
 # qxp-cli
 
-The `qxp` command line client, for people and for AI agents: a thin
+The `qxp-cli` command line client, for people and for AI agents: a thin
 adapter that runs `qxp-client-core` with SQLite storage and a blocking HTTP
 client. It is also the model for other adapters and the quickest way to try
 a relay by hand. Its library (`src/lib.rs`: storage, sync, files) is
@@ -17,15 +17,15 @@ GIF search, places, group pictures, mute, pin, archive, push and
 notifications.
 
 ```sh
-qxp create
-qxp provision <record>
-qxp unread --wait 60
-qxp send bob "hello" --reply Ab3dE5fG
+qxp-cli create
+qxp-cli provision <record>
+qxp-cli unread --wait 60
+qxp-cli send bob "hello" --reply Ab3dE5fG
 ```
 
 The profile is `--dir DIR`, else `$QXP_DIR`, else `~/.local/share/qxp-cli`.
 One command runs per profile at a time; another waits its turn.
-`qxp --help` lists the commands; `qxp skill` prints a `SKILL.md` for
+`qxp-cli --help` lists the commands; `qxp-cli skill` prints a `SKILL.md` for
 agents (save it as `~/.claude/skills/qxp/SKILL.md`, or wherever an agent
 loads skills from). `QXP_PLAIN_HTTP=1` sends `https://` origins over plain
 http, for a local relay.

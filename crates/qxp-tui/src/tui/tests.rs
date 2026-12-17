@@ -138,6 +138,25 @@ fn chat_shows_senders_replies_edits_and_reactions() {
 }
 
 #[test]
+fn typing_shows_under_the_last_message_not_in_the_title() {
+    let mut f = fixture();
+    actions::chat::open_chat(&mut f.app, f.conv);
+    assert!(!screen(&mut f.app, 110, 26).contains("typing…"), "nobody typing yet");
+    f.app.typing.insert((f.conv, f.alice), Instant::now());
+    let s = screen(&mut f.app, 110, 26);
+    let last = row_of(&s, "are you around?");
+    let typing = row_of(&s, "typing…");
+    assert!(typing > last, "typing line below the last message:\n{s}");
+    assert!(!s.lines().next().unwrap().contains("typing"), "the title stays as it was:\n{s}");
+    f.app.typing.insert((f.conv, f.bob), Instant::now());
+    assert_eq!(f.app.typing_line(f.conv, true).as_deref(), Some("Alice and Bob are typing…"));
+    assert_eq!(f.app.typing_line(f.conv, false).as_deref(), Some("typing…"));
+    f.app.typing.clear();
+    f.app.typing.insert((f.conv, f.alice), Instant::now() - presence::TYPING);
+    assert_eq!(f.app.typing_line(f.conv, false), None, "gone after six seconds");
+}
+
+#[test]
 fn opening_a_chat_marks_it_read() {
     let mut f = fixture();
     let conv = f.conv;

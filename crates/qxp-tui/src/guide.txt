@@ -1,9 +1,9 @@
-qxp-tui: qxp chat in the terminal
+qxp: qxp chat in the terminal
 
-  qxp-tui [--dir DIR]       run (DIR: the profile; see "Files")
-  qxp-tui --help            this text
+  qxp [--dir DIR]           run (DIR: the profile; see "Files")
+  qxp --help                this text
 
-qxp is end-to-end encrypted chat for small trusted groups. qxp-tui is one
+qxp is end-to-end encrypted chat for small trusted groups. This is one
 of your devices, next to the app on your phone or computer: it has its own
 copy of your contacts, groups and settings, and gets new messages as they
 arrive while it runs.
@@ -155,7 +155,7 @@ CONFIG
 FILES
 
   The profile is --dir DIR, else $QXP_TUI_DIR, else ~/.local/share/qxp-tui.
-  It holds the recovery phrase: only you may read it. One qxp-tui runs per
-  profile; it is not the qxp command line client's profile.
+  It holds the recovery phrase: only you may read it. One qxp runs per
+  profile; it is not qxp-cli's profile.
 
   QXP_PLAIN_HTTP=1 sends https:// origins over plain http (a local relay).

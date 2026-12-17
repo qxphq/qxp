@@ -1,10 +1,10 @@
-//! The open chat: title with who is typing or last seen, the messages
-//! (bottom-anchored, with day dividers, senders, replies, files, reactions
-//! and receipts), and the composer.
+//! The open chat: the contact's state in the title, the messages
+//! (bottom-anchored, with day dividers, senders, replies, files, reactions,
+//! receipts and who is typing below them), and the composer.
 
 use super::theme::*;
 use crate::store::Kind;
-use crate::tui::presence::{TYPING, last_seen};
+use crate::tui::presence::last_seen;
 use crate::tui::{App, Focus};
 use chrono::{Local, TimeZone};
 use qxp_cli::Row;
@@ -182,6 +182,12 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         prev = Some(r);
     }
 
+    // The typing line sits below the last message, where the next one goes.
+    if let Some(label) = app.typing_line(id, matches!(chat.kind, Kind::Group(_))) {
+        lines.push((Line::raw(""), None));
+        lines.push((Line::from(vec![Span::raw("  "), Span::styled(cut(&label, mw), dim())]), None));
+    }
+
     // Scroll: the newest at the bottom, or keep the selection in view.
     let h = msgs_area.height as usize;
     let total = lines.len();
@@ -239,34 +245,27 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     app.hits.compose = comp_area;
 }
 
-/// Under the chat's name: who is typing, else the contact's state or
-/// presence, or the group's members.
+/// Under the chat's name: the contact's state or presence, or the group's
+/// members.
 fn subtitle(app: &App, chat: &crate::store::Chat) -> String {
     let p = app.p();
     let id = chat.id;
-    let typing: Vec<String> = app.typing.iter().filter(|((conv, _), at)| *conv == id && at.elapsed() < TYPING).map(|((_, k), _)| p.peer_name(k)).collect();
-    if !typing.is_empty() && matches!(chat.kind, Kind::Direct(_)) {
-        "typing…".to_string()
-    } else if !typing.is_empty() {
-        format!("{} typing…", typing.join(", "))
-    } else {
-        match &chat.kind {
-            Kind::Direct(k) => {
-                let peer = p.core.state().peers.get(k);
-                match peer {
-                    Some(x) if x.blocked => "blocked".into(),
-                    Some(x) if x.gone => "deleted account".into(),
-                    Some(x) if x.send_token.is_none() => "waiting for them to accept".into(),
-                    _ if app.shares_presence() => last_seen(app.seen.get(k)),
-                    _ => String::new(),
-                }
+    match &chat.kind {
+        Kind::Direct(k) => {
+            let peer = p.core.state().peers.get(k);
+            match peer {
+                Some(x) if x.blocked => "blocked".into(),
+                Some(x) if x.gone => "deleted account".into(),
+                Some(x) if x.send_token.is_none() => "waiting for them to accept".into(),
+                _ if app.shares_presence() => last_seen(app.seen.get(k)),
+                _ => String::new(),
             }
-            Kind::Group(GroupStatus::Pending) => "invited: J to join, X to decline".into(),
-            Kind::Group(GroupStatus::Left) => "you left".into(),
-            Kind::Group(_) => {
-                let g = &p.core.state().groups[&id];
-                format!("{} members", g.state.members.len())
-            }
+        }
+        Kind::Group(GroupStatus::Pending) => "invited: J to join, X to decline".into(),
+        Kind::Group(GroupStatus::Left) => "you left".into(),
+        Kind::Group(_) => {
+            let g = &p.core.state().groups[&id];
+            format!("{} members", g.state.members.len())
         }
     }
 }

@@ -4,6 +4,10 @@ version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "qxp"
+path = "src/main.rs"
+
 [dependencies]
 qxp-protocol = { path = "../qxp-protocol" }
 qxp-client-core = { path = "../qxp-client-core" }

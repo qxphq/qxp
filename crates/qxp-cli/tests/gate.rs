@@ -1,6 +1,6 @@
 //! End to end: two profiles with two devices each, on a local relay,
 //! complete a handshake, direct messages, a group, a block, and a recovery.
-//! Every step runs the `qxp` binary cargo built against the real relay
+//! Every step runs the `qxp-cli` binary cargo built against the real relay
 //! router, served in-process over local HTTP.
 
 use qxp_protocol::types::ProvisioningRecord;
@@ -46,13 +46,13 @@ impl Net {
         b64::encode(&cbor::to_vec(&ProvisioningRecord::new(self.origin.clone(), cap)))
     }
 
-    /// Runs `qxp --dir <dev> args...`, asserting success; returns stdout.
+    /// Runs `qxp-cli --dir <dev> args...`, asserting success; returns stdout.
     fn qxp(&self, dev: &str, args: &[&str]) -> String {
         self.qxp_stdin(dev, args, "")
     }
 
     fn qxp_stdin(&self, dev: &str, args: &[&str], stdin: &str) -> String {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_qxp"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_qxp-cli"))
             .arg("--dir")
             .arg(self.dir.join(dev))
             .args(args)

@@ -1,4 +1,4 @@
-//! The adapter shared by the `qxp` command line client and `qxp-tui`: it
+//! The adapter shared by the `qxp-cli` command line client and `qxp-tui`: it
 //! runs `qxp-client-core` with SQLite storage and a blocking HTTP client.
 //!
 //! What another adapter copies (qxp-client-core's contract):

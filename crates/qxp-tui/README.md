@@ -19,7 +19,7 @@ desktop notifications.
 
 ```sh
 cargo build -p qxp-tui
-./target/debug/qxp-tui --help     # keys, config, setup (src/guide.txt)
+./target/debug/qxp --help         # keys, config, setup (src/guide.txt)
 ```
 
 ## Layout
@@ -77,11 +77,11 @@ and config, and capture the pane:
 S=$(mktemp -d)
 cargo run -p qxp-relay -- serve --db $S/relay.db --listen 127.0.0.1:18080 &
 export QXP_PLAIN_HTTP=1
-qxp --dir $S/alice create && qxp --dir $S/alice provision \
+qxp-cli --dir $S/alice create && qxp-cli --dir $S/alice provision \
   "$(cargo run -q -p qxp-relay -- provision --db $S/relay.db --origin https://127.0.0.1:18080)"
-qxp --dir $S/alice invite > $S/inv      # paste into "New profile"
+qxp-cli --dir $S/alice invite > $S/inv      # paste into "New profile"
 printf 'notify = false\n' > $S/cfg.toml
-tmux -L t new -d -s t -x 110 -y 26 "env QXP_PLAIN_HTTP=1 QXP_TUI_CONFIG=$S/cfg.toml ./target/debug/qxp-tui --dir $S/bob"
+tmux -L t new -d -s t -x 110 -y 26 "env QXP_PLAIN_HTTP=1 QXP_TUI_CONFIG=$S/cfg.toml ./target/debug/qxp --dir $S/bob"
 tmux -L t capture-pane -p -t t
 ```
 

@@ -1,4 +1,4 @@
-//! qxp-tui: a terminal client for qxp, a sibling of the web client.
+//! qxp: a terminal client for qxp, a sibling of the web client.
 //! `--help` prints `guide.txt`;
 //! otherwise it opens the profile and runs the TUI.
 
@@ -20,7 +20,7 @@ fn main() {
             }
             "--dir" => dir = args.next(),
             _ => {
-                eprintln!("qxp-tui: unknown argument {a}; see qxp-tui --help");
+                eprintln!("qxp: unknown argument {a}; see qxp --help");
                 std::process::exit(2);
             }
         }
@@ -30,7 +30,7 @@ fn main() {
         tui::run(cfg, config::profile_dir(dir))
     };
     if let Err(e) = run() {
-        eprintln!("qxp-tui: {e}");
+        eprintln!("qxp: {e}");
         std::process::exit(1);
     }
 }

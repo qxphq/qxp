@@ -24,7 +24,7 @@
           buildInputs = [ pkgs.aws-lc pkgs.sqlite ];
           meta = {
             description = "qxp chat in the terminal";
-            mainProgram = "qxp-tui";
+            mainProgram = "qxp";
             platforms = pkgs.lib.platforms.linux;
           };
         };

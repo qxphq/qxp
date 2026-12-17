@@ -64,6 +64,21 @@ impl App {
         self.typing_sent = Some((conv, Instant::now()));
         let _ = self.step(|c, env| c.typing(env, conv));
     }
+
+    /// The chat's typing line (§5.4), for under its last message, worded
+    /// as the web client's typing bubble; none when nobody is typing.
+    pub(super) fn typing_line(&self, conv: Id, group: bool) -> Option<String> {
+        let p = self.p();
+        let mut names: Vec<String> = self.typing.iter().filter(|((c, _), at)| *c == conv && at.elapsed() < TYPING).map(|((_, k), _)| p.peer_name(k)).collect();
+        names.sort();
+        Some(match names.len() {
+            0 => return None,
+            _ if !group => "typing…".into(),
+            1 => format!("{} is typing…", names[0]),
+            2 => format!("{} and {} are typing…", names[0], names[1]),
+            _ => "Several people are typing…".into(),
+        })
+    }
 }
 
 #[cfg(test)]
