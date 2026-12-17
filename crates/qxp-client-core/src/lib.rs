@@ -162,6 +162,8 @@ pub enum ActionError {
     IsOwner,
     /// The group's current state does not list this profile.
     NotMember,
+    /// This device does not know the profile's own profile data yet (§1.2).
+    Unsynced,
     Invalid(&'static str),
     Protocol(qxp_protocol::Error),
 }
@@ -506,6 +508,13 @@ impl Core {
         self.keys.profile_key
     }
 
+    /// Whether this device knows the profile's own profile data (§1.2): a
+    /// recovered device learns it from another device's `self` record or
+    /// from its user. Without it, snapshots would clear what peers store.
+    pub(crate) fn knows_profile(&self) -> bool {
+        self.state.me.updated_at != 0
+    }
+
     fn self_recipient(&self) -> Result<Recipient> {
         let c = self.creds()?;
         Ok((self.me(), c.destination(), c.self_token()))
@@ -685,6 +694,9 @@ impl Core {
     /// switch and tell the other devices, peers, and group owners.
     pub fn move_relay(&mut self, _env: &mut Env, record: &[u8]) -> Result<Option<ProfileKey>> {
         self.ready_creds()?;
+        if !self.knows_profile() {
+            return Err(ActionError::Unsynced);
+        }
         let (origin, invite_cap, _) = Self::relay_invite(record)?;
         if self.state.relay.as_ref().is_some_and(|r| r.origin == origin) {
             return Err(ActionError::AlreadyProvisioned);
@@ -831,6 +843,9 @@ impl Core {
     /// registered and synced. Returns its secret.
     pub fn create_invite(&mut self, env: &mut Env) -> Result<Id> {
         let creds = self.ready_creds()?;
+        if !self.knows_profile() {
+            return Err(ActionError::Unsynced);
+        }
         let invite = PeerInvite {
             v: 0,
             bio: self.state.me.bio.clone(),
@@ -908,6 +923,9 @@ impl Core {
         secret: Option<Id>,
     ) -> Result<PeerHello> {
         let creds = self.ready_creds()?;
+        if !self.knows_profile() {
+            return Err(ActionError::Unsynced);
+        }
         match self.state.peers.get_mut(k) {
             Some(p) if p.blocked => return Err(ActionError::Unreachable),
             Some(p) if p.removed => {
@@ -958,6 +976,9 @@ impl Core {
     /// Accepts a waiting contact request (§3.4): the sender becomes a peer
     /// on every device.
     pub fn accept_request(&mut self, env: &mut Env, sender: &ProfileKey) -> Result<()> {
+        if !self.knows_profile() {
+            return Err(ActionError::Unsynced);
+        }
         let req = self.state.requests.remove(sender).ok_or(ActionError::UnknownPeer)?;
         self.enqueue(Request::new(req.mailbox.clone(), Op::ReleaseRequest { position: req.position }));
         if self.state.peers.get(sender).is_some_and(|p| p.blocked) {
@@ -1000,7 +1021,7 @@ impl Core {
         let record = self.peer_record(peer).expect("known");
         self.sync_now(env, vec![record])?;
         // While blocked it heard no profile-update, so it may not know the current relay.
-        if let Some(to) = self.peer_recipient(peer).filter(|_| !blocked) {
+        if let Some(to) = self.peer_recipient(peer).filter(|_| !blocked && self.knows_profile()) {
             let body = self.profile_update_for(peer)?;
             let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), peer), kind::PROFILE_UPDATE, &body, &[to])?;
             reqs.into_iter().for_each(|r| self.enqueue(r));

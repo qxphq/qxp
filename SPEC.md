@@ -337,10 +337,16 @@ the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
 Reading from the start returns every packet the relay still holds, so a new
 device sees recent history up to the relay's `max_ttl` (§2.1); older
 messages come only from another device's history (§5.5). Contacts,
-invitations, and groups older than that reach it only through device sync from
-another device of the profile. If no other device remains, that state is lost
-and the profile re-invites the peers it wants back. Peers it no longer knows
-still hold valid tokens, but their events are discarded (§5.1).
+invitations, groups, and the profile's own name, bio, avatar, and relay
+older than that reach it only through device sync from another device of the
+profile. Until one answers, or the user sets them on the new device, it does
+not know the profile's own profile data and MUST NOT send `profile-update`,
+`peer-hello`, or `peer-accept`, create an invitation, or move to another
+relay: with absent fields, its snapshot would clear what its peers and its
+other devices store (§3.2, §5.2). If no other device remains, that state is
+lost; the user sets the profile again and the profile re-invites the peers it
+wants back. Peers it no longer knows still hold valid tokens, but their
+events are discarded (§5.1).
 
 ## 2. Relay
 
@@ -802,7 +808,8 @@ or WebP image, recognized by its first bytes (`ff d8 ff`, or `RIFF` and
 is neither is invalid. Each update is a full snapshot: an absent
 optional field clears the stored value. Because the token differs per peer, a
 profile-update is sent only to that peer, never as a self-copy; the profile's
-own devices learn the change from a `self` sync record (§5.2).
+own devices learn the change from a `self` sync record (§5.2). A device that
+does not yet know the profile's own profile data MUST NOT send one (§1.2).
 
 A profile-update is accepted only from the peer, in the direct conversation,
 and only if its `created_at` is not older than that of the event that set the

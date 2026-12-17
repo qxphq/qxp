@@ -211,6 +211,10 @@ impl Core {
     /// `peer-accept`. `sync`: tell this profile's other devices, which did
     /// not see an invitation consumed.
     pub(crate) fn answer_hello(&mut self, env: &mut Env, k: &ProfileKey, hello: PeerHello, at: u64, sync: bool) {
+        // Without its own profile data the accept would clear them for the peer (§1.2).
+        if !self.knows_profile() {
+            return;
+        }
         let k = *k;
         let p = self.state.peers.entry(k).or_default();
         // Removed earlier: this handshake adds it again, on every device.

@@ -377,6 +377,51 @@ async fn profile_recovery_handshake_and_direct_messages() {
     assert!(w.failed("a1").is_empty() && w.failed("b1").is_empty());
 }
 
+/// §1.2: a recovered device that has not learned the profile's own profile
+/// data yet sends no snapshot and moves no relay, so its peers keep the
+/// stored name and picture. Once a device answers its sync, it can.
+#[tokio::test]
+async fn a_recovered_device_without_profile_data_changes_nothing() {
+    let mut w = alice_and_bob().await;
+    w.with("a1", |c, env| c.set_profile(env, Some("Alice".into()), Some("hi".into()), Some(jpeg(1)))).unwrap();
+    w.settle().await;
+    // The other devices are away, and the packets that would tell a3 the
+    // profile data expire before it recovers.
+    for d in ["a1", "a2"] {
+        w.devices.get_mut(d).unwrap().online = false;
+    }
+    w.advance(8 * 86_400_000);
+    w.relays[R1].relay.purge_expired().unwrap();
+    w.recover("a3", 1, R1).await;
+    assert_eq!(w.devices["a3"].core.state().me.name, None);
+    w.with("b1", |c, env| c.create_invite(env)).unwrap();
+    w.settle().await;
+    let invite = w.devices["b1"].effects.iter().rev().find_map(|e| match e {
+        Effect::InviteReady(b) => Some(b.clone()),
+        _ => None,
+    });
+    let invite = invite.unwrap();
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    assert_eq!(w.with("a3", |c, env| c.move_relay(env, &rec)), Err(ActionError::Unsynced));
+    assert_eq!(w.with("a3", |c, env| c.create_invite(env)), Err(ActionError::Unsynced));
+    assert_eq!(w.with("a3", |c, env| c.accept_invite(env, &invite)), Err(ActionError::Unsynced));
+    w.settle().await;
+    let bob_sees = w.peer("b1", "a1").unwrap();
+    assert_eq!((bob_sees.name.as_deref(), bob_sees.avatar), (Some("Alice"), Some(jpeg(1))));
+
+    // Once another device answers, a3 knows the profile and can move.
+    w.devices.get_mut("a1").unwrap().online = true;
+    w.settle().await;
+    assert_eq!(w.devices["a3"].core.state().me.name.as_deref(), Some("Alice"));
+    assert_eq!(w.devices["a3"].core.state().me.avatar, Some(jpeg(1)));
+    w.with("a3", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+    let bob_sees = w.peer("b1", "a1").unwrap();
+    assert_eq!(bob_sees.relay.unwrap().url, R2);
+    assert_eq!((bob_sees.name.as_deref(), bob_sees.avatar), (Some("Alice"), Some(jpeg(1))));
+}
+
 #[tokio::test]
 async fn a_packet_delivered_twice_or_read_again_after_a_crash_is_one_message() {
     let mut w = alice_and_bob().await;

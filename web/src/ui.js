@@ -344,6 +344,7 @@ function place(panel, anchor) {
 export function explain(e) {
   const s = e instanceof Error ? e.message : String(e);
   if (s.includes('NoRelay')) return 'Not connected to a relay yet.';
+  if (s.includes('Unsynced')) return "This device hasn't got your profile yet. Wait for your other device to come online, or set your name and photo first.";
   if (s.includes('UnknownPeer')) return 'Unknown contact.';
   if (s.includes('Unreachable')) return "Can't reach them yet: the handshake hasn't finished, or they are blocked.";
   if (s.includes('own invitation')) return "That's your own invitation.";
