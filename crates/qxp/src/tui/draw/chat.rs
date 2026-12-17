@@ -80,7 +80,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             } else {
                 header()
             };
-            lines.push((Line::from(vec![Span::styled(name, style), Span::styled(format!("  {}", local(r.created_at).format("%H:%M")), dim())]), Some(i)));
+            lines.push((Line::from(Span::styled(name, style)), Some(i)));
         }
         let b = &r.body;
         let mut body: Vec<Line<'static>> = vec![];
@@ -141,15 +141,18 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         if r.edited && !r.deleted {
             tail.push(Span::styled(" (edited)", dim()));
         }
+        tail.push(Span::styled(format!(" {}", local(r.created_at).format("%H:%M")), dim()));
         if r.sender == me && !r.deleted {
             let mark = receipts.mark(r.created_at, ic);
             tail.push(Span::styled(format!(" {}", mark.0), mark.1));
         }
-        let last = body.last_mut().expect("a line");
+        // A picture's blank lines are drawn over, so a tail cannot sit there.
+        let covered = pics.iter().any(|p| p.1 == i && body.len() <= p.0 + p.4 as usize);
         let tail_w: usize = tail.iter().map(|s| s.width()).sum();
-        if last.width() + tail_w <= mw {
+        let last = body.last_mut().expect("a line");
+        if !covered && last.width() + tail_w <= mw {
             last.spans.extend(tail);
-        } else if !tail.is_empty() {
+        } else {
             body.push(Line::from(tail));
         }
         if let Some(rs) = c.reactions.get(&r.message_id) {
