@@ -2,7 +2,7 @@
 // the chat list: the controls, sending it, and turning it into text (§7).
 
 import { h, fill, icon } from './dom.js';
-import { logAudio, sentSound } from './ui.js';
+import { sentSound } from './ui.js';
 import { sttConfig, transcribe } from './stt.js';
 
 /** @typedef {import('./ui.js').App} App */
@@ -37,7 +37,6 @@ export async function record(bar, done) {
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    logAudio('mic on');
   } catch {
     throw new Error("Can't use the microphone. Allow it in the browser's settings.");
   }
@@ -71,7 +70,6 @@ export async function record(bar, done) {
     if (kept && !asText) sentSound();
     rec.onstop = () => {
       for (const t of stream.getTracks()) t.stop();
-      logAudio('mic off');
       done(kept ? { blob: new Blob(chunks, { type: rec.mimeType }), type: rec.mimeType, duration, asText } : null);
     };
     rec.stop();

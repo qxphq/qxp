@@ -818,26 +818,17 @@ let audio = null;
 export const logAudio = (what) => debugLog(`audio ${what}`);
 /** The context, made on first use. */
 function context() {
-  if (!audio) {
-    audio = new AudioContext();
-    logAudio(`new ${audio.state}`);
-    const a = audio;
-    a.onstatechange = () => logAudio(a.state);
-  }
+  if (!audio) audio = new AudioContext();
   return audio;
 }
 // iOS can leave a context "running" but silent after qxp was in the
 // background or the audio route changed: back in view, a fresh one is made
-// on the next sound. The log notes whether the old one's clock still moved.
+// on the next sound.
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !audio) return;
   const a = audio;
-  if (document.visibilityState !== 'visible' || !a) return;
   audio = null;
-  const t = a.currentTime;
-  setTimeout(() => {
-    logAudio(`old clock +${Math.round((a.currentTime - t) * 1000)}ms/250`);
-    a.close().catch(() => {});
-  }, 250);
+  a.close().catch(() => {});
 });
 
 /**
@@ -850,7 +841,6 @@ function tone(from, to, length, volume, after = 0) {
   if (localStorage.getItem(SOUNDS) === '0') return;
   try {
     const audio = context();
-    if (audio.state !== 'running') logAudio(`tone while ${audio.state}`);
     audio.resume().catch((e) => logAudio(`resume failed ${e}`));
     const t = audio.currentTime + after;
     const osc = audio.createOscillator();
