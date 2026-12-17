@@ -132,8 +132,13 @@ fn chat_shows_senders_replies_edits_and_reactions() {
     assert!(s.contains("Alice  ") && s.contains("You  "), "sender lines:\n{s}");
     assert!(s.contains("↪ Alice: hello there"), "reply quote:\n{s}");
     assert!(s.contains("hi Alice (edited)"), "edited:\n{s}");
-    // A wide emoji's second cell reads as a space here.
-    assert!(s.contains("👍  1"), "reaction:\n{s}");
+    // A wide emoji's second cell reads as a space here. One reaction has no count.
+    assert!(s.contains("👍") && !s.contains("👍  1"), "reaction:\n{s}");
+    let mut f2 = fixture();
+    f2.app.p.as_ref().unwrap().db.execute("INSERT INTO reactions VALUES (?1, ?2, '👍', 5)", params![[1u8; 32], f2.alice]).unwrap();
+    actions::chat::open_chat(&mut f2.app, f2.conv);
+    let s = screen(&mut f2.app, 110, 26);
+    assert!(s.contains("👍  2"), "two reactions:\n{s}");
     assert!(s.contains("─ Tue 14 Nov 2023 ─") || s.contains("Nov 2023"), "day divider:\n{s}");
 }
 

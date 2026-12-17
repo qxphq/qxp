@@ -169,8 +169,13 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             let spans: Vec<Span> = counts
                 .into_iter()
                 .flat_map(|(e, n, mine)| {
-                    let st = if mine { Style::default().fg(ACCENT) } else { dim() };
-                    [Span::raw(e), Span::styled(format!(" {n}  "), st)]
+                    let st = if mine { Style::default().fg(ACCENT) } else { Style::default() };
+                    let mut spans = vec![Span::styled(e, st)];
+                    if n > 1 {
+                        spans.push(Span::styled(format!(" {n}"), if mine { st } else { dim() }));
+                    }
+                    spans.push(Span::raw("  "));
+                    spans
                 })
                 .collect();
             body.push(Line::from(spans));
