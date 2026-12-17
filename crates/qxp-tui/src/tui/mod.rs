@@ -2,8 +2,8 @@
 //! `App` lives here so its child modules, which add to it by topic, share
 //! its fields:
 //!
-//! - `sync`: `App::step`, effects, network outcomes · `tabs`: the tabs and
-//!   the open chat · `prefs`: this device's settings, cleanup · `presence`:
+//! - `sync`: `App::step`, effects, network outcomes · `sidebar`: the
+//!   sidebar and the open chat · `prefs`: this device's settings, cleanup · `presence`:
 //!   online and typing · `notify`: desktop notifications · `transcribe`:
 //!   voice messages to text · `text`: one-line summaries, times, clipboard
 //! - `net`: HTTP threads · `pages`: the rows of the People, Settings, and
@@ -25,8 +25,8 @@ mod notify;
 mod pages;
 mod prefs;
 mod presence;
+mod sidebar;
 mod sync;
-mod tabs;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -55,7 +55,7 @@ const STATUS: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Focus {
-    /// The open tab's page: a chat's messages, People, or Settings.
+    /// The open item's page: a chat's messages, People, or Settings.
     Main,
     /// A chat's composer.
     Compose,
@@ -70,12 +70,20 @@ pub enum View {
     Settings,
 }
 
-/// A tab: People, Settings, then each chat.
+/// A sidebar row; all but `Header` and `Blank` are selectable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tab {
+pub enum SideRow {
     People,
     Settings,
+    Header(&'static str),
+    Blank,
     Chat(Id),
+}
+
+impl SideRow {
+    pub fn selectable(&self) -> bool {
+        matches!(self, SideRow::People | SideRow::Settings | SideRow::Chat(_))
+    }
 }
 
 /// The open chat's loaded messages.
@@ -156,13 +164,11 @@ pub struct App {
     net: Net,
     rx: Receiver<Done>,
     pub chats: Vec<Chat>,
-    pub tabs: Vec<Tab>,
-    /// The open tab, an index into `tabs`.
-    pub tab: usize,
-    /// The first tab the tab bar shows, kept across frames.
-    pub tab_off: usize,
-    /// Where the archived chats' tabs start, while shown.
-    pub archived_from: Option<usize>,
+    pub side: Vec<SideRow>,
+    /// The selected item, an index into `side`.
+    pub side_sel: usize,
+    /// The first sidebar row shown, kept across frames.
+    pub side_off: usize,
     pub focus: Focus,
     pub view: View,
     pub chat: Option<ChatView>,
@@ -245,10 +251,9 @@ impl App {
             net: Net::new(tx),
             rx,
             chats: vec![],
-            tabs: vec![],
-            tab: 0,
-            tab_off: 0,
-            archived_from: None,
+            side: vec![],
+            side_sel: 0,
+            side_off: 0,
             focus: Focus::Main,
             view: View::Setup,
             chat: None,
@@ -352,8 +357,8 @@ impl App {
             self.view = View::Settings;
         }
         self.refresh();
-        self.tab = self.tabs.iter().position(|t| matches!(t, Tab::Chat(_))).unwrap_or(0);
-        self.open_tab();
+        self.side_sel = self.side.iter().position(|r| matches!(r, SideRow::Chat(_))).unwrap_or(0);
+        self.open_selected();
         self.focus = if matches!(self.view, View::Chat(_)) { Focus::Compose } else { Focus::Main };
         Ok(())
     }

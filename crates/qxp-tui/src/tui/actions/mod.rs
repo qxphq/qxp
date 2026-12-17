@@ -50,7 +50,7 @@ fn confirm(app: &mut App, text: &str, f: impl FnOnce(&mut App) -> Res<()> + 'sta
     app.popup = Some(Popup::Confirm(text.into(), act(f)));
 }
 
-/// The chat the keys act on: the open tab's.
+/// The chat the keys act on: the open one's.
 pub fn current_chat(app: &App) -> Option<Id> {
     match app.view {
         View::Chat(id) => Some(id),

@@ -23,10 +23,10 @@ SETUP
 
 SCREEN
 
-  Tabs along the top: People, Settings, then each chat, pinned first, then
-  by the latest message; a number counts unread messages. Below: the open
-  tab. A chat ends with its message box: there keys type. Outside it, on a
-  selected message or a row, keys are shortcuts. Shift+←/→ switch tabs.
+  Left: People, Settings, then your chats, pinned first, then by the latest
+  message; a number counts unread messages. Right: what is selected. A chat
+  ends with its message box: there keys type. Outside it, on a selected
+  message or a row, keys are shortcuts. Tab and Shift+Tab switch items.
   There are no menus: the bottom lines show the keys for what is selected;
   ? shows them all.
 
@@ -42,13 +42,13 @@ SCREEN
 KEYS
 
   Everywhere
-    Shift+→/←      next, previous tab (Tab, Shift+Tab too)
+    Tab Shift+Tab  next, previous item: People, Settings, a chat
     ?              all keys (not while writing)
     q              quit (Ctrl+C while writing)
 
-  Tabs
-    A              show or hide archived chats (after the others; not
-                   while writing)
+  Sidebar
+    A              show or hide archived chats (after the chats; not while
+                   writing)
 
   A chat
     p m a          pin, mute, archive (on all your devices)
@@ -86,9 +86,9 @@ KEYS
     Enter          the row's main action; letters as the bottom lines show
 
   Mouse
-    click          open a tab; select a message or a row; click a row again
-                   to choose it
-    wheel          move the selection; over the tabs, switch tabs
+    click          select an item; select a message or a row; click a row
+                   again to choose it
+    wheel          move the selection; over the sidebar, switch items
     drag           select text in a pane; release copies it (OSC 52)
 
   Popups

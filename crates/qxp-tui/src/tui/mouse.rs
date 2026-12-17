@@ -1,8 +1,8 @@
-//! The mouse: a click opens a tab or selects a row (on
-//! the selected page row, it chooses it on release), the wheel moves the
-//! selection (over the tabs, the tab), and a drag
-//! inside a pane selects text, which release copies (OSC 52). Popups other
-//! than the help need the keyboard.
+//! The mouse: a click selects a sidebar item or a row
+//! (on the selected page row, it chooses it on release), the wheel moves
+//! the selection (over the sidebar, the item), and a drag inside a pane
+//! selects text, which release copies (OSC 52). Popups other than the help
+//! need the keyboard.
 //!
 //! Invariants: `draw` records where each pane's rows are (`Hits`) every
 //! frame, and `paint_selection` reads the selected text from what was drawn.
@@ -16,8 +16,7 @@ use ratatui::style::Modifier;
 /// Where the panes' rows were drawn.
 #[derive(Default)]
 pub struct Hits {
-    /// Each tab's place, and its index in `App::tabs`.
-    pub tabs: Vec<(Rect, usize)>,
+    pub side: Rect,
     pub chat: Rect,
     /// The message (index into `ChatView::rows`) of each line of `chat`.
     pub chat_rows: Vec<Option<usize>>,
@@ -45,15 +44,13 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
         return;
     }
     let h = &app.hits;
-    let tab = h.tabs.iter().find(|(r, _)| r.contains(at)).map(|(_, i)| *i);
-    let in_tabs = h.tabs.first().is_some_and(|(r, _)| r.y == at.y);
-    let (in_chat, in_page, in_compose) = (h.chat.contains(at), h.page.contains(at), h.compose.contains(at));
+    let (in_side, in_chat, in_page, in_compose) = (h.side.contains(at), h.chat.contains(at), h.page.contains(at), h.compose.contains(at));
     match m.kind {
         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
             app.selection = None;
             let key = KeyEvent::new(if m.kind == MouseEventKind::ScrollDown { KeyCode::Char('j') } else { KeyCode::Char('k') }, KeyModifiers::NONE);
-            if in_tabs {
-                return app.switch_tab(m.kind == MouseEventKind::ScrollDown);
+            if in_side {
+                return app.switch_item(m.kind == MouseEventKind::ScrollDown);
             } else if in_chat || in_page {
                 app.focus = Focus::Main;
             } else {
@@ -64,11 +61,15 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
         MouseEventKind::Down(MouseButton::Left) => {
             app.selection = None;
             let row = |r: Rect| (at.y - r.y) as usize;
-            if let Some(i) = tab {
-                app.tab = i;
-                app.open_tab();
-                app.focus = Focus::Main;
-                keys::to_compose(app);
+            if in_side {
+                let i = app.side_off + row(app.hits.side);
+                if app.side.get(i).is_some_and(|r| r.selectable()) {
+                    app.side_sel = i;
+                    app.open_selected();
+                    app.focus = Focus::Main;
+                    keys::to_compose(app);
+                    start(app, app.hits.side, at, false);
+                }
             } else if in_chat {
                 app.focus = Focus::Main;
                 let idx = app.hits.chat_rows.get(row(app.hits.chat)).copied().flatten();

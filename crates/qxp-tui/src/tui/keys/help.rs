@@ -8,11 +8,11 @@ use qxp_protocol::types::GroupStatus;
 
 pub const HELP: &[(&str, &str)] = &[
     ("", "Everywhere"),
-    ("Shift+→/←", "next / previous tab (Tab, Shift+Tab too)"),
+    ("Tab Shift+Tab", "next / previous item: People, Settings, a chat"),
     ("?", "this help (not while writing)"),
     ("q, Ctrl+C", "quit (Ctrl+C while writing)"),
-    ("", "Tabs: People, Settings, then each chat"),
-    ("A", "show or hide archived chats"),
+    ("", "Sidebar"),
+    ("A", "show or hide archived chats (after the chats)"),
     ("", "A chat"),
     ("p m a", "pin, mute, archive"),
     ("I", "info: a contact's bio and key, a group's members"),
@@ -57,7 +57,7 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
     let mut out = vec![];
     match (app.focus, app.view) {
         (Focus::Compose, _) => {
-            out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("↑", "messages"), ("⇧←/→", "tabs")])
+            out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("↑", "messages"), ("Tab ⇧Tab", "items")])
         }
         (Focus::Main, View::Chat(_)) => {
             let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?));
@@ -82,14 +82,14 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
                     out.push(("Esc", "write"));
                 }
                 None => {
-                    out.extend([("⇧←/→", "tabs"), ("i", "write"), ("↑", "select"), ("F", "file"), ("C", "contact card")]);
+                    out.extend([("Tab ⇧Tab", "items"), ("i", "write"), ("↑", "select"), ("F", "file"), ("C", "contact card")]);
                     chat_hints(app, &mut out);
                 }
             }
         }
         _ => {
             if app.p.is_some() {
-                out.push(("⇧←/→", "tabs"));
+                out.push(("Tab ⇧Tab", "items"));
             }
             out.extend([("↑/↓", "move")]);
             match pages::target(app) {

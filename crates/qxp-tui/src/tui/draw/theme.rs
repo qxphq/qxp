@@ -11,7 +11,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Borders, Paragraph};
 
 pub const ACCENT: Color = Color::Cyan;
 pub const HEADER: Color = Color::Green;
@@ -183,6 +183,11 @@ pub fn pane(f: &mut Frame, area: Rect, title: Line<'static>) -> Rect {
     let [t, _, content] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(0)]).areas(area);
     f.render_widget(Paragraph::new(title), t);
     content
+}
+
+/// A dim vertical rule between two panes.
+pub fn rule(f: &mut Frame, area: Rect) {
+    f.render_widget(Block::default().borders(Borders::LEFT).border_style(dim()), area);
 }
 
 /// Background of the selected row in a pane without the focus.

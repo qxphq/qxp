@@ -33,7 +33,7 @@ cargo build -p qxp-tui
 | `src/stt.rs` | speech to text through the user's OpenAI-compatible server |
 | `src/tui/mod.rs` | `App` and its types, the run loop, start and stop, `$EDITOR` |
 | `src/tui/sync.rs` | `App::step`, the core's effects, network outcomes |
-| `src/tui/tabs.rs` | the tabs, switching, loading the open chat, marking read |
+| `src/tui/sidebar.rs` | the sidebar, switching items, loading the open chat, marking read |
 | `src/tui/prefs.rs` | this device's settings, deleting old messages |
 | `src/tui/presence.rs` | online status and typing (§5.4) |
 | `src/tui/notify.rs` | desktop notifications, grouped |
@@ -45,7 +45,7 @@ cargo build -p qxp-tui
 | `src/tui/keys/` | key dispatch (`mod`), popups, line editing, help and hints |
 | `src/tui/mouse.rs` | clicks, wheel, drag-to-copy; `Hits` recorded by `draw` |
 | `src/tui/images.rs` | pictures: protocol choice, decoded cache in memory |
-| `src/tui/draw/` | rendering: `mod` (layout, tabs, pages, status), `chat`, `popups`, `theme` |
+| `src/tui/draw/` | rendering: `mod` (layout, sidebar, pages, status), `chat`, `popups`, `theme` |
 | `src/tui/tests.rs` | screen tests: what is drawn, and what keys and the mouse do |
 | `hm-module.nix` | Home Manager module: `programs.qxp-tui` |
 
@@ -85,5 +85,4 @@ tmux -L t new -d -s t -x 110 -y 26 "env QXP_PLAIN_HTTP=1 QXP_TUI_CONFIG=$S/cfg.t
 tmux -L t capture-pane -p -t t
 ```
 
-Check a normal (110×26) and a narrow (< 84 columns: one pane at a time)
-size after changes to the screen.
+Check a normal (110×26) size after changes to the screen.

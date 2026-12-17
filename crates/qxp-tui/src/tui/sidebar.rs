@@ -1,8 +1,8 @@
-//! The tabs and the open chat: rebuilding them from storage (`refresh`),
-//! switching tabs, loading a chat's messages, and marking them read.
+//! The sidebar and the open chat: rebuilding them from storage (`refresh`),
+//! switching items, loading a chat's messages, and marking them read.
 
 use super::transcribe::is_audio;
-use super::{App, ChatView, Focus, Tab, View};
+use super::{App, ChatView, Focus, SideRow, View};
 use crate::store;
 use qxp_cli::Row;
 use qxp_client_core::state::Id;
@@ -14,29 +14,33 @@ use std::collections::HashMap;
 pub(super) const PAGE: usize = 300;
 
 impl App {
-    /// Rebuilds the chat list, the tabs, and the open chat from storage.
+    /// Rebuilds the chat list, the sidebar, and the open chat from storage.
     pub fn refresh(&mut self) {
         let Some(p) = self.p.as_ref() else { return };
-        let open = self.tabs.get(self.tab).copied();
+        let open = self.side.get(self.side_sel).copied();
         match store::chats(p) {
             Ok(c) => self.chats = c,
             Err(e) => return self.error(e),
         }
-        let chat_tabs = |archived: bool| self.chats.iter().filter(move |c| c.archived == archived).map(|c| Tab::Chat(c.id));
-        let mut tabs: Vec<Tab> = [Tab::People, Tab::Settings].into_iter().chain(chat_tabs(false)).collect();
-        let archived: Vec<Tab> = chat_tabs(true).collect();
-        self.archived_from = (self.show_archived && !archived.is_empty()).then_some(tabs.len());
-        if self.archived_from.is_some() {
-            tabs.extend(archived);
+        let mut side = vec![SideRow::People, SideRow::Settings, SideRow::Blank, SideRow::Header("Chats")];
+        side.extend(self.chats.iter().filter(|c| !c.archived).map(|c| SideRow::Chat(c.id)));
+        let archived: Vec<SideRow> = self.chats.iter().filter(|c| c.archived).map(|c| SideRow::Chat(c.id)).collect();
+        if self.show_archived && !archived.is_empty() {
+            side.push(SideRow::Blank);
+            side.push(SideRow::Header("Archived"));
+            side.extend(archived);
         }
-        self.tabs = tabs;
-        // The same tab stays open when chats move; if it went (archived,
-        // removed), the one at its place.
-        match open.and_then(|t| self.tabs.iter().position(|x| *x == t)) {
-            Some(i) => self.tab = i,
+        self.side = side;
+        // The same item stays selected when chats move; if it went
+        // (archived, removed), the one before it.
+        match open.and_then(|r| self.side.iter().position(|x| *x == r)) {
+            Some(i) => self.side_sel = i,
             None => {
-                self.tab = self.tab.min(self.tabs.len() - 1);
-                self.open_tab();
+                self.side_sel = self.side_sel.min(self.side.len() - 1);
+                while self.side_sel > 0 && !self.side[self.side_sel].selectable() {
+                    self.side_sel -= 1;
+                }
+                self.open_selected();
             }
         }
         self.load_chat();
@@ -109,24 +113,36 @@ impl App {
         }
     }
 
-    /// Opens the next tab (`forward`) or the one before; Compose stays in
-    /// the composer of a chat, else the page has the keys.
-    pub fn switch_tab(&mut self, forward: bool) {
-        let Some(i) = (if forward { self.tab.checked_add(1) } else { self.tab.checked_sub(1) }).filter(|i| *i < self.tabs.len()) else { return };
-        self.tab = i;
-        self.open_tab();
+    /// Selects the next sidebar item (`forward`) or the one before, and
+    /// opens it; Compose stays in the composer of a chat, else the page
+    /// has the keys.
+    pub fn switch_item(&mut self, forward: bool) {
+        let n = self.side.len() as isize;
+        let mut i = self.side_sel as isize;
+        loop {
+            i += if forward { 1 } else { -1 };
+            if i < 0 || i >= n {
+                return;
+            }
+            if self.side[i as usize].selectable() {
+                break;
+            }
+        }
+        self.side_sel = i as usize;
+        self.open_selected();
         if !matches!(self.view, View::Chat(_)) {
             self.focus = Focus::Main;
         }
         self.mark_read();
     }
 
-    /// Shows the open tab.
-    pub fn open_tab(&mut self) {
-        let view = match self.tabs[self.tab] {
-            Tab::People => View::People,
-            Tab::Settings => View::Settings,
-            Tab::Chat(id) => View::Chat(id),
+    /// Opens what the selected sidebar item stands for.
+    pub fn open_selected(&mut self) {
+        let view = match self.side.get(self.side_sel) {
+            Some(SideRow::People) => View::People,
+            Some(SideRow::Settings) => View::Settings,
+            Some(SideRow::Chat(id)) => View::Chat(*id),
+            _ => return,
         };
         if view != self.view {
             self.view = view;

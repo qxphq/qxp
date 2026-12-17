@@ -4,7 +4,7 @@
 //!
 //! In a chat, the message box has the keys while it has the focus: they
 //! type. Outside it, on a selected message or a page row, keys are
-//! shortcuts. Shift+←/→ switch tabs everywhere.
+//! shortcuts. Tab and Shift+Tab switch sidebar items everywhere.
 
 use super::actions::{self, current_chat};
 use super::pages::{self};
@@ -29,9 +29,8 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
         app.quit = true;
         return;
     }
-    let shift = k.modifiers.contains(KeyModifiers::SHIFT);
-    if app.p.is_some() && (matches!(k.code, KeyCode::Tab | KeyCode::BackTab) || (shift && matches!(k.code, KeyCode::Left | KeyCode::Right))) {
-        return app.switch_tab(matches!(k.code, KeyCode::Tab | KeyCode::Right));
+    if app.p.is_some() && matches!(k.code, KeyCode::Tab | KeyCode::BackTab) {
+        return app.switch_item(k.code == KeyCode::Tab);
     }
     let res = match app.focus {
         Focus::Compose => compose(app, k),
@@ -53,7 +52,7 @@ pub fn to_compose(app: &mut App) {
     }
 }
 
-/// Keys on a tab's page outside the message box.
+/// Keys on the open item's page outside the message box.
 fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
     match k.code {
         KeyCode::Char('q') => {
@@ -85,7 +84,7 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
             c.sel = match c.sel {
                 None => last,
                 Some(0) if c.more => {
-                    c.limit += super::tabs::PAGE;
+                    c.limit += super::sidebar::PAGE;
                     let keep = c.rows.first().map(|r| r.message_id);
                     app.load_chat();
                     let c = app.chat.as_mut().expect("open");

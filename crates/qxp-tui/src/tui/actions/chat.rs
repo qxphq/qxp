@@ -4,7 +4,7 @@
 use super::people::{decline_group, join_group, pick_people, remove_contact, toggle_block};
 use super::{act, confirm, current_chat, info, menu};
 use crate::store::Kind;
-use crate::tui::{App, Focus, Tab, View};
+use crate::tui::{App, Focus, SideRow};
 use qxp_cli::{Res, err, now_ms};
 use qxp_client_core::settings;
 use qxp_client_core::state::Id;
@@ -12,18 +12,16 @@ use qxp_protocol::b64;
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::types::GroupStatus;
 
-/// Opens a chat's tab, in its message box.
+/// Opens a chat in the sidebar, in its message box.
 pub fn open_chat(app: &mut App, id: Id) {
     app.refresh();
-    if let Some(i) = app.tabs.iter().position(|t| *t == Tab::Chat(id)) {
-        app.tab = i;
+    if let Some(i) = app.side.iter().position(|r| *r == SideRow::Chat(id)) {
+        app.side_sel = i;
     } else if app.chat_by_id(&id).is_some_and(|c| c.archived) {
         app.show_archived = true;
         return open_chat(app, id);
     }
-    app.view = View::Chat(id);
-    app.chat = None;
-    app.load_chat();
+    app.open_selected();
     app.focus = Focus::Compose;
     app.mark_read();
 }
@@ -71,7 +69,7 @@ pub fn mute(app: &mut App) {
     menu(app, "Mute", items);
 }
 
-/// A key on the open or selected chat, beyond pin, mute and archive: `I`
+/// A key on the open chat, beyond pin, mute and archive: `I`
 /// info, and for a contact `b` block and `X` remove; for a group `M`
 /// members, `L` leave, and while invited `J` join and `X` decline. False
 /// if the key does nothing here.

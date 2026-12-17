@@ -98,10 +98,6 @@ fn press(app: &mut App, code: KeyCode) {
     keys::on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
 }
 
-fn shift(app: &mut App, code: KeyCode) {
-    keys::on_key(app, KeyEvent::new(code, KeyModifiers::SHIFT));
-}
-
 fn typed(app: &mut App, text: &str) {
     text.chars().for_each(|c| press(app, KeyCode::Char(c)));
 }
@@ -115,11 +111,16 @@ fn row_of(screen: &str, text: &str) -> u16 {
 }
 
 #[test]
-fn tabs_are_people_settings_then_chats_pinned_first() {
+fn sidebar_lists_people_settings_then_chats_pinned_first() {
     let mut f = fixture();
     let s = screen(&mut f.app, 110, 26);
-    let bar = s.lines().next().unwrap();
-    assert!(bar.contains("People  Settings  │ ^ Bob  Alice 1"), "pinned first, one unread:\n{s}");
+    let side = |s: &str| s.lines().map(|l| l.chars().take(20).collect::<String>()).collect::<Vec<_>>().join("\n");
+    let side = side(&s);
+    assert!(side.contains("People") && side.contains("Settings"), "the pages:\n{s}");
+    let bob = side.lines().position(|l| l.contains("Bob")).unwrap();
+    let alice = side.lines().position(|l| l.contains("Alice")).unwrap();
+    assert!(bob < alice, "pinned first:\n{s}");
+    assert!(side.lines().nth(alice).unwrap().contains('1'), "one unread:\n{s}");
 }
 
 #[test]
@@ -178,9 +179,9 @@ fn reply_and_edit_from_the_selected_message() {
 fn the_bottom_line_lists_the_keys_for_the_selected_message() {
     let mut f = fixture();
     actions::chat::open_chat(&mut f.app, f.conv);
-    shift(&mut f.app, KeyCode::Left);
-    press(&mut f.app, KeyCode::Esc); // Bob's tab: out of the box
-    shift(&mut f.app, KeyCode::Right); // Alice's again, no message selected
+    press(&mut f.app, KeyCode::BackTab);
+    press(&mut f.app, KeyCode::Esc); // Bob's chat: out of the box
+    press(&mut f.app, KeyCode::Tab); // Alice's again, no message selected
     let last = |s: &str| s.lines().rev().take(2).collect::<Vec<_>>().join("\n");
     let s = screen(&mut f.app, 110, 26);
     assert!(last(&s).contains("I info") && last(&s).contains("b block"), "chat keys:\n{s}");
@@ -211,7 +212,7 @@ fn chat_info_and_contact_keys() {
 }
 
 #[test]
-fn shift_arrows_switch_tabs() {
+fn tab_switches_sidebar_items() {
     let mut f = fixture();
     actions::chat::open_chat(&mut f.app, f.conv);
     typed(&mut f.app, "ab");
@@ -222,10 +223,10 @@ fn shift_arrows_switch_tabs() {
     assert_eq!(f.app.focus, Focus::Main, "↑ on the first line: the messages");
     assert_eq!(f.app.chat.as_ref().unwrap().sel, Some(2), "the newest selected");
     press(&mut f.app, KeyCode::Left);
-    assert_eq!(f.app.view, View::Chat(f.conv), "plain ← does not switch tabs");
-    shift(&mut f.app, KeyCode::Left);
-    assert!(matches!(f.app.view, View::Chat(c) if c != f.conv), "Shift+← opens the tab before: Bob");
-    shift(&mut f.app, KeyCode::Left);
+    assert_eq!(f.app.view, View::Chat(f.conv), "plain ← does not switch");
+    press(&mut f.app, KeyCode::BackTab);
+    assert!(matches!(f.app.view, View::Chat(c) if c != f.conv), "Shift+Tab opens the item before: Bob");
+    press(&mut f.app, KeyCode::BackTab);
     assert_eq!(f.app.view, View::Settings);
     press(&mut f.app, KeyCode::Tab);
     press(&mut f.app, KeyCode::Tab);
@@ -238,41 +239,42 @@ fn shift_arrows_switch_tabs() {
 #[test]
 fn people_and_settings_pages() {
     let mut f = fixture();
-    f.app.tab = 0;
-    f.app.open_tab();
+    f.app.side_sel = 0;
+    f.app.open_selected();
+    f.app.focus = Focus::Main;
     let s = screen(&mut f.app, 110, 26);
     assert!(s.contains("Invite someone") && s.contains("Alice") && s.contains(&qxp_cli::short(&f.bob)), "people:\n{s}");
     press(&mut f.app, KeyCode::Char('j'));
-    f.app.tab = 1;
-    f.app.open_tab();
+    f.app.side_sel = 1;
+    f.app.open_selected();
     let s = screen(&mut f.app, 110, 60);
     assert!(s.contains("Profile key") && s.contains(&b64::encode(&f.me)), "settings:\n{s}");
     assert!(s.contains("Terminal") && s.contains("this device"), "this device listed:\n{s}");
 }
 
 #[test]
-fn archiving_moves_the_chat_out_of_the_tabs() {
+fn archiving_moves_the_chat_out_of_the_sidebar() {
     let mut f = fixture();
     actions::chat::open_chat(&mut f.app, f.conv);
     press(&mut f.app, KeyCode::Esc);
     press(&mut f.app, KeyCode::Char('a'));
-    let bar = |app: &mut App| screen(app, 110, 26).lines().next().unwrap().to_string();
-    assert!(!bar(&mut f.app).contains("Alice"), "archived chats are hidden");
-    assert_ne!(f.app.view, View::Chat(f.conv), "the tab before opens");
+    let side = |app: &mut App| screen(app, 110, 26).lines().map(|l| l.chars().take(20).collect::<String>()).collect::<Vec<_>>().join("\n");
+    assert!(!side(&mut f.app).contains("Alice"), "archived chats are hidden");
+    assert_ne!(f.app.view, View::Chat(f.conv), "the item before opens");
     press(&mut f.app, KeyCode::Char('A'));
-    assert!(bar(&mut f.app).contains("archived: Alice"), "{}", bar(&mut f.app));
+    let s = side(&mut f.app);
+    assert!(s.contains("Archived") && s.contains("Alice"), "{s}");
 }
 
 #[test]
-fn mouse_opens_tabs_selects_and_copies_a_drag() {
+fn mouse_selects_sidebar_items_messages_and_copies_a_drag() {
     let mut f = fixture();
     let s = screen(&mut f.app, 110, 26);
-    let bar = s.lines().next().unwrap();
-    let x = bar[..bar.find("Alice").unwrap()].chars().count() as u16;
-    click(&mut f.app, MouseEventKind::Down(MouseButton::Left), x + 1, 0);
-    click(&mut f.app, MouseEventKind::Up(MouseButton::Left), x + 1, 0);
+    let y = s.lines().position(|l| l.chars().take(20).collect::<String>().contains("Alice")).unwrap() as u16;
+    click(&mut f.app, MouseEventKind::Down(MouseButton::Left), 2, y);
+    click(&mut f.app, MouseEventKind::Up(MouseButton::Left), 2, y);
     assert_eq!(f.app.view, View::Chat(f.conv));
-    assert_eq!(f.app.focus, Focus::Compose, "a chat tab opens in the box");
+    assert_eq!(f.app.focus, Focus::Compose, "a chat item opens in the box");
     let s = screen(&mut f.app, 110, 26);
     let y = row_of(&s, "are you around?");
     let line = s.lines().nth(y as usize).unwrap();
@@ -311,8 +313,8 @@ fn wait_jobs(app: &mut App) {
 }
 
 fn open_settings(app: &mut App) {
-    app.tab = 1;
-    app.open_tab();
+    app.side_sel = app.side.iter().position(|r| *r == SideRow::Settings).unwrap();
+    app.open_selected();
     app.focus = Focus::Main;
 }
 
@@ -430,15 +432,15 @@ fn a_backup_restores_on_another_device() {
 }
 
 #[test]
-fn the_open_tab_is_marked() {
+fn the_open_item_is_marked() {
     let mut f = fixture();
     actions::chat::open_chat(&mut f.app, f.conv);
     let mut term = Terminal::new(TestBackend::new(110, 26)).unwrap();
     term.draw(|fr| draw::draw(fr, &mut f.app)).unwrap();
     let buf = term.backend().buffer();
-    let bar = screen(&mut f.app, 110, 26).lines().next().unwrap().to_string();
-    let x = bar[..bar.find("Alice").unwrap()].chars().count() as u16;
-    assert_eq!(buf[(x, 0)].bg, crate::tui::draw::ACCENT_BG, "the open tab has the accent bar");
+    let s = screen(&mut f.app, 110, 26);
+    let y = s.lines().position(|l| l.chars().take(20).collect::<String>().contains("Alice")).unwrap() as u16;
+    assert_eq!(buf[(2, y)].bg, crate::tui::draw::ACCENT_BG, "the open item has the accent bar");
 }
 
 #[test]
