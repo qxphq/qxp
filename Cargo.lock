@@ -3975,6 +3975,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "qxp"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "image",
+ "notify-rust",
+ "qxp-cli",
+ "qxp-client-core",
+ "qxp-protocol",
+ "ratatui",
+ "ratatui-image",
+ "serde",
+ "serde_json",
+ "toml",
+ "ureq",
+]
+
+[[package]]
 name = "qxp-app"
 version = "0.0.0"
 dependencies = [
@@ -4046,24 +4064,6 @@ dependencies = [
  "serde",
  "tokio",
  "tower",
- "ureq",
-]
-
-[[package]]
-name = "qxp-tui"
-version = "0.0.0"
-dependencies = [
- "chrono",
- "image",
- "notify-rust",
- "qxp-cli",
- "qxp-client-core",
- "qxp-protocol",
- "ratatui",
- "ratatui-image",
- "serde",
- "serde_json",
- "toml",
  "ureq",
 ]
 

@@ -4,7 +4,7 @@ qxp review prompt — one concern: **nothing a peer sends can act on the
 user's terminal or files, and the TUI leaks no secret beyond what the user
 chose to keep in plain state.**
 
-Read first: `crates/qxp-tui/README.md`, `src/guide.txt` (files, config),
+Read first: `crates/qxp/README.md`, `src/guide.txt` (files, config),
 `src/config.rs`, `src/store.rs`, `src/stt.rs`, `src/tui/net.rs`,
 `src/tui/text.rs` (`copy`), `src/tui/mod.rs` (`edit_in_editor`),
 `src/tui/actions/files.rs`, `src/tui/notify.rs`, `src/tui/images.rs`,

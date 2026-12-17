@@ -78,7 +78,7 @@ since it keeps no files.
 ## Clients
 
 The clients are the web client (also inside the desktop app, `qxp-app`),
-the terminal client (`qxp-tui`), and the command line client (`qxp-cli`);
+the terminal client (`qxp`), and the command line client (`qxp-cli`);
 the last two share `qxp-cli`'s library as their adapter. They are each
 other's devices, so they must agree on everything one device writes and
 another reads.

@@ -27,8 +27,8 @@ crates/
   qxp-relay/        relay server
   qxp-client-core/  client state machine, no I/O
   qxp-cli/          command line client, for people and agents; its library
-                    is the adapter qxp-tui shares
-  qxp-tui/          terminal client
+                    is the adapter qxp shares
+  qxp/              terminal client
   qxp-wasm/         WASM bindings for the web client
   qxp-app/          Linux desktop app: the web client in a tray window
 web/                the web client (PWA)
@@ -58,7 +58,7 @@ Each has a `README.md` with its scope and commands.
 - Clients stay in step (`ARCHITECTURE.md`, "Clients"): a format another
   device reads goes in `qxp-client-core`, never in a client. A fix or
   feature in one client: check the others (`web/src/engine.js`,
-  `store.js`, `model.js`; `crates/qxp-cli/src/lib.rs`; `crates/qxp-tui`)
+  `store.js`, `model.js`; `crates/qxp-cli/src/lib.rs`; `crates/qxp`)
   and update the feature table.
 - `reviews/` holds one brief per review concern and `progress.md`, the queue.
   On "next review", follow `.agents/skills/next-review/SKILL.md`.

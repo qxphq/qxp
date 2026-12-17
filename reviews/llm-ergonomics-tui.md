@@ -1,10 +1,10 @@
-# LLM ergonomics — qxp-tui
+# LLM ergonomics — qxp
 
 qxp review prompt — one concern: **an agent can go from a key, a screen or
 a setting to the code that owns it in one hop, trust the module headers,
 and change one behaviour without reading the whole crate.**
 
-Read first: `crates/qxp-tui/README.md`, `src/tui/mod.rs` (module map),
+Read first: `crates/qxp/README.md`, `src/tui/mod.rs` (module map),
 every module header under `src/`, `src/guide.txt`, and `src/tui/tests.rs`
 (header, fixture).
 
@@ -24,7 +24,7 @@ Verify with depth:
 - Tests: a behaviour's test is easy to find from it; pure helpers are
   tested next to their code, screens in `tests.rs`; the fixture's header
   says what it sets up.
-- Commands: `cargo test -p qxp-tui`, the README's manual testing steps,
+- Commands: `cargo test -p qxp`, the README's manual testing steps,
   and `--help` run as written.
 
 Out of scope: behaviour (see `tui-architecture.md`), look (see

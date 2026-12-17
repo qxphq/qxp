@@ -10,7 +10,7 @@ project should keep: relay status codes and idempotency, handshake retries,
 device sync, group-state decisions); `SPEC.md` §8. Then every test:
 `crates/qxp-protocol/tests/vectors.rs` and unit tests in `src/`,
 `crates/qxp-relay/tests/relay.rs`, `crates/qxp-client-core/tests/sim.rs`,
-`crates/qxp-cli/tests/gate.rs`, `crates/qxp-tui/src/tui/tests.rs` and the
+`crates/qxp-cli/tests/gate.rs`, `crates/qxp/src/tui/tests.rs` and the
 TUI's unit tests, `web/test/gate.test.mjs`,
 `browser.test.mjs`, `gif-cache.test.mjs`, `cdp.mjs`, `scale.mjs`, and
 `scripts/test-web.sh`, `scripts/gen-test-vectors.py`.

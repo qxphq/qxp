@@ -25,12 +25,12 @@ let
 in
 {
   options.programs.qxp-tui = {
-    enable = lib.mkEnableOption "qxp-tui, the qxp chat client for the terminal";
+    enable = lib.mkEnableOption "qxp, the qxp chat client for the terminal";
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.qxp-tui;
-      description = "The qxp-tui package.";
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.qxp;
+      description = "The qxp package.";
     };
 
     settings = lib.mkOption {

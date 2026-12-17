@@ -1,4 +1,4 @@
-# qxp-tui
+# qxp
 
 The qxp terminal client: a ratatui TUI with the web client's chat features
 that make sense in a terminal, and the look of a native terminal app.
@@ -18,7 +18,7 @@ desktop notifications.
 **Out of scope:** GIF search, recording voice, sharing places, push.
 
 ```sh
-cargo build -p qxp-tui
+cargo build -p qxp
 ./target/debug/qxp --help         # keys, config, setup (src/guide.txt)
 ```
 
@@ -63,7 +63,7 @@ hand back outcomes, which `App::step` applies.
 
 ## Tests
 
-`cargo test -p qxp-tui` runs the TUI's own behaviour (`src/tui/tests.rs`):
+`cargo test -p qxp` runs the TUI's own behaviour (`src/tui/tests.rs`):
 a profile in a temporary folder, drawn into an in-memory terminal, with
 the screens, keys, composer and mouse checked on the text drawn. Rules of
 the core and the adapter are tested in their crates, not here.

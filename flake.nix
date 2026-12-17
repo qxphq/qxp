@@ -11,13 +11,13 @@
     in
     {
       packages = each (pkgs: {
-        # The terminal client: `nix build .#qxp-tui`.
-        qxp-tui = pkgs.rustPlatform.buildRustPackage {
-          pname = "qxp-tui";
+        # The terminal client: `nix build .#qxp`.
+        qxp = pkgs.rustPlatform.buildRustPackage {
+          pname = "qxp";
           version = "0.0.0";
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
-          cargoBuildFlags = [ "-p" "qxp-tui" ];
+          cargoBuildFlags = [ "-p" "qxp" ];
           doCheck = false;
           # nixpkgs has rustls's crypto (aws-lc-sys) and SQLite link its own.
           nativeBuildInputs = [ pkgs.pkg-config ];
@@ -57,6 +57,6 @@
       });
 
       # programs.qxp-tui: the package and its config.toml.
-      homeManagerModules.qxp-tui = import ./crates/qxp-tui/hm-module.nix self;
+      homeManagerModules.qxp-tui = import ./crates/qxp/hm-module.nix self;
     };
 }

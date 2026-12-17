@@ -5,11 +5,11 @@ one thread owns the core and the database, every format another device
 reads comes from `qxp-client-core`, it keeps pace with the other clients,
 and nothing in it exists only because it was cheap to write.**
 
-Read first: `crates/qxp-tui/README.md` (layout, dependencies),
+Read first: `crates/qxp/README.md` (layout, dependencies),
 `Cargo.toml`, `ARCHITECTURE.md` "Clients" (the rule and the feature
 table), `AGENTS.md` (parity rule, dependencies), the `qxp-cli` library
-(`App`, `step`, `Http`), then every file under `crates/qxp-tui/src/`.
-`git log --oneline -40 -- crates/qxp-tui` sets direction.
+(`App`, `step`, `Http`), then every file under `crates/qxp/src/`.
+`git log --oneline -40 -- crates/qxp` sets direction.
 
 Verify with depth:
 
@@ -26,7 +26,7 @@ Verify with depth:
   Behaviour that differs from `web/src/engine.js` and `model.js` for the
   same rule (receipts, presence §5.4, transcription, retention, unread).
 - Dependencies: each crate in `Cargo.toml` against what uses it (`cargo
-  tree -p qxp-tui -e normal`); one used for a few lines std or an
+  tree -p qxp -e normal`); one used for a few lines std or an
   existing dependency covers is a finding. Check the README's reasons
   still hold.
 - Defensive code: guards, `ok_or`, fallbacks and `let … else return` for

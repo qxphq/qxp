@@ -4,10 +4,10 @@ qxp review prompt — one concern: **the TUI feels native to the terminal,
 every action is one key away and listed
 where the user looks, and the screen always says what is happening.**
 
-Read first: `crates/qxp-tui/README.md` ("Manual testing"), `src/guide.txt`,
+Read first: `crates/qxp/README.md` ("Manual testing"), `src/guide.txt`,
 `src/tui/keys/` (`HELP`, `hints`), `src/tui/pages.rs`, `src/tui/draw/`,
 `src/tui/mouse.rs`.
-Recent commits set direction (`git log --oneline -30 -- crates/qxp-tui`):
+Recent commits set direction (`git log --oneline -30 -- crates/qxp`):
 tabs instead of a sidebar, no menus on messages, Shift+←/→ for tabs.
 
 Drive it, do not only read: run it against a local relay in a detached
