@@ -25,6 +25,24 @@ export const clock = (ms) => {
 };
 
 /**
+ * A recorder for `stream`, or null if this platform has no encoder it can
+ * use. WebKit lists types its pipeline then refuses: try each.
+ * @param {MediaStream} stream
+ * @returns {MediaRecorder | null}
+ */
+function makeRecorder(stream) {
+  for (const mimeType of ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+    if (!MediaRecorder.isTypeSupported(mimeType)) continue;
+    try {
+      return new MediaRecorder(stream, { mimeType });
+    } catch {
+      // Supported by the list, but not by this platform's pipeline.
+    }
+  }
+  return null;
+}
+
+/**
  * Records from the microphone, with its controls in `bar`: cancel, the
  * time, transcribe (when set up), and send. Throws if the microphone is
  * refused.
@@ -40,8 +58,11 @@ export async function record(bar, done) {
   } catch {
     throw new Error("Can't use the microphone. Allow it in the browser's settings.");
   }
-  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t));
-  const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const rec = makeRecorder(stream);
+  if (!rec) {
+    for (const t of stream.getTracks()) t.stop();
+    throw new Error('Voice messages are not supported on this device.');
+  }
   /** @type {Blob[]} */
   const chunks = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);

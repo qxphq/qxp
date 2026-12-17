@@ -8,9 +8,11 @@ pkgs: {
     pkgs.libayatana-appindicator
     # HTTPS in WebKitGTK.
     pkgs.glib-networking
-    # Voice messages: recording and playing.
+    # Voice messages: recording (MediaRecorder needs gst-plugins-bad's
+    # uritranscodebin) and playing.
     pkgs.gst_all_1.gst-plugins-base
     pkgs.gst_all_1.gst-plugins-good
+    pkgs.gst_all_1.gst-plugins-bad
     # Videos and GIFs (GIPHY's MP4s): the H.264 decoder.
     pkgs.gst_all_1.gst-libav
   ];

@@ -8,7 +8,7 @@ pkgdesc='qxp chat in a tray window'
 arch=(x86_64)
 url='https://qxp.chat'
 license=('MIT OR Apache-2.0')
-depends=(webkit2gtk-4.1 gtk3 libayatana-appindicator gst-plugins-base gst-plugins-good gst-libav)
+depends=(webkit2gtk-4.1 gtk3 libayatana-appindicator gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav)
 makedepends=(cargo)
 options=(!debug)
 
