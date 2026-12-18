@@ -155,11 +155,17 @@ function voicePlayer(file, url, read, note, transcript = null) {
     });
   }
 
+  let shown = false;
   function show() {
     if (!audio) return;
     const playing = !audio.paused && !audio.ended;
-    button.replaceChildren(icon(playing ? 'pause' : 'play'));
-    button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    // Only swap the icon on a change: a redraw while a click is in flight
+    // detaches its target, and Chromium then never fires the click.
+    if (playing !== shown) {
+      shown = playing;
+      button.replaceChildren(icon(playing ? 'pause' : 'play'));
+      button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    }
     time.textContent = clock(1000 * (playing || audio.currentTime ? audio.currentTime : total()));
     rate.classList.toggle('idle', !playing && !audio.currentTime);
     draw();
