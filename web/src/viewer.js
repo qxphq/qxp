@@ -2,7 +2,7 @@
 
 import { h, icon } from './dom.js';
 
-/** @typedef {{ url: string, fill?: boolean, save?: () => unknown }} Picture */
+/** @typedef {{ url?: string | null, load?: () => Promise<string | null>, fill?: boolean, save?: () => unknown }} Picture */
 
 /**
  * Shows `pictures` over the whole window, from `at` on. A tap closes it;
@@ -51,7 +51,13 @@ export function viewer(pictures, at = 0) {
   const picture = (dir = 0) => {
     const p = pictures[i];
     img.className = p.fill ? 'fill' : '';
-    img.src = p.url;
+    if (p.url) img.src = p.url;
+    else {
+      // Not read yet: it shows once it is, unless another is up by then.
+      img.removeAttribute('src');
+      const at = i;
+      p.load?.().then((url) => at === i && url && (img.src = url));
+    }
     button.hidden = !p.save;
     count.textContent = `${i + 1} / ${pictures.length}`;
     s = 1;

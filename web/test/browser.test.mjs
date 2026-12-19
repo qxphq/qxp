@@ -664,7 +664,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const [big, small] = await alice.eval(`[...document.querySelectorAll('.msg.theirs .gallery.g3 .shot')].slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })`);
     assert.ok(Math.abs(small[0] - small[1]) < 1, `a tile is square: ${small}`);
     assert.ok(big[1] >= small[1] * 2 - 1, `the first tile spans both rows: ${big} beside ${small}`);
-    await alice.click('.msg.theirs .gallery.g3 .shot');
+    // Any tile opens the gallery, not just the one tapped.
+    await alice.eval(`document.querySelectorAll('.msg.theirs .gallery.g3 .shot')[2].click()`);
     await alice.until(`document.querySelector('.viewer .count')?.textContent === '1 / 3'`);
     const [gx, gy] = await alice.center('.viewer');
     await alice.touch('touchStart', [[gx, gy]]);
@@ -678,6 +679,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.body.innerText.includes('Delete for me')`);
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await alice.until(`!document.querySelector('.sheet-backdrop')`);
+    // A picture the viewer has to read first shows once it is read.
+    await alice.eval(`(async () => {
+      const { viewer } = await import('./src/viewer.js');
+      const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAAIBRAA7';
+      window.read = new Promise((r) => (window.readNow = r));
+      viewer([{ load: () => window.read }, { url: gif }]);
+    })()`);
+    await alice.until(`document.querySelector('.viewer .count')?.textContent === '1 / 2'`);
+    assert.equal(await alice.eval(`document.querySelector('.viewer img').hasAttribute('src')`), false);
+    await alice.eval(`window.readNow('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')`);
+    await alice.until(`document.querySelector('.viewer img').src.startsWith('data:')`);
+    await alice.touch('touchStart', [[gx, gy]]);
+    await alice.touch('touchEnd', []);
+    await alice.until(`!document.querySelector('.viewer')`);
     // A growing composer keeps the feed at its latest message.
     await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); s.scrollTop = s.scrollHeight; })()`);
     await sleep(100);

@@ -530,7 +530,7 @@ img.media { cursor: zoom-in; }
 /* Pictures sent one after another: one bubble of tiles (chat.js gallery).
    Two side by side, three as one big and two small, four as a square, and
    more in rows of three. */
-.bubble.gallery .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: max(50cqw, min(65cqw, 360px)); }
+.bubble.gallery .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; width: max(50cqw, min(65cqw, 360px)); }
 .bubble.gallery .shot { position: relative; display: block; aspect-ratio: 1; overflow: hidden; background: var(--quote); cursor: zoom-in; }
 .bubble.gallery .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .bubble.gallery.g2 .shots { grid-template-columns: repeat(2, 1fr); }

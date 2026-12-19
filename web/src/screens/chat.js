@@ -1014,14 +1014,10 @@ export function chat(app, id, focus) {
     const mine = first.sender === m.me;
     for (const msg of msgs) revs.set(msgKey(msg), version(msg));
     const files = msgs.map((msg) => /** @type {FileRef} */ (msg.file));
-    /** The pictures the viewer shows: those already here, in order. */
-    const open = () => {
-      const pictures = files.flatMap((f) => {
-        const url = app.engine.fileUrl(f);
-        return url ? [{ url, save: () => save(f) }] : [];
-      });
-      if (pictures.length) viewer(pictures);
-    };
+    // Any tile opens the gallery: every picture of the row, read or not
+    // yet (the viewer reads the ones still missing).
+    const open = () =>
+      viewer(files.map((f) => ({ url: app.engine.fileUrl(f), load: () => app.engine.loadFile(f).catch(() => null), save: () => save(f) })));
     /** @param {Message} msg */
     const tile = (msg) => {
       const file = /** @type {FileRef} */ (msg.file);
