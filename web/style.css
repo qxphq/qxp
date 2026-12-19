@@ -527,6 +527,16 @@ img.media { cursor: zoom-in; }
   background: rgba(0, 0, 0, 0.45); color: #fff;
 }
 .bubble.media-only .meta .ticks { color: inherit; }
+/* Pictures sent one after another: one bubble of tiles (chat.js gallery).
+   Two side by side, three as one big and two small, four as a square, and
+   more in rows of three. */
+.bubble.gallery .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; width: max(50cqw, min(65cqw, 360px)); }
+.bubble.gallery .shot { position: relative; display: block; aspect-ratio: 1; overflow: hidden; background: var(--quote); cursor: zoom-in; }
+.bubble.gallery .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bubble.gallery.g2 .shots { grid-template-columns: repeat(2, 1fr); }
+.bubble.gallery.g3 .shots { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
+.bubble.gallery.g3 .shot:first-child { grid-row: span 2; aspect-ratio: auto; }
+.bubble.gallery.g4 .shots { grid-template-columns: repeat(2, 1fr); }
 /* As in a bubble: unread ticks fainter than read ones. */
 .bubble.media-only .meta .ticks:not(.read) { opacity: 0.7; }
 .media.pending { position: relative; }
@@ -582,6 +592,10 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 .viewer img.fill { width: min(100vw, 100vh); height: auto; }
 .viewer .save { display: none; position: absolute; top: var(--s3); right: var(--s3); color: #fff; }
 .viewer .save:hover { background: rgba(255, 255, 255, 0.15); }
+.viewer .count {
+  position: absolute; top: var(--s3); left: 50%; translate: -50% 0; padding: 2px 10px; border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 0.8125rem; font-variant-numeric: tabular-nums;
+}
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) { .viewer .save { display: inline-grid; } }
 
 /* Onboarding: a centered column at every width */

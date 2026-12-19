@@ -2,7 +2,7 @@
 // conversation settings, cached in memory and kept current from engine events.
 
 import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, tar_header, tar_read } from '../pkg/qxp_wasm.js';
-import { isMuted, listed } from './store.js';
+import { fileKind, isMuted, listed } from './store.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
 export const KEEP = 'qxp.keep-messages';
@@ -803,6 +803,62 @@ export class Model {
       .filter((m) => m.text.toLowerCase().includes(q))
       .sort((a, b) => b.created_at - a.created_at);
   }
+}
+
+/**
+ * A message's key: its sender and ID. @param {Message} m
+ */
+export const msgKey = (m) => `${m.sender}.${m.message_id}`;
+
+/** Photos sent this close together are one gallery, in ms. */
+export const GALLERY_GAP = 60_000;
+
+/**
+ * Whether a message is one picture of a gallery: a picture with nothing
+ * else on it — no caption, reply, forward, reaction, or the like.
+ * @param {Message} msg
+ */
+const galleryPhoto = (msg) =>
+  !msg.notice &&
+  !msg.deleted &&
+  !!msg.file &&
+  fileKind(msg.file) === 'image' &&
+  !msg.text &&
+  !msg.reply_to &&
+  !msg.forwarded &&
+  !msg.contact &&
+  !msg.location &&
+  !msg.gif &&
+  !Object.values(msg.reactions ?? {}).some((r) => r.emoji);
+
+/** A row to show: one message, or the pictures of a gallery. @typedef {{ key: string, msgs: Message[] }} Row */
+
+/**
+ * A chat's messages as the rows to show: a message, or the pictures one
+ * person sent one after another within a minute, as one gallery. `hidden`
+ * marks pictures kept behind frost; they break a run instead of showing.
+ * @param {Message[]} msgs @param {(msg: Message) => boolean} [hidden]
+ * @returns {Row[]}
+ */
+export function rows(msgs, hidden = () => false) {
+  /** @type {Row[]} */
+  const out = [];
+  for (const msg of msgs) {
+    const last = out[out.length - 1];
+    const prev = last?.msgs[last.msgs.length - 1];
+    if (
+      prev &&
+      prev.sender === msg.sender &&
+      msg.created_at - prev.created_at <= GALLERY_GAP &&
+      galleryPhoto(prev) &&
+      galleryPhoto(msg) &&
+      !hidden(prev) &&
+      !hidden(msg)
+    )
+      last.msgs.push(msg);
+    else out.push({ key: msgKey(msg), msgs: [msg] });
+  }
+  return out;
 }
 
 /**

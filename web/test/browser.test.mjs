@@ -636,6 +636,48 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     for (const d of [50, 100, 200]) await alice.touch('touchMove', [[vx, vy + d]]);
     await alice.touch('touchEnd', []);
     await alice.until(`!document.querySelector('.viewer')`);
+    // Pictures sent one after another with nothing else on them are one
+    // gallery of tiles: three as one big and two small. A tap opens the
+    // first in the viewer, a swipe goes to the next, the counter says
+    // which; a hold on a tile is that picture's own message.
+    await bob.type('.composer textarea', 'three');
+    await bob.click('.composer .send');
+    await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('three'))`, 15000);
+    await bob.eval(`(async () => {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 48;
+      const g = c.getContext('2d');
+      const dt = new DataTransfer();
+      for (const color of ['green', 'yellow', 'purple']) {
+        g.fillStyle = color;
+        g.fillRect(0, 0, 64, 48);
+        dt.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], color + '.png', { type: 'image/png' }));
+      }
+      const input = document.querySelector('.composer input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await bob.until(`document.querySelectorAll('.tray-item').length === 3`);
+    await bob.click('.composer .send');
+    await alice.until(`document.querySelectorAll('.msg.theirs .bubble.gallery.g3 .shot').length === 3`, 15000);
+    await alice.until(`[...document.querySelectorAll('.msg.theirs .gallery.g3 .shot img')].filter((i) => i.src.startsWith('blob:') && i.complete).length === 3`, 15000);
+    const [big, small] = await alice.eval(`[...document.querySelectorAll('.msg.theirs .gallery.g3 .shot')].slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })`);
+    assert.ok(Math.abs(small[0] - small[1]) < 1, `a tile is square: ${small}`);
+    assert.ok(big[1] >= small[1] * 2 - 1, `the first tile spans both rows: ${big} beside ${small}`);
+    await alice.click('.msg.theirs .gallery.g3 .shot');
+    await alice.until(`document.querySelector('.viewer .count')?.textContent === '1 / 3'`);
+    const [gx, gy] = await alice.center('.viewer');
+    await alice.touch('touchStart', [[gx, gy]]);
+    for (const d of [40, 90, 140]) await alice.touch('touchMove', [[gx - d, gy]]);
+    await alice.touch('touchEnd', []);
+    await alice.until(`document.querySelector('.viewer .count')?.textContent === '2 / 3'`);
+    await alice.touch('touchStart', [[gx, gy]]);
+    await alice.touch('touchEnd', []);
+    await alice.until(`!document.querySelector('.viewer')`);
+    await alice.eval(`(() => { const t = document.querySelectorAll('.msg.theirs .gallery.g3 .shot')[1]; t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse' })); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); })()`);
+    await alice.until(`document.body.innerText.includes('Delete for me')`);
+    await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await alice.until(`!document.querySelector('.sheet-backdrop')`);
     // A growing composer keeps the feed at its latest message.
     await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); s.scrollTop = s.scrollHeight; })()`);
     await sleep(100);

@@ -111,6 +111,7 @@ Features by client (`-`: left out on purpose):
 | Forward | yes | yes | - |
 | Files | yes | yes | yes |
 | Pictures shown | yes | yes | - |
+| Pictures sent together, as one gallery | yes | - | - |
 | Voice messages: record / play | yes | - / open | send file |
 | GIF search, places | yes | - | - |
 | Contact cards, requests | yes | yes | yes |

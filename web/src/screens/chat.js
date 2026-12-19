@@ -3,18 +3,20 @@
 // Contents, top to bottom:
 // - Media pieces, outside any chat: `shape`/`reshape` (layout before
 //   loading), `wave` and `voicePlayer` (voice messages), `transcriptView`,
-//   `viewer` (full-screen pictures), `cardView`/`shareContact` (contacts).
+//   `cardView`/`shareContact` (contacts).
 // - `chat`: selection (`select`, `deleteSelected`), forwarding, message
 //   details and receipts (`details`, `ticks`), reactions, the message menu
-//   (`menu`), media in a message (`watch`, `gifView`, `fileView`), the
-//   message row (`bubble`), and rendering and scrolling (`renderAll`,
-//   `append`, `older`, `sync`, `update`).
+//   (`menu`), media in a message (`watch`, `gifView`, `fileView`, `gallery`),
+//   the message rows (`bubble`, `rowEl`), and rendering and scrolling
+//   (`renderAll`, `append`, `older`, `sync`, `update`).
 // - `info`: the contact's or group's info screen.
 
 import { h, fill, icon } from '../dom.js';
+import { msgKey, rows } from '../model.js';
 import { fileKind, summary } from '../store.js';
 import { sttConfig, transcribe } from '../stt.js';
 import { clock } from '../recorder.js';
+import { viewer } from '../viewer.js';
 import { composer } from './composer.js';
 import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
@@ -279,115 +281,8 @@ function transcriptView(app, file) {
 /** A byte count for people. @param {number} n */
 const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 
-/**
- * A picture over the whole window; a tap closes it.
- * @param {string} url @param {boolean} [fill] scaled up to the window, for a small one
- * @param {() => unknown} [save] a Save button, shown on desktop
- */
-function viewer(url, fill = false, save) {
-  const img = h('img', { src: url, alt: '', draggable: false, class: fill ? 'fill' : null });
-  const button =
-    save &&
-    h('button', { class: 'icon save', 'aria-label': 'Save', title: 'Save', onpointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onclick: save }, icon('download'));
-  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture' }, img, button);
-  // Fingers: two pinch to zoom (and move), one moves a zoomed picture, or
-  // swipes an unzoomed one down to close it; a tap closes or unzooms.
-  /** @type {Map<number, { x: number, y: number }>} */
-  const fingers = new Map();
-  let s = 1;
-  let tx = 0;
-  let ty = 0;
-  /** The gesture's start: zoom, offset, and where its fingers were. */
-  let from = { s: 1, tx: 0, ty: 0, x: 0, y: 0, d: 1 };
-  let moved = false;
-  const at = () => {
-    const p = [...fingers.values()];
-    const x = p.reduce((a, q) => a + q.x, 0) / p.length;
-    const y = p.reduce((a, q) => a + q.y, 0) / p.length;
-    return { x, y, d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 1 };
-  };
-  const begin = () => (from = { s, tx, ty, ...at() });
-  /** @param {boolean} [animate] */
-  const show = (animate) => {
-    img.style.transition = animate ? 'transform 0.2s ease-out' : '';
-    img.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
-    el.style.backgroundColor = s === 1 && ty ? `rgba(0, 0, 0, ${0.9 * Math.max(0.2, 1 - Math.abs(ty) / 400)})` : '';
-  };
-  const close = () => {
-    el.remove();
-    document.removeEventListener('keydown', esc);
-  };
-  const esc = (/** @type {KeyboardEvent} */ e) => e.key === 'Escape' && close();
-  el.addEventListener('pointerdown', (e) => {
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (fingers.size === 1) moved = false;
-    begin();
-  });
-  el.addEventListener('pointermove', (e) => {
-    if (!fingers.has(e.pointerId)) return;
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const now = at();
-    if (Math.hypot(now.x - from.x, now.y - from.y) > 10 || fingers.size > 1) moved = true;
-    if (!moved) return;
-    if (fingers.size > 1) {
-      // The point between the fingers stays under them; transforms work
-      // from the picture's center.
-      const r = el.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      s = Math.min(5, Math.max(1, (from.s * now.d) / from.d));
-      tx = now.x - cx - ((from.x - cx - from.tx) * s) / from.s;
-      ty = now.y - cy - ((from.y - cy - from.ty) * s) / from.s;
-    } else if (s > 1) {
-      tx = from.tx + now.x - from.x;
-      ty = from.ty + now.y - from.y;
-    } else {
-      tx = 0;
-      ty = now.y - from.y;
-    }
-    show();
-  });
-  /** @param {PointerEvent} e */
-  const lift = (e) => {
-    if (!fingers.delete(e.pointerId)) return;
-    if (fingers.size) return begin();
-    if (!moved) {
-      if (s > 1) {
-        s = 1;
-        tx = ty = 0;
-        show(true);
-      } else close();
-    } else if (s === 1) {
-      if (Math.abs(ty) > 120) close();
-      else {
-        ty = 0;
-        show(true);
-      }
-    }
-  };
-  el.addEventListener('pointerup', lift);
-  el.addEventListener('pointercancel', lift);
-  // A mouse wheel or trackpad pinch zooms too.
-  el.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault();
-      s = Math.min(5, Math.max(1, s * Math.exp(-e.deltaY / 300)));
-      if (s === 1) tx = ty = 0;
-      show();
-    },
-    { passive: false },
-  );
-  document.addEventListener('keydown', esc);
-  document.body.append(el);
-}
-
-
 /** A profile's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
-export const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer(photoUrl(photo), true)), el);
-
-/** @param {Message} m */
-const msgKey = (m) => `${m.sender}.${m.message_id}`;
+export const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer([{ url: photoUrl(photo), fill: true }])), el);
 
 /**
  * A contact card in a message (§5.4): who it is, and adding them with a
@@ -493,11 +388,13 @@ export function chat(app, id, focus) {
   let first = true;
   /** Index in `m.messages(id)` of the first rendered message, or -1. */
   let start = -1;
-  /** Keys of the rendered messages, in order. @type {string[]} */
+  /** Keys of the rendered rows, in order. @type {string[]} */
   let rendered = [];
+  /** The pictures hidden on this device as last laid out. */
+  let hiddenShown = '';
   /**
    * Each rendered message's `rev`, and for a contact card whether that
-   * person is a contact yet, to redraw it when either changes.
+   * person is a contact yet, to redraw its row when either changes.
    * @type {Map<string, string>}
    */
   const revs = new Map();
@@ -506,6 +403,55 @@ export function chat(app, id, focus) {
     const p = msg.contact && m.peer(msg.contact.profile);
     return `${msg.rev ?? 0}${p ? `:${p.pending}:${p.blocked}:${p.removed}` : ''}`;
   };
+  /** The chat's rows now, split at the pictures hidden on this device. @param {Message[]} all */
+  const allRows = (all) => {
+    const hidden = new Set(veiled());
+    return rows(all, (msg) => hidden.has(msgKey(msg)));
+  };
+  /**
+   * The rows holding the messages from `from` to `to`, whole: a page never
+   * cuts a gallery in two.
+   * @param {Message[]} all @param {number} from @param {number} [to]
+   */
+  function rowSlice(all, from, to = all.length) {
+    /** @type {import('../model.js').Row[]} */
+    const out = [];
+    let at = 0;
+    for (const r of allRows(all)) {
+      if (at >= to) break;
+      if (at + r.msgs.length > from) out.push(r);
+      at += r.msgs.length;
+    }
+    return out;
+  }
+  /**
+   * The last `PAGE` rows before message index `to`, whole: a page never
+   * cuts a gallery in two.
+   * @param {Message[]} all @param {number} to @returns {{ start: number, rows: import('../model.js').Row[] }}
+   */
+  function pageBefore(all, to) {
+    /** @type {import('../model.js').Row[]} */
+    const page = [];
+    let at = 0;
+    for (const r of allRows(all)) {
+      if (at >= to) break;
+      page.push(r);
+      at += r.msgs.length;
+      if (page.length > PAGE) page.shift();
+    }
+    return { start: at - page.reduce((n, r) => n + r.msgs.length, 0), rows: page };
+  }
+  /** The index of the first message of the row holding `all[i]`. @param {Message[]} all @param {number} i */
+  function rowStart(all, i) {
+    let at = 0;
+    for (const r of allRows(all)) {
+      if (at + r.msgs.length > i) return at;
+      at += r.msgs.length;
+    }
+    return i;
+  }
+  /** The key of the row showing the message with `key`. @param {string} key */
+  const rowKey = (key) => allRows(m.messages(id)).find((r) => r.msgs.some((msg) => msgKey(msg) === key))?.key ?? key;
   /** @type {string | null} */
   let lastDay = null;
 
@@ -544,7 +490,7 @@ export function chat(app, id, focus) {
     h('div', { class: 'compose-row select-row' }, selectButton('Cancel', 'close', () => endSelect()), selectCount, copySelected, forwardSelected, selectButton('Delete', 'trash', (a) => deleteSelected(a))),
   );
   /** The picked messages, oldest first. */
-  const picked = () => m.messages(id).filter((x) => selected?.has(msgKey(x)));
+  const picked = () => allRows(m.messages(id)).filter((r) => selected?.has(r.key)).flatMap((r) => r.msgs);
   /** Picks a message or unpicks it; the first pick starts select mode, the last unpick ends it. @param {string} key */
   function select(key) {
     selected ??= new Set();
@@ -784,7 +730,7 @@ export function chat(app, id, focus) {
           live && msg.location && item('Open in OpenStreetMap', 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
           canSend && mine && item('Edit', 'edit', () => compose.startEdit(msg)),
           item('Info', 'info', () => details(msg, anchor)),
-          item('Select', 'check', () => select(msgKey(msg))),
+          item('Select', 'check', () => select(rowKey(msgKey(msg)))),
         ),
         h(
           'div',
@@ -808,7 +754,7 @@ export function chat(app, id, focus) {
     if (on) keys.push(key);
     if (keys.length) localStorage.setItem(VEILED, JSON.stringify(keys));
     else localStorage.removeItem(VEILED);
-    redraw(key);
+    update();
   }
 
   /** Saves a file to the device. @param {FileRef} file */
@@ -914,7 +860,7 @@ export function chat(app, id, focus) {
     const size = shape('media gif', gif.width, gif.height);
     if (url) {
       // Muted, or iOS will not play it by itself.
-      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, loop: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...size }));
+      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, loop: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...size, 'data-gif': gif.id }));
       v.muted = true;
       return lazyVideo(v, url, true);
     }
@@ -924,6 +870,24 @@ export function chat(app, id, focus) {
     // A div ignores width and height attributes: its shape comes from here.
     if (gif.width && gif.height) box.style.aspectRatio = `${gif.width} / ${gif.height}`;
     return failed ? box : watch(box, () => app.engine.loadGif(gif).catch(() => {}));
+  }
+
+  /**
+   * A picture's element: its own shape, loaded near the screen, and a tap
+   * on it runs `open` (the viewer).
+   * @param {FileRef} file @param {string} url @param {string} cls @param {((e: Event) => void) | null} open
+   */
+  function picture(file, url, cls, open) {
+    const img = keepShape(
+      /** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...shape(cls, file.width, file.height), 'data-file': file.id, draggable: false, onclick: open })),
+      file.width,
+      file.height,
+    );
+    if (!(file.width && file.height)) {
+      const fit = () => img.getAttribute('src') === url && (reshape(img, img.naturalWidth, img.naturalHeight), img.removeEventListener('load', fit));
+      img.addEventListener('load', fit);
+    }
+    return lazyImg(img, url);
   }
 
   /**
@@ -963,16 +927,9 @@ export function chat(app, id, focus) {
         unhide,
         file.thumb && h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height, draggable: false }),
       );
-    if (url && kind === 'image') {
-      const img = keepShape(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', ...size, onclick: (/** @type {Event} */ e) => (stop(e), viewer(url, false, () => save(file))) })), file.width, file.height);
-      if (!known) {
-        const fit = () => img.getAttribute('src') === url && (reshape(img, img.naturalWidth, img.naturalHeight), img.removeEventListener('load', fit));
-        img.addEventListener('load', fit);
-      }
-      return lazyImg(img, url);
-    }
+    if (url && kind === 'image') return picture(file, url, 'media', (/** @type {Event} */ e) => (stop(e), viewer([{ url, save: () => save(file) }])));
     if (url && kind === 'video') {
-      const v = /** @type {HTMLVideoElement} */ (h('video', { controls: true, playsinline: true, preload: 'metadata', ...size, onclick: stop }));
+      const v = /** @type {HTMLVideoElement} */ (h('video', { controls: true, playsinline: true, preload: 'metadata', ...size, 'data-file': file.id, onclick: stop }));
       if (!known) v.addEventListener('loadedmetadata', () => reshape(v, v.videoWidth, v.videoHeight), { once: true });
       return lazyVideo(v, url, false);
     }
@@ -1008,6 +965,110 @@ export function chat(app, id, focus) {
     );
   }
 
+  /**
+   * A row's wrapper: whose side it is on, whether it opens a run, focus,
+   * and selection.
+   * @param {Message} first @param {Conversation} c @param {import('../dom.js').Child[]} children
+   */
+  function rowNode(first, c, children) {
+    const key = msgKey(first);
+    const all = m.messages(id);
+    const prev = all[all.indexOf(first) - 1];
+    const mine = first.sender === m.me;
+    // A new sender's run of messages starts with more room above.
+    const opensRun = !prev || prev.sender !== first.sender;
+    return h(
+      'div',
+      { class: `msg ${mine ? 'mine' : 'theirs'}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
+      children,
+    );
+  }
+
+  /**
+   * The buttons beside a message: react, reply, forward.
+   * @param {Message} msg @param {Conversation} c
+   */
+  function actions(msg, c) {
+    if (msg.deleted) return null;
+    const canSend = !blockedReason(c);
+    /** @param {string} label @param {'smile' | 'reply' | 'forward'} name @param {(anchor: Element) => void} run */
+    const quick = (label, name, run) =>
+      h('button', { class: 'icon small', 'aria-label': label, title: label, onclick: (/** @type {Event} */ e) => run(/** @type {Element} */ (e.currentTarget)) }, icon(name));
+    return h(
+      'div',
+      { class: 'msg-actions' },
+      canSend && quick('React', 'smile', () => reactPicker(msg)),
+      canSend && quick('Reply', 'reply', () => compose.startReply(msg)),
+      quick('Forward', 'forward', (a) => forward([msg], a)),
+    );
+  }
+
+  /**
+   * Pictures sent one after another: one bubble of tiles. A tap opens the
+   * first in the viewer; a hold on a tile gives that picture's menu.
+   * @param {Message[]} msgs @param {Conversation} c
+   */
+  function gallery(msgs, c) {
+    const first = msgs[0];
+    const key = msgKey(first);
+    const mine = first.sender === m.me;
+    for (const msg of msgs) revs.set(msgKey(msg), version(msg));
+    const files = msgs.map((msg) => /** @type {FileRef} */ (msg.file));
+    /** The pictures the viewer shows: those already here, in order. */
+    const open = () => {
+      const pictures = files.flatMap((f) => {
+        const url = app.engine.fileUrl(f);
+        return url ? [{ url, save: () => save(f) }] : [];
+      });
+      if (pictures.length) viewer(pictures);
+    };
+    /** @param {Message} msg */
+    const tile = (msg) => {
+      const file = /** @type {FileRef} */ (msg.file);
+      const url = app.engine.fileUrl(file);
+      const box = h(
+        'div',
+        {
+          class: 'shot',
+          role: 'button',
+          tabindex: '0',
+          'aria-label': 'Picture',
+          onclick: open,
+          onkeydown: (/** @type {KeyboardEvent} */ e) => {
+            if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+            e.preventDefault();
+            if (selected) select(key);
+            else open();
+          },
+        },
+        url ? picture(file, url, '', null) : h('img', { src: file.thumb ? photoUrl(file.thumb) : BLANK, alt: '', draggable: false }),
+      );
+      if (!url) watch(box, () => app.engine.loadFile(file).catch(() => {}));
+      onHold(box, () => (selected ? select(key) : menu(msg, c, box)));
+      return box;
+    };
+    return rowNode(first, c, [
+      h(
+        'div',
+        { class: 'msg-body' },
+        h(
+          'div',
+          { class: `bubble has-media media-only gallery g${msgs.length}` },
+          c.group && !mine && h('div', { class: `sender ${hue(first.sender)}` }, m.name(first.sender)),
+          h('div', { class: 'shots' }, msgs.map(tile)),
+          h('div', { class: 'meta' }, h('span', { class: 'when' }, stampEl(first.created_at), mine && ticks(first))),
+        ),
+      ),
+      actions(first, c),
+    ]);
+  }
+
+  /**
+   * One rendered row: a message, or the gallery of pictures sent together.
+   * @param {import('../model.js').Row} r @param {Conversation} c
+   */
+  const rowEl = (r, c) => (r.msgs.length === 1 ? bubble(r.msgs[0], c) : gallery(r.msgs, c));
+
   /** @param {Message} msg @param {Conversation} c */
   function bubble(msg, c) {
     const key = msgKey(msg);
@@ -1029,17 +1090,7 @@ export function chat(app, id, focus) {
         : '';
     const reactions = m.reactions(msg);
     revs.set(key, version(msg));
-    const canSend = !msg.deleted && !blockedReason(c);
-    // A new sender's run of messages starts with more room above.
-    const all = m.messages(id);
-    const prev = all[all.indexOf(msg) - 1];
-    const opensRun = !prev || prev.sender !== msg.sender;
-    /** @param {string} label @param {'smile' | 'reply' | 'forward'} name @param {(anchor: Element) => void} run */
-    const quick = (label, name, run) =>
-      h('button', { class: 'icon small', 'aria-label': label, title: label, onclick: (/** @type {Event} */ e) => run(/** @type {Element} */ (e.currentTarget)) }, icon(name));
-    const node = h(
-      'div',
-      { class: `msg ${mine ? 'mine' : 'theirs'}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
+    const node = rowNode(msg, c, [
       h(
         'div',
         { class: 'msg-body' },
@@ -1109,43 +1160,45 @@ export function chat(app, id, focus) {
             }),
           ),
       ),
-      !msg.deleted &&
-        h(
-          'div',
-          { class: 'msg-actions' },
-          canSend && quick('React', 'smile', () => reactPicker(msg)),
-          canSend && quick('Reply', 'reply', () => compose.startReply(msg)),
-          quick('Forward', 'forward', (a) => forward([msg], a)),
-        ),
-    );
+      actions(msg, c),
+    ]);
     const bubble = /** @type {HTMLElement} */ (node.querySelector('.bubble'));
     onHold(bubble, () => (selected ? select(key) : menu(msg, /** @type {Conversation} */ (m.conversation(id)), bubble)));
     return node;
   }
 
-  /** Re-renders one message in place. @param {string} key */
+  /** Re-renders one row in place. @param {string} key */
   function redraw(key) {
     const c = m.conversation(id);
     const old = list.querySelector(`[data-key="${CSS.escape(key)}"]`);
-    const msg = m.messages(id).find((x) => msgKey(x) === key);
-    if (!c || !old || !msg) return;
-    const fresh = bubble(msg, c);
+    const r = allRows(m.messages(id)).find((x) => x.key === key);
+    if (!c || !old || !r) return;
+    const fresh = rowEl(r, c);
     // A reaction new here, or given by one more, grows in (style.css .pop).
     const before = new Map([...old.querySelectorAll('.reactions [data-emoji]')].map((e) => [/** @type {HTMLElement} */ (e).dataset.emoji, Number(/** @type {HTMLElement} */ (e).dataset.count)]));
     for (const e of /** @type {NodeListOf<HTMLElement>} */ (fresh.querySelectorAll('.reactions [data-emoji]')))
       if (Number(e.dataset.count) > (before.get(e.dataset.emoji) ?? 0)) e.classList.add('pop');
-    const url = msg.file ? app.engine.fileUrl(msg.file) : msg.gif ? app.engine.gifUrl(msg.gif) : null;
-    const was = old.querySelector('img.media, video.media');
-    const now = fresh.querySelector('img.media, video.media');
-    if (!url || !now) return old.replaceWith(fresh);
-    // The same picture, video, or GIF already shown: kept, so it neither
-    // goes blank nor restarts.
-    if (was && was.tagName === now.tagName && was.getAttribute('src') === url) {
-      now.replaceWith(was);
-      return old.replaceWith(fresh);
+    // The same picture, video, or GIF already shown is kept, so it neither
+    // goes blank nor restarts; a newly read one replaces its placeholder
+    // once it can be shown.
+    /** @type {Map<string, string>} */
+    const urls = new Map();
+    for (const msg of r.msgs) {
+      const url = msg.file ? app.engine.fileUrl(msg.file) : msg.gif ? app.engine.gifUrl(msg.gif) : null;
+      const fid = msg.file?.id ?? msg.gif?.id;
+      if (url && fid) urls.set(fid, url);
     }
-    // Newly read: it replaces its placeholder once it can be shown.
-    showable(/** @type {HTMLImageElement | HTMLVideoElement} */ (now), url).then(() => old.isConnected && old.replaceWith(fresh));
+    const was = new Map([...old.querySelectorAll('[data-file], [data-gif]')].map((e) => [/** @type {HTMLElement} */ (e).dataset.file ?? /** @type {HTMLElement} */ (e).dataset.gif, e]));
+    /** @type {Promise<unknown>[]} */
+    const loading = [];
+    for (const now of /** @type {NodeListOf<HTMLImageElement | HTMLVideoElement>} */ (fresh.querySelectorAll('[data-file], [data-gif]'))) {
+      const fid = /** @type {HTMLElement} */ (now).dataset.file ?? /** @type {HTMLElement} */ (now).dataset.gif;
+      const had = fid ? was.get(fid) : undefined;
+      if (had?.tagName === now.tagName) now.replaceWith(had);
+      else if (fid && urls.has(fid)) loading.push(showable(now, /** @type {string} */ (urls.get(fid))));
+    }
+    if (!loading.length) return old.replaceWith(fresh);
+    Promise.all(loading).then(() => old.isConnected && old.replaceWith(fresh));
   }
 
   /**
@@ -1164,52 +1217,51 @@ export function chat(app, id, focus) {
     });
   }
 
-  /** Appends one message, with a day divider when the day changes. @param {Message} msg @param {Conversation} c */
-  function append(msg, c) {
-    const d = day(msg.created_at);
+  /** Appends one row, with a day divider when the day changes. @param {import('../model.js').Row} r @param {Conversation} c */
+  function append(r, c) {
+    const d = day(r.msgs[0].created_at);
     if (d !== lastDay) list.append(h('div', { class: 'day' }, d));
     lastDay = d;
-    list.append(bubble(msg, c));
-    rendered.push(msgKey(msg));
+    list.append(rowEl(r, c));
+    rendered.push(r.key);
   }
 
-  /** Renders messages from `start` on, from scratch. @param {Conversation} c */
+  /** Renders the rows from `start` on, from scratch. @param {Conversation} c */
   function renderAll(c) {
     const all = m.messages(id);
-    const latest = Math.max(0, all.length - PAGE);
+    const latest = pageBefore(all, all.length).start;
     start = start < 0 ? latest : Math.min(start, latest);
     rendered = [];
     revs.clear();
     lastDay = null;
     mediaObserver?.disconnect();
     list.replaceChildren();
-    for (const msg of all.slice(start)) append(msg, c);
+    for (const r of rowSlice(all, start)) append(r, c);
     if (!all.length) list.append(h('p', { class: 'empty' }, 'No messages yet.'));
   }
 
   /**
-   * Renders the page before `start` above the rendered messages, leaving
+   * Renders the rows before `start` above the rendered ones, leaving
    * those as they are. @param {Conversation} c
    */
   function older(c) {
-    const from = Math.max(0, start - PAGE);
-    const page = m.messages(id).slice(from, start);
+    const page = pageBefore(m.messages(id), start);
     /** @type {Element[]} */
     const els = [];
     /** @type {string | null} */
     let last = null;
-    for (const msg of page) {
-      const d = day(msg.created_at);
+    for (const r of page.rows) {
+      const d = day(r.msgs[0].created_at);
       if (d !== last) els.push(h('div', { class: 'day' }, d));
       last = d;
-      els.push(bubble(msg, c));
+      els.push(rowEl(r, c));
     }
     // The divider above the rendered ones goes if the page ends on its day.
     const top = list.firstElementChild;
     if (top?.classList.contains('day') && top.textContent === last) top.remove();
     list.prepend(...els);
-    rendered = [...page.map(msgKey), ...rendered];
-    start = from;
+    rendered = [...page.rows.map((r) => r.key), ...rendered];
+    start = page.start;
   }
 
   /** Whether the latest sync appended a message of this profile's. */
@@ -1221,17 +1273,22 @@ export function chat(app, id, focus) {
    */
   function sync(c) {
     sent = false;
-    const tail = start < 0 ? [] : m.messages(id).slice(start);
-    const same = start >= 0 && rendered.length > 0 && rendered.length <= tail.length && rendered.every((k, i) => k === msgKey(tail[i]));
+    const tail = start < 0 ? [] : rowSlice(m.messages(id), start);
+    const same = start >= 0 && rendered.length > 0 && rendered.length <= tail.length && rendered.every((k, i) => k === tail[i].key);
     if (!same) {
       renderAll(c);
       return null;
     }
-    for (const msg of tail.slice(0, rendered.length)) if (version(msg) !== revs.get(msgKey(msg))) redraw(msgKey(msg));
+    for (const r of tail.slice(0, rendered.length)) {
+      // A picture sent within a minute of the last joins its gallery: the
+      // row is drawn again, and one's own brings the feed down to it.
+      if (r.msgs.some((msg) => !revs.has(msgKey(msg)))) sent ||= r.msgs.some((msg) => msg.sender === m.me && !msg.notice && !revs.has(msgKey(msg)));
+      if (r.msgs.some((msg) => version(msg) !== revs.get(msgKey(msg)))) redraw(r.key);
+    }
     const count = list.children.length;
-    for (const msg of tail.slice(rendered.length)) {
-      sent ||= msg.sender === m.me && !msg.notice;
-      append(msg, c);
+    for (const r of tail.slice(rendered.length)) {
+      sent ||= r.msgs.some((msg) => msg.sender === m.me && !msg.notice);
+      append(r, c);
     }
     return [...list.children].slice(count);
   }
@@ -1273,9 +1330,9 @@ export function chat(app, id, focus) {
     );
   }
 
-  /** @param {string} key */
+  /** Scrolls to the row showing the message with `key`. @param {string} key */
   function scrollTo(key) {
-    const el = list.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    const el = list.querySelector(`[data-key="${CSS.escape(rowKey(key))}"]`);
     el?.scrollIntoView({ block: 'center' });
     el?.classList.add('focus');
     setTimeout(() => el?.classList.remove('focus'), 1500);
@@ -1318,6 +1375,13 @@ export function chat(app, id, focus) {
       copySelected.hidden = !msgs.some((x) => !x.deleted && x.text);
     }
 
+    // A picture hidden or shown on this device changes what groups with
+    // what: the list is laid out again.
+    const hidden = veiled().join(' ');
+    if (hidden !== hiddenShown) {
+      hiddenShown = hidden;
+      rendered = [];
+    }
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     const before = scroller.scrollTop;
     const added = sync(c);
@@ -1327,7 +1391,7 @@ export function chat(app, id, focus) {
         const all = m.messages(id);
         const i = all.findIndex((x) => msgKey(x) === focus);
         if (i >= 0 && i < start) {
-          start = i;
+          start = rowStart(all, i);
           renderAll(c);
         }
       }
