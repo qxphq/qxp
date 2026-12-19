@@ -537,6 +537,9 @@ img.media { cursor: zoom-in; }
 .bubble.gallery.g3 .shots { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
 .bubble.gallery.g3 .shot:first-child { grid-row: span 2; aspect-ratio: auto; }
 .bubble.gallery.g4 .shots { grid-template-columns: repeat(2, 1fr); }
+/* Five or more: rows of three, and the last row fills its own. */
+.bubble.gallery.g5 .shot:last-child:nth-child(3n + 2) { grid-column: span 2; aspect-ratio: 2 / 1; }
+.bubble.gallery.g5 .shot:last-child:nth-child(3n + 1) { grid-column: span 3; aspect-ratio: 3 / 1; }
 /* As in a bubble: unread ticks fainter than read ones. */
 .bubble.media-only .meta .ticks:not(.read) { opacity: 0.7; }
 .media.pending { position: relative; }

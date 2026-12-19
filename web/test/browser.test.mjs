@@ -679,6 +679,28 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.body.innerText.includes('Delete for me')`);
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await alice.until(`!document.querySelector('.sheet-backdrop')`);
+    // Two more within the minute join the gallery; five or more are rows of
+    // three, and the last row fills its own width too.
+    await bob.eval(`(async () => {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 48;
+      const g = c.getContext('2d');
+      const dt = new DataTransfer();
+      for (const color of ['orange', 'black']) {
+        g.fillStyle = color;
+        g.fillRect(0, 0, 64, 48);
+        dt.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], color + '.png', { type: 'image/png' }));
+      }
+      const input = document.querySelector('.composer input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await bob.until(`document.querySelectorAll('.tray-item').length === 2`);
+    await bob.click('.composer .send');
+    await alice.until(`document.querySelectorAll('.msg.theirs .bubble.gallery.g5 .shot').length === 5`, 15000);
+    const [across, ...tiles] = await alice.eval(`[document.querySelector('.msg.theirs .gallery.g5'), ...document.querySelectorAll('.msg.theirs .gallery.g5 .shot')].map((e) => { const r = e.getBoundingClientRect(); return e.classList.contains('shot') ? [r.width, r.height] : r.width; })`);
+    assert.ok(tiles.slice(0, 4).every(([w, h]) => Math.abs(w - h) < 1), `the first four are square: ${JSON.stringify(tiles)}`);
+    assert.ok(Math.abs(tiles[3][0] + tiles[4][0] + 4 - across) < 2, `the last row fills its width: ${JSON.stringify(tiles)} in ${across}`);
     // A picture the viewer has to read first shows once it is read.
     await alice.eval(`(async () => {
       const { viewer } = await import('./src/viewer.js');

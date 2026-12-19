@@ -1049,7 +1049,7 @@ export function chat(app, id, focus) {
         { class: 'msg-body' },
         h(
           'div',
-          { class: `bubble has-media media-only gallery g${msgs.length}` },
+          { class: `bubble has-media media-only gallery g${Math.min(msgs.length, 5)}` },
           c.group && !mine && h('div', { class: `sender ${hue(first.sender)}` }, m.name(first.sender)),
           h('div', { class: 'shots' }, msgs.map(tile)),
           h('div', { class: 'meta' }, h('span', { class: 'when' }, stampEl(first.created_at), mine && ticks(first))),
