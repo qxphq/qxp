@@ -918,18 +918,38 @@ export function flash(el) {
 export function onHold(el, run) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
+  let id = -1;
   let x = 0;
   let y = 0;
   let held = false;
-  const cancel = () => clearTimeout(timer);
   /** @param {Event} e */
   const swallow = (e) => (e.stopPropagation(), e.preventDefault());
+  // The press is followed on the window, not on `el`: a list re-render can
+  // take `el` away under the finger, and its up would never come.
+  /** @param {PointerEvent} e */
+  const move = (e) => e.pointerId === id && Math.hypot(e.clientX - x, e.clientY - y) > 10 && cancel();
+  /** @param {PointerEvent} e */
+  const up = (e) => {
+    if (e.pointerId !== id) return;
+    cancel();
+    if (!held) return;
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500);
+  };
+  const cancel = () => {
+    clearTimeout(timer);
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', up, true);
+    window.removeEventListener('pointercancel', up, true);
+  };
   el.addEventListener('pointerdown', (e) => {
     held = false;
     if (e.pointerType !== 'touch') return;
+    id = e.pointerId;
     x = e.clientX;
     y = e.clientY;
     timer = setTimeout(() => {
+      if (!el.isConnected) return;
       held = true;
       haptic();
       flash(el);
@@ -937,14 +957,9 @@ export function onHold(el, run) {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       run();
     }, 450);
-  });
-  el.addEventListener('pointermove', (e) => Math.hypot(e.clientX - x, e.clientY - y) > 10 && cancel());
-  el.addEventListener('pointercancel', cancel);
-  el.addEventListener('pointerup', () => {
-    cancel();
-    if (!held) return;
-    window.addEventListener('click', swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
   });
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
