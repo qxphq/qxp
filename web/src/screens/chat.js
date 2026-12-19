@@ -1097,12 +1097,6 @@ export function chat(app, id, focus) {
             class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
             // Reached with Tab too; Enter or Space opens its menu.
             tabindex: '0',
-            onclick: (/** @type {Event} */ e) => {
-              // Selecting message text is not a tap. On desktop the menu is
-              // on right-click only (onHold), so a click can select text.
-              if (getSelection()?.toString() || matchMedia('(pointer: fine)').matches) return;
-              menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
-            },
             onkeydown: (/** @type {KeyboardEvent} */ e) => {
               if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
               e.preventDefault();
