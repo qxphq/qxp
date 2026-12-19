@@ -645,12 +645,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('three'))`, 15000);
     await bob.eval(`(async () => {
       const c = document.createElement('canvas');
-      c.width = 64; c.height = 48;
       const g = c.getContext('2d');
       const dt = new DataTransfer();
-      for (const color of ['green', 'yellow', 'purple']) {
+      // The first is portrait: taller than the two square tiles beside it.
+      for (const [color, w, h] of [['green', 30, 60], ['yellow', 64, 48], ['purple', 64, 48]]) {
+        c.width = w; c.height = h;
         g.fillStyle = color;
-        g.fillRect(0, 0, 64, 48);
+        g.fillRect(0, 0, w, h);
         dt.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], color + '.png', { type: 'image/png' }));
       }
       const input = document.querySelector('.composer input[type=file]');
@@ -663,7 +664,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`[...document.querySelectorAll('.msg.theirs .gallery.g3 .shot img')].filter((i) => i.src.startsWith('blob:') && i.complete).length === 3`, 15000);
     const [big, small] = await alice.eval(`[...document.querySelectorAll('.msg.theirs .gallery.g3 .shot')].slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })`);
     assert.ok(Math.abs(small[0] - small[1]) < 1, `a tile is square: ${small}`);
-    assert.ok(big[1] >= small[1] * 2 - 1, `the first tile spans both rows: ${big} beside ${small}`);
+    assert.ok(Math.abs(big[1] - (small[1] * 2 + 4)) < 2, `the first tile is exactly two rows: ${big} beside ${small}`);
+    const tileFills = await alice.eval(`[...document.querySelectorAll('.msg.theirs .gallery.g3 .shot')].map((s) => { const a = s.getBoundingClientRect(); const b = s.querySelector('img').getBoundingClientRect(); return [Math.round(a.width), Math.round(a.height), Math.round(b.width), Math.round(b.height)]; })`);
+    assert.ok(tileFills.every(([tw, th, iw, ih]) => Math.abs(tw - iw) < 1 && Math.abs(th - ih) < 1), `every picture covers its tile: ${JSON.stringify(tileFills)}`);
     // Any tile opens the gallery, not just the one tapped.
     await alice.eval(`document.querySelectorAll('.msg.theirs .gallery.g3 .shot')[2].click()`);
     await alice.until(`document.querySelector('.viewer .count')?.textContent === '1 / 3'`);

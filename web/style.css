@@ -532,7 +532,9 @@ img.media { cursor: zoom-in; }
    more in rows of three. */
 .bubble.gallery .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; width: max(50cqw, min(65cqw, 360px)); }
 .bubble.gallery .shot { position: relative; display: block; aspect-ratio: 1; overflow: hidden; background: var(--quote); cursor: zoom-in; }
-.bubble.gallery .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* The picture fills its tile and takes no room in the grid: a tall one
+   would otherwise stretch the rows past the square tiles beside it. */
+.bubble.gallery .shot img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .bubble.gallery.g2 .shots { grid-template-columns: repeat(2, 1fr); }
 .bubble.gallery.g3 .shots { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
 .bubble.gallery.g3 .shot:first-child { grid-row: span 2; aspect-ratio: auto; }
