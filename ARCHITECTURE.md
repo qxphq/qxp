@@ -108,6 +108,7 @@ Features by client (`-`: left out on purpose):
 | Feature | Web | TUI | CLI |
 |---|---|---|---|
 | Messages, replies, reactions, edits, deletes | yes | yes | yes |
+| Markdown in message text | yes | - | - |
 | Forward | yes | yes | - |
 | Files | yes | yes | yes |
 | Pictures shown | yes | yes | - |

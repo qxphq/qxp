@@ -19,6 +19,8 @@ src/
   blob-worker.js       seals and opens files off the page's thread
   store.js             IndexedDB (browser) and in-memory (tests) storage
   model.js             what the screens show, cached from the engine
+  markdown.js          markdown for message text: taggr's parser, trimmed
+  md-dom.js            the markdown AST to DOM, through dom.js
   dom.js               the only DOM builder: text only, never HTML
   ui.js                shared UI pieces, and the debug log
   giphy.js             GIF search (§5.4), with the key from config.json

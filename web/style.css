@@ -344,6 +344,25 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 0.8125rem; font-weight: 600; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .text a { text-decoration: underline; cursor: pointer; }
+/* Markdown message text (md-dom.js). Sizes in rem follow the text size. */
+.text.md { white-space: normal; }
+.text.md > :first-child { margin-top: 0; }
+.text.md > :last-child { margin-bottom: 0; }
+.text.md p { margin: 0 0 0.4em; }
+.text.md :is(h1, h2, h3, h4, h5, h6) { margin: 0.3em 0 0.2em; font-weight: 700; line-height: 1.25; }
+.text.md h1 { font-size: 1.3rem; }
+.text.md h2 { font-size: 1.2rem; }
+.text.md h3 { font-size: 1.1rem; }
+.text.md :is(h4, h5, h6) { font-size: 1rem; }
+.text.md :is(ul, ol) { margin: 0 0 0.4em; padding-left: 1.3em; }
+.text.md li { margin: 0.1em 0; }
+.text.md li > p { margin: 0 0 0.3em; }
+.text.md blockquote { margin: 0 0 0.4em; padding-left: 0.6em; border-left: 3px solid currentColor; opacity: 0.85; }
+.text.md code { padding: 0.1em 0.25em; border-radius: 4px; background: var(--quote); font-family: var(--mono); font-size: 0.9em; }
+.text.md pre { margin: 0 0 0.4em; padding: 0.5em 0.6em; border-radius: 8px; background: var(--quote); overflow-x: auto; }
+.text.md pre code { padding: 0; background: none; font-size: 0.85rem; }
+.text.md hr { margin: 0.4em 0; border: 0; border-top: 1px solid currentColor; opacity: 0.25; }
+.text.md del { opacity: 0.7; }
 /* Messages of only 1, 2, or 3 emojis (ui.js emojiOnly). */
 .text.emoji { line-height: 1.15; }
 .text.e1 { font-size: 3.5rem; }

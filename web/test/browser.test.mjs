@@ -143,6 +143,14 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       await alice.click('button.send');
       await alice.until(`document.querySelectorAll('.msg.mine').length === ${i + 2}`);
     }
+    // Markdown in message text: the formatting renders, the text stays text.
+    await alice.type('.composer textarea', '**bold** and `code`');
+    await alice.click('button.send');
+    await alice.until(`document.querySelectorAll('.msg.mine').length === 7`);
+    assert.deepEqual(
+      await alice.eval(`(() => { const t = [...document.querySelectorAll('.msg.mine .text')].at(-1); return [t.className, t.querySelector('strong')?.textContent, t.querySelector('code')?.textContent]; })()`),
+      ['text md', 'bold', 'code'],
+    );
     // Opening a chat taller than the screen shows its latest messages.
     await alice.resize(390, 420);
     await alice.go('#/');
@@ -158,7 +166,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(`document.querySelector('.msg.mine .meta [data-at]').textContent`), 'now');
     assert.deepEqual(
       await alice.eval(`[...document.querySelectorAll('.msg.mine')].slice(1).map((m) => m.querySelector('.text').className + (m.querySelector('.bare') ? ' bare' : ''))`),
-      ['text emoji e1 bare', 'text emoji e2 bare', 'text emoji e3 bare', 'text', 'text'],
+      ['text emoji e1 bare', 'text emoji e2 bare', 'text emoji e3 bare', 'text md', 'text md', 'text md'],
     );
     await alice.shot('06b-emoji');
     await alice.go('#/');

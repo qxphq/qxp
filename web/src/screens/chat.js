@@ -17,8 +17,9 @@ import { fileKind, summary } from '../store.js';
 import { sttConfig, transcribe } from '../stt.js';
 import { clock } from '../recorder.js';
 import { viewer } from '../viewer.js';
+import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
-import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, linkify, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -1125,7 +1126,7 @@ export function chat(app, id, focus) {
           !msg.deleted && msg.contact && cardView(app, msg.contact),
           msg.deleted
             ? h('div', { class: 'text deleted' }, 'Message deleted')
-            : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text' }, emoji ? msg.text : linkify(msg.text)),
+            : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text md' }, emoji ? msg.text : renderMarkdown(msg.text)),
           h(
             'div',
             { class: 'meta' },
