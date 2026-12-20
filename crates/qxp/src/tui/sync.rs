@@ -121,8 +121,12 @@ impl App {
                 self.info(format!("{group}: {}", what.join(", ")));
                 true
             }
-            Effect::RequestFailed { request, status } => {
-                self.error(format!("The relay refused a request to {} ({status})", request.dest.url));
+            Effect::RequestFailed { request, status, body } => {
+                let body = String::from_utf8_lossy(&body);
+                let body = body.trim();
+                let detail: String = body.chars().take(120).collect();
+                let detail = if detail.is_empty() { String::new() } else { format!(": {detail}") };
+                self.error(format!("The relay refused a request to {} ({status}{detail})", request.dest.url));
                 true
             }
             Effect::HistoryRequest { .. } => {

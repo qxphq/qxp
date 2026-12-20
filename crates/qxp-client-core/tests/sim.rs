@@ -1273,6 +1273,31 @@ fn w_key_dummy() -> ProfileKey {
     qxp_protocol::keys::ProfileKeys::from_seed([99; 16]).profile_key
 }
 
+/// §1.2: a recovered device does not assume its mailbox exists; the first
+/// successful relay request confirms it, and an unknown mailbox stays unready.
+#[tokio::test]
+async fn recover_confirms_the_mailbox() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.add_device("a2", Core::recover([1; 16], R1).unwrap());
+    assert!(!w.devices["a2"].core.state().relay.as_ref().unwrap().ready);
+    w.settle().await;
+    assert!(w.devices["a2"].core.state().relay.as_ref().unwrap().ready);
+
+    // A seed the relay never saw has no mailbox: Register 401, never ready.
+    w.add_device("c1", Core::recover([3; 16], R1).unwrap());
+    w.settle().await;
+    assert!(!w.devices["c1"].core.state().relay.as_ref().unwrap().ready);
+    assert_eq!(w.failed("c1").first(), Some(&401));
+
+    // Provisioning from a record creates it, and the relay confirms.
+    let rec = w.provision_record(R1);
+    w.counter += 1;
+    w.with("c1", |c, env| c.provision(env, &rec)).unwrap();
+    w.settle().await;
+    assert!(w.devices["c1"].core.state().relay.as_ref().unwrap().ready);
+}
+
 #[tokio::test]
 async fn joining_with_an_invitation() {
     let mut w = World::new();

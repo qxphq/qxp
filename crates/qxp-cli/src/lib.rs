@@ -20,7 +20,7 @@ use qxp_client_core::{ChangeKind, Core, Effect, Env};
 use qxp_protocol::blob;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{FileRef, TextBody};
+use qxp_protocol::types::{Destination, FileRef, TextBody};
 use qxp_protocol::{b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::io::Read;
@@ -76,6 +76,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
 const MAX_ROUNDS: usize = 100;
 /// The longest a relay holds a read (SPEC.md §2.3: `wait` up to 25).
 pub const LONG_POLL_SECS: u64 = 25;
+/// The remedy when this profile's mailbox does not exist yet.
+pub const NOT_REGISTERED: &str = "mailbox not registered — run `provision <record>` first";
 /// How long a command waits for another one on the same profile.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(120);
 /// The length of an ID or key as shown: 6 bytes, unique enough to name it.
@@ -348,23 +350,52 @@ impl App {
     }
 
     /// One read of the mailbox, held by the relay up to `wait` seconds.
-    pub fn read(&mut self, wait: u64) -> Res<()> {
+    /// Returns whether a request was made: without a confirmed mailbox
+    /// there is nothing to hold.
+    pub fn read(&mut self, wait: u64) -> Res<bool> {
         if let Some(req) = self.core.read_request(wait, None) {
             let origin = self.core.state().relay.as_ref().expect("ready").origin.clone();
+            let dest = self.core.own_destination().expect("read has a relay");
             let out = self.http.send(&req);
+            let refused = match &out {
+                Outcome::Rejected(status, body) => Some(self.refused(&dest, *status, body)),
+                _ => None,
+            };
             self.step(|c, env| c.on_read(env, &origin, out))?;
+            if let Some(e) = refused {
+                return Err(e);
+            }
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
+    }
+
+    /// What a refused request means for the user: a remedy when it is this
+    /// profile's own mailbox, else the relay, its status, and any body.
+    fn refused(&self, dest: &Destination, status: u16, body: &[u8]) -> String {
+        let text = String::from_utf8_lossy(body);
+        let text: String = text.trim().chars().take(200).collect();
+        let detail = if text.is_empty() { String::new() } else { format!(": {}", escape(&text)) };
+        if self.core.is_own_mailbox(dest) {
+            return match status {
+                401 => format!("{NOT_REGISTERED} (relay answered {status}{detail})"),
+                410 => format!("mailbox deleted for inactivity — run `move-relay <record>` ({status}{detail})"),
+                _ => format!("relay refused a request to {} ({status}{detail})", dest.url),
+            };
+        }
+        format!("relay refused a request to {} ({status}{detail})", dest.url)
     }
 
     /// Sends queued requests and reads the mailbox until a round changes
     /// nothing (or the relay keeps failing). Requests left in the outbox
-    /// mean the relay may be unreachable.
+    /// mean the relay may be unreachable. A refused request is never retried
+    /// (§2): it is an error, with the reason.
     pub fn sync(&mut self) -> Res<()> {
         let mark = |c: &Core| {
             let s = c.state();
             (s.relay.clone(), s.outbox.len(), s.next_request)
         };
+        let events = self.events.len();
         for _ in 0..MAX_ROUNDS {
             let before = mark(&self.core);
             for (id, req) in self.core.pending() {
@@ -376,7 +407,24 @@ impl App {
                 break;
             }
         }
+        if let Some(Effect::RequestFailed { request, status, body }) =
+            self.events[events..].iter().find(|e| matches!(e, Effect::RequestFailed { .. }))
+        {
+            return Err(self.refused(&request.dest, *status, body));
+        }
+        if self.unregistered() {
+            return Err(NOT_REGISTERED.into());
+        }
         Ok(())
+    }
+
+    /// Whether this profile has no confirmed mailbox and nothing in flight
+    /// to confirm one.
+    pub fn unregistered(&self) -> bool {
+        match &self.core.state().relay {
+            None => true,
+            Some(r) => !r.ready && !self.core.state().outbox.iter().any(|q| self.core.is_own_mailbox(&q.dest)),
+        }
     }
 
     // --- messages ------------------------------------------------------------

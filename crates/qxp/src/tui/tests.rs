@@ -129,7 +129,20 @@ fn chat_shows_senders_replies_edits_and_reactions() {
     let conv = f.conv;
     actions::chat::open_chat(&mut f.app, conv);
     let s = screen(&mut f.app, 110, 26);
-    assert!(s.contains("Alice  ") && s.contains("You  "), "sender lines:\n{s}");
+    let head_of = |text: &str| {
+        let lines: Vec<&str> = s.lines().collect();
+        let i = lines.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("{text:?} not on screen:\n{s}"));
+        // The sender head is the nearest line in the pane that is not indented.
+        lines[..i]
+            .iter()
+            .rev()
+            .find_map(|l| {
+                let r = l.split_once('│').map_or("", |(_, r)| r).strip_prefix(' ')?;
+                (!r.starts_with(' ') && !r.trim().is_empty()).then(|| r.trim().to_string())
+            })
+            .unwrap()
+    };
+    assert!(head_of("hello there").ends_with("Alice") && head_of("hi Alice").ends_with("You"), "sender lines:\n{s}");
     assert!(s.contains("↪ Alice: hello there"), "reply quote:\n{s}");
     assert!(s.contains("hi Alice (edited)"), "edited:\n{s}");
     // A wide emoji's second cell reads as a space here. One reaction has no count.
@@ -179,7 +192,8 @@ fn composer_sends_and_the_message_shows_as_sent() {
     assert!(screen(&mut f.app, 110, 26).contains("› on my way"));
     press(&mut f.app, KeyCode::Enter);
     let s = screen(&mut f.app, 110, 26);
-    assert!(s.contains("on my way ·"), "sent, not yet delivered:\n{s}");
+    let sent = s.lines().find(|l| l.contains("on my way")).unwrap_or_else(|| panic!("sent message not on screen:\n{s}"));
+    assert!(sent.trim_end().ends_with('·'), "sent, not yet delivered:\n{s}");
     assert!(!s.contains("› on my way"), "draft cleared:\n{s}");
 }
 

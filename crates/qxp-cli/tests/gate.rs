@@ -20,7 +20,8 @@ struct Net {
 
 impl Net {
     fn start() -> Self {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("gate-{}", std::process::id()));
+        static DIRS: AtomicU8 = AtomicU8::new(0);
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("gate-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let conn = rusqlite::Connection::open(dir.join("relay.db")).unwrap();
@@ -51,7 +52,7 @@ impl Net {
         self.qxp_stdin(dev, args, "")
     }
 
-    fn qxp_stdin(&self, dev: &str, args: &[&str], stdin: &str) -> String {
+    fn raw(&self, dev: &str, args: &[&str], stdin: &str) -> std::process::Output {
         let mut child = Command::new(env!("CARGO_BIN_EXE_qxp-cli"))
             .arg("--dir")
             .arg(self.dir.join(dev))
@@ -63,12 +64,29 @@ impl Net {
             .spawn()
             .unwrap();
         child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
-        let out = child.wait_with_output().unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    fn qxp_stdin(&self, dev: &str, args: &[&str], stdin: &str) -> String {
+        let out = self.raw(dev, args, stdin);
         let stdout = String::from_utf8(out.stdout).unwrap();
         let stderr = String::from_utf8(out.stderr).unwrap();
         assert!(out.status.success(), "{dev} {args:?} failed:\n{stderr}");
         eprintln!("{dev} {args:?}\n{stdout}{stderr}");
         stdout
+    }
+
+    /// Runs `qxp-cli`, expecting failure; returns stderr.
+    fn qxp_fail(&self, dev: &str, args: &[&str]) -> String {
+        self.qxp_fail_stdin(dev, args, "")
+    }
+
+    fn qxp_fail_stdin(&self, dev: &str, args: &[&str], stdin: &str) -> String {
+        let out = self.raw(dev, args, stdin);
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success(), "{dev} {args:?} should have failed:\n{stderr}");
+        eprintln!("{dev} {args:?} failed as expected\n{stderr}");
+        stderr
     }
 
     fn texts(&self, dev: &str, target: &str) -> Vec<String> {
@@ -79,6 +97,52 @@ impl Net {
 
 fn line_with<'a>(out: &'a str, prefix: &str) -> &'a str {
     out.lines().find_map(|l| l.strip_prefix(prefix)).unwrap_or_else(|| panic!("no {prefix:?} in:\n{out}"))
+}
+
+#[test]
+fn recover_then_provision_creates_the_mailbox() {
+    let net = Net::start();
+
+    // A fresh phrase recovered to a relay that never saw it: the mailbox
+    // does not exist, and every network command says so instead of
+    // exiting 0 on the relay's 401.
+    let phrase = net.qxp("src", &["create"]);
+    let err = net.qxp_fail("src", &["sync"]);
+    assert!(err.contains("mailbox not registered"), "{err}");
+    let err = net.qxp_fail_stdin("r1", &["recover", &net.origin], &phrase);
+    assert!(err.contains("mailbox not registered") && err.contains("401"), "{err}");
+    let err = net.qxp_fail("r1", &["sync"]);
+    assert!(err.contains("mailbox not registered"), "{err}");
+
+    // An invitation from someone on the relay: accepting before the mailbox
+    // exists names the remedy.
+    net.qxp("a1", &["create"]);
+    net.qxp("a1", &["provision", &net.record()]);
+    net.qxp("a1", &["profile", "--name", "alice"]);
+    let invite = net.qxp("a1", &["invite"]);
+    let err = net.qxp_fail("r1", &["accept", invite.trim()]);
+    assert!(err.contains("mailbox not registered"), "{err}");
+
+    // Provisioning from the invitation creates the mailbox, registers it,
+    // and adds the inviter; then the handshake completes.
+    net.qxp("r1", &["provision", invite.trim()]);
+    assert_eq!(line_with(&net.qxp("r1", &["whoami"]), "relay ").trim(), net.origin);
+    net.qxp("a1", &["sync"]);
+    net.qxp("r1", &["sync"]);
+    let r1 = line_with(&net.qxp("r1", &["whoami"]), "profile ").to_string();
+    let alice = line_with(&net.qxp("a1", &["whoami"]), "profile ").to_string();
+    assert_eq!(net.qxp("r1", &["peers"]).trim(), format!("{} alice", &alice[..8]));
+    assert!(!net.qxp("r1", &["peers"]).contains("pending"));
+    net.qxp("r1", &["send", "alice", "hello from r1"]);
+    net.qxp("a1", &["sync"]);
+    assert!(net.texts("a1", &r1[..8]).last().unwrap().ends_with("hello from r1"));
+
+    // And from an operator's provisioning record after recover.
+    let phrase = net.qxp("src2", &["create"]);
+    let err = net.qxp_fail_stdin("r2", &["recover", &net.origin], &phrase);
+    assert!(err.contains("mailbox not registered"), "{err}");
+    net.qxp("r2", &["provision", &net.record()]);
+    assert_eq!(net.qxp("r2", &["sync"]), "");
 }
 
 #[test]
@@ -202,11 +266,13 @@ fn two_profiles_two_devices() {
     assert_eq!(net.texts("b1", "alice").last().unwrap(), "alice: (deleted)");
     let last = net.texts("a2", "bob").last().unwrap().clone();
 
-    // Block: Alice's phone blocks Bob; his messages no longer arrive.
+    // Block: Alice's phone blocks Bob; his messages no longer arrive, and
+    // the relay's refusal is an error, not silence.
     net.qxp("a1", &["block", "bob"]);
     net.qxp("a2", &["sync"]);
     assert_eq!(net.qxp("a2", &["peers"]).trim(), format!("{bob} bob (blocked)"));
-    net.qxp("b2", &["send", "alice", "are you there?"]);
+    let err = net.qxp_fail("b2", &["send", "alice", "are you there?"]);
+    assert!(err.contains("401"), "{err}");
     net.qxp("a1", &["sync"]);
     for dev in ["a1", "a2"] {
         assert_eq!(net.texts(dev, "bob").last().unwrap(), &last, "{dev}");

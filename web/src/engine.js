@@ -115,7 +115,7 @@ import { fileKind } from './store.js';
  *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean, created_at: number }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
- *   | { type: 'request_failed', url: string, status: number, contact_request: boolean }
+ *   | { type: 'request_failed', url: string, status: number, body: string, contact_request: boolean }
  *   | { type: 'contact_request', sender: string }
  *   | { type: 'typing', conversation: string, sender: string }
  *   | { type: 'presence', sender: string, online: boolean, at: number }
@@ -257,10 +257,15 @@ export class Engine {
   static async recover(store, phrase, origin, opts = {}) {
     const e = new Engine(Client.recover(phrase, origin), store, opts);
     // A mistyped phrase can still be a valid one, of a profile that never
-    // existed. Offline, restore anyway.
-    const read = e.client.read_request(0, undefined);
-    if (read && (await e.#http(JSON.parse(read))).status === 401) {
-      throw new Error('No profile found for this phrase at this relay. Check the words and the relay address.');
+    // existed. The registration queued by the restore proves the mailbox:
+    // an unknown one answers 401. Offline, restore anyway.
+    const [first] = JSON.parse(e.client.pending());
+    if (first) {
+      const res = await e.#http(first);
+      e.client.on_response(first.id, res.status, res.body);
+      if (res.status === 401) {
+        throw new Error('No profile found for this phrase at this relay. Check the words and the relay address.');
+      }
     }
     await e.#persist();
     return e;

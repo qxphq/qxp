@@ -130,6 +130,8 @@ enum EffectView {
     RequestFailed {
         url: String,
         status: u16,
+        /// The relay's answer body, if any (usually empty, §2).
+        body: String,
         /// A contact request (§3.4); 409 means the inbox is full.
         contact_request: bool,
     },
@@ -459,8 +461,9 @@ impl Client {
                 },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
-                Effect::RequestFailed { request, status } => {
-                    EffectView::RequestFailed { contact_request: matches!(request.op, Op::SubmitRequest { .. }), url: request.dest.url, status }
+                Effect::RequestFailed { request, status, body } => {
+                    let body: String = String::from_utf8_lossy(&body).trim().chars().take(200).collect();
+                    EffectView::RequestFailed { contact_request: matches!(request.op, Op::SubmitRequest { .. }), url: request.dest.url, status, body }
                 }
                 Effect::ContactRequest(k) => EffectView::ContactRequest { sender: b64::encode(&k) },
                 Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },

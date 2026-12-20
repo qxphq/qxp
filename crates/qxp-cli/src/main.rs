@@ -8,7 +8,7 @@
 use qxp_cli::rusqlite::params;
 use qxp_cli::*;
 use qxp_client_core::state::Id;
-use qxp_client_core::{Core, Effect, GroupChange};
+use qxp_client_core::{ActionError, Core, Effect, GroupChange};
 use qxp_protocol::b64;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
@@ -19,6 +19,7 @@ const USAGE: &str = "usage: qxp-cli [--dir DIR] COMMAND    (agents: run `qxp-cli
 DIR: the profile; default $QXP_DIR, else ~/.local/share/qxp-cli.
 CHAT, PEER, GROUP: a name, or a key or ID prefix from `peers` or `groups`.
 ID: a message's ID as listed (its first 8 characters). TEXT: words, or - for stdin.
+Setup order: create (or recover), then provision RECORD, then sync.
 
 read
   unread [--wait SECS] [CHAT]  new messages from others, then marked read;
@@ -41,9 +42,10 @@ contacts and groups
   block PEER | unblock PEER | remove PEER
   group-create NAME PEER... | group-members GROUP PEER... (owner: all members)
   group-join GROUP | group-leave GROUP
-profile
+profile  (order: create or recover -> provision -> sync)
   create                       new profile; prints the recovery phrase
-  recover ORIGIN               restore from the phrase on stdin
+  recover ORIGIN               restore a profile from the phrase on stdin; if
+                               the relay has no mailbox yet, provision it first
   provision RECORD             create the mailbox from a provisioning record or
                                an invitation (which also adds the inviter)
   move-relay RECORD            move to a new relay (record or invitation)
@@ -66,6 +68,13 @@ description: Chat with people over qxp with the `qxp-cli` command line client. U
 qxp is end-to-end encrypted chat for small groups. `qxp-cli` is its client
 for the command line: every command does its work, syncs with the relay,
 and exits. Run `qxp-cli --help` for all commands.
+
+## Setup
+
+Order: `qxp-cli create` (or `qxp-cli recover ORIGIN` with the phrase on
+stdin), then `qxp-cli provision RECORD` (an invitation or an operator's
+provisioning record) to create the mailbox, then `qxp-cli sync`. `accept`
+needs a provisioned mailbox.
 
 ## The loop
 
@@ -215,9 +224,27 @@ impl Cli for App {
             if !rows.is_empty() || left == 0 {
                 return self.show(&rows);
             }
-            self.read(left.min(LONG_POLL_SECS))?;
+            // No mailbox to long-poll: nothing can arrive, and without it
+            // there is nothing to wait for.
+            if self.unregistered() {
+                return Err(NOT_REGISTERED.into());
+            }
+            if !self.read(left.min(LONG_POLL_SECS))? {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
             self.sync()?;
         }
+    }
+}
+
+/// An action's error as the user should see it: the bare core errors name
+/// the remedy.
+fn aerr(e: ActionError) -> String {
+    match e {
+        ActionError::NoRelay => NOT_REGISTERED.into(),
+        ActionError::Unsynced => "this device has no profile data yet — run `sync` while another device is online, or set it with `profile --name`".into(),
+        ActionError::AlreadyProvisioned => "this profile already has a mailbox on that relay — use `accept <invitation>` to add someone".into(),
+        e => err(e),
     }
 }
 
@@ -291,8 +318,8 @@ fn main() {
     }
 }
 
-/// Reports what the store did not keep: invitations on stdout, requests,
-/// group changes, and failures on stderr.
+/// Reports what the store did not keep: invitations on stdout, requests and
+/// group changes on stderr. A refused request is an error from `sync`.
 fn report(app: &mut App) {
     for e in std::mem::take(&mut app.events) {
         match e {
@@ -313,7 +340,7 @@ fn report(app: &mut App) {
                     eprintln!("group {group}: {what}");
                 }
             }
-            Effect::RequestFailed { request, status } => eprintln!("relay refused a request to {} ({status})", request.dest.url),
+            Effect::RequestFailed { .. } => {}
             // Messages and changes are stored; receipts, typing, and presence
             // are for people watching a screen. The CLI lists no device of
             // its own, so no history is asked of it (§5.5).
@@ -355,7 +382,7 @@ fn run() -> Res<()> {
             let mut phrase = String::new();
             std::io::stdin().read_to_string(&mut phrase).map_err(err)?;
             let seed = parse_recovery_phrase(phrase.trim()).map_err(|_| "invalid recovery phrase")?;
-            let mut app = App::new(db, Core::recover(seed, origin).map_err(err)?)?;
+            let mut app = App::new(db, Core::recover(seed, origin).map_err(aerr)?)?;
             let out = app.sync();
             report(&mut app);
             out?;
@@ -365,7 +392,7 @@ fn run() -> Res<()> {
         ("create" | "recover", Some(_)) => Err(format!("{dir} already holds a profile")),
         (_, None) => Err(format!("no profile in {dir}; run create or recover")),
         (_, Some(state)) => {
-            let mut app = App::new(db, Core::load(&state).map_err(err)?)?;
+            let mut app = App::new(db, Core::load(&state).map_err(aerr)?)?;
             let out = command(&mut app, &cmd, &args);
             report(&mut app);
             out
@@ -385,48 +412,52 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
         contact,
     };
     match cmd {
-        "sync" => {}
+        "sync" => {
+            if app.core.state().relay.is_none() {
+                return Err(NOT_REGISTERED.into());
+            }
+        }
         "provision" => {
             // An invitation also adds the inviter, once the mailbox exists.
             let rec = decode(a.arg(0)?)?;
-            if app.step(|c, env| c.provision(env, &rec).map_err(err))??.is_some() {
+            if app.step(|c, env| c.provision(env, &rec).map_err(aerr))??.is_some() {
                 app.sync()?;
-                app.step(|c, env| c.accept_invite(env, &rec).map_err(err))??;
+                app.step(|c, env| c.accept_invite(env, &rec).map_err(aerr))??;
             }
         }
         "move-relay" => {
-            app.step(|c, env| c.move_relay(env, &decode(a.arg(0)?)?).map_err(err))??;
+            app.step(|c, env| c.move_relay(env, &decode(a.arg(0)?)?).map_err(aerr))??;
         }
         "profile" => {
             let avatar = a.opt("--avatar").map(std::fs::read).transpose().map_err(err)?;
-            app.step(|c, env| c.set_profile(env, a.opt("--name"), a.opt("--bio"), avatar).map_err(err))??
+            app.step(|c, env| c.set_profile(env, a.opt("--name"), a.opt("--bio"), avatar).map_err(aerr))??
         }
         "invite" => {
-            app.step(|c, env| c.create_invite(env).map_err(err))??;
+            app.step(|c, env| c.create_invite(env).map_err(aerr))??;
         }
         "accept" => {
             let inv = decode(a.arg(0)?)?;
-            app.step(|c, env| c.accept_invite(env, &inv).map_err(err))??;
+            app.step(|c, env| c.accept_invite(env, &inv).map_err(aerr))??;
         }
         "block" | "unblock" => {
             let k = app.peer(a.arg(0)?)?;
-            app.step(|c, env| c.set_blocked(env, &k, cmd == "block").map_err(err))??;
+            app.step(|c, env| c.set_blocked(env, &k, cmd == "block").map_err(aerr))??;
         }
         "remove" => {
             let k = app.peer(a.arg(0)?)?;
-            app.step(|c, env| c.remove_peer(env, &k).map_err(err))??;
+            app.step(|c, env| c.remove_peer(env, &k).map_err(aerr))??;
         }
         "send" => {
             let conv = app.conversation(a.arg(0)?)?;
             let text = body(text_of(&a.pos[1..])?, None, None);
-            let id = app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
+            let id = app.step(|c, env| c.send_text(env, conv, text).map_err(aerr))??;
             println!("{}", short(&id));
         }
         "share-contact" => {
             let conv = app.conversation(a.arg(0)?)?;
             let k = if a.arg(1)? == "me" { app.core.profile_key() } else { app.peer(a.arg(1)?)? };
-            let text = body(String::new(), None, Some(app.core.contact_card(&k).map_err(err)?));
-            let id = app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
+            let text = body(String::new(), None, Some(app.core.contact_card(&k).map_err(aerr)?));
+            let id = app.step(|c, env| c.send_text(env, conv, text).map_err(aerr))??;
             println!("{}", short(&id));
         }
         "add-contact" => {
@@ -437,14 +468,14 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
                 let mailbox_id = b64::decode32(a.arg(2)?).ok_or("not a mailbox ID")?;
                 Contact { profile, relay: Destination { v: 0, url: a.arg(1)?.to_owned(), mailbox_id }, name: a.pos.get(3).cloned() }
             };
-            app.step(|c, env| c.send_request(env, &contact).map_err(err))??;
+            app.step(|c, env| c.send_request(env, &contact).map_err(aerr))??;
         }
         "accept-request" | "decline-request" => {
             let k = app.request(a.arg(0)?)?;
             if cmd == "accept-request" {
-                app.step(|c, env| c.accept_request(env, &k).map_err(err))??;
+                app.step(|c, env| c.accept_request(env, &k).map_err(aerr))??;
             } else {
-                app.step(|c, _| c.decline_request(&k).map_err(err))??;
+                app.step(|c, _| c.decline_request(&k).map_err(aerr))??;
             }
         }
         "send-file" => {
@@ -455,7 +486,7 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
             let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned());
             let file = app.upload(&data, r#type, name, a.voice)?;
             let text = body(a.pos[2..].join(" "), Some(file), None);
-            let id = app.step(|c, env| c.send_text(env, conv, text).map_err(err))??;
+            let id = app.step(|c, env| c.send_text(env, conv, text).map_err(aerr))??;
             println!("{}", short(&id));
         }
         "save-file" => {
@@ -472,34 +503,34 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
             match cmd {
                 "react" => {
                     let emoji = a.arg(1)?.to_string();
-                    app.step(|c, env| c.react(env, conv, target, emoji).map_err(err))??
+                    app.step(|c, env| c.react(env, conv, target, emoji).map_err(aerr))??
                 }
                 "edit" => {
                     let text = text_of(&a.pos[1..])?;
-                    app.step(|c, env| c.edit(env, conv, target, text).map_err(err))??
+                    app.step(|c, env| c.edit(env, conv, target, text).map_err(aerr))??
                 }
-                _ => app.step(|c, env| c.delete(env, conv, target).map_err(err))??,
+                _ => app.step(|c, env| c.delete(env, conv, target).map_err(aerr))??,
             }
         }
         "typing" => {
             let conv = app.conversation(a.arg(0)?)?;
-            app.step(|c, env| c.typing(env, conv).map_err(err))??;
+            app.step(|c, env| c.typing(env, conv).map_err(aerr))??;
         }
         "group-create" => {
             let members = a.pos.iter().skip(1).map(|p| app.peer(p)).collect::<Res<Vec<_>>>()?;
             let name = Some(a.arg(0)?.to_string());
-            let gid = app.step(|c, env| c.create_group(env, name, &members).map_err(err))??;
+            let gid = app.step(|c, env| c.create_group(env, name, &members).map_err(aerr))??;
             println!("{}", short(&gid));
         }
         "group-members" => {
             let gid = app.group(a.arg(0)?)?;
             let members = a.pos.iter().skip(1).map(|p| app.peer(p)).collect::<Res<Vec<_>>>()?;
-            app.step(|c, env| c.set_group_members(env, &gid, &members).map_err(err))??;
+            app.step(|c, env| c.set_group_members(env, &gid, &members).map_err(aerr))??;
         }
         "group-join" | "group-leave" => {
             let gid = app.group(a.arg(0)?)?;
             let join = cmd == "group-join";
-            app.step(|c, env| if join { c.join_group(env, &gid) } else { c.leave_group(env, &gid) }.map_err(err))??;
+            app.step(|c, env| if join { c.join_group(env, &gid) } else { c.leave_group(env, &gid) }.map_err(aerr))??;
         }
         "unread" => {
             let chat = a.pos.first().map(|t| app.conversation(t)).transpose()?;

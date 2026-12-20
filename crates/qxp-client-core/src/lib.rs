@@ -129,7 +129,7 @@ pub enum Effect {
     /// The user is asked to answer this profile's contact request (§3.4).
     ContactRequest(ProfileKey),
     /// A request the relay refused; it and its follow-ups were dropped.
-    RequestFailed { request: Request, status: u16 },
+    RequestFailed { request: Request, status: u16, body: Vec<u8> },
     /// `sender` is typing in `conversation` now (§5.4); never stored.
     Typing { conversation: Id, sender: ProfileKey },
     /// Peer `sender` came to the foreground (`online`) or left it, `at`
@@ -199,10 +199,12 @@ impl Core {
     }
 
     /// Restores a profile on a new device from its seed and relay origin (§1.2).
+    /// The mailbox is not assumed to exist: the first successful request to
+    /// it (the `Register` queued here) confirms it.
     pub fn recover(seed: [u8; 16], origin: &str) -> Result<Self> {
         let mut core = Core::create(seed);
         RelayCredentials::derive(&seed, origin)?;
-        core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: true });
+        core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: false });
         core.state.needs_sync_request = true;
         let creds = core.creds()?;
         core.enqueue(Request::new(creds.destination(), Op::Register { token: creds.self_token() }));
@@ -250,12 +252,12 @@ impl Core {
         let Some(i) = self.state.outbox.iter().position(|r| r.id == id) else { return };
         let body = match outcome {
             Outcome::Retry => return,
-            Outcome::Rejected(status) => {
+            Outcome::Rejected(status, body) => {
                 let request = self.state.outbox.remove(i);
                 if status == 410 {
                     self.on_gone(env, &request.dest);
                 }
-                self.effects.push(Effect::RequestFailed { request, status });
+                self.effects.push(Effect::RequestFailed { request, status, body });
                 return;
             }
             Outcome::Ok(body) => body,
@@ -264,7 +266,9 @@ impl Core {
         if let Op::GetExpiry = req.op {
             self.state.expiry = cbor::from_slice(&body, bounds::OBJECT).ok();
         }
-        if let Op::CreateMailbox { .. } = req.op
+        // A 2xx for this profile's own mailbox proves the mailbox exists
+        // (§2.1: an unknown mailbox answers 401).
+        if self.is_own_mailbox(&req.dest)
             && let Some(relay) = self.state.relay.as_mut().filter(|r| r.origin == req.dest.url)
         {
             relay.ready = true;
@@ -388,7 +392,7 @@ impl Core {
     /// The response to `read_request`. `origin` names the relay it went to,
     /// so a response that crosses a relay switch is ignored.
     pub fn on_read(&mut self, env: &mut Env, origin: &str, outcome: Outcome) {
-        if let (Outcome::Rejected(410), Ok(c)) = (&outcome, self.creds()) {
+        if let (Outcome::Rejected(410, _), Ok(c)) = (&outcome, self.creds()) {
             self.on_gone(env, &c.destination());
         }
         let Outcome::Ok(body) = outcome else { return };
@@ -502,6 +506,16 @@ impl Core {
             Some(r) if r.ready => self.creds(),
             _ => Err(ActionError::NoRelay),
         }
+    }
+
+    /// Whether `dest` is this profile's own mailbox at its current relay.
+    pub fn is_own_mailbox(&self, dest: &Destination) -> bool {
+        self.own_destination().is_some_and(|d| d == *dest)
+    }
+
+    /// This profile's mailbox at its current relay, if a relay is set.
+    pub fn own_destination(&self) -> Option<Destination> {
+        self.creds().ok().map(|c| c.destination())
     }
 
     fn me(&self) -> ProfileKey {
@@ -666,8 +680,14 @@ impl Core {
             return self.move_relay(env, record);
         }
         let (origin, invite_cap, inviter) = Self::relay_invite(record)?;
+        let same_origin = self.state.relay.as_ref().is_some_and(|r| r.origin == origin);
         if let Some(old) = self.state.relay.take() {
-            self.state.outbox.retain(|r| r.dest.url != old.origin);
+            // Requests to another relay are dropped. A recover's Register to
+            // this one is kept: it is idempotent and confirms the mailbox
+            // exists before we try to create it.
+            self.state.outbox.retain(|r| {
+                r.dest.url != old.origin || (same_origin && !matches!(r.op, Op::CreateMailbox { .. }))
+            });
         }
         let creds = RelayCredentials::derive(&self.state.seed, &origin)?;
         self.state.relay = Some(RelayState { origin, cursor: 0, ready: false });

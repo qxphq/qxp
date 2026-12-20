@@ -205,7 +205,7 @@ pub enum Outcome {
     /// 429, 5xx, or a network failure: send again later.
     Retry,
     /// Any other status: dropped, with its follow-ups.
-    Rejected(u16),
+    Rejected(u16, Vec<u8>),
 }
 
 impl Outcome {
@@ -213,7 +213,7 @@ impl Outcome {
         match status {
             200..=299 => Outcome::Ok(body),
             429 | 500..=599 => Outcome::Retry,
-            s => Outcome::Rejected(s),
+            s => Outcome::Rejected(s, body),
         }
     }
 }

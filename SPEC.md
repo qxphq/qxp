@@ -333,6 +333,10 @@ the phrase does not contain and the user supplies again, the client re-derives
 `mailbox_id` and `owner_cap` (§2.1); no relay invite is needed, because
 the mailbox already exists. The device registers `self_token` (§2.2), reads
 the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
+The registration is also the proof: if the relay answers 401, no mailbox is
+there — the origin is wrong, or the mailbox was never created or has since
+been removed — and the device MUST NOT read or send until its user provisions
+one again from an invitation or a provisioning record (§2.1).
 
 Reading from the start returns every packet the relay still holds, so a new
 device sees recent history up to the relay's `max_ttl` (§2.1); older
