@@ -1,5 +1,5 @@
 {
-  description = "qxp: the desktop app and the terminal client for Linux";
+  description = "qxp: the desktop app, the terminal client and the command line client for Linux";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -25,6 +25,23 @@
           meta = {
             description = "qxp chat in the terminal";
             mainProgram = "qxp";
+            platforms = pkgs.lib.platforms.linux;
+          };
+        };
+
+        # The command line client for people and agents: `nix build .#qxp-cli`.
+        qxp-cli = pkgs.rustPlatform.buildRustPackage {
+          pname = "qxp-cli";
+          version = "0.0.0";
+          src = ./.;
+          cargoLock.lockFile = ./Cargo.lock;
+          cargoBuildFlags = [ "-p" "qxp-cli" ];
+          doCheck = false;
+          nativeBuildInputs = [ pkgs.pkg-config ];
+          buildInputs = [ pkgs.aws-lc pkgs.sqlite ];
+          meta = {
+            description = "qxp chat from the command line";
+            mainProgram = "qxp-cli";
             platforms = pkgs.lib.platforms.linux;
           };
         };
