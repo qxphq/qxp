@@ -607,7 +607,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       input.dispatchEvent(new Event('change'));
       document.querySelector('.scroll.chat').dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }));
     })()`);
-    assert.equal(await bob.eval(`document.querySelectorAll('.tray-item').length`), 3);
+    await bob.until(`document.querySelectorAll('.tray-item').length === 3`, 15000);
     assert.equal(await bob.eval(`document.querySelectorAll('.msg.mine img.media').length`), 0);
     await bob.type('.composer textarea', 'red');
     await bob.shot('07c-tray');
@@ -1650,6 +1650,48 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.type('.composer textarea', 'from up there');
     await alice.click('button.send');
     await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return [...document.querySelectorAll('.msg.mine')].at(-1).textContent.includes('from up there') && s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 5000);
+
+    // A photo bigger than a photo goes at most 2048 pixels on its longer
+    // side: 3000×2000 arrives as 2048×1365.
+    await alice.eval(`(async () => {
+      const c = new OffscreenCanvas(3000, 2000);
+      const g = c.getContext('2d');
+      g.fillStyle = 'teal';
+      g.fillRect(0, 0, 3000, 2000);
+      const dt = new DataTransfer();
+      dt.items.add(new File([await c.convertToBlob({ type: 'image/jpeg' })], 'big.jpg', { type: 'image/jpeg' }));
+      const input = document.querySelector('.composer input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await alice.until(`document.querySelectorAll('.tray-item').length === 1`, 15000);
+    await alice.click('.composer .send');
+    await alice.until(`[...document.querySelectorAll('.msg.mine img.media')].at(-1)?.naturalWidth === 2048`, 20000);
+    assert.deepEqual(
+      await alice.eval(`(() => { const i = [...document.querySelectorAll('.msg.mine img.media')].at(-1); return [i.naturalWidth, i.naturalHeight]; })()`),
+      [2048, 1365],
+    );
+    // photo() itself: a photo that fits is sent as it is, and so are a GIF,
+    // an animated WebP, an unreadable file, and a HEIC nothing can read; a
+    // photo that does not fit leaves as a smaller WebP.
+    assert.deepEqual(
+      await alice.eval(`(async () => {
+        const { photo } = await import('./src/ui.js');
+        const jpeg = async (w, h) => { const c = new OffscreenCanvas(w, h); const g = c.getContext('2d'); g.fillStyle = 'gray'; g.fillRect(0, 0, w, h); return c.convertToBlob({ type: 'image/jpeg' }); };
+        const out = [];
+        const small = new File([await jpeg(64, 48)], 'small.jpg', { type: 'image/jpeg' });
+        const gif = new File(['GIF89a'], 'a.gif', { type: 'image/gif' });
+        const animated = new File(['RIFF\\u0000\\u0000\\u0000\\u0000WEBPANIM'], 'a.webp', { type: 'image/webp' });
+        const junk = new File(['not a picture'], 'x.jpg', { type: 'image/jpeg' });
+        const heic = new File(['not a picture either'], 'IMG.HEIC', { type: '' });
+        out.push(await photo(small) === small, await photo(gif) === gif, await photo(animated) === animated, await photo(junk) === junk, await photo(heic) === heic);
+        const big = new File([await jpeg(2500, 1000)], 'big.jpg', { type: 'image/jpeg' });
+        const shrunk = await photo(big);
+        out.push(shrunk.type, shrunk.name, shrunk.size < big.size);
+        return out;
+      })()`),
+      [true, true, true, true, true, 'image/webp', 'big.webp', true],
+    );
 
     // With the desktop app's keyring key (crates/qxp-app), a plain state
     // saved before is read, then saved sealed; without the key it fails

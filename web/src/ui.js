@@ -497,52 +497,154 @@ ${body.join('\n')}
 /** The HEIC decoder (vendor/libheif, libheif-js 1.23.7), loaded on first use. @type {Promise<any> | null} */
 let libheif = null;
 
+/** Whether a file is HEIC or HEIF, by type or by name. @param {File | Blob} file */
+const isHeic = (file) => /^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file instanceof File ? file.name : '');
+
+/** @param {HTMLCanvasElement} canvas @param {string} type @param {number} quality */
+const toBlob = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+
+/**
+ * A HEIC or HEIF picture as a canvas: the browser's own decoder, else
+ * libheif, fetched only now. Throws when neither can read it.
+ * @param {File | Blob} file @returns {Promise<HTMLCanvasElement>}
+ */
+async function heicCanvas(file) {
+  const canvas = document.createElement('canvas');
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+  try {
+    const img = await createImageBitmap(file);
+    canvas.width = img.width;
+    canvas.height = img.height;
+    ctx.drawImage(img, 0, 0);
+    img.close();
+    return canvas;
+  } catch {
+    libheif ??= (async () => {
+      const base = new URL('../vendor/libheif/', import.meta.url);
+      const [wasmBinary] = await Promise.all([
+        fetch(new URL('libheif.wasm', base)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`libheif.wasm: ${r.status}`)))),
+        new Promise((resolve, reject) => document.head.append(h('script', { src: new URL('libheif.js', base).href, onload: resolve, onerror: reject }))),
+      ]);
+      // Given the binary, the module is ready at once.
+      return /** @type {any} */ (globalThis).libheif({ wasmBinary });
+    })().catch((e) => {
+      libheif = null;
+      throw e;
+    });
+    const [image] = new (await libheif).HeifDecoder().decode(new Uint8Array(await file.arrayBuffer()));
+    if (!image) throw new Error('No picture in the HEIC file.');
+    canvas.width = image.get_width();
+    canvas.height = image.get_height();
+    const data = ctx.createImageData(canvas.width, canvas.height);
+    if (!(await new Promise((resolve) => image.display(data, resolve)))) throw new Error('HEIC decode failed.');
+    ctx.putImageData(data, 0, 0);
+    return canvas;
+  }
+}
+
+/**
+ * A picture's pixels: an ImageBitmap, or a canvas for a HEIC picture libheif
+ * decoded. Null when neither the browser nor libheif can read it.
+ * @param {File | Blob} file @returns {Promise<ImageBitmap | HTMLCanvasElement | null>}
+ */
+async function pixels(file) {
+  if (!isHeic(file)) {
+    try {
+      return await createImageBitmap(file);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return await heicCanvas(file);
+  } catch (e) {
+    debugLog(`HEIC: ${e}`);
+    return null;
+  }
+}
+
 /**
  * A HEIC or HEIF picture as JPEG, which every browser shows; any other file
- * as is. Safari decodes HEIC itself; elsewhere libheif does, fetched only
- * now. A file neither can read stays as is, sent as a plain file.
+ * as is. A file neither the browser nor libheif can read stays as is, sent as
+ * a plain file.
  * @param {File | Blob} file
  * @returns {Promise<File | Blob>}
  */
 export async function fromHeic(file) {
+  if (!isHeic(file)) return file;
   const name = file instanceof File ? file.name : '';
-  if (!/^image\/hei[cf]/i.test(file.type) && !/\.hei[cf]$/i.test(name)) return file;
   try {
-    const canvas = document.createElement('canvas');
-    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-    try {
-      const img = await createImageBitmap(file);
-      canvas.width = img.width;
-      canvas.height = img.height;
-      ctx.drawImage(img, 0, 0);
-      img.close();
-    } catch {
-      libheif ??= (async () => {
-        const base = new URL('../vendor/libheif/', import.meta.url);
-        const [wasmBinary] = await Promise.all([
-          fetch(new URL('libheif.wasm', base)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`libheif.wasm: ${r.status}`)))),
-          new Promise((resolve, reject) => document.head.append(h('script', { src: new URL('libheif.js', base).href, onload: resolve, onerror: reject }))),
-        ]);
-        // Given the binary, the module is ready at once.
-        return /** @type {any} */ (globalThis).libheif({ wasmBinary });
-      })().catch((e) => {
-        libheif = null;
-        throw e;
-      });
-      const [image] = new (await libheif).HeifDecoder().decode(new Uint8Array(await file.arrayBuffer()));
-      if (!image) throw new Error('No picture in the HEIC file.');
-      canvas.width = image.get_width();
-      canvas.height = image.get_height();
-      const data = ctx.createImageData(canvas.width, canvas.height);
-      if (!(await new Promise((resolve) => image.display(data, resolve)))) throw new Error('HEIC decode failed.');
-      ctx.putImageData(data, 0, 0);
-    }
-    const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    const src = await heicCanvas(file);
+    const jpeg = await toBlob(src, 'image/jpeg', 0.9);
     if (!(jpeg instanceof Blob)) throw new Error('JPEG encode failed.');
     return new File([jpeg], name.replace(/\.hei[cf]$/i, '') + '.jpg', { type: 'image/jpeg' });
   } catch (e) {
     debugLog(`HEIC: ${e}`);
     return file;
+  }
+}
+
+/** A photo's longer side, in pixels, and the size below which it is sent as is. */
+const PHOTO_SIDE = 2048;
+const PHOTO_BYTES = 300 * 1024;
+
+/**
+ * Whether a picture is animated and must be sent whole: an animated WebP
+ * (an ANIM chunk) or an APNG (an acTL chunk), either seen in its first
+ * kilobyte.
+ * @param {File} file
+ */
+async function animated(file) {
+  if (!/^(image\/webp|image\/png)$/i.test(file.type)) return false;
+  const head = new TextDecoder('latin1').decode(await file.slice(0, 1024).arrayBuffer());
+  return head.includes(file.type === 'image/webp' ? 'ANIM' : 'acTL');
+}
+
+/**
+ * A photo to send: its longer side at most 2048 pixels, as WebP or (where the
+ * browser cannot write WebP) JPEG at quality 0.8; a HEIC picture is always
+ * converted. A photo already that small and under 300 KiB, a GIF, an SVG, an
+ * animated WebP or APNG, and any picture neither the browser nor libheif can
+ * read, is sent as it is. A file that says nothing about itself counts as a
+ * photo when its name ends in a picture's extension.
+ * @param {File} file
+ * @returns {Promise<File>}
+ */
+export async function photo(file) {
+  const heic = isHeic(file);
+  const typed = /^image\//i.test(file.type);
+  const guessed = /^(|application\/octet-stream)$/i.test(file.type) && /\.(jpe?g|png|webp|hei[cf])$/i.test(file.name ?? '');
+  if (file.type === 'image/gif' || file.type === 'image/svg+xml' || (!heic && !typed && !guessed)) return file;
+  if (await animated(file)) return file;
+  /** @type {ImageBitmap | HTMLCanvasElement | null} */
+  let src = null;
+  try {
+    src = await pixels(file);
+    if (!src) return file;
+    const scale = Math.min(1, PHOTO_SIDE / Math.max(src.width, src.height));
+    if (scale === 1 && !heic && file.size <= PHOTO_BYTES) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(src.width * scale));
+    canvas.height = Math.max(1, Math.round(src.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+    let blob = await toBlob(canvas, 'image/webp', 0.8);
+    if (!(blob instanceof Blob && blob.type === 'image/webp')) {
+      // JPEG has no alpha: the picture goes on white.
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+      blob = await toBlob(canvas, 'image/jpeg', 0.8);
+    }
+    if (!(blob instanceof Blob) || !/^image\/(webp|jpeg)$/.test(blob.type)) return file;
+    const base = (file.name ?? '').replace(/\.[^.]+$/, '');
+    return new File([blob], `${base}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, { type: blob.type });
+  } catch (e) {
+    debugLog(`photo: ${e}`);
+    return file;
+  } finally {
+    if (src instanceof ImageBitmap) src.close();
   }
 }
 

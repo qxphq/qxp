@@ -7,7 +7,7 @@ import { bounds } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
 import { canRecord, record, sendVoice, toText } from '../recorder.js';
-import { actionButton, allEmoji, ask, avatar, blockedReason, coords, explain, fromHeic, mapView, recent, sentSound, sheet, tile, used } from '../ui.js';
+import { actionButton, allEmoji, ask, avatar, blockedReason, coords, explain, mapView, photo, recent, sentSound, sheet, tile, used } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../store.js').Message} Message */
@@ -121,7 +121,9 @@ export function composer(app, id) {
   shot.addEventListener('change', async () => {
     const files = [...(shot.files ?? [])];
     shot.value = '';
-    const photos = /** @type {File[]} */ (await Promise.all(files.map(fromHeic)));
+    // One at a time: each photo is decoded whole, and only briefly.
+    const photos = /** @type {File[]} */ ([]);
+    for (const f of files) photos.push(await photo(f));
     if (photos.some((f) => f.size > bounds().file)) app.toast('That photo is larger than 64 MB.');
     else sendFiles(photos);
   });
@@ -514,10 +516,12 @@ export function composer(app, id) {
     );
   }
 
-  /** Adds files to the tray, HEIC pictures as JPEG. @param {File[]} files */
-  async function stage(files) {
-    if (!files.length) return;
-    files = /** @type {File[]} */ (await Promise.all(files.map(fromHeic)));
+  /** Adds files to the tray, photos shrunk to send. @param {File[]} picked */
+  async function stage(picked) {
+    if (!picked.length) return;
+    // One at a time: each photo is decoded whole, and only briefly.
+    const files = /** @type {File[]} */ ([]);
+    for (const f of picked) files.push(await photo(f));
     const big = files.find((f) => f.size > bounds().file);
     if (big) {
       app.toast(`${big.name} is larger than 64 MB.`);
