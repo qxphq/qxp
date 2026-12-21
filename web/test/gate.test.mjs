@@ -526,3 +526,24 @@ test('a backup is a plain tar that restores messages and files on another device
   assert.throws(() => a2.engine.checkHistory([{ ...doc.messages[0], sender: 'nobody' }]));
   delete globalThis.localStorage;
 });
+
+test('a message and its reaction in one batch both apply', async () => {
+  globalThis.localStorage = memoryStorage();
+  const [a1, b1, dm] = await pair();
+  const bob = b1.state.profile;
+  // While Alice is away, Bob sends a message and reacts to it: her next
+  // read returns both packets in one batch.
+  await b1.engine.sendText(dm, 'look');
+  await b1.sync();
+  const id = (await b1.store.messages(dm)).at(-1).message_id;
+  await b1.engine.react(dm, id, '👍');
+  await b1.sync();
+
+  const engine = await Engine.open(a1.store, opts);
+  const model = await Model.load(engine);
+  assert.equal(model.messages(dm).length, 0);
+  await engine.sync();
+  assert.equal(model.replied(dm, id)?.reactions?.[bob]?.emoji, '👍');
+  engine.close();
+  delete globalThis.localStorage;
+});

@@ -79,7 +79,12 @@ export class Model {
   constructor(engine) {
     this.engine = engine;
     this.store = engine.store;
-    engine.applyChanges = (changes) => changes.flatMap((c) => this.#apply(c) ?? []);
+    engine.applyChanges = (changes, messages = []) => {
+      // A change may target a message of the same batch: add the messages
+      // first, as the events that do it are emitted only after saving.
+      for (const m of messages) this.#add(m);
+      return changes.flatMap((c) => this.#apply(c) ?? []);
+    };
     engine.on((e) => {
       if (e.type === 'message') {
         this.#typing.get(e.message.conversation)?.delete(e.message.sender);

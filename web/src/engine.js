@@ -226,7 +226,8 @@ export class Engine {
   /**
    * Applies reactions, edits, and deletes to the stored messages and returns
    * those it changed, so they are saved with the state that read them (§4).
-   * Set by the model. @type {(changes: Change[]) => Message[]}
+   * The batch's new messages come with them: a change may target one of
+   * them. Set by the model. @type {(changes: Change[], messages?: Message[]) => Message[]}
    */
   applyChanges = () => [];
 
@@ -864,7 +865,10 @@ export class Engine {
       return e;
     });
     const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
-    const changed = this.applyChanges(events.flatMap((e) => (e.type === 'change' ? [e.change] : [])));
+    const changed = this.applyChanges(
+      events.flatMap((e) => (e.type === 'change' ? [e.change] : [])),
+      messages,
+    );
     const saved = this.store.commit(this.client.save(), messages, changed);
     this.state = JSON.parse(this.client.state());
     if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
