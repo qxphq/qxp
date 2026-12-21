@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findChrome, launch, serveWeb, startRelay, sleep } from './cdp.mjs';
+import { inviteLink } from '../src/qr.js';
 
 const chrome = findChrome();
 
@@ -88,6 +89,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`location.hash === '#/invite'`);
     await alice.until(`document.querySelector('textarea.key')?.value.length > 40`);
     const invite = await alice.eval(`document.querySelector('textarea.key').value`);
+    // The QR of the link a phone scans: the app on this relay, invitation in
+    // the hash (main.js `#/join/…`).
+    assert.ok(await alice.eval(`(document.querySelector('.qr-box svg.qr path')?.getAttribute('d') ?? '').length > 200`));
     await alice.shot('03-invite');
     await spaced(alice);
     await bob.go('#/add');
@@ -113,16 +117,32 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/');
     await alice.until(`[...document.querySelectorAll('a.row .name')].some((e) => e.textContent === 'Carol')`, 15000);
     await carol.shot('04b-joined-by-invitation');
-    // The same invitation does not let anyone else join.
-    const dave = await browser.page('dave', web.url);
+    // The same invitation does not let anyone else join. Dave opens the
+    // link the invitation's QR carries, as a phone scanning it would: the
+    // app comes up with the invitation filled in, and the hash left clean
+    // for the app's own routes.
+    const dave = await browser.page('dave', inviteLink(web.url, invite2));
     pages.push(dave);
     await dave.click('button', 'Create a profile');
     await dave.until(`document.querySelectorAll('.phrase li').length === 12`);
     await dave.eval(`document.getElementById('wrote').click()`);
     await dave.click('button', 'Continue');
-    await dave.type('textarea', invite2);
+    await dave.until(`document.querySelector('textarea')?.value.length > 40 && location.hash === '#/'`);
+    await dave.shot('04c-join-by-link');
     await dave.click('button', 'Join');
     await dave.until(`document.body.innerText.includes('used already')`, 15000);
+
+    // Scanning that link while qxp is open: Add contact, filled in, and the
+    // link not left in the address bar.
+    await bob.go('#/invite');
+    await bob.until(`document.querySelector('textarea.key')?.value.length > 40`);
+    const invite3 = await bob.eval(`document.querySelector('textarea.key').value`);
+    await bob.go('#/');
+    await alice.go(`#/join/${invite3}`);
+    await alice.until(`location.hash === '#/add' && document.querySelector('textarea')?.value === ${JSON.stringify(invite3)}`);
+    await alice.shot('04d-add-from-link');
+    await alice.go('#/');
+    await alice.until(`location.hash === '#/'`);
 
     // Messages both ways with the person who joined by invitation.
     await alice.click('a.row .name', 'Carol');

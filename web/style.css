@@ -292,6 +292,9 @@ button.row { width: 100%; border: 0; border-left: 0; background: none; text-alig
 .disclosure[open] summary::after { content: ' ⌄'; }
 .disclosure > .flow { padding-top: var(--s3); }
 textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
+/* The invitation's QR: white in either theme, a scanner needs the contrast. */
+.qr-box { align-self: center; width: min(280px, 72vw); padding: var(--s3); border-radius: 18px; background: #fff; }
+.qr { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
 .profile { display: grid; justify-items: center; gap: var(--s2); padding: var(--s5) 0 var(--s1); text-align: center; }
 .row.photo { gap: var(--s4); }
 .row.photo .avatar { --size: 72px; }

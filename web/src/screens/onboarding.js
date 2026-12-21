@@ -126,11 +126,12 @@ export function onboarding(root, store, opts) {
  * until the mailbox exists. An invitation also adds the inviter.
  * @param {HTMLElement} root
  * @param {Engine} engine
+ * @param {string} [scanned] An invitation from a link a phone scanned.
  * @returns {Promise<void>}
  */
-export function provision(root, engine) {
+export function provision(root, engine, scanned = '') {
   return new Promise((resolve) => {
-    const record = h('textarea', { rows: 5, placeholder: 'Paste the invitation', 'aria-label': 'Invitation', autocapitalize: 'none', spellcheck: 'false' });
+    const record = h('textarea', { rows: 5, placeholder: 'Paste the invitation', 'aria-label': 'Invitation', autocapitalize: 'none', spellcheck: 'false', value: scanned });
     const name = h('input', { type: 'text', placeholder: 'Your name', maxlength: 64 });
     const status = h('p', { class: 'error', role: 'alert' });
     const go = h('button', { class: 'button primary wide' }, 'Join');
@@ -174,7 +175,7 @@ export function provision(root, engine) {
         'main',
         { class: 'onboarding flow' },
         h('h1', null, 'Join'),
-        h('p', null, 'Paste the invitation someone sent you.'),
+        h('p', null, scanned ? 'You were invited to qxp. Check the invitation and pick a name.' : 'Paste the invitation someone sent you.'),
         record,
         field('Your name', name),
         status,

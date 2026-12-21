@@ -10,6 +10,7 @@ import { Model } from './model.js';
 import { h, fill } from './dom.js';
 import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, goBack, messageSound, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
+import { inviteInHash } from './qr.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
 import { add, contacts, invite, members, newGroup } from './screens/people.js';
@@ -206,6 +207,9 @@ function arrived(app, m) {
   if (app.model.conversation(m.conversation) && !app.model.isMuted(m.conversation)) messageSound();
 }
 
+/** An invitation from a scanned link, for the Add contact screen next shown. */
+let pending = '';
+
 /** The main pane's screen, or null for none. @param {App} app @param {string[]} parts @returns {Screen | null} */
 function route(app, parts) {
   const [page, id, extra] = parts;
@@ -227,8 +231,11 @@ function route(app, parts) {
       return contacts(app);
     case 'invite':
       return invite(app);
-    case 'add':
-      return add(app);
+    case 'add': {
+      const invite = pending;
+      pending = '';
+      return add(app, invite);
+    }
     case 'new-group':
       return newGroup(app);
     case 'settings':
@@ -279,7 +286,16 @@ async function run(engine, persisted) {
     fill(main, screen ? screen.el : h('div', { class: 'placeholder' }, 'Select a chat'));
     list.update?.();
   }
-  window.addEventListener('hashchange', show);
+  window.addEventListener('hashchange', () => {
+    // An invitation scanned while qxp is open, as at boot: to Add contact,
+    // with the link out of the address bar.
+    const invited = inviteInHash(location.hash);
+    if (invited) {
+      pending = invited;
+      history.replaceState({ depth }, '', '#/add');
+    }
+    show();
+  });
   // Title, favicon dot and app icon badge: once at start, then on every change.
   let savedUnread = -1;
   function syncUnread() {
@@ -454,10 +470,20 @@ async function main() {
   await core;
   // Local development: a relay on this machine speaks plain http.
   const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname), log: debugLog };
-  const engine = (await Engine.open(store, opts)) ?? (await onboarding(root, store, opts));
+  // An invitation link a phone scanned (the QR on the invitation screen):
+  // `#/join/<invitation>`. Out of the address bar, kept for the form.
+  const scanned = inviteInHash(location.hash) ?? '';
+  if (scanned) history.replaceState(null, '', '#/');
+  const opened = await Engine.open(store, opts);
+  const engine = opened ?? (await onboarding(root, store, opts));
   const relay = engine.state.relay;
   // No relay yet, or one that refused the record with nothing left to send.
-  if (!relay || (!relay.ready && !engine.state.queued)) await provision(root, engine);
+  if (!relay || (!relay.ready && !engine.state.queued)) await provision(root, engine, scanned);
+  // Already on qxp: the invitation is the next contact to add.
+  else if (opened && scanned) {
+    pending = scanned;
+    history.replaceState({ depth: 0 }, '', '#/add');
+  }
   await run(engine, persisted);
 }
 

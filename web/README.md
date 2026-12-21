@@ -26,6 +26,7 @@ src/
   giphy.js             GIF search (§5.4), with the key from config.json
   recorder.js          voice recording
   stt.js               speech to text through a server the user sets up
+  qr.js                an invitation's link (§0.5) and its QR code
   screens/             onboarding, chats, chat and its composer, people, settings
 config.json            GIPHY key, written by the deploy (git-ignored)
 pkg/                   WASM bindings (built, not committed)
@@ -33,6 +34,7 @@ vendor/libheif/        HEIC decoder (libheif-js 1.23.7, LGPL-3.0), loaded only f
 test/
   gate.test.mjs        the engine under Node against a real relay
   gif-cache.test.mjs   the GIF cache's eviction
+  qr.test.mjs          the invitation link and the QR encoder's matrices
   browser.test.mjs     the app in headless Chromium, end to end
   cdp.mjs              drives Chromium for it (and for measuring)
   scale.mjs            the model at 10k-100k messages, by hand

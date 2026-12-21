@@ -1,6 +1,7 @@
 // Contacts, invitations, and choosing group members.
 
 import { h, fill } from '../dom.js';
+import { inviteLink, qrSvg } from '../qr.js';
 import { actionButton, avatar, copy, disclosure, explain, field, header, linkButton, token, goBack, replaceRoute } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -43,14 +44,23 @@ export function invite(app) {
     if (e.type !== 'invite_ready') return;
     off();
     const text = e.invite;
+    // A phone that scans this opens this app with the invitation in the link
+    // (main.js, `#/join/…`). This app's own address, not the relay's: the
+    // two may be served apart, and the invitation carries its relay.
+    const qr = qrSvg(inviteLink(location.origin, text), 'Invitation QR code');
     fill(
       body,
+      qr && h('div', { class: 'qr-box' }, qr),
       h('p', null, 'Send this invitation to one person over a channel you trust. It works once.'),
       h('div', { class: 'flow' },
         h('button', { class: 'button primary wide', onclick: () => copy(app, text) }, 'Copy invitation'),
         'share' in navigator && h('button', { class: 'button wide', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Share'),
       ),
-      h('p', { class: 'muted small' }, 'New to qxp? They open the app, create a profile, and paste it. Already on qxp? They tap +, choose "Add from invitation", and paste it. You become contacts when your app is open.'),
+      h(
+        'p',
+        { class: 'muted small' },
+        `New to qxp? ${qr ? 'They scan the code with a phone, or open' : 'They open'} the app, create a profile, and paste the invitation. Already on qxp? They tap +, choose "Add from invitation", and paste it. You become contacts when your app is open.`,
+      ),
       disclosure(
         'Show invitation',
         h('textarea', { class: 'key', rows: 7, readonly: true, onfocus: (/** @type {Event} */ ev) => /** @type {HTMLTextAreaElement} */ (ev.target).select() }, text),
@@ -64,9 +74,13 @@ export function invite(app) {
   return { el, dispose: off };
 }
 
-/** @param {App} app @returns {Screen} */
-export function add(app) {
-  const input = h('textarea', { rows: 6, placeholder: 'Paste the invitation', 'aria-label': 'Invitation', autocapitalize: 'none', spellcheck: 'false' });
+/**
+ * @param {App} app
+ * @param {string} [invite] An invitation from a link a phone scanned.
+ * @returns {Screen}
+ */
+export function add(app, invite = '') {
+  const input = h('textarea', { rows: 6, placeholder: 'Paste the invitation', 'aria-label': 'Invitation', autocapitalize: 'none', spellcheck: 'false', value: invite });
   const el = h(
     'div',
     { class: 'screen' },

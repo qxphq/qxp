@@ -116,6 +116,7 @@ Features by client (`-`: left out on purpose):
 | Voice messages: record / play | yes | - / open | send file |
 | GIF search, places | yes | - | - |
 | Contact cards, requests | yes | yes | yes |
+| Invitation QR, scanned by a phone | yes | - | - |
 | Groups | yes | yes, no picture | yes |
 | Receipts and typing | yes | yes | send only |
 | Presence | yes | yes | - |
