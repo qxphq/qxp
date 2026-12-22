@@ -47,6 +47,7 @@ class Device {
     this.store = engine.store;
     this.invite = null;
     this.failures = [];
+    this.failureKinds = [];
     this.attach(engine);
   }
 
@@ -54,7 +55,10 @@ class Device {
     this.engine = engine;
     engine.on((e) => {
       if (e.type === 'invite_ready') this.invite = e.invite;
-      else if (e.type === 'request_failed') this.failures.push(e.status);
+      else if (e.type === 'request_failed') {
+        this.failures.push(e.status);
+        this.failureKinds.push(e.kind);
+      }
     });
   }
 
@@ -315,6 +319,62 @@ test('two profiles with two devices each', async () => {
   await a1.sync();
   await a2.sync();
   for (const d of [a1, a2]) assert.equal((await d.texts(dmA)).at(-1), 'me: new laptop');
+});
+
+test('a refused invitation leaves nothing queued and retries cleanly', async () => {
+  await waitForRelay();
+  const a = await Device.create();
+  await a.engine.provision(record());
+  await a.sync();
+  await a.engine.setProfile('Alice', null);
+  await a.sync();
+  await a.engine.createInvite();
+  await a.sync();
+  const usedInvite = a.invite;
+
+  const used = await Device.create();
+  await used.engine.provision(usedInvite);
+  await used.sync();
+
+  // A second profile on the used invite: only CreateMailbox is refused.
+  const b = await Device.create();
+  await b.engine.provision(usedInvite);
+  await b.sync();
+  assert.deepEqual(b.failures, [409]);
+  assert.equal(b.state.relay.ready, false);
+
+  // Retrying with a valid invitation on the same relay works with no 401s.
+  await a.engine.createInvite();
+  await a.sync();
+  await b.engine.provision(a.invite);
+  await b.sync();
+  assert.equal(b.state.relay.ready, true);
+  assert.deepEqual(b.failures, [409]);
+
+  // Provisioning twice before the first attempt drains creates one mailbox.
+  const c = await Device.create();
+  await a.engine.createInvite();
+  await a.sync();
+  await Promise.all([c.engine.provision(a.invite), c.engine.provision(a.invite)]);
+  await c.sync();
+  assert.equal(c.state.relay.ready, true);
+  assert.deepEqual(c.failures, []);
+});
+
+test('rescanning a used invitation is an invitation refusal', async () => {
+  await waitForRelay();
+  const [a, b] = await pair();
+  await b.engine.sendText(a.state.peers[0].conversation, 'hi');
+  await b.sync();
+  await a.sync();
+  b.failures.length = 0;
+  b.failureKinds.length = 0;
+  await b.engine.acceptInvite(a.invite);
+  await b.sync();
+  await a.sync();
+  assert.deepEqual(b.failures, [401]);
+  assert.deepEqual(b.failureKinds, ['invitation']);
+  assert.equal(b.state.peers.find((p) => p.profile === a.state.profile)?.pending, false);
 });
 
 test('background loops deliver without explicit syncs', async () => {

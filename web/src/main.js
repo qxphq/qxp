@@ -320,7 +320,7 @@ async function run(engine, persisted) {
     if (e.type === 'contact_request') notifyRequest(app, e.sender);
     if (e.type === 'history_request') notifyHistory(app, e.request);
     if (e.type === 'change') reacted(app, e.change);
-    if (e.type === 'request_failed') debugLog(`refused: ${e.status}${e.body ? ` ${e.body}` : ''}${e.contact_request ? ' (contact request)' : ''}`);
+    if (e.type === 'request_failed') debugLog(`refused: ${e.status}${e.body ? ` ${e.body}` : ''} (${e.kind})`);
     // Nothing more is saved or read (engine.js #persist): the user must
     // reload, from the last good save.
     if (e.type === 'save_failed') {
@@ -336,8 +336,12 @@ async function run(engine, persisted) {
         ),
       );
     }
-    if (e.type === 'request_failed' && e.contact_request && e.status === 409) toast("They have too many contact requests waiting. Try again later.");
-    else if (e.type === 'request_failed' && e.status === 401) toast('A contact or relay refused a message. They may have blocked you or moved.');
+    if (e.type === 'request_failed' && e.kind === 'contact_request' && e.status === 409) toast("They have too many contact requests waiting. Try again later.");
+    else if (e.type === 'request_failed' && e.status === 401) {
+      if (e.kind === 'invitation') toast('This invitation is no longer valid. Ask for a new one.');
+      else if (e.kind === 'peer' || e.kind === 'contact_request') toast('A contact or relay refused a message. They may have blocked you or moved.');
+      // Own-mailbox and stale-group refusals: setup and self-healing cases.
+    }
   });
   document.addEventListener('visibilitychange', () => {
     debugLog(document.visibilityState);

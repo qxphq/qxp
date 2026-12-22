@@ -113,8 +113,11 @@ export function add(app, invite = '') {
           app,
           'Add contact',
           async () => {
+            const before = new Map(app.model.state.peers.map((p) => [p.profile, p]));
             const key = await app.engine.acceptInvite(token(input.value));
-            app.toast(`Invitation accepted. Waiting for ${app.model.name(key)}.`);
+            const had = before.get(key);
+            const name = app.model.name(key);
+            app.toast(had && !had.removed && !had.pending ? `You're already connected to ${name}.` : `Invitation accepted. Waiting for ${name}.`);
             replaceRoute('#/contacts');
           },
           { class: 'button primary wide' },

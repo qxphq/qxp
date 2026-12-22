@@ -111,6 +111,34 @@ pub struct Preview {
     pub request: bool,
 }
 
+/// What kind of request a refusal belongs to, for clients to report it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum RefusedKind {
+    /// This profile's own mailbox or relay setup.
+    #[default]
+    Mailbox,
+    /// A `peer-hello` sent with an invitation token (§3.1).
+    Invitation,
+    /// A contact request (§3.4).
+    ContactRequest,
+    /// Group content or a receipt to a group member (§5.3).
+    Group,
+    /// A direct event to a peer (§5.1).
+    Peer,
+}
+
+impl RefusedKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RefusedKind::Mailbox => "mailbox",
+            RefusedKind::Invitation => "invitation",
+            RefusedKind::ContactRequest => "contact_request",
+            RefusedKind::Group => "group",
+            RefusedKind::Peer => "peer",
+        }
+    }
+}
+
 /// Things the adapter must persist or show.
 // Few effects live at a time; a message with a file is the big one.
 #[allow(clippy::large_enum_variant)]
@@ -129,7 +157,7 @@ pub enum Effect {
     /// The user is asked to answer this profile's contact request (§3.4).
     ContactRequest(ProfileKey),
     /// A request the relay refused; it and its follow-ups were dropped.
-    RequestFailed { request: Request, status: u16, body: Vec<u8> },
+    RequestFailed { request: Request, status: u16, body: Vec<u8>, kind: RefusedKind },
     /// `sender` is typing in `conversation` now (§5.4); never stored.
     Typing { conversation: Id, sender: ProfileKey },
     /// Peer `sender` came to the foreground (`online`) or left it, `at`
@@ -254,10 +282,11 @@ impl Core {
             Outcome::Retry => return,
             Outcome::Rejected(status, body) => {
                 let request = self.state.outbox.remove(i);
+                let kind = request.kind;
                 if status == 410 {
                     self.on_gone(env, &request.dest);
                 }
-                self.effects.push(Effect::RequestFailed { request, status, body });
+                self.effects.push(Effect::RequestFailed { request, status, body, kind });
                 return;
             }
             Outcome::Ok(body) => body,
@@ -422,9 +451,30 @@ impl Core {
         }
         self.prune_seen(env.now);
         self.touch_device(env);
-        // Answered on another device: the sender is a peer now (§3.4).
+        // Answered on another device, became a peer another way, or blocked:
+        // let the waiting request go. An active peer not yet established is
+        // answered here, as on arrival (§3.4).
         let peers = &self.state.peers;
-        self.state.requests.retain(|k, _| !peers.get(k).is_some_and(Peer::is_active));
+        let mut release = vec![];
+        let mut answer = vec![];
+        self.state.requests.retain(|k, req| {
+            let Some(p) = peers.get(k) else { return true };
+            if p.blocked || p.is_active() {
+                release.push((req.mailbox.clone(), req.position));
+                if p.is_active() && p.send_token.is_none() {
+                    answer.push((*k, req.hello.clone(), req.at));
+                }
+                false
+            } else {
+                true
+            }
+        });
+        for (mailbox, position) in release {
+            self.enqueue(Request::new(mailbox, Op::ReleaseRequest { position }));
+        }
+        for (k, hello, at) in answer {
+            self.answer_hello(env, &k, hello, at, true);
+        }
         // Read up to date: this read had the newest packet, or nothing
         // (expired packets leave gaps below `last`).
         let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
@@ -576,7 +626,26 @@ impl Core {
 
     fn event_to(&mut self, env: &mut Env, conv: Id, kind: &str, body: &impl Serialize, to: &[Recipient]) -> Result<(Event, Vec<Request>)> {
         let (ev, signed) = self.sign(env, conv, kind, body)?;
-        Ok((ev, self.submits(env, &signed, kind, to)?))
+        let mut reqs = self.submits(env, &signed, kind, to)?;
+        self.tag_requests(conv, kind, &mut reqs);
+        Ok((ev, reqs))
+    }
+
+    /// Marks what each submission belongs to, for a refused request's message.
+    fn tag_requests(&self, conv: Id, event_kind: &str, reqs: &mut [Request]) {
+        let group = matches!(
+            event_kind,
+            kind::TEXT | kind::REACTION | kind::EDIT | kind::DELETE | kind::RECEIPT | kind::TYPING | kind::GROUP_STATE | kind::GROUP_JOIN
+        ) && self.state.groups.contains_key(&conv);
+        for r in reqs {
+            r.kind = if self.is_own_mailbox(&r.dest) {
+                RefusedKind::Mailbox
+            } else if group {
+                RefusedKind::Group
+            } else {
+                RefusedKind::Peer
+            };
+        }
     }
 
     fn self_event(&mut self, env: &mut Env, kind: &str, body: &impl Serialize) -> Result<Vec<Request>> {
@@ -680,23 +749,38 @@ impl Core {
             return self.move_relay(env, record);
         }
         let (origin, invite_cap, inviter) = Self::relay_invite(record)?;
-        let same_origin = self.state.relay.as_ref().is_some_and(|r| r.origin == origin);
+        let mut kept = vec![];
         if let Some(old) = self.state.relay.take() {
-            // Requests to another relay are dropped. A recover's Register to
-            // this one is kept: it is idempotent and confirms the mailbox
-            // exists before we try to create it.
+            // A retry replaces the old setup, so its queued requests go too:
+            // they would only 401 against a mailbox not made yet. A recover's
+            // Register to the same relay stays, after the creation attempt,
+            // to confirm a mailbox that was already there.
+            let old_self = RelayCredentials::derive(&self.state.seed, &old.origin).ok().map(|c| c.self_token());
+            let same = old.origin == origin;
             self.state.outbox.retain(|r| {
-                r.dest.url != old.origin || (same_origin && !matches!(r.op, Op::CreateMailbox { .. }))
+                if r.dest.url != old.origin {
+                    return true;
+                }
+                if same && kept.is_empty() && old_self.is_some() && matches!(&r.op, Op::Register { token } if Some(*token) == old_self) {
+                    kept.push(r.clone());
+                }
+                false
             });
         }
         let creds = RelayCredentials::derive(&self.state.seed, &origin)?;
+        let dest = creds.destination();
         self.state.relay = Some(RelayState { origin, cursor: 0, ready: false });
         (self.state.mailbox_gone, self.state.expiry) = (false, None);
         self.state.me.updated_at = env.now;
-        self.enqueue(Request::new(creds.destination(), Op::CreateMailbox { invite_cap }));
-        self.enqueue(Request::new(creds.destination(), Op::Register { token: creds.self_token() }));
+        // Create first; only a created mailbox gets its token and sync, so a
+        // refused invitation leaves nothing behind to 401.
         let rec = self.self_record();
-        self.sync_now(env, vec![rec])?;
+        let sync = self.sync(env, vec![rec])?;
+        let register = Request::new(dest.clone(), Op::Register { token: creds.self_token() }).then_enqueue(sync);
+        self.enqueue(Request::new(dest, Op::CreateMailbox { invite_cap }).then_enqueue(vec![register]));
+        for r in kept {
+            self.enqueue(r);
+        }
         Ok(inviter)
     }
 
@@ -903,6 +987,7 @@ impl Core {
         let hello = self.hello_for(env, &k, &inv.relay, inv.name.clone(), inv.bio.clone(), Some(inv.secret))?;
         let to = [(k, inv.relay, inv.send_token)];
         let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PEER_HELLO, &hello, &to)?;
+        let reqs: Vec<Request> = reqs.into_iter().map(|r| r.tagged(RefusedKind::Invitation)).collect();
         self.enqueue(Request::new(creds.destination(), Op::Register { token: hello.send_token }).then_enqueue(reqs));
         Ok(k)
     }
@@ -926,7 +1011,7 @@ impl Core {
     fn request_to(&mut self, env: &mut Env, k: &ProfileKey, relay: &Destination, hello: &PeerHello) -> Result<Request> {
         let (_, signed) = self.sign(env, event::dm_conversation_id(&self.me(), k), kind::PEER_HELLO, hello)?;
         let packet = packet::seal(&signed, k, (env.random)())?;
-        Ok(Request::new(relay.clone(), Op::SubmitRequest { packet }))
+        Ok(Request::new(relay.clone(), Op::SubmitRequest { packet }).tagged(RefusedKind::ContactRequest))
     }
 
     /// The initiator's side of §3.1 Hello, before sending: stores `k` as a
@@ -1038,6 +1123,9 @@ impl Core {
         let token = creds.peer_token(peer);
         let op = if blocked { Op::Revoke { token } } else { Op::Register { token } };
         self.enqueue(Request::new(creds.destination(), op));
+        if blocked && let Some(req) = self.state.requests.remove(peer) {
+            self.enqueue(Request::new(req.mailbox, Op::ReleaseRequest { position: req.position }));
+        }
         let record = self.peer_record(peer).expect("known");
         self.sync_now(env, vec![record])?;
         // While blocked it heard no profile-update, so it may not know the current relay.
@@ -1147,7 +1235,10 @@ impl Core {
             let ev = Event::new(self.me(), conv, (env.random)(), env.now, kind::PRESENCE, &PresenceBody { online });
             let signed = event::sign(&self.keys, &ev)?;
             let packet = packet::seal(&signed, &key, (env.random)())?;
-            self.enqueue(Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(if online { PRESENCE_ONLINE_TTL } else { PRESENCE_TTL }) }));
+            self.enqueue(
+                Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(if online { PRESENCE_ONLINE_TTL } else { PRESENCE_TTL }) })
+                    .tagged(RefusedKind::Peer),
+            );
         }
         Ok(())
     }
@@ -1156,11 +1247,12 @@ impl Core {
     /// (§5.4): quiet, short-lived, and not kept as seen.
     pub fn typing(&mut self, env: &mut Env, conversation: Id) -> Result<()> {
         let to = self.others(conversation)?;
+        let tag = if self.state.groups.contains_key(&conversation) { RefusedKind::Group } else { RefusedKind::Peer };
         let ev = Event::new(self.me(), conversation, (env.random)(), env.now, kind::TYPING, &TypingBody {});
         let signed = event::sign(&self.keys, &ev)?;
         for (key, dest, token) in to {
             let packet = packet::seal(&signed, &key, (env.random)())?;
-            self.enqueue(Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(TYPING_TTL) }));
+            self.enqueue(Request::new(dest, Op::Submit { token, packet, quiet: true, ttl: Some(TYPING_TTL) }).tagged(tag));
         }
         Ok(())
     }
@@ -1257,7 +1349,9 @@ impl Core {
         }
         let status_at = self.state.groups.get(&gid).map_or(env.now, |g| g.status_at);
         self.state.groups.insert(gid, Group { signed: signed.clone(), state: st, created_at: ev.created_at, status: GroupStatus::Joined, status_at });
-        self.submits(env, &signed, kind::GROUP_STATE, &to)
+        let mut reqs = self.submits(env, &signed, kind::GROUP_STATE, &to)?;
+        self.tag_requests(gid, kind::GROUP_STATE, &mut reqs);
+        Ok(reqs)
     }
 
     /// Member: register the group token, then send `group-join` to the owner.

@@ -1,6 +1,7 @@
 //! Outgoing relay requests. The core queues `Request`s; the adapter sends the
 //! HTTP form of each lane's head and reports the status back.
 
+use crate::RefusedKind;
 use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::types::{
     CreateMailbox, Destination, ExpiryRequest, InviteBody, PushRegistration, ReleaseRequest, SendTokenBody, SubmitPacket, SubmitRequest,
@@ -81,11 +82,20 @@ pub struct Request {
     pub dest: Destination,
     pub op: Op,
     pub then: Vec<Followup>,
+    /// What a refusal means, for clients to choose a message.
+    #[serde(default)]
+    pub kind: RefusedKind,
 }
 
 impl Request {
     pub fn new(dest: Destination, op: Op) -> Self {
-        Request { id: 0, dest, op, then: vec![] }
+        Request { id: 0, dest, op, then: vec![], kind: RefusedKind::Mailbox }
+    }
+
+    /// Marks what this request belongs to.
+    pub fn tagged(mut self, kind: RefusedKind) -> Self {
+        self.kind = kind;
+        self
     }
 
     pub fn then(mut self, f: Followup) -> Self {

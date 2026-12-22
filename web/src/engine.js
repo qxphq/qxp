@@ -115,7 +115,7 @@ import { fileKind } from './store.js';
  *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean, created_at: number }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
- *   | { type: 'request_failed', url: string, status: number, body: string, contact_request: boolean }
+ *   | { type: 'request_failed', url: string, status: number, body: string, kind: 'mailbox' | 'invitation' | 'contact_request' | 'group' | 'peer' }
  *   | { type: 'contact_request', sender: string }
  *   | { type: 'typing', conversation: string, sender: string }
  *   | { type: 'presence', sender: string, online: boolean, at: number }

@@ -16,7 +16,7 @@
 use qxp_client_core::net::blob_url;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
-use qxp_client_core::{ChangeKind, Core, Effect, Env};
+use qxp_client_core::{ChangeKind, Core, Effect, Env, RefusedKind};
 use qxp_protocol::blob;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
@@ -358,7 +358,7 @@ impl App {
             let dest = self.core.own_destination().expect("read has a relay");
             let out = self.http.send(&req);
             let refused = match &out {
-                Outcome::Rejected(status, body) => Some(self.refused(&dest, *status, body)),
+                Outcome::Rejected(status, body) => Some(self.refused(&dest, *status, body, RefusedKind::Mailbox)),
                 _ => None,
             };
             self.step(|c, env| c.on_read(env, &origin, out))?;
@@ -371,11 +371,19 @@ impl App {
     }
 
     /// What a refused request means for the user: a remedy when it is this
-    /// profile's own mailbox, else the relay, its status, and any body.
-    fn refused(&self, dest: &Destination, status: u16, body: &[u8]) -> String {
+    /// profile's own mailbox or an invitation, else the relay, its status,
+    /// and any body.
+    fn refused(&self, dest: &Destination, status: u16, body: &[u8], kind: RefusedKind) -> String {
         let text = String::from_utf8_lossy(body);
         let text: String = text.trim().chars().take(200).collect();
         let detail = if text.is_empty() { String::new() } else { format!(": {}", escape(&text)) };
+        if kind == RefusedKind::Invitation {
+            return match status {
+                409 => format!("this invitation was used already — ask for a new one ({status}{detail})"),
+                401 => format!("this invitation is no longer valid — ask for a new one ({status}{detail})"),
+                _ => format!("relay refused a request to {} ({status}{detail})", dest.url),
+            };
+        }
         if self.core.is_own_mailbox(dest) {
             return match status {
                 401 => format!("{NOT_REGISTERED} (relay answered {status}{detail})"),
@@ -407,10 +415,10 @@ impl App {
                 break;
             }
         }
-        if let Some(Effect::RequestFailed { request, status, body }) =
+        if let Some(Effect::RequestFailed { request, status, body, kind }) =
             self.events[events..].iter().find(|e| matches!(e, Effect::RequestFailed { .. }))
         {
-            return Err(self.refused(&request.dest, *status, body));
+            return Err(self.refused(&request.dest, *status, body, *kind));
         }
         if self.unregistered() {
             return Err(NOT_REGISTERED.into());

@@ -15,10 +15,10 @@ use axum::http::Request as HttpReq;
 use http_body_util::BodyExt;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Peer;
-use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, GroupChange, Message, Receipt};
+use qxp_client_core::{ActionError, ChangeKind, Core, Effect, Env, GroupChange, Message, Receipt, RefusedKind};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
-use qxp_protocol::types::{Gif, GroupStatus, PeerInvite, ProvisioningRecord, TextBody};
+use qxp_protocol::types::{Contact, Destination, Gif, GroupStatus, PeerInvite, ProvisioningRecord, TextBody};
 use qxp_protocol::{b64, cbor};
 use qxp_relay::{DEFAULT_LIMITS, Relay, router};
 use std::collections::BTreeMap;
@@ -807,6 +807,15 @@ async fn blocking() {
     w.settle().await;
     let failed = w.failed("a1");
     assert!(!failed.is_empty() && failed.iter().all(|s| *s == 401), "{failed:?}");
+    let kinds: Vec<_> = w.devices["a1"]
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestFailed { kind, .. } => Some(*kind),
+            _ => None,
+        })
+        .collect();
+    assert!(!kinds.is_empty() && kinds.iter().all(|k| *k == RefusedKind::Peer), "{kinds:?}");
     assert!(w.texts("b1").is_empty() && w.texts("b2").is_empty());
 
     w.with("b2", |c, env| c.set_blocked(env, &alice, false)).unwrap();
@@ -1299,6 +1308,99 @@ async fn recover_confirms_the_mailbox() {
 }
 
 #[tokio::test]
+async fn a_refused_invitation_leaves_nothing_queued() {
+    let mut w = World::new();
+    w.add_device("a1", Core::create([1; 16]));
+    let bogus = cbor::to_vec(&ProvisioningRecord::new(R1.into(), [9; 32]));
+    w.with("a1", |c, env| c.provision(env, &bogus)).unwrap();
+    w.settle().await;
+    // Only the mailbox creation failed; no Register or sync followed it.
+    assert_eq!(w.failed("a1"), vec![401]);
+    let kinds: Vec<_> = w.devices["a1"]
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestFailed { kind, .. } => Some(*kind),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, vec![RefusedKind::Mailbox]);
+    assert!(w.devices["a1"].core.state().outbox.is_empty());
+    assert!(!w.devices["a1"].core.state().relay.as_ref().unwrap().ready);
+
+    // Retried with a valid record on the same relay before anything drains:
+    // the old setup is replaced, so no stray 401 arrives first.
+    let rec = w.provision_record(R1);
+    w.counter += 1;
+    w.with("a1", |c, env| {
+        c.provision(env, &bogus).unwrap();
+        c.provision(env, &rec).unwrap();
+    });
+    assert_eq!(w.devices["a1"].core.state().outbox.len(), 1);
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().relay.as_ref().unwrap().ready);
+    assert_eq!(w.failed("a1"), vec![401]);
+}
+
+#[tokio::test]
+async fn a_refused_contact_request_is_a_contact_request_refusal() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.add_device("z1", Core::create([9; 16]));
+    let stranger = w.key("z1");
+    // A card whose relay knows no such mailbox: the request is refused.
+    let card = Contact {
+        name: None,
+        relay: Destination { v: 0, url: R1.into(), mailbox_id: [4; 32] },
+        profile: stranger,
+    };
+    w.with("a1", |c, env| c.send_request(env, &card)).unwrap();
+    w.settle().await;
+    let kinds: Vec<_> = w.devices["a1"]
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestFailed { status, kind, .. } => Some((*status, *kind)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, vec![(401, RefusedKind::ContactRequest)]);
+}
+
+#[tokio::test]
+async fn rescanning_a_used_invitation_is_an_invitation_refusal() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.with("a1", |c, env| c.create_invite(env)).unwrap();
+    w.settle().await;
+    let invite = w.devices["a1"].effects.iter().rev().find_map(|e| match e {
+        Effect::InviteReady(b) => Some(b.clone()),
+        _ => None,
+    });
+    let invite = invite.expect("invite ready");
+    w.with("b1", |c, env| c.accept_invite(env, &invite)).unwrap();
+    w.settle().await;
+    let conv = w.dm("a1", "b1");
+    w.send("b1", conv, "hi");
+    w.settle().await;
+    // Alice revoked the invitation token after Bob's first ordinary event.
+    w.devices.get_mut("b1").unwrap().effects.clear();
+    w.with("b1", |c, env| c.accept_invite(env, &invite)).unwrap();
+    w.settle().await;
+    let kinds: Vec<_> = w.devices["b1"]
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestFailed { status, kind, .. } => Some((*status, *kind)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, vec![(401, RefusedKind::Invitation)]);
+    assert!(w.peer("b1", "a1").is_some_and(|p| p.is_active()));
+}
+
+#[tokio::test]
 async fn joining_with_an_invitation() {
     let mut w = World::new();
     w.profile("a1", 1, R1, "Alice").await;
@@ -1486,6 +1588,29 @@ async fn contact_requests() {
     let held: u64 = w.relays[R2].admin.query_row("SELECT count(*) FROM packets WHERE request = 1", [], |r| r.get(0)).unwrap();
     assert_eq!(held, 0);
     assert!(w.failed("b1").is_empty() && w.failed("d1").is_empty());
+}
+
+#[tokio::test]
+async fn a_contact_request_is_released_when_its_sender_becomes_a_peer() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let card_alice = w.with("a1", |c, _| c.contact_card(&alice)).unwrap();
+    w.with("b1", |c, env| c.send_request(env, &card_alice)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().requests.contains_key(&bob));
+
+    // Alice asks Bob too: Bob becomes an active peer on Alice's side by her
+    // own request, so her waiting request from Bob must be released.
+    let card_bob = w.with("b1", |c, _| c.contact_card(&bob)).unwrap();
+    w.with("a1", |c, env| c.send_request(env, &card_bob)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().requests.is_empty());
+    assert!(w.peer("a1", "b1").is_some_and(|p| p.is_active()));
+    assert!(w.peer("b1", "a1").is_some_and(|p| p.is_active()));
+    let held: u64 = w.relays[R1].admin.query_row("SELECT count(*) FROM packets WHERE request = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(held, 0);
 }
 
 #[tokio::test]
@@ -1734,4 +1859,127 @@ async fn an_owner_device_back_online_keeps_the_group_picture() {
     // Bob's join still reached the state.
     let st = &w.devices["a1"].core.state().groups[&gid].state;
     assert!(st.member(&w.key("b1")).is_some_and(|m| m.relay.is_some()));
+}
+
+#[tokio::test]
+async fn group_content_to_a_departed_member_is_a_group_refusal() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.profile("c1", 3, R1, "Carol").await;
+    w.handshake("a1", "b1").await;
+    w.handshake("a1", "c1").await;
+    let (bob, carol) = (w.key("b1"), w.key("c1"));
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob, carol])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.with("c1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+
+    // Bob stays offline while Carol leaves and Alice republishes.
+    w.devices.get_mut("b1").unwrap().online = false;
+    w.with("c1", |c, env| c.leave_group(env, &gid)).unwrap();
+    w.settle().await;
+    w.devices.get_mut("b1").unwrap().online = true;
+    w.devices.get_mut("b1").unwrap().effects.clear();
+    let body = TextBody { file: None, text: "stale".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+    w.with("b1", |c, env| c.send_text(env, gid, body)).unwrap();
+    w.settle().await;
+    let kinds: Vec<_> = w.devices["b1"]
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestFailed { status, kind, .. } => Some((*status, *kind)),
+            _ => None,
+        })
+        .collect();
+    assert!(kinds.contains(&(401, RefusedKind::Group)), "{kinds:?}");
+}
+
+#[tokio::test]
+async fn blocking_a_sender_releases_their_waiting_request() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let card_alice = w.with("a1", |c, _| c.contact_card(&alice)).unwrap();
+    w.with("b1", |c, env| c.send_request(env, &card_alice)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().requests.contains_key(&bob));
+
+    // Alice asks Bob too, so he becomes a pending peer, then blocks him
+    // before her next read answers his waiting request.
+    let card_bob = w.with("b1", |c, _| c.contact_card(&bob)).unwrap();
+    w.with("a1", |c, env| c.send_request(env, &card_bob)).unwrap();
+    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.settle().await;
+    assert!(!w.devices["a1"].core.state().requests.contains_key(&bob));
+    let held: u64 = w.relays[R1].admin.query_row("SELECT count(*) FROM packets WHERE request = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(held, 0);
+}
+
+#[tokio::test]
+async fn group_state_and_group_join_refusals_are_group_kind() {
+    // Owner's group-state to a member who blocked it.
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.handshake("a1", "b1").await;
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
+    w.settle().await;
+    w.devices.get_mut("a1").unwrap().effects.clear();
+    w.with("a1", |c, env| c.set_group_avatar(env, &gid, Some(jpeg(1)))).unwrap();
+    w.settle().await;
+    let kinds: Vec<_> = w.devices["a1"]
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestFailed { status, kind, .. } => Some((*status, *kind)),
+            _ => None,
+        })
+        .collect();
+    assert!(kinds.contains(&(401, RefusedKind::Group)), "{kinds:?}");
+
+    // A member's group-join to an owner who blocked it.
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.handshake("a1", "b1").await;
+    let bob = w.key("b1");
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.settle().await;
+    w.devices.get_mut("b1").unwrap().effects.clear();
+    w.with("b1", |c, env| c.leave_group(env, &gid)).unwrap();
+    w.settle().await;
+    let kinds: Vec<_> = w.devices["b1"]
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::RequestFailed { status, kind, .. } => Some((*status, *kind)),
+            _ => None,
+        })
+        .collect();
+    assert!(kinds.contains(&(401, RefusedKind::Group)), "{kinds:?}");
+}
+
+#[tokio::test]
+async fn provisioning_over_a_recover_keeps_its_register() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.add_device("a2", Core::recover([1; 16], R1).unwrap());
+    let rec = w.provision_record(R1);
+    w.counter += 1;
+    w.with("a2", |c, env| c.provision(env, &rec)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a2"].core.state().relay.as_ref().unwrap().ready);
+    assert!(w.failed("a2").contains(&409));
 }

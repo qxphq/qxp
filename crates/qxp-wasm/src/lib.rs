@@ -16,7 +16,7 @@
 //! `Group`, `ContactRequest`), `FileView` and the other body views in
 //! `web/src/store.js` (`FileRef`, `Gif`, `Card`). Change both sides together.
 
-use qxp_client_core::net::{HttpRequest, Op, Outcome};
+use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
 use qxp_client_core::views::{ContactView, FileView, GifView, HistoryView, LocationView, contact};
 use qxp_client_core::{ChangeKind, Core, Effect, Env, GroupChange};
@@ -132,8 +132,9 @@ enum EffectView {
         status: u16,
         /// The relay's answer body, if any (usually empty, §2).
         body: String,
-        /// A contact request (§3.4); 409 means the inbox is full.
-        contact_request: bool,
+        /// What the refused request belonged to: `mailbox`, `invitation`,
+        /// `contact_request`, `group`, or `peer`.
+        kind: &'static str,
     },
     /// `sender` asks to become a contact (§3.4); see `requests` in the state.
     ContactRequest {
@@ -461,9 +462,9 @@ impl Client {
                 },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
-                Effect::RequestFailed { request, status, body } => {
+                Effect::RequestFailed { request, status, body, kind } => {
                     let body: String = String::from_utf8_lossy(&body).trim().chars().take(200).collect();
-                    EffectView::RequestFailed { contact_request: matches!(request.op, Op::SubmitRequest { .. }), url: request.dest.url, status, body }
+                    EffectView::RequestFailed { kind: kind.as_str(), url: request.dest.url, status, body }
                 }
                 Effect::ContactRequest(k) => EffectView::ContactRequest { sender: b64::encode(&k) },
                 Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },

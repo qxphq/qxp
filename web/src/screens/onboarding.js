@@ -136,8 +136,26 @@ export function provision(root, engine, scanned = '') {
     const status = h('p', { class: 'error', role: 'alert' });
     const go = h('button', { class: 'button primary wide' }, 'Join');
     let waiting = false;
-    /** The invitation to accept once the mailbox exists. */
+    /** The invitation to accept once the mailbox exists, and what was pasted to join. */
     let invite = '';
+    let joined = '';
+    let finishing = false;
+
+    /** Sets the name and accepts the invitation; an error stays on screen. */
+    async function finish() {
+      if (finishing) return;
+      finishing = true;
+      try {
+        const n = name.value.trim();
+        if (n) await engine.setProfile(n, null);
+        if (invite) await engine.acceptInvite(invite);
+        resolve();
+      } catch (e) {
+        finishing = false;
+        go.disabled = false;
+        status.textContent = explain(e);
+      }
+    }
 
     const off = engine.on((e) => {
       if (e.type === 'request_failed' && waiting) {
@@ -145,26 +163,36 @@ export function provision(root, engine, scanned = '') {
         go.disabled = false;
         status.textContent = e.status === 409
           ? 'This invitation was used already. Ask for a new one.'
-          : 'The server refused this invitation. Ask for a new one.';
+          : e.kind === 'invitation'
+            ? 'This invitation is no longer valid. Ask for a new one.'
+            : 'The server refused this invitation. Ask for a new one.';
       } else if (e.type === 'changed' && waiting && engine.state.relay?.ready) {
         waiting = false;
         off();
-        const n = name.value.trim();
-        Promise.resolve(n ? engine.setProfile(n, null) : null)
-          .then(() => invite && engine.acceptInvite(invite))
-          .finally(() => resolve());
+        finish();
       }
     });
 
     go.addEventListener('click', async () => {
       status.textContent = '';
+      go.disabled = true;
+      status.textContent = 'Joining…';
+      const text = token(record.value);
+      if (engine.state.relay?.ready) {
+        // Retried after finish() failed: a newly pasted invitation replaces the old one.
+        waiting = false;
+        off();
+        if (text !== joined) invite = text;
+        await finish();
+        return;
+      }
+      waiting = true;
       try {
-        const text = token(record.value);
+        joined = text;
         invite = (await engine.provision(text)) ? text : '';
-        waiting = true;
-        go.disabled = true;
-        status.textContent = 'Joining…';
       } catch (e) {
+        waiting = false;
+        go.disabled = false;
         status.textContent = explain(e);
       }
     });
