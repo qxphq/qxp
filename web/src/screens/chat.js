@@ -1189,7 +1189,13 @@ export function chat(app, id, focus) {
       else if (fid && urls.has(fid)) loading.push(showable(now, /** @type {string} */ (urls.get(fid))));
     }
     if (!loading.length) return old.replaceWith(fresh);
-    Promise.all(loading).then(() => old.isConnected && old.replaceWith(fresh));
+    Promise.all(loading).then(() => {
+      if (!old.isConnected) return;
+      old.replaceWith(fresh);
+      // Watched while detached, the observer dropped them: watched again,
+      // now in the document, their near runs (a GIF's play, a far unload).
+      for (const el of fresh.querySelectorAll('[data-file], [data-gif]')) mediaObserver?.observe(el);
+    });
   }
 
   /**
@@ -1200,7 +1206,10 @@ export function chat(app, id, focus) {
   function showable(el, url) {
     el.src = url;
     if (el instanceof HTMLImageElement) return el.decode().catch(() => {});
-    if (el.loop) el.play().catch(() => {});
+    // A GIF plays from its near, once in the document: WebKit ignores play()
+    // on a detached video. No wait for its first frame either: with preload
+    // none, a detached one never comes.
+    if (el.loop) return Promise.resolve();
     return new Promise((done) => {
       el.addEventListener('loadeddata', done, { once: true });
       el.addEventListener('error', done, { once: true });
