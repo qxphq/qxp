@@ -578,16 +578,16 @@ export class Model {
     return this.engine.setSetting(key, chat_list_set(this.state.settings?.[key] ?? '', id, value ?? undefined, Date.now()) ?? null);
   }
 
-  // A contact's bubble color is synced too, keyed by profile key (§5.2 `colors`).
+  // The user's own bubble color in a chat is synced too (§5.2 `colors`).
 
-  /** @param {string} profile */
-  color(profile) {
-    return valueOf(this.state.settings, 'colors', profile);
+  /** @param {string} id conversation */
+  color(id) {
+    return valueOf(this.state.settings, 'colors', id);
   }
 
-  /** @param {string} profile @param {string | null} name an accent name, or null for none */
-  setColor(profile, name) {
-    return this.engine.setSetting('colors', chat_value_set(this.state.settings?.colors ?? '', profile, name ?? undefined) ?? null);
+  /** @param {string} id conversation @param {string | null} name an accent name, or null for none */
+  setColor(id, name) {
+    return this.engine.setSetting('colors', chat_value_set(this.state.settings?.colors ?? '', id, name ?? undefined) ?? null);
   }
 
   /** Groups waiting for the user to join or decline: pending and listing them. */

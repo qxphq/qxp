@@ -6,7 +6,7 @@
 //! separated by spaces, each a conversation ID in base64url, optionally
 //! followed by `:` and a value. `muted` reads the value as the end of the
 //! mute in Unix milliseconds; none means for good. `colors` has the same
-//! shape keyed by profile key, its value an accent name. `presence` is `off`
+//! shape, its value an accent name: the user's own bubble there. `presence` is `off`
 //! when the user does not share when they are online.
 
 use crate::state::Id;
@@ -18,7 +18,7 @@ pub const PINNED: &str = "pinned";
 pub const MUTED: &str = "muted";
 pub const ARCHIVED: &str = "archived";
 pub const PRESENCE: &str = "presence";
-/// Per-chat bubble colors: profile key to an accent name (ARCHITECTURE.md).
+/// Per-chat bubble colors: conversation ID to an accent name (ARCHITECTURE.md).
 pub const COLORS: &str = "colors";
 
 /// A per-chat list's tokens, in order: conversation ID text and value text

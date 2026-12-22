@@ -403,8 +403,9 @@ export function chat(app, id, focus) {
   /** @param {Message} msg */
   const version = (msg) => {
     const p = msg.contact && m.peer(msg.contact.profile);
-    // The sender's bubble color is in it: a change on the profile redraws.
-    return `${msg.rev ?? 0}${p ? `:${p.pending}:${p.blocked}:${p.removed}` : ''}:${m.color(msg.sender) ?? ''}`;
+    // The user's own bubble color here is in it: a change redraws the rows.
+    const color = msg.sender === m.me ? m.color(id) ?? '' : '';
+    return `${msg.rev ?? 0}${p ? `:${p.pending}:${p.blocked}:${p.removed}` : ''}:${color}`;
   };
   /** The chat's rows now, split at the pictures hidden on this device. @param {Message[]} all */
   const allRows = (all) => {
@@ -978,11 +979,12 @@ export function chat(app, id, focus) {
     const all = m.messages(id);
     const prev = all[all.indexOf(first) - 1];
     const mine = first.sender === m.me;
-    // A contact's bubble color (§5.2 `colors`), picked on their profile. A
-    // bare bubble (emoji only) has no fill, so it keeps the page's colors.
+    // The user's own bubble color in this chat (§5.2 `colors`), picked on
+    // the contact's profile. A bare bubble (emoji only) has no fill, so it
+    // keeps the page's colors.
     const emoji = first.deleted || first.file || first.location || first.gif ? 0 : emojiOnly(first.text);
     const bare = emoji && !first.reply_to;
-    const color = !mine && !bare && m.color(first.sender);
+    const color = mine && !bare ? m.color(id) : undefined;
     const accent = color && Object.hasOwn(ACCENTS, color) ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[color] : null;
     // A new sender's run of messages starts with more room above.
     const opensRun = !prev || prev.sender !== first.sender;
@@ -1466,15 +1468,15 @@ export function chat(app, id, focus) {
 }
 
 /**
- * A contact's bubble color (§5.2 `colors`): a swatch per accent, and the
- * default. The color applies to their messages everywhere, groups too.
- * @param {App} app @param {import('../model.js').Model} m @param {string} profile
+ * The user's own bubble color in this chat (§5.2 `colors`): a swatch per
+ * accent, and the default.
+ * @param {App} app @param {import('../model.js').Model} m @param {string} conversation
  */
-function colorSection(app, m, profile) {
-  const current = m.color(profile) ?? null;
+function colorSection(app, m, conversation) {
+  const current = m.color(conversation) ?? null;
   const swatch = (/** @type {string | null} */ name) => {
     const label = name ? name[0].toUpperCase() + name.slice(1) : 'Default';
-    const b = actionButton(app, '', () => m.setColor(profile, name), { class: name === current ? 'swatch on' : 'swatch' });
+    const b = actionButton(app, '', () => m.setColor(conversation, name), { class: name === current ? 'swatch on' : 'swatch' });
     b.style.background = name ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[name][0] : 'var(--fill)';
     b.title = label;
     b.setAttribute('aria-label', label);
@@ -1545,7 +1547,7 @@ export function info(app, id) {
         ),
         p.pending && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
         switches,
-        colorSection(app, m, p.profile),
+        colorSection(app, m, id),
         exports,
         section(
           'Profile key',
