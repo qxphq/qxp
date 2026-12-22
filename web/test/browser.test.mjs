@@ -379,6 +379,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.gif-grid button');
     // On screen, it gets its cached file (GIFs off screen wait).
     await bob.until(`document.querySelector('.msg.theirs video.media.gif')?.getAttribute('src')?.startsWith('blob:')`, 15000);
+    // No `loop` attribute: WebKitGTK loops a cached MP4 early; ended
+    // restarts it instead.
+    assert.equal(await bob.eval(`document.querySelector('.msg.theirs video.media.gif').loop`), false);
+    assert.equal(await bob.eval(`(() => { const v = document.querySelector('.msg.theirs video.media.gif'); let played = false; const play = v.play; v.play = () => ((played = true), Promise.resolve()); v.dispatchEvent(new Event('ended')); v.play = play; return played && v.currentTime === 0; })()`), true);
     // In the chat list, the GIF is the latest message (§5.4).
     const bobAt = await bob.eval(`location.hash`);
     await bob.go('#/');
@@ -448,6 +452,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(await alice.eval(`localStorage.getItem('qxp.recent-gifs')?.length > 0`));
     await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="GIFs"]').click()`);
     await alice.until(`document.querySelector('.gif-grid > button:first-child video')`);
+    assert.equal(await alice.eval(`document.querySelector('.gif-grid > button:first-child video').loop`), false);
     await alice.until(`window.giphyAsked.filter((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?')).length === 2`);
     assert.equal(await alice.eval(`document.querySelectorAll('.gif-grid > button').length`), 1, 'the trending one is the recent one: shown once');
     await alice.eval(`document.querySelector('.sheet-backdrop').click()`);

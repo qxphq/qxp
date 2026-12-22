@@ -11,7 +11,7 @@
 //   (`renderAll`, `append`, `older`, `sync`, `update`).
 // - `info`: the contact's or group's info screen.
 
-import { h, fill, icon } from '../dom.js';
+import { h, fill, icon, loopVideo } from '../dom.js';
 import { msgKey, rows } from '../model.js';
 import { fileKind, summary } from '../store.js';
 import { sttConfig, transcribe } from '../stt.js';
@@ -862,9 +862,9 @@ export function chat(app, id, focus) {
     const size = shape('media gif', gif.width, gif.height);
     if (url) {
       // Muted, or iOS will not play it by itself.
-      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, loop: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...size, 'data-gif': gif.id }));
+      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...size, 'data-gif': gif.id }));
       v.muted = true;
-      return lazyVideo(v, url, true);
+      return lazyVideo(loopVideo(v), url, true);
     }
     const retry =
       failed && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (e.stopPropagation(), app.engine.loadGif(gif).catch(() => {})) }, 'Retry');
@@ -1210,7 +1210,7 @@ export function chat(app, id, focus) {
     // A GIF plays from its near, once in the document: WebKit ignores play()
     // on a detached video. No wait for its first frame either: with preload
     // none, a detached one never comes.
-    if (el.loop) return Promise.resolve();
+    if (el.dataset.gif !== undefined) return Promise.resolve();
     return new Promise((done) => {
       el.addEventListener('loadeddata', done, { once: true });
       el.addEventListener('error', done, { once: true });

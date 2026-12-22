@@ -41,6 +41,20 @@ export function fill(el, ...children) {
   return el;
 }
 
+/**
+ * Plays `v` again each time it ends. WebKitGTK's `loop` attribute on a
+ * cached GIF (a blob MP4) restarts early and drops the end frames; this
+ * plays every frame, there and in the other browsers.
+ * @template {HTMLVideoElement} V @param {V} v @returns {V}
+ */
+export function loopVideo(v) {
+  v.addEventListener('ended', () => {
+    v.currentTime = 0;
+    v.play().catch(() => {});
+  });
+  return v;
+}
+
 /** Stroke paths for the few icons the UI uses (24×24 grid). */
 const ICONS = {
   search: ['M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z', 'M20 20l-4-4'],

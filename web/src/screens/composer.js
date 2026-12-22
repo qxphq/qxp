@@ -2,7 +2,7 @@
 // files to send, the send panel (photos, location, contact, emoji, GIFs),
 // the camera, and voice messages.
 
-import { h, fill, icon } from '../dom.js';
+import { h, fill, icon, loopVideo } from '../dom.js';
 import { bounds } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
@@ -368,7 +368,7 @@ export function composer(app, id) {
       let run = 0;
       /** A recent GIF, playing from this device's cache. @param {import('../store.js').Gif} g */
       const recentTile = (g) => {
-        const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, autoplay: true, loop: true, playsinline: true, width: g.width, height: g.height }));
+        const v = /** @type {HTMLVideoElement} */ (loopVideo(h('video', { muted: true, autoplay: true, playsinline: true, width: g.width, height: g.height })));
         v.muted = true;
         app.engine.loadGif(g).then((url) => (v.src = url)).catch(() => {});
         return h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) }, v);
