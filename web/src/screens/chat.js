@@ -19,7 +19,7 @@ import { clock } from '../recorder.js';
 import { viewer } from '../viewer.js';
 import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
-import { actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { ACCENTS, actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -403,7 +403,8 @@ export function chat(app, id, focus) {
   /** @param {Message} msg */
   const version = (msg) => {
     const p = msg.contact && m.peer(msg.contact.profile);
-    return `${msg.rev ?? 0}${p ? `:${p.pending}:${p.blocked}:${p.removed}` : ''}`;
+    // The sender's bubble color is in it: a change on the profile redraws.
+    return `${msg.rev ?? 0}${p ? `:${p.pending}:${p.blocked}:${p.removed}` : ''}:${m.color(msg.sender) ?? ''}`;
   };
   /** The chat's rows now, split at the pictures hidden on this device. @param {Message[]} all */
   const allRows = (all) => {
@@ -977,13 +978,26 @@ export function chat(app, id, focus) {
     const all = m.messages(id);
     const prev = all[all.indexOf(first) - 1];
     const mine = first.sender === m.me;
+    // A contact's bubble color (§5.2 `colors`), picked on their profile. A
+    // bare bubble (emoji only) has no fill, so it keeps the page's colors.
+    const emoji = first.deleted || first.file || first.location || first.gif ? 0 : emojiOnly(first.text);
+    const bare = emoji && !first.reply_to;
+    const color = !mine && !bare && m.color(first.sender);
+    const accent = color && Object.hasOwn(ACCENTS, color) ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[color] : null;
     // A new sender's run of messages starts with more room above.
     const opensRun = !prev || prev.sender !== first.sender;
-    return h(
+    const el = h(
       'div',
-      { class: `msg ${mine ? 'mine' : 'theirs'}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
+      { class: `msg ${mine ? 'mine' : 'theirs'}${accent ? ' colored' : ''}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
       children,
     );
+    // Their bubbles take the accent variables, scoped to their messages.
+    if (accent) {
+      el.style.setProperty('--accent', accent[0]);
+      el.style.setProperty('--on-accent', accent[1]);
+      el.style.setProperty('--accent-text', accent[1]);
+    }
+    return el;
   }
 
   /**
@@ -1451,6 +1465,28 @@ export function chat(app, id, focus) {
   };
 }
 
+/**
+ * A contact's bubble color (§5.2 `colors`): a swatch per accent, and the
+ * default. The color applies to their messages everywhere, groups too.
+ * @param {App} app @param {import('../model.js').Model} m @param {string} profile
+ */
+function colorSection(app, m, profile) {
+  const current = m.color(profile) ?? null;
+  const swatch = (/** @type {string | null} */ name) => {
+    const label = name ? name[0].toUpperCase() + name.slice(1) : 'Default';
+    const b = actionButton(app, '', () => m.setColor(profile, name), { class: name === current ? 'swatch on' : 'swatch' });
+    b.style.background = name ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[name][0] : 'var(--fill)';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', String(name === current));
+    return b;
+  };
+  return section(
+    'Bubble color',
+    h('div', { class: 'swatches', role: 'group', 'aria-label': 'Bubble color' }, swatch(null), Object.keys(ACCENTS).map(swatch)),
+  );
+}
+
 /** @param {App} app @param {string} id @returns {Screen} */
 export function info(app, id) {
   const m = app.model;
@@ -1509,6 +1545,7 @@ export function info(app, id) {
         ),
         p.pending && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
         switches,
+        colorSection(app, m, p.profile),
         exports,
         section(
           'Profile key',

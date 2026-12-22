@@ -189,6 +189,22 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       ['text emoji e1 bare', 'text emoji e2 bare', 'text emoji e3 bare', 'text md', 'text md', 'text md'],
     );
     await alice.shot('06b-emoji');
+    // A contact's bubble color (§5.2 `colors`): picked on their profile,
+    // colors their bubbles, and clears back to the default.
+    const carolChat = await alice.eval(`location.hash`);
+    const carolInfo = carolChat.replace('#/chat/', '#/info/');
+    await alice.go(carolInfo);
+    await alice.click('.swatch[aria-label=Purple]');
+    await alice.until(`document.querySelector('.swatch[aria-label=Purple].on')`);
+    await alice.go(carolChat);
+    await alice.until(
+      `getComputedStyle(document.querySelector('.msg.theirs.colored .bubble') ?? document.body).backgroundColor === 'rgb(124, 58, 237)'`,
+    );
+    await alice.go(carolInfo);
+    await alice.click('.swatch[aria-label=Default]');
+    await alice.until(`document.querySelector('.swatch[aria-label=Default].on')`);
+    await alice.go(carolChat);
+    await alice.until(`!document.querySelector('.msg.theirs.colored')`);
     await alice.go('#/');
 
     // Contact cards and requests (§3.4): Alice shares Bob with Carol, who

@@ -951,6 +951,20 @@ pub fn chat_list_set(text: &str, id: &str, value: Option<String>, now: f64) -> O
     qxp_client_core::settings::set_listed(text, id, value.as_deref(), now as u64)
 }
 
+/// The value `id` is listed with in a per-chat list whose values are data
+/// (qxp_client_core::settings), or undefined.
+#[wasm_bindgen]
+pub fn chat_value(text: &str, id: &str) -> Option<String> {
+    qxp_client_core::settings::value_of(text, id)
+}
+
+/// The per-chat list `text` with `id` listed with `value`, or unlisted
+/// (undefined); undefined if it is then empty.
+#[wasm_bindgen]
+pub fn chat_value_set(text: &str, id: &str, value: Option<String>) -> Option<String> {
+    qxp_client_core::settings::set_value_of(text, id, value.as_deref())
+}
+
 /// A backup's `messages.json` (qxp_client_core::backup) for stored messages
 /// (a JSON array of `HistoryView`) and chat titles (`[{ id, title }]`).
 #[wasm_bindgen]

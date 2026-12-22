@@ -1,8 +1,8 @@
 // What the UI shows: the engine's state plus the stored messages and local
 // conversation settings, cached in memory and kept current from engine events.
 
-import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, tar_header, tar_read } from '../pkg/qxp_wasm.js';
-import { fileKind, isMuted, listed } from './store.js';
+import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, chat_value_set, tar_header, tar_read } from '../pkg/qxp_wasm.js';
+import { fileKind, isMuted, listed, valueOf } from './store.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
 export const KEEP = 'qxp.keep-messages';
@@ -576,6 +576,18 @@ export class Model {
    */
   #list(key, id, value) {
     return this.engine.setSetting(key, chat_list_set(this.state.settings?.[key] ?? '', id, value ?? undefined, Date.now()) ?? null);
+  }
+
+  // A contact's bubble color is synced too, keyed by profile key (§5.2 `colors`).
+
+  /** @param {string} profile */
+  color(profile) {
+    return valueOf(this.state.settings, 'colors', profile);
+  }
+
+  /** @param {string} profile @param {string | null} name an accent name, or null for none */
+  setColor(profile, name) {
+    return this.engine.setSetting('colors', chat_value_set(this.state.settings?.colors ?? '', profile, name ?? undefined) ?? null);
   }
 
   /** Groups waiting for the user to join or decline: pending and listing them. */

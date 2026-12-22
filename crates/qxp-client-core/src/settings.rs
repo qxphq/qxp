@@ -4,9 +4,10 @@
 //!
 //! Per-chat lists (`pinned`, `muted`, `archived`) are text: tokens
 //! separated by spaces, each a conversation ID in base64url, optionally
-//! followed by `:` and a value. Only `muted` uses the value: the end of the
-//! mute in Unix milliseconds; none means for good. `presence` is `off` when
-//! the user does not share when they are online.
+//! followed by `:` and a value. `muted` reads the value as the end of the
+//! mute in Unix milliseconds; none means for good. `colors` has the same
+//! shape keyed by profile key, its value an accent name. `presence` is `off`
+//! when the user does not share when they are online.
 
 use crate::state::Id;
 use crate::{Core, Env, Result};
@@ -17,6 +18,8 @@ pub const PINNED: &str = "pinned";
 pub const MUTED: &str = "muted";
 pub const ARCHIVED: &str = "archived";
 pub const PRESENCE: &str = "presence";
+/// Per-chat bubble colors: profile key to an accent name (ARCHITECTURE.md).
+pub const COLORS: &str = "colors";
 
 /// A per-chat list's tokens, in order: conversation ID text and value text
 /// (empty if none). IDs are kept as text, so tokens this client cannot
@@ -49,6 +52,23 @@ pub fn set_listed(text: &str, id: &str, value: Option<&str>, now: u64) -> Option
         items.push((id.to_string(), v.to_string()));
     }
     let tokens: Vec<String> = items.into_iter().filter(|(_, v)| in_force(v, now)).map(|(k, v)| if v.is_empty() { k } else { format!("{k}:{v}") }).collect();
+    (!tokens.is_empty()).then(|| tokens.join(" "))
+}
+
+/// The value `id` is listed with in a per-chat list whose values are data
+/// rather than times (`colors`), or none if unlisted.
+pub fn value_of(text: &str, id: &str) -> Option<String> {
+    parse_list(text).into_iter().find_map(|(k, v)| (k == id).then_some(v))
+}
+
+/// The list with `id` listed with `value` (empty: none), or unlisted
+/// (None); other entries stay as they are. None if empty.
+pub fn set_value_of(text: &str, id: &str, value: Option<&str>) -> Option<String> {
+    let mut items: Vec<(String, String)> = parse_list(text).into_iter().filter(|(k, _)| k != id).collect();
+    if let Some(v) = value {
+        items.push((id.to_string(), v.to_string()));
+    }
+    let tokens: Vec<String> = items.into_iter().map(|(k, v)| if v.is_empty() { k } else { format!("{k}:{v}") }).collect();
     (!tokens.is_empty()).then(|| tokens.join(" "))
 }
 
@@ -94,6 +114,20 @@ mod tests {
         assert!(!is_listed(t, "CCC", 1000));
         assert!(!is_listed(t, "DDD", 1000), "an unreadable time is not in force");
         assert!(!is_listed(t, "EEE", 1000));
+    }
+
+    #[test]
+    fn values_are_data() {
+        let t = "AAA:mint BBB:blue";
+        assert_eq!(value_of(t, "AAA").as_deref(), Some("mint"));
+        assert_eq!(value_of(t, "BBB").as_deref(), Some("blue"));
+        assert_eq!(value_of(t, "CCC"), None);
+        assert_eq!(set_value_of(t, "AAA", Some("red")).as_deref(), Some("BBB:blue AAA:red"));
+        assert_eq!(set_value_of(t, "AAA", None).as_deref(), Some("BBB:blue"));
+        assert_eq!(set_value_of("", "AAA", Some("mint")).as_deref(), Some("AAA:mint"));
+        assert_eq!(set_value_of("AAA:mint", "AAA", None), None);
+        // Unlike `muted`, a value is never dropped for not being a time.
+        assert_eq!(set_value_of("AAA:x", "BBB", Some("mint")).as_deref(), Some("AAA:x BBB:mint"));
     }
 
     #[test]

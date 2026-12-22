@@ -102,6 +102,7 @@ Shared settings (`SPEC.md` §5.2 `settings`, read only by clients;
 | `muted` | the same; an ID may end with `:` and the end of the mute in Unix ms |
 | `presence` | `off`: do not share when the user is online |
 | `accent` | the web client's color name |
+| `colors` | profile keys (base64url), like `pinned`, each with an `accent` name: that person's bubble color, picked on their profile |
 
 Features by client (`-`: left out on purpose):
 
@@ -122,6 +123,7 @@ Features by client (`-`: left out on purpose):
 | Receipts and typing | yes | yes | send only |
 | Presence | yes | yes | - |
 | Pin, mute, archive | yes | yes | - |
+| Contact bubble color | yes | - | - |
 | Devices, history to and from | yes | yes | - |
 | Push notifications | yes | - | - |
 | Desktop notifications | yes | yes | - |

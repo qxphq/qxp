@@ -333,18 +333,19 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
   .msg:hover .msg-actions, .msg:focus-within .msg-actions { visibility: visible; }
 }
 .bubble { display: flex; flex-direction: column; gap: 2px; max-width: 100%; padding: 7px 12px 5px; border-radius: 18px; background: var(--fill); }
-.mine .bubble { background: var(--accent); color: var(--on-accent); }
+.mine .bubble, .msg.colored .bubble { background: var(--accent); color: var(--on-accent); }
 .msg.focus .bubble, .bubble:focus-visible, .media.veiled:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .contact-card { display: flex; align-items: center; gap: var(--s2); min-width: min(240px, 60vw); padding: var(--s1) 0; }
 .contact-card .name { font-weight: 600; }
 .contact-card .small { opacity: 0.75; }
 /* Inside the edge: bubbles are closer than an outer ring would need. */
 .msg.selected .bubble { outline: 2px solid var(--accent-text); outline-offset: -2px; }
-.msg.mine.selected .bubble:not(.bare) { outline-color: var(--on-accent); }
+.msg.mine.selected .bubble:not(.bare), .msg.colored.selected .bubble:not(.bare) { outline-color: var(--on-accent); }
 .selecting .msg-actions { visibility: hidden; }
 .selecting .msg:not(.selected) .bubble { opacity: 0.6; }
 .select-row { align-items: center; }
 .sender { color: hsl(var(--h) 50% var(--sender-l)); font-size: 0.8125rem; font-weight: 600; }
+.msg.colored .sender { color: color-mix(in srgb, var(--on-accent) 85%, transparent); }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .text a { text-decoration: underline; cursor: pointer; }
 /* Markdown message text (md-dom.js). Sizes in rem follow the text size. */
@@ -371,7 +372,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .text.e1 { font-size: 3.5rem; }
 .text.e2 { font-size: 2.75rem; }
 .text.e3 { font-size: 2.25rem; }
-.bubble.bare, .mine .bubble.bare { padding: 0; background: none; color: inherit; }
+.bubble.bare, .mine .bubble.bare, .msg.colored .bubble.bare { padding: 0; background: none; color: inherit; }
 .meta { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: flex-end; gap: 0 var(--s2); color: var(--muted); font-size: 0.6875rem; }
 /* The reactions' width, one line of the time high, at its left: when both
    do not fit, wrap-reverse puts the time on a line above, clear of them. */
@@ -381,7 +382,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .meta .room > span { font-size: 1.375rem; }
 .meta .room small { font-size: 0.875rem; font-weight: 700; }
 .bubble.media-only .meta .room { display: none; }
-.mine .meta { color: color-mix(in srgb, var(--on-accent) 70%, transparent); }
+.mine .meta, .msg.colored .meta { color: color-mix(in srgb, var(--on-accent) 70%, transparent); }
 /* After .mine .meta: no bubble behind it, so the page's muted color. */
 .bubble.bare .meta { color: var(--muted); }
 /* Message times and ticks keep their widest width (ui.js stampEl, chat.js
@@ -410,7 +411,7 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
 .forwarded svg { width: 14px; height: 14px; }
 .bubble.media-only > .forwarded { padding: 6px 12px 0; }
 .forward-preview { --lines: 4; padding: var(--s2) var(--s3); border-radius: 10px; background: var(--quote); white-space: pre-line; }
-.mine .quote { border-left-color: color-mix(in srgb, var(--on-accent) 60%, transparent); background: rgba(0, 0, 0, 0.12); }
+.mine .quote, .msg.colored .quote { border-left-color: color-mix(in srgb, var(--on-accent) 60%, transparent); background: rgba(0, 0, 0, 0.12); }
 .quote b { display: block; font-weight: 600; }
 .text.deleted { font-style: italic; opacity: 0.7; }
 .reactions {
@@ -584,11 +585,11 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 /* Voice messages and other sound (chat.js voicePlayer). */
 .voice { display: flex; align-items: center; gap: var(--s3); width: 250px; max-width: 100%; padding-top: var(--s1); }
 .voice .play { width: 40px; height: 40px; }
-.mine .voice .play { background: var(--on-accent); color: var(--accent); }
+.mine .voice .play, .msg.colored .voice .play { background: var(--on-accent); color: var(--accent); }
 .voice .play:disabled, .voice .speed:disabled { opacity: 0.5; }
 .voice .play .svg-icon { width: 18px; height: 18px; fill: currentColor; stroke-width: 2.4; }
 .voice .wave { display: block; width: 144px; max-width: 100%; height: 28px; color: var(--accent-text); }
-.mine .voice .wave { color: var(--on-accent); }
+.mine .voice .wave, .msg.colored .voice .wave { color: var(--on-accent); }
 .voice-row { display: flex; align-items: center; gap: var(--s2); font-size: 0.75rem; opacity: 0.8; font-variant-numeric: tabular-nums; }
 /* The transcript's label: a pill like .speed. */
 .voice-row .text-button {
@@ -603,11 +604,11 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
   background: color-mix(in srgb, currentColor 15%, transparent); color: var(--accent-text);
   font: inherit; font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums;
 }
-.mine .voice .speed { color: var(--on-accent); }
+.mine .voice .speed, .msg.colored .voice .speed { color: var(--on-accent); }
 .voice .speed.idle { visibility: hidden; }
 .file-row { display: flex; align-items: center; gap: var(--s3); min-width: 180px; }
 .file-row .small { font-size: 0.75rem; opacity: 0.8; }
-.mine .file-row .text-button, .mine .media-note .text-button { color: inherit; text-decoration: underline; }
+.mine .file-row .text-button, .mine .media-note .text-button, .msg.colored .file-row .text-button, .msg.colored .media-note .text-button { color: inherit; text-decoration: underline; }
 .viewer {
   position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: var(--s3);
   /* One cell the size of the window, so max-height: 100% means it. */

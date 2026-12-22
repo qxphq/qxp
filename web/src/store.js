@@ -2,7 +2,7 @@
 // together in one transaction after every core call (ARCHITECTURE.md), plus
 // per-conversation settings that never leave the device.
 
-import { chat_listed } from '../pkg/qxp_wasm.js';
+import { chat_listed, chat_value } from '../pkg/qxp_wasm.js';
 
 /**
  * @typedef {object} Message
@@ -109,6 +109,13 @@ export function fileKind(f) {
  * @param {Record<string, string> | undefined} settings @param {string} key @param {string} id
  */
 export const listed = (settings, key, id) => chat_listed(settings?.[key] ?? '', id, Date.now());
+
+/**
+ * The value `id` is listed with in a per-chat setting whose values are data
+ * (`colors`): an accent name, or undefined. The format is the core's.
+ * @param {Record<string, string> | undefined} settings @param {string} key @param {string} id
+ */
+export const valueOf = (settings, key, id) => chat_value(settings?.[key] ?? '', id) || undefined;
 
 /** Whether a chat is muted now. @param {Record<string, string> | undefined} settings @param {string} id */
 export const isMuted = (settings, id) => listed(settings, 'muted', id);
