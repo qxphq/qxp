@@ -191,8 +191,9 @@ function voicePlayer(file, url, read, note, transcript = null) {
         if ('mediaSession' in navigator)
           navigator.mediaSession.metadata = new MediaMetadata({ title: file.voice ? 'Voice message' : file.name, artist: 'qxp', artwork: [{ src: 'icons/icon-180.png', sizes: '180x180', type: 'image/png' }] });
         a.play()
-          // iOS can play silently until a seek: seek to where it is.
-          .then(() => (a.currentTime = a.currentTime))
+          // iOS can play silently until a seek: nudge past the current time.
+          // Seeking to the same value is a no-op in WebKit, so add a tick.
+          .then(() => (a.currentTime += 0.001))
           .catch((/** @type {unknown} */ e) => logAudio(`voice play refused: ${e instanceof Error ? e.name : e} ${file.type}`));
       } else a.pause();
     });
