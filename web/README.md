@@ -22,18 +22,24 @@ src/
   markdown.js          markdown for message text: taggr's parser, trimmed
   md-dom.js            the markdown AST to DOM, through dom.js
   dom.js               the only DOM builder: text only, never HTML
-  ui.js                shared UI pieces, and the debug log
+  ui.js                shared UI pieces, the debug log, accents, notifications, text size
+  viewer.js            the picture viewer over the whole window
   giphy.js             GIF search (§5.4), with the key from config.json
   recorder.js          voice recording
   stt.js               speech to text through a server the user sets up
   qr.js                an invitation's link (§0.5) and its QR code
   screens/             onboarding, chats, chat and its composer, people, settings
+tsconfig.json          type-check config for src/
 config.json            GIPHY key, written by the deploy (git-ignored)
+version.txt            build stamp, written by the deploy (read by `fetchVersion`)
 pkg/                   WASM bindings (built, not committed)
 vendor/libheif/        HEIC decoder (libheif-js 1.23.7, LGPL-3.0), loaded only for HEIC pictures
 test/
   gate.test.mjs        the engine under Node against a real relay
   gif-cache.test.mjs   the GIF cache's eviction
+  colors.test.mjs      chat color contrast
+  gallery.test.mjs     gallery navigation
+  markdown.test.mjs    markdown rendering
   qr.test.mjs          the invitation link and the QR encoder's matrices
   browser.test.mjs     the app in headless Chromium, end to end
   cdp.mjs              drives Chromium for it (and for measuring)

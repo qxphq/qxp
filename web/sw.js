@@ -1,8 +1,8 @@
-// Push only (SPEC.md §6): no offline caching, no fetch handler. A push is
+// Push only (SPEC.md §6): no offline caching, no fetch handler. Not type-checked by tsc. A push is
 // an empty wake-up from the relay. This worker reads what waits in the
 // mailbox, decrypts it on this device, and shows who wrote what, without
-// changing anything stored: the app reads the messages as usual when it
-// next runs. Each text is notified once: the mailbox keeps them until the
+// changing anything stored except the notified mark and its log: the app
+// reads the messages as usual when it next runs. Each text is notified once: the mailbox keeps them until the
 // app reads them, so every push finds the earlier ones again. A run claims
 // what it shows in one transaction, and each notification is tagged with its
 // message: iOS can hand one push to two overlapping runs, and the second then
@@ -81,24 +81,14 @@ function title(p) {
 self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
-      // While chasing double notifications: each run, what it found, what
-      // was already shown, and what it shows.
-      const run = Math.random().toString(16).slice(2, 6);
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
-      await log(`${run} push, windows ${windows.map((w) => w.visibilityState).join(',') || 'none'}`);
       /** @type {{ all: Preview[], fresh: Preview[] }} */
       let found = { all: [], fresh: [] };
       try {
-        let late = false;
-        const timeout = new Promise((r) => setTimeout(() => ((late = true), r(found)), 8000));
+        const timeout = new Promise((r) => setTimeout(() => r(found), 8000));
         found = /** @type {typeof found} */ (await Promise.race([previews(), timeout]));
-        if (late) await log(`${run} preview timed out`);
       } catch (e) {
-        await log(`${run} preview failed: ${e}`);
+        await log(`preview failed: ${e}`);
       }
-      const before = await self.registration.getNotifications().catch(() => []);
-      const at = (/** @type {Preview[]} */ ps) => ps.map((p) => p.position).join(',') || '-';
-      await log(`${run} found ${at(found.all)}, fresh ${at(found.fresh)}, already shown ${before.length}`);
       // The app icon's count: what was unread when qxp was last open, plus
       // what waits now (main.js saves the first).
       const store = await IdbStore.open().catch(() => null);
@@ -112,9 +102,9 @@ self.addEventListener('push', (event) => {
       if (!shown.length || (await store?.setting('notify-text')) === false) {
         const p = shown.at(-1);
         await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
-        await log(`${run} showed generic${p ? ` at ${p.position}` : ''}, now shown ${(await self.registration.getNotifications().catch(() => [])).length}`);
         return;
       }
+      const at = (/** @type {Preview[]} */ ps) => ps.map((p) => p.position).join(',') || '-';
       // The latest text per chat.
       const latest = new Map(shown.map((p) => [p.conversation, p]));
       for (const p of latest.values()) {
@@ -126,7 +116,7 @@ self.addEventListener('push', (event) => {
           data: p.request ? {} : { conversation: p.conversation },
         });
       }
-      await log(`${run} showed ${at([...latest.values()])}, now shown ${(await self.registration.getNotifications().catch(() => [])).length}`);
+      await log(`showed ${at([...latest.values()])}`);
     })(),
   );
 });

@@ -1,5 +1,6 @@
 // Settings, in cards ordered by how often they are needed: profile,
-// appearance, notifications, privacy, storage, account, this device.
+// appearance, notifications, privacy, chat list, device, transcription,
+// storage, account, this device.
 
 import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';

@@ -1,4 +1,5 @@
-// A picture over the whole window, for one picture or a gallery's.
+// The picture surface over the whole window, for one picture or a gallery's;
+// called from chats and chat screens.
 
 import { h, icon } from './dom.js';
 

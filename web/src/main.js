@@ -345,7 +345,6 @@ async function run(engine, persisted) {
     }
   });
   document.addEventListener('visibilitychange', () => {
-    debugLog(document.visibilityState);
     // In the background, pushes notify (sw.js); without them, this page
     // reads on and notifies itself.
     if (document.visibilityState === 'hidden') {

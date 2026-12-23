@@ -374,7 +374,7 @@ export class IdbStore {
     // this connection to upgrade the database: let it, and reload into it.
     db.onversionchange = () => {
       db.close();
-      if (typeof window !== 'undefined') window.location.reload();
+      if (typeof window !== 'undefined') globalThis.location.reload();
     };
   }
 

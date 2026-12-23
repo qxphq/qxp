@@ -1,4 +1,5 @@
-// Shared UI pieces: the app context, headers, dialogs, and formatting.
+// Shared UI pieces: the app context, headers, dialogs, formatting, the debug
+// log, accent colors, notifications/push text, and text size.
 
 import { h, icon } from './dom.js';
 import { bounds } from './engine.js';
