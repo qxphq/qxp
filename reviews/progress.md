@@ -78,7 +78,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 - [x] [qxp-protocol](llm-ergonomics-protocol.md)
 - [ ] [qxp-relay](llm-ergonomics-relay.md)
 - [ ] [qxp-client-core](llm-ergonomics-client-core.md)
-- [ ] [qxp-cli](llm-ergonomics-cli.md)
+- [x] [qxp-cli](llm-ergonomics-cli.md)
 - [ ] [qxp-wasm](llm-ergonomics-wasm.md)
 - [x] [Web client](llm-ergonomics-web.md)
 - [ ] [qxp](llm-ergonomics-tui.md)

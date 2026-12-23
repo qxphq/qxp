@@ -211,6 +211,26 @@ impl From<qxp_protocol::Error> for ActionError {
     }
 }
 
+/// One plain clause per variant; the clients word their own remedies on top
+/// (the web's `explain`, the CLI's `aerr`).
+impl std::fmt::Display for ActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ActionError::NoRelay => write!(f, "no relay"),
+            ActionError::AlreadyProvisioned => write!(f, "already provisioned"),
+            ActionError::UnknownPeer => write!(f, "unknown contact"),
+            ActionError::Unreachable => write!(f, "the contact is unreachable"),
+            ActionError::UnknownGroup => write!(f, "unknown group"),
+            ActionError::NotOwner => write!(f, "only the group's owner can do that"),
+            ActionError::IsOwner => write!(f, "the owner cannot leave the group"),
+            ActionError::NotMember => write!(f, "not a member of that group"),
+            ActionError::Unsynced => write!(f, "this device has no profile data yet"),
+            ActionError::Invalid(what) => write!(f, "invalid: {what}"),
+            ActionError::Protocol(e) => write!(f, "{e}"),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, ActionError>;
 
 /// One packet destination: recipient profile, mailbox, and token.

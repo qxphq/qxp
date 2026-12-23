@@ -88,8 +88,8 @@ pub const SHORT: usize = 8;
 
 pub type Res<T> = Result<T, String>;
 
-pub fn err(e: impl std::fmt::Debug) -> String {
-    format!("{e:?}")
+pub fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
 }
 
 pub fn now_ms() -> u64 {
@@ -442,7 +442,7 @@ impl App {
     pub fn seal(&mut self, data: &[u8], r#type: String, name: Option<String>, voice: bool) -> Res<Sealed> {
         let key = self.step(|_, env| (env.random)())?;
         let (id, sealed) = blob::seal(data, &key).map_err(|_| "file larger than 64 MiB")?;
-        let (origin, req) = self.core.blob_upload(&id).map_err(err)?;
+        let (origin, req) = self.core.blob_upload(&id).map_err(|e| format!("{e:?}"))?;
         let file = FileRef { id, key, url: origin, name, size: data.len() as u64, r#type, thumb: None, voice, width: None, height: None, duration: None };
         file.validate().map_err(err)?;
         Ok(Sealed { file, req, sealed })
@@ -646,6 +646,7 @@ fn pick<'a>(items: impl Iterator<Item = ([u8; 32], Option<&'a str>)> + Clone, s:
     let found = if by_name.is_empty() && s.len() >= 4 { items.filter(|(k, _)| b64::encode(k).starts_with(s)).map(|(k, _)| k).collect() } else { by_name };
     match found[..] {
         [k] => Ok(k),
+        [] if s.len() < 4 => Err(format!("no {what} {s} (nor a prefix: one takes at least 4 characters)")),
         [] => Err(format!("no {what} {s}")),
         _ => Err(format!("several: {s}; use a longer key or ID")),
     }

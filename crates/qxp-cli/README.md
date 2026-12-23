@@ -23,8 +23,9 @@ qxp-cli unread --wait 60
 qxp-cli send bob "hello" --reply Ab3dE5fG
 ```
 
-The profile is `--dir DIR`, else `$QXP_DIR`, else `~/.local/share/qxp-cli`.
-One command runs per profile at a time; another waits its turn.
+The profile is `--dir DIR`, else `$QXP_DIR`, else `$XDG_DATA_HOME/qxp-cli`
+(`~/.local/share/qxp-cli`). One command runs per profile at a time; another
+waits its turn, up to 120 s, then fails.
 `qxp-cli --help` lists the commands; `qxp-cli skill` prints a `SKILL.md` for
 agents (save it as `~/.claude/skills/qxp/SKILL.md`, or wherever an agent
 loads skills from). `QXP_PLAIN_HTTP=1` sends `https://` origins over plain

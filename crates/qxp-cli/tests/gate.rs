@@ -1,7 +1,10 @@
-//! End to end: two profiles with two devices each, on a local relay,
-//! complete a handshake, direct messages, a group, a block, and a recovery.
-//! Every step runs the `qxp-cli` binary cargo built against the real relay
-//! router, served in-process over local HTTP.
+//! End to end, against the cargo-built `qxp-cli` binary and the real relay
+//! router served in-process over local HTTP: provisioning from a record and
+//! from an invitation, the unprovisioned error, two profiles with two devices
+//! each (handshake, device sync, direct messages, a group and its notices, a
+//! block, a recovery, files, replies, reactions, edits, deletes, stdin text),
+//! `unread` and `unread --wait`, and the refusal path. No network: a scratch
+//! folder under `CARGO_TARGET_TMPDIR` holds each relay database and profile.
 
 use qxp_protocol::types::ProvisioningRecord;
 use qxp_protocol::{b64, cbor};

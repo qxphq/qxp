@@ -1,11 +1,12 @@
 //! qxp command line client, for people and for agents: one-shot commands
 //! that print compact lines, over the adapter in `lib.rs`.
 //!
-//! Each command loads the profile, runs its action, then syncs: it sends the
-//! queued requests and reads the mailbox until nothing changes. Effects the
-//! store does not keep are reported at the end (`report`).
+//! Every command loads the profile, runs its action, then syncs: it sends the
+//! queued requests and reads the mailbox until nothing changes; `unread` also
+//! syncs before it waits, and `save-file` (a local write) and `create` do not
+//! sync at all. Effects the store does not keep are reported at the end
+//! (`report`).
 
-use qxp_cli::rusqlite::params;
 use qxp_cli::*;
 use qxp_client_core::state::Id;
 use qxp_client_core::{ActionError, Core, Effect};
@@ -16,15 +17,17 @@ use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use std::io::Read;
 
 const USAGE: &str = "usage: qxp-cli [--dir DIR] COMMAND    (agents: run `qxp-cli skill` first)
-DIR: the profile (--dir may appear anywhere); default $QXP_DIR, else ~/.local/share/qxp-cli.
-CHAT, PEER, GROUP: a name, or a key or ID prefix from `peers` or `groups`.
+DIR: the profile (--dir may appear anywhere); default $QXP_DIR, else $XDG_DATA_HOME/qxp-cli
+     (or ~/.local/share/qxp-cli).
+CHAT, PEER, GROUP: a name, or a key or ID prefix (at least 4 characters) from `peers` or `groups`.
 ID: a message's ID as listed (its first 8 characters). TEXT: words, or - for stdin.
 Setup order: create (or recover), then provision RECORD, then sync.
 
 read
   unread [--wait SECS] [CHAT]  new messages from others, then marked read;
                                --wait: wait up to SECS for one
-  messages [CHAT] [--last N]   history, oldest first (default: last 50)
+  messages [CHAT] [--last N]   history, oldest first (default: last 50); marks
+                               what it prints read, as `unread` does
   peers | groups | requests | whoami
 write
   send CHAT TEXT [--reply ID]  prints the new message's ID
@@ -84,7 +87,7 @@ qxp-cli typing alice          # before a long task, so they see you work
 ```
 
 `unread` prints each new message once and marks it read (the sender sees
-it read). Nothing new: no output. Several chats can have new messages at
+it read); `messages` does the same for what it prints. Nothing new: no output. Several chats can have new messages at
 once; answer each in its own chat. Wait at most what the tool call allows.
 
 ## Lines
@@ -146,8 +149,9 @@ impl Cli for App {
         let me = self.core.profile_key();
         let mut latest: std::collections::BTreeMap<(Id, ProfileKey), &Row> = Default::default();
         // A notice row is the chat's own line, not something to acknowledge.
-        for r in rows.iter().filter(|r| r.sender != me && r.notice.is_none()) {
-            self.db.execute("UPDATE messages SET reported = 1 WHERE sender = ?1 AND message_id = ?2", params![r.sender, r.message_id]).map_err(err)?;
+        let theirs: Vec<&Row> = rows.iter().filter(|r| r.sender != me && r.notice.is_none()).collect();
+        self.mark_reported(&theirs)?;
+        for r in theirs {
             let e = latest.entry((r.conversation, r.sender)).or_insert(r);
             if r.created_at >= e.created_at {
                 *e = r;
@@ -248,7 +252,14 @@ fn aerr(e: ActionError) -> String {
         ActionError::NoRelay => NOT_REGISTERED.into(),
         ActionError::Unsynced => "this device has no profile data yet — run `sync` while another device is online, or set it with `profile --name`".into(),
         ActionError::AlreadyProvisioned => "this profile already has a mailbox on that relay".into(),
-        e => err(e),
+        ActionError::UnknownPeer => "no such contact — add them with an invitation (`requests`, `accept-request`)".into(),
+        ActionError::UnknownGroup => "no such group — see `groups`".into(),
+        ActionError::Unreachable => "cannot reach them yet: they have no relay or token, the handshake is unfinished, or they are blocked".into(),
+        ActionError::NotOwner => "only the group's owner can change its members".into(),
+        ActionError::IsOwner => "the owner cannot leave — hand the group to another member first".into(),
+        ActionError::NotMember => "you are not a member of that group".into(),
+        ActionError::Invalid(what) => format!("not allowed: {what}"),
+        ActionError::Protocol(e) => err(e),
     }
 }
 
@@ -361,7 +372,12 @@ fn report(app: &mut App) {
 
 fn run() -> Res<()> {
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
-    match raw.first().map(String::as_str) {
+    // Help and `skill` need no profile and create nothing, wherever --dir is.
+    let mut peek = raw.clone();
+    if let Some(i) = peek.iter().position(|a| a == "--dir") {
+        peek.drain(i..(i + 2).min(peek.len()));
+    }
+    match peek.first().map(String::as_str) {
         None | Some("-h" | "--help" | "help") => {
             println!("{USAGE}");
             return Ok(());
