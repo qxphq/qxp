@@ -26,7 +26,7 @@ Verify with depth — follow every secret and every foreign string:
   reaches the DOM only through `h`/`fill` text nodes; grep for `innerHTML`,
   `outerHTML`, `insertAdjacentHTML`, `document.write`, `srcdoc`, `href`
   from data, `setAttribute` with event names, and `style` from data. Check
-  `linkify` refuses `javascript:`, `data:` and lookalike schemes, and that
+  `isSafeUrl` refuses `javascript:`, `data:` and lookalike schemes, and that
   `rel="noopener noreferrer"` is set on every outgoing link.
 - Foreign media: a blob's declared `type` cannot make the browser render
   HTML or SVG script; object URLs are revoked; `thumb` and avatars are
