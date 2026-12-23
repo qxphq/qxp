@@ -351,7 +351,7 @@ fn must_reject() {
     }
     let signed: Vec<_> = r["signed_events"].as_array().unwrap().iter().map(|s| event::verify(&h(&s["signed_event"]))).collect();
     // Duplicate `signature` key, non-canonical S, tampered body.
-    assert!(matches!(&signed[0], Err(Error::Decode(e)) if e.contains("duplicate field")), "{:?}", signed[0]);
+    assert!(matches!(&signed[0], Err(Error::DuplicateKey(_))), "{:?}", signed[0]);
     assert_eq!(signed[1], Err(Error::BadSignature));
     assert_eq!(signed[2], Err(Error::BadSignature));
     assert_eq!(signed.len(), 3);

@@ -48,8 +48,8 @@ pub fn open_with_info(packet: &[u8], decrypt_key: &[u8; 32], info: &[u8]) -> Res
     if p.v != 0 {
         return Err(Error::Invalid("v"));
     }
-    let sk = <Kem as hpke::Kem>::PrivateKey::from_bytes(decrypt_key).map_err(|_| Error::Crypto)?;
-    let enc = <Kem as hpke::Kem>::EncappedKey::from_bytes(&p.enc).map_err(|_| Error::Crypto)?;
+    let sk = <Kem as hpke::Kem>::PrivateKey::from_bytes(decrypt_key).map_err(|_| Error::Invalid("decrypt key"))?;
+    let enc = <Kem as hpke::Kem>::EncappedKey::from_bytes(&p.enc).map_err(|_| Error::Invalid("enc"))?;
     hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(&OpModeR::Base, &sk, &enc, info, &p.sealed, b"").map_err(|_| Error::Crypto)
 }
 

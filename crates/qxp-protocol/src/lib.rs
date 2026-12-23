@@ -43,8 +43,10 @@ pub mod bounds {
 pub enum Error {
     /// Input exceeds a §0.2 bound, named as in `bounds` ("bio", "file name").
     TooLarge(&'static str),
-    /// Not decodable CBOR, wrong shape, duplicate key, or trailing bytes.
+    /// Not decodable CBOR, wrong shape, or trailing bytes.
     Decode(String),
+    /// A map repeats a key (§0.1).
+    DuplicateKey(&'static str),
     /// A field violates a rule (`v`, `type`, both-or-neither, ordering, ...).
     Invalid(&'static str),
     /// Not a valid profile key (§0.3).
@@ -62,6 +64,7 @@ impl fmt::Display for Error {
         match self {
             Error::TooLarge(b) => write!(f, "input exceeds bound: {b}"),
             Error::Decode(e) => write!(f, "decode: {e}"),
+            Error::DuplicateKey(k) => write!(f, "duplicate key: {k}"),
             Error::Invalid(e) => write!(f, "invalid: {e}"),
             Error::InvalidKey => f.write_str("invalid profile key"),
             Error::BadSignature => f.write_str("bad signature"),

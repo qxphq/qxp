@@ -16,7 +16,7 @@ use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use std::io::Read;
 
 const USAGE: &str = "usage: qxp-cli [--dir DIR] COMMAND    (agents: run `qxp-cli skill` first)
-DIR: the profile; default $QXP_DIR, else ~/.local/share/qxp-cli.
+DIR: the profile (--dir may appear anywhere); default $QXP_DIR, else ~/.local/share/qxp-cli.
 CHAT, PEER, GROUP: a name, or a key or ID prefix from `peers` or `groups`.
 ID: a message's ID as listed (its first 8 characters). TEXT: words, or - for stdin.
 Setup order: create (or recover), then provision RECORD, then sync.
@@ -259,9 +259,9 @@ fn text_of(words: &[String]) -> Res<String> {
 
 /// The profile folder: --dir, else $QXP_DIR, else the user's data folder.
 fn profile_dir(args: &mut Vec<String>) -> Res<String> {
-    if args.first().map(String::as_str) == Some("--dir") {
-        let dir = args.get(1).cloned().ok_or(USAGE)?;
-        args.drain(..2);
+    if let Some(i) = args.iter().position(|a| a == "--dir") {
+        let dir = args.get(i + 1).cloned().ok_or(USAGE)?;
+        args.drain(i..i + 2);
         return Ok(dir);
     }
     if let Ok(d) = std::env::var("QXP_DIR") {

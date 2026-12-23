@@ -35,7 +35,7 @@ pub fn open(ciphertext: &[u8], key: &[u8; 32], size: u64) -> Result<Vec<u8>> {
         return Err(Error::TooLarge("blob"));
     }
     if ciphertext.len() as u64 != size.saturating_add(TAG as u64) {
-        return Err(Error::Invalid("blob length does not match size"));
+        return Err(Error::Crypto);
     }
     ChaCha20Poly1305::new(Key::from_slice(key)).decrypt(Nonce::from_slice(&[0; 12]), Payload { msg: ciphertext, aad: AAD }).map_err(|_| Error::Crypto)
 }
