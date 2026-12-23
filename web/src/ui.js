@@ -1044,6 +1044,7 @@ export function onHold(el, run) {
     if (e.pointerId !== id) return;
     cancel();
     if (!held) return;
+    held = false;
     window.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500);
   };
@@ -1074,7 +1075,10 @@ export function onHold(el, run) {
   });
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    if (held) return;
+    if (held) {
+      held = false;
+      return;
+    }
     flash(el);
     run();
   });

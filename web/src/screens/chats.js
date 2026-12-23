@@ -164,12 +164,15 @@ function row(app, c, open, folded) {
     avatarEl,
     h('div', { class: 'grow' }, h('div', { class: 'line' }, name, time), h('div', { class: 'line' }, previewEl, flagsEl)),
   );
-  onHold(el, () => chatMenu(app, c, el));
+  // The row's menu reads its conversation as last updated, not as built.
+  let current = c;
+  onHold(el, () => chatMenu(app, current, el));
   /**
    * Updates the row in place, so a tap in flight is not lost.
    * @param {Conversation} c @param {string | null} open @param {boolean} folded
    */
   /** @type {any} */ (el).update = (/** @type {Conversation} */ c, /** @type {string | null} */ open, /** @type {boolean} */ folded) => {
+    current = c;
     name.textContent = c.title;
     time.textContent = c.last ? when(c.last.received_at) : '';
     el.setAttribute('aria-current', String(c.id === open ? 'page' : 'false'));
@@ -358,7 +361,12 @@ export function chats(app, archived = false) {
     !archived && resizer,
   );
 
-  function update() {
+  // Rows keep their nodes across updates, so a tap in flight is not lost.
+  /** @type {Map<string, HTMLElement & { update?: (c: Conversation, open: string | null, folded: boolean) => void }>} */
+  const kept = new Map();
+  /** @param {{ keys: string[], conversations: string[] } | null} [arg] */
+  function update(arg = null) {
+    const changed = arg && Array.isArray(arg.keys) ? arg : null;
     const folded = !archived && applySide(el.closest('.layout'));
     fold.setAttribute('aria-label', folded ? 'Expand the chat list' : 'Fold the chat list to pictures');
     fold.title = fold.getAttribute('aria-label') ?? '';
@@ -372,6 +380,7 @@ export function chats(app, archived = false) {
     const turnOn = h('button', { class: 'button small primary', onclick: async () => (await setNotifications(app, true)) && (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Turn on');
     const homeScreen = 'standalone' in navigator && !navigator.standalone;
     const history = relay?.ready && historyNotice(app, update);
+    if (!changed)
     fill(
       notice,
       relay?.gone
@@ -410,9 +419,6 @@ export function chats(app, archived = false) {
     const archivedCount = all.filter((c) => m.isArchived(c.id)).length;
     const invitations = archived ? [] : m.invitations();
     const requests = archived ? [] : m.requests();
-    // Rows keep their nodes across updates, so a tap in flight is not lost.
-    /** @type {Map<string, HTMLElement & { update?: (c: Conversation, open: string | null, folded: boolean) => void }>} */
-    const kept = new Map();
     /** @param {Conversation} c */
     const chatRow = (c) => {
       const old = kept.get(c.id);
@@ -464,8 +470,9 @@ export function chats(app, archived = false) {
   update();
   // A phone turned, or a window resized past the split view or the fold.
   const media = [PHONE, SPLIT, WIDE];
-  for (const q of media) q.addEventListener('change', update);
-  return { el, update, dispose: () => media.forEach((q) => q.removeEventListener('change', update)) };
+  const redraw = () => update();
+  for (const q of media) q.addEventListener('change', redraw);
+  return { el, update, dispose: () => media.forEach((q) => q.removeEventListener('change', redraw)) };
 }
 
 /** @param {App} app @returns {Screen} */
