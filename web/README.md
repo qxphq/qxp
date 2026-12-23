@@ -46,6 +46,9 @@ test/
   scale.mjs            the model at 10k-100k messages, by hand
 ```
 
+Pinch and double-tap zoom are off to keep the native-app feel; the four
+text sizes are the accessibility answer.
+
 ## Build and test
 
 Needs Node, `tsc` for type checks, and what `scripts/build-wasm.sh` names
