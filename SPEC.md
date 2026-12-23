@@ -389,8 +389,7 @@ shown. Failures have no defined body and use these statuses:
 
 Relays MUST serve web clients on any origin; capabilities travel in a header,
 not cookies, so this grants nothing. Every response, failures included,
-carries `Access-Control-Allow-Origin: *` and
-`Access-Control-Expose-Headers: Retry-After`. An `OPTIONS` request to any
+carries `Access-Control-Allow-Origin: *`. An `OPTIONS` request to any
 path, without a capability, returns 204 with that and:
 
 ```text

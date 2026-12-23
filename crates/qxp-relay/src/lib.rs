@@ -46,8 +46,8 @@ pub const PUSH_EVERY_MS: u64 = 30_000;
 /// Push services the relay sends to (§6); others are refused.
 const PUSH_HOSTS: [&str; 4] = ["fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
 
-/// Failure statuses of §2. No body. 405 and 429 are outside `Fail`: the
-/// router answers a wrong method, and no rate limit is implemented (§2).
+/// Failure statuses of §2. No body. 405 is outside `Fail`: the router
+/// answers a wrong method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fail {
     BadRequest,
