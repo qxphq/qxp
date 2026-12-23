@@ -105,15 +105,18 @@ impl App {
         for (author, (_, target)) in latest {
             let _ = self.step(|c, env| c.receipt(env, conv, author, target, read));
         }
-        self.refresh_counts();
+        if let Err(e) = self.refresh_counts() {
+            self.error(e);
+        }
     }
 
     /// Updates the unread counts only.
-    pub(super) fn refresh_counts(&mut self) {
-        let Some(p) = self.p.as_ref() else { return };
+    pub(super) fn refresh_counts(&mut self) -> qxp_cli::Res<()> {
+        let Some(p) = self.p.as_ref() else { return Ok(()) };
         for c in self.chats.iter_mut() {
-            c.unread = store::unread(p, &c.id).unwrap_or(c.unread);
+            c.unread = store::unread(p, &c.id)?;
         }
+        Ok(())
     }
 
     /// Selects the next sidebar item (`forward`) or the one before, and
