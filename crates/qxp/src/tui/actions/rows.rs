@@ -63,6 +63,7 @@ pub fn page_enter(app: &mut App) -> Res<()> {
         Target::Presence => {
             let value = app.shares_presence().then(|| qxp_protocol::cbor::Value::Text("off".into()));
             app.step(|c, env| c.set_setting(env, settings::PRESENCE, value))?.map_err(err)?;
+            app.info(format!("Share when online: {}", if app.shares_presence() { "on" } else { "off" }));
         }
         Target::Phrase => confirm(app, "Show the recovery phrase? Anyone who sees it can take over this profile.", |app| {
             let phrase = app.p().core.recovery_phrase();
@@ -81,10 +82,12 @@ pub fn page_enter(app: &mut App) -> Res<()> {
         Target::Notify => {
             let v = if app.notifies()? { "off" } else { "on" };
             store::set_pref(app.p(), crate::tui::prefs::PREF_NOTIFY, Some(v))?;
+            app.info(format!("Notifications: {v}"));
         }
         Target::Receipts => {
             let v = if app.receipts()? { "off" } else { "on" };
             store::set_pref(app.p(), crate::tui::prefs::PREF_RECEIPTS, Some(v))?;
+            app.info(format!("Receipts and typing: {v}"));
         }
         Target::Keep => {
             let items = crate::tui::pages::KEEPS.iter().map(|&(label, ms)| (label.to_string(), act(move |app| set_keep(app, ms)))).collect();
