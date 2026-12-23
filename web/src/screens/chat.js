@@ -1426,15 +1426,17 @@ export function chat(app, id, focus) {
     }
     typingLine.textContent = c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '';
     typingLine.classList.toggle('accent', typingLine.textContent === 'online');
+    const pending = c.group?.status === 'pending' && c.group.listed ? c.group : null;
     const reason = blockedReason(c);
     fill(
       banner,
-      c.group?.status === 'pending' && c.group.listed && [
-        h('span', null, `${m.name(c.group.owner)} added you to this group.`),
+      pending && [
+        h('span', null, `${m.name(pending.owner)} added you to this group.`),
         actionButton(app, 'Join', () => app.engine.joinGroup(id), { class: 'button small primary' }),
         actionButton(app, 'Decline', () => app.engine.leaveGroup(id), { class: 'button small' }),
       ],
-      !(c.group?.status === 'pending' && c.group.listed) && reason,
+      !pending && reason,
+      !pending && !reason && app.engine.down && h('span', null, 'Not connected — messages will send when it is back'),
     );
     banner.hidden = !banner.childNodes.length;
     compose.el.hidden = !!reason || !!selected;
@@ -1599,96 +1601,160 @@ export function info(app, id) {
     }
   });
 
-  let lastInfo = '';
+  const inner = (/** @type {HTMLElement} */ s) => /** @type {HTMLElement} */ (s.querySelector('.group'));
+
+  const profileEl = h('div', { class: 'profile' });
+  const noticeEl = h('p', { class: 'notice', hidden: true }, 'Waiting for them to accept your invitation.');
+  // The switches stay put while the chat changes, so a control under a Tab
+  // key or a screen reader is not replaced.
+  const switchesEl = section(
+    null,
+    switchRow('Pin', false, (on) => m.setPinned(id, on)),
+    // On asks for how long, as the chat list's menu does.
+    switchRow('Mute', false, (on) => {
+      if (!on) return m.setMuted(id, false);
+      const cur = m.conversation(id);
+      if (!cur) return;
+      const box = /** @type {HTMLInputElement} */ (switchesEl.querySelectorAll('input')[1]);
+      box.checked = false;
+      muteMenu(app, cur, box);
+    }),
+    switchRow('Archive', false, (on) => m.setArchived(id, on)),
+  );
+  const switchBoxes = /** @type {HTMLInputElement[]} */ ([...switchesEl.querySelectorAll('input')]);
+  const colorSwatches = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Bubble color' });
+  const colorEl = section('Bubble color', colorSwatches);
+  /** @type {Map<string, HTMLButtonElement>} */
+  const swatchButtons = new Map();
+  /** @param {string | null} current */
+  function drawColor(current) {
+    if (!swatchButtons.size) {
+      for (const name of [null, ...Object.keys(ACCENTS)]) {
+        const label = name ? name[0].toUpperCase() + name.slice(1) : 'Default';
+        const b = actionButton(app, '', () => m.setColor(id, name), { class: 'swatch' });
+        b.style.background = name ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[name][0] : 'var(--fill)';
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        swatchButtons.set(name ?? '', b);
+        colorSwatches.append(b);
+      }
+    }
+    for (const [name, b] of swatchButtons) {
+      const on = name === (current ?? '');
+      b.className = on ? 'swatch on' : 'swatch';
+      b.setAttribute('aria-pressed', String(on));
+    }
+  }
+  const exportsEl = section(null, actionRow(app, 'Export chat', () => exportHistory(app, [id])));
+  const keyEl = section('Profile key');
+  const mailboxEl = section('Mailbox');
+  const shareButton = h(
+    'button',
+    {
+      class: 'row action',
+      onclick: (/** @type {Event} */ e) => {
+        const p = m.conversation(id)?.peer;
+        if (!p) return;
+        const { relay: origin, mailbox } = p;
+        if (!origin || !mailbox) return;
+        shareContact(app, { profile: p.profile, origin, mailbox, name: p.name ?? undefined }, /** @type {Element} */ (e.currentTarget));
+      },
+    },
+    'Share contact',
+  );
+  const shareEl = section(null, shareButton);
+  const actionsEl = section(null);
+  const memberTitle = h('h3', { class: 'section-title' });
+  const memberEdit = linkButton(`#/members/${id}`, 'Edit', 'text-button');
+  const memberList = h('div', { class: 'group' });
+  const membersEl = h('section', { class: 'section flow' }, h('div', { class: 'section-head' }, memberTitle, memberEdit), memberList);
+
+  let built = '';
+  let lastProfile = '';
+  let lastMembers = '';
+  let lastKey = '';
+  let lastMailbox = '';
+  let lastActions = '';
+  /** @type {string | null | undefined} */
+  let lastColor;
   function update() {
     const c = m.conversation(id);
     if (!c) {
       goBack('#/');
       return;
     }
-    // Rebuilding under focus (a Tab key or a screen reader) loses the place.
-    const key = JSON.stringify([c.meta, c.peer, c.group, m.state.settings, m.state.relay, m.asked]);
-    if (key === lastInfo) return;
-    lastInfo = key;
-    const switches = section(
-      null,
-      switchRow('Pin', m.isPinned(id), (on) => m.setPinned(id, on)),
-      // On asks for how long, as the chat list's menu does.
-      switchRow('Mute', m.isMuted(id), (on) => {
-        if (!on) return m.setMuted(id, false);
-        muteBox().checked = false;
-        muteMenu(app, c, muteBox());
-      }),
-      switchRow('Archive', m.isArchived(id), (on) => m.setArchived(id, on)),
-    );
-    const muteBox = () => /** @type {HTMLInputElement} */ (switches.querySelectorAll('input')[1]);
-    const exports = section(
-      null,
-      actionRow(app, 'Export chat', () => exportHistory(app, [id])),
-    );
-    const a = chatActions(app, c);
-    const clear = actionRow(app, 'Clear chat on this device', ...a.clear);
-    if (c.peer) {
-      const p = c.peer;
-      fill(
-        body,
-        h(
-          'div',
-          { class: 'profile' },
+    const g = c.group;
+    const p = c.peer;
+    const type = g ? 'group' : p ? 'contact' : '';
+    if (!type) return;
+    if (type !== built) {
+      built = type;
+      lastProfile = lastMembers = lastKey = lastMailbox = lastActions = '';
+      lastColor = undefined;
+      fill(body, type === 'contact' ? [profileEl, noticeEl, switchesEl, colorEl, exportsEl, keyEl, mailboxEl, shareEl, actionsEl] : [profileEl, membersEl, switchesEl, exportsEl, actionsEl]);
+    }
+    switchBoxes[0].checked = m.isPinned(id);
+    switchBoxes[1].checked = m.isMuted(id);
+    switchBoxes[2].checked = m.isArchived(id);
+    if (p) {
+      const profileKey = JSON.stringify([c.title, p.profile, p.bio, p.avatar, sharesPresence(m.state) ? c.meta.presence : null]);
+      if (profileKey !== lastProfile) {
+        lastProfile = profileKey;
+        fill(
+          profileEl,
           bigAvatar(avatar(c.title, p.profile, p.avatar), p.avatar),
           h('h2', null, c.title),
           p.bio && h('p', { class: 'muted' }, p.bio),
           sharesPresence(m.state) && c.meta.presence && h('p', { class: 'muted small' }, lastSeen(c.meta.presence)),
-        ),
-        !p.can_send && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
-        switches,
-        colorSection(app, m, id),
-        exports,
-        section(
-          'Profile key',
+        );
+      }
+      noticeEl.hidden = p.can_send;
+      const current = m.color(id) ?? null;
+      if (current !== lastColor) {
+        lastColor = current;
+        drawColor(current);
+      }
+      if (lastKey !== p.profile) {
+        lastKey = p.profile;
+        fill(
+          inner(keyEl),
           h('div', { class: 'row' }, h('code', { class: 'grow key' }, p.profile), h('button', { class: 'text-button', onclick: () => copy(app, p.profile) }, 'Copy')),
-        ),
-        p.mailbox &&
-          section(
-            'Mailbox',
+        );
+      }
+      const mailboxKey = JSON.stringify([p.mailbox, p.relay]);
+      if (mailboxKey !== lastMailbox) {
+        lastMailbox = mailboxKey;
+        fill(
+          inner(mailboxEl),
+          p.mailbox &&
             h(
               'div',
               { class: 'row' },
               h('div', { class: 'grow' }, h('code', { class: 'key' }, p.mailbox), h('div', { class: 'muted small' }, p.relay)),
               h('button', { class: 'text-button', onclick: () => copy(app, p.mailbox ?? '') }, 'Copy'),
             ),
-          ),
-        p.can_send &&
-          !p.blocked &&
-          p.relay &&
-          p.mailbox &&
-          section(
-            null,
-            h(
-              'button',
-              {
-                class: 'row action',
-                onclick: (/** @type {Event} */ e) =>
-                  shareContact(app, { profile: p.profile, origin: /** @type {string} */ (p.relay), mailbox: /** @type {string} */ (p.mailbox), name: p.name ?? undefined }, /** @type {Element} */ (e.currentTarget)),
-              },
-              'Share contact',
-            ),
-          ),
-        section(
-          null,
+        );
+      }
+      mailboxEl.hidden = !p.mailbox;
+      shareEl.hidden = !(p.can_send && !p.blocked && p.relay && p.mailbox);
+      const actionsKey = JSON.stringify([p.blocked, c.title]);
+      if (actionsKey !== lastActions) {
+        lastActions = actionsKey;
+        const a = chatActions(app, c);
+        fill(
+          inner(actionsEl),
           p.blocked ? actionRow(app, 'Unblock', ...a.unblock) : actionRow(app, 'Block', ...a.block),
           actionRow(app, 'Remove contact', ...a.remove),
-          clear,
-        ),
-      );
-    } else if (c.group) {
-      const g = c.group;
+          actionRow(app, 'Clear chat on this device', ...a.clear),
+        );
+      }
+    } else if (g) {
       const owner = g.owner === m.me;
-      fill(
-        body,
-        h(
-          'div',
-          { class: 'profile' },
+      const profileKey = JSON.stringify([c.title, c.photo, g.id, g.owner, owner, g.avatar?.id ?? null, m.name(g.owner)]);
+      if (profileKey !== lastProfile) {
+        lastProfile = profileKey;
+        fill(
+          profileEl,
           bigAvatar(avatar(c.title, g.id, c.photo), c.photo),
           // Only the owner sets the group's picture (§5.3).
           owner &&
@@ -1701,42 +1767,42 @@ export function info(app, id) {
             ),
           h('h2', null, c.title),
           h('p', { class: 'muted' }, `Owner: ${m.name(g.owner)}`),
-        ),
-        h(
-          'section',
-          { class: 'section flow' },
-          h('div', { class: 'section-head' }, h('h3', { class: 'section-title' }, `${g.members.length} members`), owner && linkButton(`#/members/${id}`, 'Edit', 'text-button')),
-          h(
-            'div',
-            { class: 'group' },
-            g.members.map((k) => {
-              // A member who is not a contact yet can be asked (§3.4).
-              const p = m.peer(k);
-              const known = p && !p.removed;
-              const add =
-                k === m.me || p?.blocked || (known && p.can_send)
-                  ? null
-                  : known
-                    ? h('span', { class: 'muted small' }, 'Asked')
-                    : actionButton(app, 'Add', async () => {
-                        await app.engine.requestMember(k);
-                        app.toast(`Asked ${m.name(k)} to add you.`);
-                      }, { class: 'button small' });
-              return h('div', { class: 'row' }, avatar(k === m.me ? m.state.name || 'You' : m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), add);
-            }),
-          ),
-        ),
-        switches,
-        exports,
-        section(
-          null,
-          !owner &&
-            (g.status === 'joined'
-              ? actionRow(app, 'Leave group', ...a.leave)
-              : g.listed && actionRow(app, 'Join group', () => app.engine.joinGroup(id))),
-          clear,
-        ),
-      );
+        );
+      }
+      const membersKey = JSON.stringify([g.members, g.owner, m.state.name, g.members.map((k) => [k, m.name(k), m.photo(k), m.peer(k)])]);
+      if (membersKey !== lastMembers) {
+        lastMembers = membersKey;
+        memberTitle.textContent = `${g.members.length} members`;
+        memberEdit.hidden = !owner;
+        fill(
+          memberList,
+          g.members.map((k) => {
+            // A member who is not a contact yet can be asked (§3.4).
+            const peer = m.peer(k);
+            const known = !!peer && !peer.removed;
+            const add =
+              k === m.me || peer?.blocked || (known && peer?.can_send)
+                ? null
+                : known
+                  ? h('span', { class: 'muted small' }, 'Asked')
+                  : actionButton(app, 'Add', async () => {
+                      await app.engine.requestMember(k);
+                      app.toast(`Asked ${m.name(k)} to add you.`);
+                    }, { class: 'button small' });
+            return h('div', { class: 'row' }, avatar(k === m.me ? m.state.name || 'You' : m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), add);
+          }),
+        );
+      }
+      const actionsKey = JSON.stringify([owner, g.status, g.listed, c.title]);
+      if (actionsKey !== lastActions) {
+        lastActions = actionsKey;
+        const a = chatActions(app, c);
+        fill(
+          inner(actionsEl),
+          !owner && (g.status === 'joined' ? actionRow(app, 'Leave group', ...a.leave) : g.listed && actionRow(app, 'Join group', () => app.engine.joinGroup(id))),
+          actionRow(app, 'Clear chat on this device', ...a.clear),
+        );
+      }
     }
   }
   update();

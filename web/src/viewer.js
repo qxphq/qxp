@@ -20,7 +20,7 @@ export function viewer(pictures) {
     icon('download'),
   );
   const count = h('span', { class: 'count', 'aria-hidden': 'true' });
-  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture', tabindex: '-1' }, img, button, pictures.length > 1 && count);
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Picture', tabindex: '-1' }, img, button, pictures.length > 1 && count);
   const app = document.getElementById('app');
   const opener = document.activeElement;
   // Fingers: two pinch to zoom (and move), one moves a zoomed picture, or
@@ -72,12 +72,17 @@ export function viewer(pictures) {
   const close = (tap = false) => {
     el.remove();
     if (app) app.inert = false;
-    if (opener instanceof HTMLElement) opener.focus();
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     document.removeEventListener('keydown', keys);
     if (!tap) return;
+    // The tap's leftover mouse events land on what is under the finger:
+    // swallow them so they focus or click through to the chat behind.
     const swallow = (/** @type {Event} */ e) => (e.stopPropagation(), e.preventDefault());
-    window.addEventListener('click', swallow, { capture: true, once: true });
-    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 300);
+    const types = ['pointerdown', 'mousedown', 'click'];
+    for (const t of types) window.addEventListener(t, swallow, { capture: true, once: true });
+    setTimeout(() => {
+      for (const t of types) window.removeEventListener(t, swallow, { capture: true });
+    }, 300);
   };
   /** @param {KeyboardEvent} e */
   const keys = (e) => {

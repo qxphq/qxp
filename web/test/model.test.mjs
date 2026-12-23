@@ -66,6 +66,15 @@ test('typing names only the chat, without a message key', async () => {
   assert.deepEqual(seen.at(-1), { keys: [], conversations: ['chat'] });
 });
 
+test('the relay going down and back redraws the screens', async () => {
+  const { m, send } = await setup();
+  const seen = [];
+  m.onChange((changed) => seen.push(changed));
+  send({ type: 'down', down: true });
+  send({ type: 'down', down: false });
+  assert.deepEqual(seen, [null, null]);
+});
+
 test('load reads each chat summary; opening a chat reads its messages', async () => {
   const store = new MemoryStore();
   await store.putMessages([msg('a', 10), msg('b', 20)]);

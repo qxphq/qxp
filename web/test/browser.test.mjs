@@ -83,6 +83,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const phraseA = await signup(alice, 'Alice');
     await signup(bob, 'Bob');
     await alice.shot('02-empty-chats');
+    assert.equal(await alice.eval(`document.querySelector('.notice')?.getAttribute('role')`), 'status');
 
     // Invitation, from the empty chat list's button.
     await alice.click('.empty a', 'Invite someone');
@@ -131,6 +132,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await dave.shot('04c-join-by-link');
     await dave.click('button', 'Join');
     await dave.until(`document.body.innerText.includes('used already')`, 15000);
+    assert.equal(await dave.eval(`document.querySelector('.error')?.getAttribute('role')`), 'alert');
 
     // Scanning that link while qxp is open: Add contact, filled in, and the
     // link not left in the address bar.
@@ -147,6 +149,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // Messages both ways with the person who joined by invitation.
     await alice.click('a.row .name', 'Carol');
     await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
+    assert.deepEqual(await alice.eval(`(() => { const l = document.querySelector('.messages'); return [l?.getAttribute('role'), l?.getAttribute('aria-live')]; })()`), ['log', 'polite']);
     await alice.type('.composer textarea', 'Hi Carol');
     await alice.click('button.send');
     await carol.go('#/');
@@ -194,8 +197,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const carolChat = await alice.eval(`location.hash`);
     const carolInfo = carolChat.replace('#/chat/', '#/info/');
     await alice.go(carolInfo);
+    await alice.eval(`document.querySelector('.swatch[aria-label=Purple]').focus()`);
     await alice.click('.swatch[aria-label=Purple]');
     await alice.until(`document.querySelector('.swatch[aria-label=Purple].on')`);
+    assert.ok(await alice.eval(`document.activeElement?.getAttribute('aria-label') === 'Purple'`), 'color swatch was replaced under focus');
     await alice.go(carolChat);
     await alice.until(
       `getComputedStyle(document.querySelector('.msg.mine.colored .bubble') ?? document.body).backgroundColor === 'rgb(124, 58, 237)' && !document.querySelector('.msg.theirs.colored')`,
@@ -203,6 +208,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go(carolInfo);
     await alice.click('.swatch[aria-label=Default]');
     await alice.until(`document.querySelector('.swatch[aria-label=Default].on')`);
+    // A switch keeps its node and focus while the chat changes.
+    await alice.eval(`document.querySelector('.main input.switch').focus()`);
+    await alice.eval(`document.querySelector('.main input.switch').click()`);
+    await sleep(300);
+    assert.ok(await alice.eval(`document.activeElement?.matches('.main input.switch') && document.activeElement.checked`), 'contact info switch lost focus on update');
+    await alice.eval(`document.activeElement.click()`);
+    await sleep(300);
     await alice.go(carolChat);
     await alice.until(`!document.querySelector('.colored')`);
     await alice.go('#/');
@@ -716,9 +728,11 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(Math.abs(big[1] - (small[1] * 2 + 4)) < 2, `the first tile is exactly two rows: ${big} beside ${small}`);
     const tileFills = await alice.eval(`[...document.querySelectorAll('.msg.theirs .gallery.g3 .shot')].map((s) => { const a = s.getBoundingClientRect(); const b = s.querySelector('img').getBoundingClientRect(); return [Math.round(a.width), Math.round(a.height), Math.round(b.width), Math.round(b.height)]; })`);
     assert.ok(tileFills.every(([tw, th, iw, ih]) => Math.abs(tw - iw) < 1 && Math.abs(th - ih) < 1), `every picture covers its tile: ${JSON.stringify(tileFills)}`);
-    // Any tile opens the gallery, not just the one tapped.
-    await alice.eval(`document.querySelectorAll('.msg.theirs .gallery.g3 .shot')[2].click()`);
+    // Any tile opens the gallery, not just the one tapped. The viewer takes
+    // the focus, shuts the app out, and gives focus back on close.
+    await alice.eval(`(() => { const t = document.querySelectorAll('.msg.theirs .gallery.g3 .shot')[2]; t.focus(); t.click(); })()`);
     await alice.until(`document.querySelector('.viewer .count')?.textContent === '1 / 3'`);
+    assert.ok(await alice.eval(`document.activeElement?.classList.contains('viewer') && document.querySelector('.viewer').getAttribute('aria-modal') === 'true' && document.getElementById('app').inert`), 'the viewer is not a modal');
     const [gx, gy] = await alice.center('.viewer');
     await alice.touch('touchStart', [[gx, gy]]);
     for (const d of [40, 90, 140]) await alice.touch('touchMove', [[gx - d, gy]]);
@@ -727,6 +741,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.touch('touchStart', [[gx, gy]]);
     await alice.touch('touchEnd', []);
     await alice.until(`!document.querySelector('.viewer')`);
+    assert.ok(await alice.eval(`!document.getElementById('app').inert && document.activeElement === document.querySelectorAll('.msg.theirs .gallery.g3 .shot')[2]`), 'the viewer did not return focus');
     await alice.eval(`(() => { const t = document.querySelectorAll('.msg.theirs .gallery.g3 .shot')[1]; t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse' })); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); })()`);
     await alice.until(`document.body.innerText.includes('Delete for me')`);
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -861,6 +876,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.touchScreen(true);
     await bob.go('#/');
     await bob.until(`document.querySelector('.chat-grid .chat-tile') && !document.querySelector('.list > a.row')`);
+    assert.ok(await bob.eval(`(document.querySelector('.chat-tile .time')?.textContent ?? '').length > 0`), 'a phone chat tile has no time');
     await bob.shot('01b-chats-grid');
     // Pinned: a mark in the top left corner, the size of the mic.
     await bob.menu('.chat-tile', 'Alice');
@@ -1115,7 +1131,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.open(web.url);
     await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
     // A muted chat's text is not shown, only that something came.
-    const aliceTile = `[...document.querySelectorAll('a.row')].find((r) => r.textContent.includes('Alice'))`;
+    const aliceTile = `[...document.querySelectorAll('a.row')].find((r) => r.querySelector('.name')?.textContent === 'Alice')`;
     await bob.eval(`${aliceTile}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await bob.click('.sheet button', 'Mute');
     await bob.click('.sheet button', 'Always');
@@ -1246,8 +1262,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // A color picked on one device shows on the other (a synced setting).
     const accent = `getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`;
     assert.equal(await alice2.eval(accent), '#0b8466');
+    await alice.eval(`document.querySelector('.swatch[aria-label=Purple]').focus()`);
     await alice.click('.swatch[aria-label=Purple]');
     await alice.until(`${accent} === '#7c3aed' && document.querySelector('.swatch.on')?.title === 'Purple'`);
+    assert.ok(await alice.eval(`document.activeElement?.getAttribute('aria-label') === 'Purple'`), 'settings swatch was replaced under focus');
     await alice.shot('16e-accent');
     await alice2.until(`${accent} === '#7c3aed'`, 15000);
     await alice.click('.swatch[aria-label=Mint]');

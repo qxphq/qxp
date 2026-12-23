@@ -16,6 +16,22 @@ test('explain names the reason', () => {
   assert.ok(explain(new Error('TooLarge("bio")')).includes('bio'));
 });
 
+test('explain never shows a relay or GIPHY HTTP status code', () => {
+  for (const [message, words] of [
+    ['The relay refused the file (503).', 'file'],
+    ['The relay refused the upload (503).', 'file'],
+    ['The relay refused to send the file (503).', 'file'],
+    ['The relay refused the photo (503).', 'photo'],
+    ['The relay refused the picture (503).', 'picture'],
+    ['The relay refused the history (503).', 'messages'],
+    ['GIPHY answered 429.', 'GIF'],
+  ]) {
+    const out = explain(new Error(message));
+    assert.ok(out.includes(words), `${message} -> ${out}`);
+    assert.ok(!/\d{3}/.test(out), `${message} kept a status code: ${out}`);
+  }
+});
+
 test('progressLine shows percent and size', () => {
   const line = progressLine('Sending', { done: 50, total: 100, file: 0, files: 0 });
   assert.ok(line.startsWith('Sending… 50%'), line);

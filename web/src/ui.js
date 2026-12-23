@@ -182,6 +182,8 @@ export function actionButton(app, label, action, opts = {}) {
     class: opts.class ?? 'button',
     onclick: async () => {
       if (opts.confirm && !(await ask(opts.confirm, label, (opts.class ?? '').includes('danger')))) return;
+      // Disabling a focused button drops focus to the page; put it back after.
+      const hadFocus = document.activeElement === b;
       b.disabled = true;
       try {
         await action();
@@ -189,6 +191,7 @@ export function actionButton(app, label, action, opts = {}) {
         app.toast(explain(e));
       } finally {
         b.disabled = false;
+        if (hadFocus && b.isConnected && document.activeElement === document.body) b.focus({ preventScroll: true });
       }
     },
   });
@@ -322,6 +325,10 @@ export function explain(e) {
   if (s.includes('Unsynced')) return "This device hasn't got your profile yet. Wait for your other device to come online, or set your name and photo first.";
   if (s.includes('UnknownPeer')) return 'Unknown contact.';
   if (s.includes('relay refused the file') || s.includes('relay refused the upload')) return 'The relay would not take the file. Try again in a moment.';
+  if (s.includes('relay refused to send the file')) return 'The relay would not send the file. Try again in a moment.';
+  if (s.includes('relay refused the photo')) return 'The relay would not take the photo. Try again in a moment.';
+  if (s.includes('relay refused the picture')) return 'The relay would not send the picture. Try again in a moment.';
+  if (s.includes('relay refused the history')) return 'The relay would not send your messages. Try again in a moment.';
   if (s.includes('GIPHY answered')) return 'GIF search is busy right now. Try again in a moment.';
   if (s.includes('Unreachable')) return "Can't reach them yet: the handshake hasn't finished, or they are blocked.";
   if (s.includes('own invitation')) return "That's your own invitation.";

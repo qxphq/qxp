@@ -359,31 +359,39 @@ export function settings(app) {
   function drawAway() {
     const r = app.model.state.relay;
     const after = r?.inactive_after;
-    fill(
-      away,
-      AWAY.map(([label, ms]) =>
-        h(
-          'button',
-          {
-            class: ms === after ? 'button small primary' : 'button small',
-            'aria-pressed': String(ms === after),
-            disabled: after === undefined,
-            onclick: () => app.engine.setExpiry(ms).catch((e) => app.toast(explain(e))),
-          },
-          label,
-        ),
-      ),
-    );
+    if (!away.childNodes.length) {
+      fill(
+        away,
+        AWAY.map(([label, ms]) => {
+          const b = actionButton(app, label, () => app.engine.setExpiry(ms).catch((e) => app.toast(explain(e))), { class: 'button small' });
+          b.dataset.ms = String(ms);
+          return b;
+        }),
+      );
+    }
+    for (const child of away.children) {
+      const b = /** @type {HTMLButtonElement} */ (child);
+      const on = Number(b.dataset.ms) === after;
+      b.className = on ? 'button small primary' : 'button small';
+      b.setAttribute('aria-pressed', String(on));
+      b.disabled = after === undefined;
+    }
     lastActive.textContent = r?.active_at ? `Last active: ${new Date(r.active_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}` : '';
   }
   app.engine.fetchExpiry().catch(() => {});
+
+  /** Sync buttons in the device list, disabled while a request is in flight. @type {HTMLButtonElement[]} */
+  let syncButtons = [];
+  /** @param {boolean} busy */
+  function setSyncBusy(busy) {
+    for (const b of syncButtons) b.disabled = busy;
+  }
 
   /** The profile's devices (§5.2): rename, remove, and sync messages from (§5.5). */
   function drawDevices() {
     const s = app.model.state;
     const list = s.devices.filter((d) => !d.removed).sort((a, b) => Number(b.id === s.device) - Number(a.id === s.device) || b.seen_at - a.seen_at);
-    const asked = app.model.asked;
-    const busy = asked && !['done', 'declined', 'failed'].includes(asked.status);
+    syncButtons = [];
     fill(
       devices,
       list.map((d) => {
@@ -446,64 +454,84 @@ export function settings(app) {
         { class: 'button small' },
       );
       // One request at a time.
-      b.disabled = !!busy;
+      syncButtons.push(b);
       return b;
+    }
+    setSyncBusy(!!app.model.asked && !['done', 'declined', 'failed'].includes(app.model.asked.status));
+  }
+
+  /** Draws the accent swatches once, then updates which is on in place. @param {string} current */
+  function drawAccents(current) {
+    if (!accents.childNodes.length) {
+      fill(
+        accents,
+        Object.entries(ACCENTS).map(([name, [color]]) => {
+          const b = actionButton(app, '', () => app.engine.setSetting('accent', name === 'mint' ? null : name), { class: 'swatch' });
+          b.style.background = color;
+          b.title = name[0].toUpperCase() + name.slice(1);
+          b.setAttribute('aria-label', b.title);
+          b.dataset.accent = name;
+          return b;
+        }),
+      );
+    }
+    for (const child of accents.children) {
+      const b = /** @type {HTMLButtonElement} */ (child);
+      const on = b.dataset.accent === current;
+      b.className = on ? 'swatch on' : 'swatch';
+      b.setAttribute('aria-pressed', String(on));
     }
   }
 
-  let last = '';
+  let lastAway = '';
+  let lastDevices = '';
+  let lastAccent = '';
+  let lastPhoto = '';
+  let lastRelay = '';
   function update() {
     const s = app.model.state;
-    const key = JSON.stringify([
-      s.settings,
-      s.name,
-      s.bio,
-      s.avatar,
-      s.relay?.origin,
-      s.relay?.mailbox,
-      s.relay?.ready,
-      s.relay?.inactive_after,
-      s.relay?.active_at,
-      s.queued,
-      renaming,
-      s.devices.map((d) => [d.id, d.name, d.removed, d.seen_at]),
-      app.model.asked?.status,
-    ]);
-    // Rebuilding under focus (a Tab key or a screen reader) loses the place.
-    if (key === last) return;
-    last = key;
-    drawAway();
-    if (!renaming) drawDevices();
+    // Each region redraws only when its own content changed, so a control
+    // under a Tab key (or a screen reader) is not replaced.
+    const awayKey = JSON.stringify([s.relay?.inactive_after, s.relay?.active_at]);
+    if (awayKey !== lastAway) {
+      lastAway = awayKey;
+      drawAway();
+    }
+    const devicesKey = JSON.stringify([renaming, s.devices.map((d) => [d.id, d.name, d.removed, d.seen_at])]);
+    if (!renaming && devicesKey !== lastDevices) {
+      lastDevices = devicesKey;
+      drawDevices();
+    }
+    setSyncBusy(!!app.model.asked && !['done', 'declined', 'failed'].includes(app.model.asked.status));
     // Synced to the user's other devices (§5.2).
     const current = s.settings?.accent && s.settings.accent in ACCENTS ? s.settings.accent : 'mint';
-    fill(
-      accents,
-      Object.entries(ACCENTS).map(([name, [color]]) => {
-        const b = actionButton(app, '', () => app.engine.setSetting('accent', name === 'mint' ? null : name), {
-          class: name === current ? 'swatch on' : 'swatch',
-        });
-        b.style.background = color;
-        b.title = name[0].toUpperCase() + name.slice(1);
-        b.setAttribute('aria-label', b.title);
-        b.setAttribute('aria-pressed', String(name === current));
-        return b;
-      }),
-    );
-    fill(
-      photo,
-      bigAvatar(avatar(s.name || '?', s.profile, s.avatar), s.avatar),
-      h('div', { class: 'grow' }),
-      h('button', { class: 'text-button', onclick: () => picker.click() }, s.avatar ? 'Change photo' : 'Add photo'),
-      s.avatar &&
-        actionButton(app, 'Remove', () => app.engine.setProfile(s.name, s.bio, null), {
-          class: 'text-button danger',
-        }),
-    );
-    fill(
-      relay,
-      h('div', { class: 'grow' }, h('code', { class: 'key' }, s.relay?.origin ?? 'none'), s.relay && h('div', { class: 'muted small' }, h('code', null, `Mailbox ${s.relay.mailbox}`))),
-      h('span', { class: 'muted small' }, !s.relay?.ready ? 'Setting up…' : s.queued ? `${s.queued} waiting` : 'Connected'),
-    );
+    if (current !== lastAccent) {
+      lastAccent = current;
+      drawAccents(current);
+    }
+    const photoKey = JSON.stringify([s.name, s.profile, s.avatar]);
+    if (photoKey !== lastPhoto) {
+      lastPhoto = photoKey;
+      fill(
+        photo,
+        bigAvatar(avatar(s.name || '?', s.profile, s.avatar), s.avatar),
+        h('div', { class: 'grow' }),
+        h('button', { class: 'text-button', onclick: () => picker.click() }, s.avatar ? 'Change photo' : 'Add photo'),
+        s.avatar &&
+          actionButton(app, 'Remove', () => app.engine.setProfile(s.name, s.bio, null), {
+            class: 'text-button danger',
+          }),
+      );
+    }
+    const relayKey = JSON.stringify([s.relay?.origin, s.relay?.mailbox, s.relay?.ready, s.queued]);
+    if (relayKey !== lastRelay) {
+      lastRelay = relayKey;
+      fill(
+        relay,
+        h('div', { class: 'grow' }, h('code', { class: 'key' }, s.relay?.origin ?? 'none'), s.relay && h('div', { class: 'muted small' }, h('code', null, `Mailbox ${s.relay.mailbox}`))),
+        h('span', { class: 'muted small' }, !s.relay?.ready ? 'Setting up…' : s.queued ? `${s.queued} waiting` : 'Connected'),
+      );
+    }
   }
   update();
   return { el, update };

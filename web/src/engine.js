@@ -804,7 +804,7 @@ export class Engine {
       const res = await fetch(this.#url(blob_url(file.url, file.id))).catch(() => null);
       if (!res) throw new Error("Couldn't reach the sender's relay.");
       if (res.status === 404) throw new Error(GONE);
-      if (!res.ok) throw new Error(`The relay refused the file (${res.status}).`);
+      if (!res.ok) throw new Error(`The relay refused to send the file (${res.status}).`);
       // A transfer cut short (the relay restarting) is not a damaged file.
       const sealed = await readBounded(res, file.size + 16).catch(() => null);
       if (!sealed) throw new Error("Couldn't reach the sender's relay.");

@@ -26,3 +26,44 @@ test('setting a color keeps the others, and clearing the last empties the key', 
   // A value is data: unlike `muted`, it is never dropped for not being a time.
   assert.equal(chat_value_set('alice:x', 'bob', 'mint'), 'alice:x bob:mint');
 });
+
+const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+const vars = (block) => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+const darkStart = css.indexOf('@media (prefers-color-scheme: dark)');
+const lightVars = vars(css.slice(0, darkStart));
+const darkCss = css.slice(darkStart);
+const darkVars = vars(darkCss);
+const lum = (hex) => {
+  const c = hex.trim().replace('#', '').match(/../g).map((x) => parseInt(x, 16) / 255);
+  const f = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+};
+const contrast = (a, b) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+const hsl = (h, s, l) => {
+  const sa = s / 100;
+  const la = l / 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = sa * Math.min(la, 1 - la);
+  const f = (n) => la - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [0, 8, 4].map((n) => Math.round(255 * f(n)).toString(16).padStart(2, '0')).join('');
+};
+
+test('every sender hue stays at 4.5:1 on the bubble in the light theme', () => {
+  const hues = [...css.matchAll(/\.c\d\s*\{\s*--h:\s*(\d+);/g)].map((m) => Number(m[1]));
+  assert.equal(hues.length, 8);
+  const l = parseFloat(lightVars['sender-l']);
+  for (const h of hues) {
+    const ratio = contrast(hsl(h, 50, l), lightVars.fill);
+    assert.ok(ratio >= 4.5, `hue ${h} is ${ratio.toFixed(2)}:1`);
+  }
+});
+
+test('the muted badge text stays at 4.5:1 on its dark fill', () => {
+  const color = darkCss.match(/\.badge\.muted\s*\{[^}]*color:\s*(#[0-9a-f]{6})/i)?.[1];
+  assert.ok(color, 'no dark .badge.muted color');
+  const ratio = contrast(color, darkVars['fill-2']);
+  assert.ok(ratio >= 4.5, `badge.muted is ${ratio.toFixed(2)}:1`);
+});

@@ -114,6 +114,30 @@ async function pair() {
   return /** @type {const} */ ([a1, b1, a1.state.peers[0].conversation]);
 }
 
+test('the engine reports the relay going down and back', async () => {
+  await waitForRelay(origin);
+  const engine = await Engine.create(new MemoryStore(), opts);
+  /** @type {boolean[]} */
+  const events = [];
+  engine.on((e) => e.type === 'down' && events.push(e.down));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve(new Response('{}', { status: 503 }));
+  try {
+    await engine.provision(record());
+    await until(() => events.length === 1);
+    assert.deepEqual(events, [true]);
+    assert.equal(engine.down, true);
+    globalThis.fetch = realFetch;
+    await engine.sync();
+    await until(() => events.length === 2);
+    assert.deepEqual(events, [true, false]);
+    assert.equal(engine.down, false);
+  } finally {
+    globalThis.fetch = realFetch;
+    engine.close();
+  }
+});
+
 test('a long file name is cut before the upload, and a damaged file is fetched once', async () => {
   const [a1, b1, dm] = await pair();
   // 264 bytes: over the bound (§0.2), so cut, keeping the extension.
