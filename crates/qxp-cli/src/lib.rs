@@ -328,12 +328,19 @@ impl App {
                     ChangeKind::Delete => _ = tx
                         .execute("UPDATE messages SET text = '', deleted = 1 WHERE sender = ?1 AND message_id = ?2", params![c.sender, c.target])
                         .map_err(err)?,
-                    ChangeKind::React(emoji) => _ = tx
-                        .execute(
-                            "INSERT INTO reactions VALUES (?1, ?2, ?3, ?4) ON CONFLICT (message_id, sender) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at WHERE excluded.created_at > reactions.created_at",
-                            params![c.target, c.sender, emoji, c.created_at as i64],
-                        )
-                        .map_err(err)?,
+                    ChangeKind::React(emoji) => {
+                        if tx
+                            .query_row("SELECT deleted FROM messages WHERE message_id = ?1", [&c.target[..]], |r| r.get::<_, bool>(0))
+                            .map(|d| !d)
+                            .unwrap_or(true)
+                        {
+                            tx.execute(
+                                "INSERT INTO reactions VALUES (?1, ?2, ?3, ?4) ON CONFLICT (message_id, sender) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at WHERE excluded.created_at > reactions.created_at",
+                                params![c.target, c.sender, emoji, c.created_at as i64],
+                            )
+                            .map_err(err)?;
+                        }
+                    }
                 },
                 // A receipt reaches as far as the message it names; one for
                 // a message not stored here is dropped.

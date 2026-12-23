@@ -52,7 +52,7 @@ impl Core {
         } else if self.state.groups.contains_key(&ev.conversation_id) {
             true
         } else if ev.sender == me {
-            is_content(&ev.kind) && self.dm_peer(&ev.conversation_id).is_some()
+            is_content(&ev.kind)
         } else if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) {
             match ev.kind.as_str() {
                 kind::PEER_HELLO | kind::PEER_ACCEPT => true,
@@ -84,7 +84,7 @@ impl Core {
             self.on_group_content(&ev, at);
         } else if ev.sender == me {
             // Self-copy of direct-message content.
-            if is_content(&ev.kind) && self.dm_peer(&ev.conversation_id).is_some() {
+            if is_content(&ev.kind) {
                 self.emit_content(&ev, at);
             }
         } else if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) {
