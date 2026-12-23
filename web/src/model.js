@@ -62,7 +62,17 @@ export class Model {
   #keys = new Set();
   /** @type {Map<string, Meta>} */
   #meta = new Map();
-  /** @type {Set<() => void>} */
+  /** Messages by file ID, for a file that arrived. @type {Map<string, Message[]>} */
+  #byFile = new Map();
+  /** Messages by GIF ID. @type {Map<string, Message[]>} */
+  #byGif = new Map();
+  /** Unread counts by conversation, dropped when its messages or meta change. @type {Map<string, number>} */
+  #unread = new Map();
+  /** Message keys changed since the last redraw. @type {Set<string>} */
+  #dirtyKeys = new Set();
+  /** Conversations changed since the last redraw. @type {Set<string>} */
+  #dirtyConvs = new Set();
+  /** @type {Set<(changed: { keys: string[], conversations: string[] } | null) => void>} */
   #listeners = new Set();
   /** Conversations with new messages to confirm as delivered. @type {Set<string>} */
   #toConfirm = new Set();
@@ -102,7 +112,7 @@ export class Model {
       else if (e.type === 'history') this.#historyArrived(e.request, e.parts);
       else if (e.type === 'changed') {
         this.#dropRemoved();
-        this.#changed();
+        this.#changed(true);
       }
     });
   }
@@ -114,6 +124,7 @@ export class Model {
     for (const msg of await m.store.allMessages()) {
       if (m.#keys.has(key(msg))) continue;
       m.#keys.add(key(msg));
+      m.#index(msg);
       const list = m.#messages.get(msg.conversation);
       if (list) list.push(msg);
       else m.#messages.set(msg.conversation, [msg]);
@@ -248,13 +259,16 @@ export class Model {
       const fields = JSON.parse(raw);
       if (fields.deleted) {
         if (m.file) this.#dropUnused([m.file.id]);
+        if (m.file) this.#byFile.delete(m.file.id);
+        if (m.gif) this.#byGif.delete(m.gif.id);
         delete m.file;
-      delete m.location;
-      delete m.gif;
-      delete m.contact;
+        delete m.location;
+        delete m.gif;
+        delete m.contact;
       }
       Object.assign(m, fields);
       m.rev = (m.rev ?? 0) + 1;
+      this.#touch(m);
       changed.push(m);
     }
     await this.engine.putMessages([...added, ...changed]);
@@ -262,7 +276,7 @@ export class Model {
     for (const [conversation, at] of newest) {
       if ((this.meta(conversation).last_read ?? 0) < at) await this.setMeta(conversation, { last_read: at });
     }
-    this.#changed();
+    this.#changed(true);
     return added.length;
   }
 
@@ -286,30 +300,64 @@ export class Model {
     this.#changed();
   }
 
-  /** @param {() => void} fn */
+  /** @param {(changed: { keys: string[], conversations: string[] } | null) => void} fn */
   onChange(fn) {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);
   }
 
-  #changed() {
-    for (const fn of this.#listeners) fn();
+  /**
+   * Tells the listeners something changed. With `target`, the changed message
+   * keys and conversations, so only those rows redraw; otherwise null, for a
+   * full redraw. @param {boolean} [target]
+   */
+  #changed(target = false) {
+    const changed =
+      target && (this.#dirtyKeys.size || this.#dirtyConvs.size)
+        ? { keys: [...this.#dirtyKeys], conversations: [...this.#dirtyConvs] }
+        : null;
+    this.#dirtyKeys.clear();
+    this.#dirtyConvs.clear();
+    for (const fn of this.#listeners) fn(changed);
+  }
+
+  /** @param {Message} m */
+  #index(m) {
+    if (m.file) this.#byFile.set(m.file.id, [...(this.#byFile.get(m.file.id) ?? []), m]);
+    if (m.gif) this.#byGif.set(m.gif.id, [...(this.#byGif.get(m.gif.id) ?? []), m]);
+  }
+
+  /** @param {string} conversation */
+  #touchConv(conversation) {
+    this.#dirtyConvs.add(conversation);
+    this.#unread.delete(conversation);
+  }
+
+  /** Records that `m` changed, for a redraw of its row alone. @param {Message} m */
+  #touch(m) {
+    this.#dirtyKeys.add(key(m));
+    this.#touchConv(m.conversation);
   }
 
   /** @param {Message} m */
   #add(m) {
     if (this.#keys.has(key(m))) return;
     this.#keys.add(key(m));
+    this.#index(m);
     const list = this.#messages.get(m.conversation) ?? [];
     let i = list.length;
     while (i > 0 && list[i - 1].created_at > m.created_at) i--;
     list.splice(i, 0, m);
     this.#messages.set(m.conversation, list);
+    this.#touch(m);
   }
 
   /** Redraws the messages showing a file that arrived or failed. @param {string} id */
   #fileReady(id) {
-    for (const list of this.#messages.values()) for (const m of list) if (m.file?.id === id) m.rev = (m.rev ?? 0) + 1;
+    for (const m of this.#byFile.get(id) ?? []) {
+      m.rev = (m.rev ?? 0) + 1;
+      this.#touch(m);
+    }
     this.#changedSoon();
   }
 
@@ -319,13 +367,16 @@ export class Model {
     this.#soon = true;
     queueMicrotask(() => {
       this.#soon = false;
-      this.#changed();
+      this.#changed(true);
     });
   }
 
   /** Redraws the messages showing a GIF that arrived or failed. @param {string} id */
   #gifReady(id) {
-    for (const list of this.#messages.values()) for (const m of list) if (m.gif?.id === id) m.rev = (m.rev ?? 0) + 1;
+    for (const m of this.#byGif.get(id) ?? []) {
+      m.rev = (m.rev ?? 0) + 1;
+      this.#touch(m);
+    }
     this.#changedSoon();
   }
 
@@ -353,6 +404,8 @@ export class Model {
     const fields = JSON.parse(raw);
     if (fields.deleted) {
       c.dropped = m.file?.id;
+      if (m.file) this.#byFile.delete(m.file.id);
+      if (m.gif) this.#byGif.delete(m.gif.id);
       delete m.file;
       delete m.location;
       delete m.gif;
@@ -360,6 +413,7 @@ export class Model {
     }
     Object.assign(m, fields);
     m.rev = (m.rev ?? 0) + 1;
+    this.#touch(m);
     return m;
   }
 
@@ -386,7 +440,7 @@ export class Model {
     // When it got this far, for the message info; the latest few hundred.
     next.log = [...next.log, /** @type {[number, number, number]} */ ([t.created_at, r.read ? 1 : 0, r.created_at])].slice(-RECEIPT_LOG);
     // Redraw own messages whose ticks may change.
-    for (const x of this.messages(r.conversation)) if (x.sender === this.me && x.created_at > prev.read && x.created_at <= next.delivered) x.rev = (x.rev ?? 0) + 1;
+    for (const x of this.messages(r.conversation)) if (x.sender === this.me && x.created_at > prev.read && x.created_at <= next.delivered) (x.rev = (x.rev ?? 0) + 1), this.#touch(x);
     this.setMeta(r.conversation, { receipts: { ...meta.receipts, [r.sender]: next } });
   }
 
@@ -511,7 +565,12 @@ export class Model {
     if (!group && !peer) return null;
     const meta = this.meta(id);
     const messages = this.messages(id);
-    const lastRead = meta.last_read ?? 0;
+    let unread = this.#unread.get(id);
+    if (unread === undefined) {
+      const lastRead = meta.last_read ?? 0;
+      unread = messages.filter((m) => m.sender !== this.me && !m.notice && m.received_at > lastRead).length;
+      this.#unread.set(id, unread);
+    }
     return /** @type {Conversation} */ ({
       id,
       title: group ? group.name || 'Group' : this.name(/** @type {Peer} */ (peer).profile),
@@ -519,7 +578,7 @@ export class Model {
       group,
       photo: (group ? (group.avatar ? this.engine?.groupAvatarUrl(group.avatar) : null) : peer?.avatar) ?? null,
       last: messages.at(-1) ?? null,
-      unread: messages.filter((m) => m.sender !== this.me && !m.notice && m.received_at > lastRead).length,
+      unread,
       meta,
     });
   }
@@ -631,7 +690,8 @@ export class Model {
     const meta = { ...this.meta(conversation), ...patch };
     this.#meta.set(conversation, meta);
     await this.engine.saveMeta(conversation, meta);
-    this.#changed();
+    this.#touchConv(conversation);
+    this.#changed(true);
   }
 
   /** @param {string} conversation */
@@ -664,8 +724,13 @@ export class Model {
   /** Deletes messages on this device only. @param {string} conversation @param {Message[]} messages */
   async deleteMessages(conversation, messages) {
     const gone = new Set(messages);
-    for (const m of messages) this.#keys.delete(key(m));
+    for (const m of messages) {
+      this.#keys.delete(key(m));
+      if (m.file) this.#byFile.delete(m.file.id);
+      if (m.gif) this.#byGif.delete(m.gif.id);
+    }
     this.#messages.set(conversation, this.messages(conversation).filter((m) => !gone.has(m)));
+    this.#touchConv(conversation);
     await this.engine.deleteMessages(messages);
     this.#dropUnused(messages.map((m) => m.file?.id));
     this.#changed();
@@ -693,12 +758,14 @@ export class Model {
     const who = this.#typing.get(conversation) ?? new Map();
     who.set(sender, now + TYPING_SHOWN);
     this.#typing.set(conversation, who);
-    this.#changed();
+    this.#touchConv(conversation);
+    this.#changed(true);
     // Gone again unless another arrives.
     setTimeout(() => {
       if ((who.get(sender) ?? 0) <= Date.now()) {
         who.delete(sender);
-        this.#changed();
+        this.#touchConv(conversation);
+        this.#changed(true);
       }
     }, TYPING_SHOWN + 50);
   }
