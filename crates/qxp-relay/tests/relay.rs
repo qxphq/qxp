@@ -44,6 +44,18 @@ impl Harness {
         (Harness { relay: Arc::new(relay), now }, jobs)
     }
 
+    /// A relay whose `push` table has the wrong shape: using it fails in
+    /// SQLite.
+    fn broken() -> Self {
+        let now = Arc::new(AtomicU64::new(T0));
+        let n = now.clone();
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE push (x INTEGER);").unwrap();
+        let mut relay = Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap();
+        relay.enable_push([7; 32]).unwrap();
+        Harness { relay: Arc::new(relay), now }
+    }
+
     fn advance(&self, ms: u64) {
         self.now.fetch_add(ms, Ordering::SeqCst);
     }
@@ -822,4 +834,14 @@ async fn two_reads_of_one_device_keep_it_open() {
 async fn wrong_method_is_405() {
     let h = Harness::new();
     assert_eq!(h.call("POST", "/v0/blobs/AA", None, vec![]).await.0, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+/// §2: a failure inside the relay (here a SQL error) answers 500, not a crash.
+#[tokio::test]
+async fn a_sql_failure_is_a_500() {
+    let h = Harness::broken();
+    let mb = h.mailbox(1).await;
+    let reg = PushRegistration { token: Some("https://fcm.googleapis.com/fcm/send/abc".into()), provider: Some("webpush".into()), device_id: [9; 32] };
+    let path = format!("/v0/mailboxes/{}/push", b64::encode(&mb.id));
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), cbor::to_vec(&reg)).await.0, StatusCode::INTERNAL_SERVER_ERROR);
 }

@@ -451,6 +451,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.msg.theirs .media.veiled');
     await bob.until(`document.querySelector('.msg.theirs video.media.gif') && !document.querySelector('.msg.theirs .media.veiled')`);
     await alice.until(`document.querySelector('.msg.mine video.media.gif')`, 15000);
+    // A redraw of the GIF's row (a reaction on it) keeps the element already
+    // shown, and its cached src: it neither goes blank nor restarts.
+    const gif = `document.querySelector('.msg.theirs video.media.gif')`;
+    await bob.eval(`window.__gif = ${gif}`);
+    await alice.eval(`document.querySelector('.msg.mine video.media.gif').closest('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await alice.until(`document.querySelector('.sheet .react-pick button')`);
+    await alice.eval(`document.querySelector('.sheet .react-pick button').click()`);
+    await bob.until(`document.querySelector('.msg.theirs .reactions')`, 15000);
+    assert.ok(
+      await bob.eval(`(() => { const v = ${gif}; return v === window.__gif && !!v.getAttribute('src')?.startsWith('blob:'); })()`),
+      'the GIF element and its cached src stay across a redraw',
+    );
     // The + sheet now offers it as a still tile, after five emoji tiles.
     // On a touch screen, + opens a panel in the keyboard's place, its
     // button now a keyboard that closes it again.
@@ -556,6 +568,20 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.ok(await alice.eval(`document.querySelector('.sheet').innerText.includes('Info')`));
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await alice.until(`!document.querySelector('.sheet')`);
+    // A tap opens nothing, even after the hold delay passes: the press is
+    // followed on the window, so a re-render cannot leave its timer running.
+    const spot = await alice.center('.msg.theirs .bubble');
+    await alice.touch('touchStart', [spot]);
+    await alice.touch('touchEnd', []);
+    await sleep(600);
+    assert.ok(!(await alice.eval(`!!document.querySelector('.sheet')`)), 'a tap opens no menu');
+    // A hold whose finger lifts off the row opens nothing either.
+    await alice.touch('touchStart', [spot]);
+    await sleep(100);
+    await alice.touch('touchMove', [[spot[0], spot[1] + 200]]);
+    await alice.touch('touchEnd', []);
+    await sleep(600);
+    assert.ok(!(await alice.eval(`!!document.querySelector('.sheet')`)), 'a hold released off the row opens nothing');
     // Info on her own message says when Bob got it and read it.
     await alice.menu('.msg.mine .bubble', 'Hi Bob');
     // What was held flashes briefly.
@@ -838,6 +864,45 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.msg.theirs .voice .play');
     await alice.until(`document.querySelector('.msg.theirs .voice .play').getAttribute('aria-label') === 'Pause'`);
     await alice.shot('07e-voice');
+    // The icon is swapped only on a state change: a redraw while a tap is in
+    // flight would detach its target, and Chromium then drops the click.
+    assert.ok(
+      await alice.eval(`(async () => {
+        const b = document.querySelector('.msg.theirs .voice .play');
+        const icon = b.firstElementChild;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return b.isConnected && b.firstElementChild === icon;
+      })()`),
+      'the play icon element stays across frames',
+    );
+    // A play nudges the clock a millisecond ahead: WebKit stays silent on a
+    // seek to the same time.
+    assert.equal(
+      await alice.eval(`(async () => {
+        const proto = HTMLMediaElement.prototype;
+        const real = proto.play;
+        let delta = null;
+        proto.play = function () {
+          const d = Object.getOwnPropertyDescriptor(proto, 'currentTime');
+          Object.defineProperty(this, 'currentTime', {
+            configurable: true,
+            get: () => d.get.call(this),
+            set: (v) => { delta = v - d.get.call(this); d.set.call(this, v); },
+          });
+          return real.call(this);
+        };
+        try {
+          const b = document.querySelector('.msg.theirs .voice .play');
+          if (b.getAttribute('aria-label') === 'Pause') b.click();
+          await new Promise((r) => setTimeout(r, 100));
+          b.click();
+          await new Promise((r) => setTimeout(r, 300));
+          return delta !== null && delta > 0.0005 && delta < 0.01;
+        } finally { proto.play = real; }
+      })()`),
+      true,
+      'a play nudges the clock past the current time',
+    );
     // Transcription through a (stubbed) OpenAI-compatible endpoint: set up in
     // Settings, a received voice message gets a transcript, and a recording
     // can go into the message box as text.

@@ -53,6 +53,8 @@ test('historyHtml escapes foreign text', () => {
       ],
     },
   ]);
-  assert.ok(!html.includes('<script>') && !html.includes('<i>') && !html.includes('<img'), html);
-  assert.ok(html.includes('&lt;script&gt;'), html);
+  assert.ok(!html.includes('<script>') && !html.includes('<i>') && !html.includes('<img') && !html.includes('<b>Bob'), html);
+  assert.ok(html.includes('&lt;script&gt;') && html.includes('&lt;b&gt;Bob&lt;/b&gt;'), 'the peer name is escaped too');
+  // The reaction emoji as well (reactions come from a peer).
+  assert.ok(!html.includes('<img src=x') && html.includes('&lt;img src=x&gt;'), html);
 });

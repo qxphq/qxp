@@ -1472,7 +1472,12 @@ async fn a_malformed_expiry_response_keeps_the_previous_expiry() {
     assert!(before.is_some());
     w.with("a1", |c, _| c.fetch_expiry()).unwrap();
     let id = w.with("a1", |c, _| c.pending()[0].0);
-    w.with("a1", |c, env| c.on_response(env, id, Outcome::Ok(b"not cbor".to_vec())));
+    w.with("a1", |c, env| {
+        c.on_response(env, id, Outcome::Ok(b"not cbor".to_vec()));
+        // The bad answer is reported, not swallowed.
+        let failed = c.take_effects().iter().any(|e| matches!(e, Effect::RequestFailed { status: 200, .. }));
+        assert!(failed, "an undecodable 2xx expiry is a RequestFailed");
+    });
     assert_eq!(w.devices["a1"].core.state().expiry, before);
 }
 
