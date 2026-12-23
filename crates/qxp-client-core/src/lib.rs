@@ -239,7 +239,7 @@ impl Core {
     pub fn recover(seed: [u8; 16], origin: &str) -> Result<Self> {
         let mut core = Core::create(seed);
         RelayCredentials::derive(&seed, origin)?;
-        core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: false });
+        core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: false, max_ttl: 0 });
         core.state.needs_sync_request = true;
         core.state.me.profile_unknown = true;
         let creds = core.creds()?;
@@ -311,6 +311,12 @@ impl Core {
             && let Some(relay) = self.state.relay.as_mut().filter(|r| r.origin == req.dest.url)
         {
             relay.ready = true;
+            // The creation answer carries the relay's limits (§2.1).
+            if matches!(req.op, Op::CreateMailbox { .. })
+                && let Ok(res) = cbor::from_slice::<CreateMailboxResponse>(&body, bounds::OBJECT)
+            {
+                relay.max_ttl = res.limits.max_ttl;
+            }
         }
         for f in req.then {
             match f {
@@ -449,7 +455,9 @@ impl Core {
         let Some(resp) = read_response(&body) else { return };
         // Offline longer than packets live: the other devices fill the gap (§7).
         let since = env.now.saturating_sub(self.state.read_at);
-        if self.state.read_at != 0 && since > net::PACKET_TTL {
+        let max_ttl = self.state.relay.as_ref().map_or(0, |r| r.max_ttl);
+        let ttl = if max_ttl == 0 { net::PACKET_TTL } else { net::PACKET_TTL.min(max_ttl) };
+        if self.state.read_at != 0 && since > ttl {
             self.state.needs_sync_request = true;
         }
         // Hourly is close enough, and an idle read changes no state.
@@ -798,7 +806,7 @@ impl Core {
         }
         let creds = RelayCredentials::derive(&self.state.seed, &origin)?;
         let dest = creds.destination();
-        self.state.relay = Some(RelayState { origin, cursor: 0, ready: false });
+        self.state.relay = Some(RelayState { origin, cursor: 0, ready: false, max_ttl: 0 });
         (self.state.mailbox_gone, self.state.expiry) = (false, None);
         // Create first; only a created mailbox gets its token and sync, so a
         // refused invitation leaves nothing behind to 401.
@@ -1000,7 +1008,8 @@ impl Core {
         }
         match self.state.peers.get_mut(k) {
             Some(p) if p.blocked => return Err(ActionError::Unreachable),
-            Some(p) if p.removed => {
+            Some(p) if env.now >= p.removed_at && (p.removed || env.now > p.removed_at) => {
+                // A handshake dated at or after a removal adds the peer again (§5.2).
                 p.removed = false;
                 p.removed_at = env.now;
             }

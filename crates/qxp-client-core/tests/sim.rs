@@ -29,6 +29,7 @@ use tower::ServiceExt;
 const T0: u64 = 1_800_000_000_000;
 const R1: &str = "https://relay.one";
 const R2: &str = "https://relay.two";
+const R3: &str = "https://relay.three";
 
 struct SimRelay {
     relay: Arc<Relay>,
@@ -59,13 +60,17 @@ impl World {
     }
 
     fn add_relay(&mut self, origin: &str) {
+        self.add_relay_limits(origin, DEFAULT_LIMITS);
+    }
+
+    fn add_relay_limits(&mut self, origin: &str, limits: qxp_protocol::types::Limits) {
         static WORLDS: AtomicU64 = AtomicU64::new(0);
         let n = WORLDS.fetch_add(1, Ordering::SeqCst);
         let uri = format!("file:sim{n}?mode=memory&cache=shared");
         let open = || rusqlite::Connection::open(&uri).unwrap();
         let admin = open();
         let now = self.now.clone();
-        let relay = Relay::open(open(), DEFAULT_LIMITS, Arc::new(move || now.load(Ordering::SeqCst))).unwrap();
+        let relay = Relay::open(open(), limits, Arc::new(move || now.load(Ordering::SeqCst))).unwrap();
         self.relays.insert(origin.into(), SimRelay { relay: Arc::new(relay), admin });
     }
 
@@ -773,6 +778,102 @@ async fn a_device_offline_longer_than_packets_live_asks_for_a_sync() {
     assert!(w.peer("a2", "c1").is_some_and(|p| p.send_token.is_some()));
 }
 
+/// A handshake dated after a removal adds the peer again, even on the
+/// device that did the removing and missed the other device's state.
+#[tokio::test]
+async fn a_handshake_after_a_removal_adds_the_peer_on_every_device() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.recover("a2", 1, R1).await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.handshake("a1", "b1").await;
+    let bob = w.key("b1");
+    assert!(w.peer("a2", "b1").is_some_and(|p| !p.removed));
+    // a1 removes Bob; a2 misses it.
+    w.with("a1", |c, env| c.remove_peer(env, &bob)).unwrap();
+    w.devices.get_mut("a2").unwrap().online = false;
+    w.settle().await;
+    assert!(w.peer("a1", "b1").is_some_and(|p| p.removed));
+    assert!(w.peer("a2", "b1").is_some_and(|p| !p.removed));
+    // a2 sends a fresh hello to Bob, dated after the removal, and syncs it.
+    let card = w.with("a2", |c, _| c.contact_card(&bob)).unwrap();
+    w.with("a2", |c, env| c.send_request(env, &card)).unwrap();
+    w.devices.get_mut("a2").unwrap().online = true;
+    w.settle().await;
+    for d in ["a1", "a2"] {
+        assert!(w.peer(d, "b1").is_some_and(|p| !p.removed), "{d}");
+    }
+}
+
+/// A relay whose `max_ttl` is shorter than a packet's life decides how long
+/// a device may be away before it asks for a sync (§2.1, §5.2).
+#[tokio::test]
+async fn a_device_offline_longer_than_the_relays_max_ttl_asks_for_a_sync() {
+    let mut w = World::new();
+    w.add_relay_limits(R3, qxp_protocol::types::Limits { max_ttl: qxp_protocol::types::DAY_MS, ..DEFAULT_LIMITS });
+    w.profile("a1", 1, R3, "Alice").await;
+    w.profile("b1", 2, R3, "Bob").await;
+    w.devices.get_mut("a1").unwrap().online = false;
+    w.handshake("b1", "a1").await;
+    w.advance(2 * qxp_protocol::types::DAY_MS);
+    w.relays[R3].relay.purge_expired().unwrap();
+    w.devices.get_mut("a1").unwrap().online = true;
+    w.settle().await;
+    assert!(w.peer("a1", "b1").is_some_and(|p| p.send_token.is_some()));
+}
+
+/// A sync answer with more records than one event holds arrives in two.
+#[tokio::test]
+async fn a_sync_answer_splits_by_count() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    let me = w.key("a1");
+    let mut st = w.devices["a1"].core.state().clone();
+    let relay = w.devices["a1"].core.state().relay.clone().unwrap();
+    let creds = qxp_protocol::relay::RelayCredentials::derive(&[1; 16], &relay.origin).unwrap();
+    for n in 0..257u16 {
+        let mut secret = [0u8; 32];
+        secret[..2].copy_from_slice(&n.to_le_bytes());
+        let invite = qxp_protocol::types::PeerInvite {
+            v: 0,
+            bio: None,
+            name: None,
+            r#type: qxp_protocol::types::PeerInvite::TYPE.into(),
+            relay: creds.destination(),
+            secret,
+            profile: me,
+            send_token: [n as u8; 32],
+        };
+        st.invites.insert(secret, qxp_client_core::state::Invite { invite, consumed: false, consumed_by: None });
+    }
+    w.devices.get_mut("a1").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
+    w.recover("a2", 1, R1).await;
+    assert_eq!(w.devices["a2"].core.state().invites.len(), 257);
+}
+
+/// A sync answer whose records are too big for one event arrives in two.
+#[tokio::test]
+async fn a_sync_answer_splits_by_size() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.profile("c1", 3, R1, "Carol").await;
+    let mut st = w.devices["a1"].core.state().clone();
+    for (n, dev) in ["b1", "c1"].into_iter().enumerate() {
+        let mut avatar = vec![0xff, 0xd8, 0xff];
+        avatar.resize(48000, n as u8);
+        st.peers.insert(w.key(dev), Peer { avatar: Some(avatar), ..Peer::default() });
+    }
+    w.devices.get_mut("a1").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
+    w.recover("a2", 1, R1).await;
+    let peers = &w.devices["a2"].core.state().peers;
+    assert_eq!(peers.len(), 2);
+    for (n, dev) in ["b1", "c1"].into_iter().enumerate() {
+        let key = w.key(dev);
+        assert_eq!(peers.get(&key).and_then(|p| p.avatar.as_ref()).map(|a| (a.len(), a[3])), Some((48000, n as u8)));
+    }
+}
+
 /// A group record too large to sync is left out of a sync answer, not the
 /// whole answer: a new device still learns the contacts.
 #[tokio::test]
@@ -861,7 +962,9 @@ async fn a_forged_invitation_does_not_change_a_peer() {
     };
     w.with("a1", |c, env| c.accept_invite(env, &cbor::to_vec(&forged))).unwrap();
     w.settle().await;
-    assert_eq!(w.peer("a1", "b1").unwrap(), before);
+    // Only the handshake's own date moves (§5.2).
+    let after = w.peer("a1", "b1").unwrap();
+    assert_eq!(Peer { removed_at: before.removed_at, ..after }, before);
     let conv = w.dm("a1", "b1");
     w.send("a1", conv, "still here");
     w.settle().await;

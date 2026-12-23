@@ -41,6 +41,9 @@ pub struct RelayState {
     pub cursor: u64,
     /// Set once the mailbox exists (provisioned here, or recovered).
     pub ready: bool,
+    /// The relay's `max_ttl` (§2.1), once it answered; 0: unknown.
+    #[serde(default)]
+    pub max_ttl: u64,
 }
 
 /// Peer record (§3).

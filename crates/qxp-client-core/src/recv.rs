@@ -247,8 +247,9 @@ impl Core {
         }
         let k = *k;
         let p = self.state.peers.entry(k).or_default();
-        // Removed earlier: this handshake adds it again, on every device.
-        let readded = p.removed;
+        // Removed earlier: a handshake dated at or after the removal adds
+        // it again, on every device (§5.2).
+        let readded = !p.blocked && at >= p.removed_at && (p.removed || at > p.removed_at);
         if readded {
             p.removed = false;
             p.removed_at = at;
@@ -323,7 +324,7 @@ impl Core {
                         (me.name, me.bio, me.avatar, me.updated_at) = (r.name, r.bio, r.avatar, at);
                         let moved = r.relay.filter(|d| self.state.relay.as_ref().is_none_or(|c| c.origin != d.url));
                         if let Some(d) = moved {
-                            self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true });
+                            self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true, max_ttl: 0 });
                             self.state.mailbox_gone = false;
                             self.state.expiry = None;
                         }

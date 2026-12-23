@@ -1036,7 +1036,8 @@ ignores it and MUST NOT overwrite it with its own.
 Removing a peer revokes the send token issued to it, as blocking does
 (§2.2), and every device then treats it as no peer: it shows it nowhere
 and ignores its direct messages. It stays a member of shared groups. A new
-handshake with it (§3.1) adds it again, setting `removed` to false.
+handshake with it (§3.1), dated at or after the removal, adds it again:
+`removed` to false and `removed_at` to the handshake's date.
 
 A device that gets 410 when sending to a peer marks it gone: its mailbox
 was deleted (§2.5), so it is shown as a deleted account and sent nothing

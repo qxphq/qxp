@@ -60,7 +60,7 @@ fn fixture() -> Fixture {
     let (me, alice, bob) = (key(1), key(2), key(3));
     let bob_chat = dm_conversation_id(&me, &bob);
     let settings = Value::Map(vec![(Value::Text("pinned".into()), Value::Text(b64::encode(&bob_chat)))]);
-    let mut state = State { seed, relay: Some(RelayState { origin: ORIGIN.into(), cursor: 0, ready: true }), ..Default::default() };
+    let mut state = State { seed, relay: Some(RelayState { origin: ORIGIN.into(), cursor: 0, ready: true, max_ttl: 0 }), ..Default::default() };
     state.me.settings = Some(cbor::to_vec(&settings));
     state.peers.insert(alice, peer("Alice"));
     state.peers.insert(bob, peer("Bob"));
