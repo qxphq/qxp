@@ -641,7 +641,8 @@ impl Relay {
     pub fn release_request(&self, mailbox: &MailboxId, owner_cap: &Capability, req: &ReleaseRequest) -> R<()> {
         let db = self.db();
         self.check_owner(&db, mailbox, owner_cap)?;
-        db.execute("DELETE FROM packets WHERE mailbox = ?1 AND position = ?2 AND request = 1", params![mailbox, req.position])?;
+        // No position exceeds i64::MAX (SQLite's integer range).
+        db.execute("DELETE FROM packets WHERE mailbox = ?1 AND position = ?2 AND request = 1", params![mailbox, req.position.min(i64::MAX as u64)])?;
         Ok(())
     }
 

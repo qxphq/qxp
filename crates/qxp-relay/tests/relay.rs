@@ -365,6 +365,8 @@ async fn contact_requests() {
     assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::CONFLICT);
     assert_eq!(release(3).await.0, StatusCode::OK);
     assert_eq!(release(3).await.0, StatusCode::OK);
+    // A position above SQLite's range deletes nothing.
+    assert_eq!(release(u64::MAX).await, (StatusCode::OK, cbor::to_vec(&Empty {})));
     let (r, _) = h.read(&a, "").await.unwrap();
     assert_eq!(r.items.iter().map(|i| i.position).collect::<Vec<_>>(), [1, 2, 4, 5, 6, 7, 8]);
     assert_eq!(h.call("POST", &path, None, request(4)).await.0, StatusCode::OK);
@@ -740,6 +742,47 @@ fn ban_forgets_push_registrations() {
     assert_eq!(count(), 1);
     assert!(relay.ban(&id).unwrap());
     assert_eq!(count(), 0);
+}
+
+#[tokio::test]
+async fn a_contact_request_pushes() {
+    const FCM: &str = "https://fcm.googleapis.com/fcm/send/abc";
+    let (h, jobs) = Harness::build(true);
+    let mut jobs = jobs.unwrap();
+    let mb = h.mailbox(1).await;
+    let reg = cbor::to_vec(&PushRegistration { token: Some(FCM.into()), provider: Some("webpush".into()), device_id: [9; 32] });
+    assert_eq!(h.call("PUT", &format!("/v0/mailboxes/{}/push", b64::encode(&mb.id)), Some(&mb.owner), reg).await.0, StatusCode::OK);
+    let path = format!("/v0/mailboxes/{}/requests", b64::encode(&mb.id));
+    let request = cbor::to_vec(&SubmitRequest { packet: vec![1] });
+    assert_eq!(h.call("POST", &path, None, request).await.0, StatusCode::OK);
+    assert_eq!(jobs.try_recv().unwrap(), PushJob { mailbox: mb.id, device_id: [9; 32], endpoint: FCM.into() });
+}
+
+#[tokio::test]
+async fn two_reads_of_one_device_keep_it_open() {
+    let h = Arc::new(Harness::new());
+    let a = h.mailbox(1).await;
+    let device = format!("&device={}", b64::encode(&[1; 32]));
+    let (h1, id, owner, q1) = (h.clone(), a.id, a.owner, format!("?wait=1{device}"));
+    let short = tokio::spawn(async move { h1.read(&Mb { id, owner }, &q1).await });
+    let (h2, id, owner, q) = (h.clone(), a.id, a.owner, format!("?wait=25{device}"));
+    let long = tokio::spawn(async move { h2.read(&Mb { id, owner }, &q).await });
+    h.wait_reads(2).await;
+    assert_eq!(h.relay.open_reads(), 2);
+    short.await.unwrap().unwrap();
+    // The one that ended must not close the mailbox while the other waits.
+    for _ in 0..500 {
+        if h.relay.open_reads() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(h.relay.open_reads(), 1);
+    let t = [100; 32];
+    h.token_op(&a, "", &a.owner, &t).await;
+    h.submit(&a, &t, vec![1], DAY).await.unwrap();
+    let r = long.await.unwrap().unwrap();
+    assert_eq!(r.0.items.len(), 1);
 }
 
 #[tokio::test]

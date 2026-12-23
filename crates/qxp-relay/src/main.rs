@@ -53,7 +53,9 @@ fn random32() -> Result<[u8; 32], String> {
 /// learns nothing but that something arrived. Forgets devices whose
 /// subscription is gone.
 fn push_worker(relay: Arc<Relay>, subject: String, mut jobs: tokio::sync::mpsc::UnboundedReceiver<PushJob>) {
-    let http: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(15))).build().into();
+    // No redirects: the allowlist's hosts are the only ones pushed to.
+    let http: ureq::Agent =
+        ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(Duration::from_secs(15))).build().into();
     let key = relay.push_signing_key().expect("push is on").clone();
     while let Some(job) = jobs.blocking_recv() {
         let auth = vapid_header(&key, &subject, &job.endpoint, (system_clock())());
@@ -89,6 +91,8 @@ fn run() -> Result<(), String> {
     let open = || -> Result<Relay, String> {
         let conn = rusqlite::Connection::open(opt("--db")?).map_err(|e| e.to_string())?;
         conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
+        // An operator command and serve wait for each other's write lock.
+        conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
         Relay::open(conn, DEFAULT_LIMITS, system_clock()).map_err(|e| e.to_string())
     };
     match cmd.as_str() {
