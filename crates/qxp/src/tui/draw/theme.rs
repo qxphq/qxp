@@ -190,9 +190,6 @@ pub fn rule(f: &mut Frame, area: Rect) {
     f.render_widget(Block::default().borders(Borders::LEFT).border_style(dim()), area);
 }
 
-/// Background of the selected row in a pane without the focus.
-pub const SELECTED_IDLE: Color = Color::Indexed(238);
-
 /// The selected row: an accent bar in the focused pane, a gray one in the
 /// other, so it stays clear which row is open.
 pub fn highlight(line: Line<'static>, w: usize, sel: bool, focused: bool) -> Line<'static> {
@@ -206,7 +203,7 @@ pub fn highlight(line: Line<'static>, w: usize, sel: bool, focused: bool) -> Lin
         .spans
         .into_iter()
         .map(|s| {
-            let st = if focused { s.style.fg(Color::Black).bg(ACCENT) } else { s.style.bg(SELECTED_IDLE) };
+            let st = if focused { s.style.fg(Color::Black).bg(ACCENT) } else { s.style };
             s.style(st)
         })
         .collect::<Vec<_>>();
