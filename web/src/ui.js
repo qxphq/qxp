@@ -329,6 +329,13 @@ export function explain(e) {
   if (s.includes('IsOwner')) return "The group's owner is always in it.";
   if (s.includes('NotMember')) return 'You are no longer in this group.';
   if (s.includes('UnknownGroup')) return 'This group is no longer on this device.';
+  const big = s.match(/TooLarge\("([^"]+)"\)/)?.[1];
+  if (big === 'group members') return 'This group can hold at most 128 members.';
+  if (big === 'name') return 'That name is too long.';
+  if (big === 'bio') return 'That bio is too long.';
+  if (big === 'text') return 'That message is too long.';
+  if (big === 'settings') return 'Those settings are too large.';
+  if (big === 'avatar' || big === 'thumb') return 'That picture is too large.';
   if (s.includes('TooLarge')) return 'That is too long.';
   if (s.includes('own contact')) return "That's your own contact.";
   if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid'))

@@ -1094,7 +1094,15 @@ pub fn gif_url(id: String) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn bounds() -> String {
     use qxp_protocol::bounds as b;
-    format!(r#"{{"text":{},"avatar":{},"thumb":{},"file":{},"file_name":{}}}"#, b::TEXT, b::AVATAR, b::THUMB, blob::MAX_PLAINTEXT, b::FILE_NAME)
+    format!(
+        r#"{{"text":{},"avatar":{},"thumb":{},"file":{},"file_name":{},"group_members":{}}}"#,
+        b::TEXT,
+        b::AVATAR,
+        b::THUMB,
+        blob::MAX_PLAINTEXT,
+        b::FILE_NAME,
+        b::GROUP_MEMBERS
+    )
 }
 
 /// Decodes unpadded base64url.

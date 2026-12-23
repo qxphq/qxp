@@ -1,6 +1,7 @@
 // Contacts, invitations, and choosing group members.
 
 import { h, fill } from '../dom.js';
+import { bounds } from '../engine.js';
 import { inviteLink, qrSvg } from '../qr.js';
 import { actionButton, avatar, copy, disclosure, explain, field, header, linkButton, token, goBack, replaceRoute } from '../ui.js';
 
@@ -136,25 +137,38 @@ export function add(app, invite = '') {
  */
 function picker(app, current) {
   const m = app.model;
+  // A removed contact is no peer any more and drops out of the next state.
+  const still = (k) => k === m.me || (m.peer(k) ? !m.peer(k).removed : false);
   const keys = new Set([
     ...m.state.peers.filter((p) => !p.pending && !p.blocked && !p.removed).map((p) => p.profile),
-    ...current.filter((k) => k !== m.me),
+    ...current.filter(still),
   ]);
+  const max = bounds().group_members;
   /** @type {Map<string, HTMLInputElement>} */
   const boxes = new Map();
+  const checked = () => [...boxes.values()].filter((b) => b.checked).length;
+  const sync = () => boxes.forEach((b) => (b.disabled = !b.checked && checked() >= max));
   const el = h(
     'section',
     { class: 'group picker' },
     [...keys]
       .sort((a, b) => m.name(a).localeCompare(m.name(b)))
       .map((k) => {
-        const box = h('input', { type: 'checkbox', checked: current.includes(k) });
+        const box = h('input', {
+          type: 'checkbox',
+          checked: current.includes(k),
+          onchange: () => {
+            if (checked() > max) box.checked = false;
+            sync();
+          },
+        });
         boxes.set(k, box);
         return h('label', { class: 'row' }, avatar(k === m.me ? m.state.name || 'You' : m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), box);
       }),
     !keys.size && h('p', { class: 'empty' }, 'Add contacts first.'),
   );
-  return { el, chosen: () => [...boxes].filter(([, b]) => b.checked).map(([k]) => k) };
+  sync();
+  return { el, chosen: () => [...boxes].filter(([, b]) => b.checked).map(([k]) => k).slice(0, max) };
 }
 
 /** @param {App} app @returns {Screen} */

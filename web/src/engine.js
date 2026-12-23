@@ -153,7 +153,7 @@ const RECENT_GIFS = 24;
 /** localStorage key of the recent GIFs. */
 const RECENT_GIFS_KEY = 'qxp.recent-gifs';
 
-/** @type {{ text: number, avatar: number, thumb: number, file: number, file_name: number } | null} */
+/** @type {{ text: number, avatar: number, thumb: number, file: number, file_name: number, group_members: number } | null} */
 let known = null;
 /**
  * The bounds (§0.2) to check before calling the core, in bytes: `file` is

@@ -31,6 +31,22 @@ const R1: &str = "https://relay.one";
 const R2: &str = "https://relay.two";
 const R3: &str = "https://relay.three";
 
+/// Submits a signed event to `to_seed`'s mailbox at `origin`, as a peer
+/// with no legitimate role might.
+async fn deliver_signed(w: &World, to_seed: u8, sender_seed: u8, kind: &str, conv: [u8; 32], body: &cbor::Value, created_at: u64) {
+    let sender = qxp_protocol::keys::ProfileKeys::from_seed([sender_seed; 16]);
+    let to = qxp_protocol::keys::ProfileKeys::from_seed([to_seed; 16]).profile_key;
+    let mut id = [0u8; 32];
+    id[..8].copy_from_slice(&created_at.to_le_bytes());
+    id[8] = sender_seed;
+    let ev = qxp_protocol::event::Event::new(sender.profile_key, conv, id, created_at, kind, body);
+    let signed = qxp_protocol::event::sign(&sender, &ev).unwrap();
+    let packet = qxp_protocol::packet::seal(&signed, &to, [9; 32]).unwrap();
+    let creds = qxp_protocol::relay::RelayCredentials::derive(&[to_seed; 16], R1).unwrap();
+    let req = qxp_protocol::types::SubmitPacket { ttl: 7 * qxp_protocol::types::DAY_MS, quiet: true, packet };
+    w.relays[R1].relay.submit(&creds.mailbox_id, &creds.self_token(), &req).unwrap();
+}
+
 struct SimRelay {
     relay: Arc<Relay>,
     /// Second connection to the same in-memory database, for faults.
@@ -1873,6 +1889,51 @@ async fn group_content_to_a_departed_member_is_a_group_refusal() {
         })
         .collect();
     assert!(kinds.contains(&(401, RefusedKind::Group)), "{kinds:?}");
+}
+
+/// §5.3: a group-state from a non-owner or dated before the current state is
+/// ignored, and group content from a stranger or an ex-member is dropped.
+#[tokio::test]
+async fn group_state_and_content_are_authorized() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.profile("c1", 3, R1, "Carol").await;
+    w.handshake("a1", "b1").await;
+    let bob = w.key("b1");
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("G".into()), &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    let now = w.now.load(Ordering::SeqCst) + 10;
+
+    // Bob is a member but not the owner: his state is ignored.
+    let mut st = w.devices["a1"].core.state().groups[&gid].state.clone();
+    st.name = Some("evil".into());
+    deliver_signed(&w, 1, 2, "group-state", gid, &cbor::to_value(&st), now).await;
+    w.settle().await;
+    assert_eq!(w.devices["a1"].core.state().groups[&gid].state.name.as_deref(), Some("G"));
+
+    // A valid owner state dated before the current one is ignored.
+    let created = w.devices["a1"].core.state().groups[&gid].created_at;
+    let mut old = w.devices["a1"].core.state().groups[&gid].state.clone();
+    old.name = Some("old".into());
+    deliver_signed(&w, 1, 1, "group-state", gid, &cbor::to_value(&old), created.saturating_sub(5)).await;
+    w.settle().await;
+    assert_eq!(w.devices["a1"].core.state().groups[&gid].state.name.as_deref(), Some("G"));
+
+    // Carol is no member at all: her group text is dropped.
+    let text = cbor::to_value(&TextBody { file: None, text: "spam".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None });
+    deliver_signed(&w, 1, 3, "text", gid, &text, now + 5).await;
+    w.settle().await;
+    assert!(w.texts("a1").is_empty(), "{:?}", w.texts("a1"));
+
+    // Bob leaves: his later group text is dropped too.
+    w.with("b1", |c, env| c.leave_group(env, &gid)).unwrap();
+    w.settle().await;
+    deliver_signed(&w, 1, 2, "text", gid, &text, now + 10).await;
+    w.settle().await;
+    assert!(w.texts("a1").is_empty(), "{:?}", w.texts("a1"));
 }
 
 #[tokio::test]

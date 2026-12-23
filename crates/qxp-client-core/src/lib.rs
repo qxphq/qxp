@@ -1299,7 +1299,8 @@ impl Core {
     fn member_list(&self, group_id: &Id, old: &[Member], keys: &[ProfileKey]) -> Result<Vec<Member>> {
         let mut out = vec![self.my_member(group_id)?];
         for k in keys.iter().filter(|k| **k != self.me()) {
-            if self.state.peers.get(k).is_none_or(|p| !p.is_active()) {
+            // A blocked peer is still a peer; only a removed one is no peer.
+            if self.state.peers.get(k).is_none_or(|p| p.removed) {
                 return Err(ActionError::UnknownPeer);
             }
             let m = old.iter().find(|m| m.profile == *k).cloned();
@@ -1347,20 +1348,30 @@ impl Core {
 
     /// Member: accept a pending group.
     pub fn join_group(&mut self, env: &mut Env, gid: &Id) -> Result<()> {
-        self.ready_creds()?;
-        let g = self.state.groups.get_mut(gid).ok_or(ActionError::UnknownGroup)?;
+        let creds = self.ready_creds()?;
+        let g = self.state.groups.get(gid).ok_or(ActionError::UnknownGroup)?;
         if g.state.owner == self.keys.profile_key {
             return Err(ActionError::IsOwner);
         }
         // Removed or left: only a new state listing it lets it back (§5.3).
         let listed = g.state.member(&self.keys.profile_key).cloned().ok_or(ActionError::NotMember)?;
+        let (owner, group_id) = (g.state.owner, g.state.group_id);
+        // A refused join leaves the group as it was.
+        let to = self.peer_recipient(&owner).ok_or(ActionError::Unreachable)?;
+        let mine = self.my_member(&group_id)?;
+        let listed_ours = listed == mine;
+        // The relay re-activates an existing token, so registering is idempotent.
+        let mut register = Request::new(creds.destination(), Op::Register { token: creds.group_token(&group_id) });
+        if !listed_ours {
+            let join = GroupJoin { relay: mine.relay, send_token: mine.send_token };
+            let (_, reqs) = self.event_to(env, *gid, kind::GROUP_JOIN, &join, &[to])?;
+            register = register.then_enqueue(reqs);
+        }
+        self.enqueue(register);
+        let g = self.state.groups.get_mut(gid).expect("known");
         g.status = GroupStatus::Joined;
         g.status_at = env.now;
-        let (group_id, record) = (g.state.group_id, Self::group_record(g));
-        if listed != self.my_member(&group_id).expect("relay") {
-            let reqs = self.join_requests(env, gid)?;
-            reqs.into_iter().for_each(|r| self.enqueue(r));
-        }
+        let record = Self::group_record(g);
         self.sync_now(env, vec![record])
     }
 

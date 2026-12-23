@@ -87,7 +87,10 @@ pub fn chat_key(app: &mut App, key: char) -> Res<bool> {
             if g.state.owner != app.me() {
                 return Err("Only the group's owner changes its members.".into());
             }
-            let current: Vec<ProfileKey> = g.state.members.iter().map(|m| m.profile).collect();
+            // A removed contact is no peer any more and drops out of the next state.
+            let p = app.p();
+            let current: Vec<ProfileKey> =
+                g.state.members.iter().map(|m| m.profile).filter(|k| *k == app.me() || p.core.state().peers.get(k).is_some_and(|x| !x.removed)).collect();
             pick_people(app, "Members", true, current, move |app, members| {
                 app.step(|c, env| c.set_group_members(env, &id, &members))?.map_err(err)?;
                 app.info("Members changed".into());

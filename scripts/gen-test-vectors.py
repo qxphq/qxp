@@ -803,6 +803,8 @@ def main():
          "owner not a member"),
         ("group-state", dict(state1, members=[{"profile": m["profile"], "relay": m["relay"]} for m in state1["members"]]),
          "member relay without send_token"),
+        ("group-state", dict(state1, members=[{"profile": m["profile"], "send_token": m["send_token"]} for m in state1["members"]]),
+         "member send_token without relay"),
         ("group-state", dict(state0, members=[{"profile": bytes([i]) * 32} for i in range(1, 130)]), "129 members"),
         ("group-join", {"send_token": group_token(bob_root, group_id)}, "send_token without relay"),
     ]
