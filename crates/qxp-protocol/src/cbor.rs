@@ -62,3 +62,29 @@ pub fn is_deterministic(bytes: &[u8]) -> bool {
     // Re-encoding catches non-shortest heads and indefinite lengths.
     ok(&v, 0) && to_vec(&v) == bytes
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_non_deterministic_encodings() {
+        assert!(!is_deterministic(&[0x18, 0x01]), "non-minimal int");
+        assert!(!is_deterministic(&[0x9f, 0x01, 0xff]), "indefinite array");
+        assert!(!is_deterministic(&[0xbf, 0x61, b'a', 0x01, 0xff]), "indefinite map");
+        // Map keys out of order (b before a).
+        assert!(!is_deterministic(&[0xa2, 0x61, b'b', 0x01, 0x61, b'a', 0x01]));
+        // Non-text map key.
+        assert!(!is_deterministic(&[0xa1, 0x01, 0x01]));
+        // Negative integer.
+        assert!(!is_deterministic(&[0x20]));
+        assert!(is_deterministic(&to_vec(&("a", 1))));
+    }
+
+    #[test]
+    fn rejects_trailing_bytes() {
+        let mut with_trailer = to_vec(&1u64);
+        with_trailer.push(0);
+        assert!(matches!(from_slice::<u64>(&with_trailer, usize::MAX), Err(Error::Decode(_))));
+    }
+}

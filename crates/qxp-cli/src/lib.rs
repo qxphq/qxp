@@ -169,12 +169,33 @@ impl Http {
     /// Sends one request the core queued, or a read.
     pub fn send(&self, req: &HttpRequest) -> Outcome {
         let url = self.url(&req.url);
+        // A contact request carries no Authorization header (§3.4).
         let res = match (req.method, &req.body) {
-            ("GET", _) => self.agent.get(&url).header("authorization", &req.authorization).call(),
-            ("PUT", Some(body)) => self.agent.put(&url).header("authorization", &req.authorization).header("content-type", "application/cbor").send(&body[..]),
-            (_, Some(body)) => self.agent.post(&url).header("authorization", &req.authorization).header("content-type", "application/cbor").send(&body[..]),
-            ("PUT", None) => self.agent.put(&url).header("authorization", &req.authorization).send_empty(),
-            (_, None) => self.agent.post(&url).header("authorization", &req.authorization).send_empty(),
+            ("GET", _) => {
+                let r = self.agent.get(&url);
+                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                r.call()
+            }
+            ("PUT", Some(body)) => {
+                let r = self.agent.put(&url).header("content-type", "application/cbor");
+                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                r.send(&body[..])
+            }
+            (_, Some(body)) => {
+                let r = self.agent.post(&url).header("content-type", "application/cbor");
+                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                r.send(&body[..])
+            }
+            ("PUT", None) => {
+                let r = self.agent.put(&url);
+                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                r.send_empty()
+            }
+            (_, None) => {
+                let r = self.agent.post(&url);
+                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                r.send_empty()
+            }
         };
         let Ok(mut res) = res else { return Outcome::Retry };
         let status = res.status().as_u16();
@@ -387,7 +408,7 @@ impl App {
         if self.core.is_own_mailbox(dest) {
             return match status {
                 401 => format!("{NOT_REGISTERED} (relay answered {status}{detail})"),
-                410 => format!("mailbox deleted for inactivity — run `move-relay <record>` ({status}{detail})"),
+                410 => format!("mailbox deleted for inactivity ({status}{detail})"),
                 _ => format!("relay refused a request to {} ({status}{detail})", dest.url),
             };
         }
@@ -415,9 +436,7 @@ impl App {
                 break;
             }
         }
-        if let Some(Effect::RequestFailed { request, status, body, kind }) =
-            self.events[events..].iter().find(|e| matches!(e, Effect::RequestFailed { .. }))
-        {
+        if let Some(Effect::RequestFailed { request, status, body, kind }) = self.events[events..].iter().find(|e| matches!(e, Effect::RequestFailed { .. })) {
             return Err(self.refused(&request.dest, *status, body, *kind));
         }
         if self.unregistered() {

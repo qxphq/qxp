@@ -655,7 +655,7 @@ export class Engine {
       if (res.status === 404) throw new Error(GONE);
       if (!res.ok) throw new Error(`The relay refused the file (${res.status}).`);
       // A transfer cut short (the relay restarting) is not a damaged file.
-      const sealed = await res.arrayBuffer().catch(() => null);
+      const sealed = await readBounded(res, file.size + 16).catch(() => null);
       if (!sealed) throw new Error("Couldn't reach the sender's relay.");
       /** @type {Blob} */
       let data;
@@ -911,7 +911,9 @@ export class Engine {
         keepalive,
       });
       this.#note(res.status, url);
-      return { status: res.status, body: new Uint8Array(await res.arrayBuffer()) };
+      const read = req.method === 'GET' && /\/packets(\?|$)/.test(new URL(url).pathname + new URL(url).search);
+      const body = await readBounded(res, read ? 1048576 : 65536);
+      return { status: res.status, body };
     } catch {
       if (!signal?.aborted) this.#note(0, url);
       return { status: 0, body: new Uint8Array() };
@@ -1297,6 +1299,32 @@ function toWorker(msg, transfer) {
     owed.set(n, { resolve, reject });
     w.postMessage({ ...msg, n }, transfer);
   });
+}
+
+/**
+ * Reads a response body, refusing more than `max` bytes instead of buffering
+ * it (§0.2 bounds).
+ * @param {globalThis.Response} res @param {number} max @returns {Promise<Uint8Array>}
+ */
+async function readBounded(res, max) {
+  const len = Number(res.headers?.get('content-length') ?? '');
+  if (Number.isFinite(len) && len > max) throw new Error('too large');
+  const out = new Uint8Array(max);
+  let at = 0;
+  if (!res.body) {
+    const b = new Uint8Array(await res.arrayBuffer());
+    if (b.length > max) throw new Error('too large');
+    return b;
+  }
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (at + value.length > max) throw new Error('too large');
+    out.set(value, at);
+    at += value.length;
+  }
+  return out.subarray(0, at);
 }
 
 /**

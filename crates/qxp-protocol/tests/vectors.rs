@@ -122,6 +122,12 @@ fn relay() {
     same(&ExpiryRequest { inactive_after: 15_552_000_000 }, &r["expiry_request_body"]);
     same(&ExpiryResponse { active_at: created_at, inactive_after: 15_552_000_000 }, &r["expiry_response_body"]);
     same(&PushKey { key: [&[4u8][..], &(0..64).collect::<Vec<u8>>()].concat() }, &r["push_key_response_body"]);
+    same(
+        &ProvisioningRecord { v: 0, r#type: ProvisioningRecord::TYPE.into(), origin: r["origin"].as_str().unwrap().into(), invite_cap: [0x55; 32] },
+        &r["provisioning_record_body"],
+    );
+    let bare: SubmitPacket = cbor::from_slice(&h(&r["submit_body_bare"]), usize::MAX).unwrap();
+    assert_eq!(bare, SubmitPacket { ttl: 604_800_000, quiet: false, packet: vec![1, 2, 3] });
 }
 
 #[test]
@@ -267,6 +273,8 @@ fn contact_request() {
     let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
     let item = ReadItem { packet: vec![1, 2, 3], position: 7, accepted_at: created_at, expires_at: created_at + REQUEST_TTL, request: true };
     same(&item, &cr["read_item"]);
+    let bare: ReadItem = cbor::from_slice(&h(&cr["read_item_bare"]), usize::MAX).unwrap();
+    assert_eq!(bare, ReadItem { request: false, ..item });
     let hello = PeerHello {
         bio: None,
         name: Some("Bob".into()),
@@ -303,19 +311,21 @@ fn message_changes() {
     same(&TypingBody {}, &mc["typing_body"]);
     same(&PresenceBody { online: true }, &mc["presence_online_body"]);
     assert_eq!(ReactionBody { message, emoji: "x".repeat(65) }.validate(), Err(Error::TooLarge("emoji")));
+    // Unknown map keys are ignored (§0.1).
+    let unknown = cbor::to_vec(&cbor::Value::Map(vec![
+        (cbor::Value::Text("text".into()), cbor::Value::Text("hi".into())),
+        (cbor::Value::Text("zzz".into()), cbor::Value::Integer(1u64.into())),
+    ]));
+    let body: TextBody = cbor::from_slice(&unknown, usize::MAX).unwrap();
+    assert_eq!(body.text, "hi");
+    assert!(body.validate().is_ok());
 }
 
 #[test]
 fn profile_update_and_self() {
     let v = vectors();
     let c = ctx(&v);
-    let up = ProfileUpdate {
-        bio: None,
-        name: Some("Alice".into()),
-        relay: Some(c.a_relay.destination()),
-        avatar: None,
-        send_token: Some(c.a_relay.peer_token(&c.bob.profile_key)),
-    };
+    let up = ProfileUpdate { bio: None, name: Some("Alice".into()), avatar: None };
     up.validate().unwrap();
     same(&up, &v["profile_update"]["profile_update_body"]);
     // With a picture: only the first bytes of a JPEG, enough for the format.
@@ -380,6 +390,9 @@ fn body_rejected(kind: &str, body: &[u8]) -> bool {
         kind::PEER_ACCEPT => bad(body, PeerAccept::validate),
         kind::GROUP_STATE => bad(body, GroupState::validate),
         kind::GROUP_JOIN => bad(body, GroupJoin::validate),
+        kind::DEVICE_SYNC => cbor::from_slice::<qxp_protocol::types::DeviceSync>(body, qxp_protocol::bounds::OBJECT).and_then(|d| d.records()).is_err(),
+        kind::HISTORY => bad(body, qxp_protocol::types::HistoryBody::validate),
+        "create_mailbox" => cbor::from_slice::<CreateMailbox>(body, qxp_protocol::bounds::OBJECT).is_err(),
         k => panic!("no rule for kind {k}"),
     }
 }
@@ -425,7 +438,7 @@ fn device_sync() {
             send_token: Some(c.b_relay.peer_token(&c.alice.profile_key)),
             updated_at: created_at,
         }),
-        SyncRecord::Invite(InviteRecord { r#type: InviteRecord::TYPE.into(), invite: invite(&c), consumed: true }),
+        SyncRecord::Invite(InviteRecord { r#type: InviteRecord::TYPE.into(), invite: invite(&c), consumed: true, consumed_by: Some(c.bob.profile_key) }),
         SyncRecord::Group(group(GroupStatus::Joined)),
     ];
     let body = DeviceSync::new(&records);

@@ -363,6 +363,7 @@ ORIGINS = [
     "https://relay.example/",
     "http://relay.example",
     "https://relay.example:443",
+    "https://relay.example:0",
     "https://relay.example:0443",
     "https://relay.example:",
     "https://relay.example:65536",
@@ -557,6 +558,7 @@ def main():
         "release_path": f"/v0/mailboxes/{b64url(alice_mb)}/requests/release",
         "submit_request_body": hx(cbor({"packet": bytes([1, 2, 3])})),
         "read_item": hx(cbor(read_item)),
+        "read_item_bare": hx(cbor({k: v for k, v in read_item.items() if k != "request"})),
         "release_body": hx(cbor({"position": position})),
         "peer_hello_body": hx(cbor({"relay": bob_dest, "send_token": bob_to_alice_token, "name": "Bob"})),
         "text_contact_body": hx(cbor({"text": "", "contact": {"profile": A, "relay": alice_dest, "name": "Alice"}})),
@@ -570,6 +572,8 @@ def main():
         "expiry_request_body": hx(cbor({"inactive_after": 15552000000})),
         "expiry_response_body": hx(cbor({"active_at": created_at, "inactive_after": 15552000000})),
         "push_key_response_body": hx(cbor({"key": bytes([4]) + bytes(range(64))})),
+        "provisioning_record_body": hx(cbor({"v": 0, "type": "relay-provisioning", "origin": origin, "invite_cap": bytes([0x55]) * 32})),
+        "submit_body_bare": hx(cbor({"ttl": 604800000, "packet": bytes([1, 2, 3])})),
     })
 
     # Device sync (§5.2): Alice's records, including the group she owns.
@@ -592,7 +596,7 @@ def main():
          "updated_at": created_at, "settings_at": created_at},
         {"type": "peer", "profile": B, "relay": bob_dest, "send_token": bob_to_alice_token,
          "name": "Bob", "updated_at": created_at, "blocked": False, "blocked_at": 0},
-        {"type": "invite", "invite": invite, "consumed": True},
+        {"type": "invite", "invite": invite, "consumed": True, "consumed_by": B},
         {"type": "group", "status": "joined", "status_at": created_at, "event": signed_state},
     ]
     device_record = {"type": "device", "id": bytes(range(0x90, 0xB0)), "name": "Firefox · Linux",
@@ -621,9 +625,9 @@ def main():
     avatar = bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")
     v["profile_update"] = {
         "note": "Alice tells Bob her name.",
-        "profile_update_body": hx(cbor({"relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice"})),
+        "profile_update_body": hx(cbor({"name": "Alice"})),
         "avatar": hx(avatar),
-        "profile_update_avatar_body": hx(cbor({"relay": alice_dest, "send_token": alice_to_bob_token, "name": "Alice", "avatar": avatar})),
+        "profile_update_avatar_body": hx(cbor({"name": "Alice", "avatar": avatar})),
     }
     v["self_conversation"] = {"alice_self_conversation_id": hx(sha256(b"qxp-self-v0" + A))}
 
@@ -756,8 +760,12 @@ def main():
     gif = {"id": "qxpTestGif0"}
     contact = {"profile": A, "relay": alice_dest}
     location = {"lat": 141507400, "lon": 179872200}
-    up = {"relay": alice_dest, "send_token": alice_to_bob_token}
+    up = {"name": "Alice"}
+    dup_text = bytes([0xa2]) + cbor("text") + cbor("a") + cbor("text") + cbor("b")
+    dup_mailbox = bytes([0xa2]) + cbor("mailbox_id") + cbor(bytes(32)) + cbor("mailbox_id") + cbor(bytes(32))
     bad_bodies = [
+        ("text", dup_text, "text key repeated (duplicate key, §0.1)"),
+        ("create_mailbox", dup_mailbox, "mailbox_id key repeated (duplicate key, §0.1)"),
         ("text", {"text": "x" * 8193}, "text over 8192 bytes"),
         ("text", {"text": "", "location": dict(location, lat=180000001)}, "lat over 180000000"),
         ("text", {"text": "", "location": dict(location, lon=360000001)}, "lon over 360000000"),
@@ -775,15 +783,16 @@ def main():
         ("text", {"text": "", "file": dict(photo, name="x" * 257)}, "file name over 256 bytes"),
         ("text", {"text": "", "file": dict(photo, size=67108864 - 15)}, "file size over the blob bound"),
         ("text", {"text": "", "file": dict(photo, thumb=b"GIF89a")}, "thumb not JPEG or WebP"),
+        ("text", {"text": "", "file": dict(photo, thumb=bytes([0xff, 0xd8, 0xff]) + bytes(16384))}, "thumb over 16384 bytes"),
         ("text", {"text": "", "file": dict(photo, url="http://relay.example")}, "file url not a valid origin"),
         ("edit", {"message": message_id, "text": "x" * 8193}, "text over 8192 bytes"),
         ("reaction", {"message": message_id, "emoji": "x" * 65}, "emoji over 64 bytes"),
-        ("profile-update", {"relay": alice_dest}, "relay without send_token"),
-        ("profile-update", {"send_token": alice_to_bob_token}, "send_token without relay"),
         ("profile-update", dict(up, name="x" * 257), "name over 256 bytes"),
         ("profile-update", dict(up, bio="x" * 257), "bio over 256 bytes"),
         ("profile-update", dict(up, avatar=b"GIF89a"), "avatar not JPEG or WebP"),
         ("profile-update", dict(up, avatar=avatar[:3] + bytes(49150)), "avatar over 49152 bytes"),
+        ("device-sync", {"records": [{} for _ in range(257)]}, "257 device-sync records"),
+        ("history", {"parts": [part] * 257, "request": request_id}, "257 history parts"),
         ("peer-hello", dict(hello, relay=dict(bob_dest, url="https://Relay.example")), "relay url not a valid origin"),
         ("peer-hello", dict(hello, relay=dict(bob_dest, v=1)), "destination v is not 0"),
         ("peer-accept", dict(accept, name="x" * 257), "name over 256 bytes"),
@@ -837,7 +846,7 @@ def main():
             {"peer_hello_body": hx(cbor(wrong_hello)),
              "reason": "secret does not match the handshake peer_invite"},
         ],
-        "bodies": [{"kind": k, "body": hx(cbor(b)), "reason": why} for k, b, why in bad_bodies],
+        "bodies": [{"kind": k, "body": hx(b if isinstance(b, bytes) else cbor(b)), "reason": why} for k, b, why in bad_bodies],
         "base64url": [{"value": b, "reason": why} for b, why in bad_b64],
     }
 

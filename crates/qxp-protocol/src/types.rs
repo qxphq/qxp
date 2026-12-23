@@ -23,11 +23,24 @@ fn check_text(s: &Option<String>, max: usize, bound: &'static str) -> Result<()>
 }
 
 /// §3.2: at most `bounds::AVATAR` bytes of JPEG or WebP.
+fn is_picture(b: &[u8]) -> bool {
+    b.starts_with(&[0xff, 0xd8, 0xff]) || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP")
+}
+
+pub fn check_thumb(a: &Option<Vec<u8>>) -> Result<()> {
+    match a {
+        None => Ok(()),
+        Some(b) if b.len() > bounds::THUMB => Err(Error::TooLarge("thumb")),
+        Some(b) if is_picture(b) => Ok(()),
+        Some(_) => Err(Error::Invalid("thumb is not JPEG or WebP")),
+    }
+}
+
 pub fn check_avatar(a: &Option<Vec<u8>>) -> Result<()> {
     match a {
         None => Ok(()),
         Some(b) if b.len() > bounds::AVATAR => Err(Error::TooLarge("avatar")),
-        Some(b) if b.starts_with(&[0xff, 0xd8, 0xff]) || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP") => Ok(()),
+        Some(b) if is_picture(b) => Ok(()),
         Some(_) => Err(Error::Invalid("avatar is not JPEG or WebP")),
     }
 }
@@ -334,19 +347,13 @@ pub struct ProfileUpdate {
     pub bio: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub relay: Option<Destination>,
     /// A small square picture, JPEG or WebP (§3.2).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
-    pub send_token: Option<B32>,
 }
 
 impl ProfileUpdate {
     pub fn validate(&self) -> Result<()> {
-        both_or_neither(&self.relay, &self.send_token)?;
-        check_dest(&self.relay)?;
         check_text(&self.name, bounds::NAME, "name")?;
         check_text(&self.bio, bounds::BIO, "bio")?;
         check_avatar(&self.avatar)
@@ -598,7 +605,7 @@ impl FileRef {
             return Err(Error::TooLarge("file type"));
         }
         check_text(&self.name, bounds::FILE_NAME, "file name")?;
-        check_avatar(&self.thumb)
+        check_thumb(&self.thumb)
     }
 }
 
@@ -756,6 +763,9 @@ pub struct InviteRecord {
     pub r#type: String,
     pub invite: PeerInvite,
     pub consumed: bool,
+    /// The initiator that consumed the invitation, if known (§5.2).
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub consumed_by: Option<B32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

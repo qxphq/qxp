@@ -322,7 +322,7 @@ export function explain(e) {
   if (s.includes('Unreachable')) return "Can't reach them yet: the handshake hasn't finished, or they are blocked.";
   if (s.includes('own invitation')) return "That's your own invitation.";
   if (s.includes('NotOwner')) return 'Only the group owner can do that.';
-  if (s.includes('AlreadyProvisioned')) return 'Already on that relay.';
+  if (s.includes('AlreadyProvisioned')) return 'This profile already has a mailbox on that relay.';
   if (s.includes('IsOwner')) return "The group's owner is always in it.";
   if (s.includes('NotMember')) return 'You are no longer in this group.';
   if (s.includes('UnknownGroup')) return 'This group is no longer on this device.';

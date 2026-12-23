@@ -22,7 +22,7 @@ qxp has three kinds of participant:
   profile: a list of encrypted packets, where new packets are only added at
   the end. The relay cannot read the packets, and it does not know who sent
   them or who they are for. Anyone can run a relay. A profile uses one relay
-  at a time and can move to another one.
+  at a time.
 - A **peer** is another profile that the user added through an invitation
   or a contact request. The user trusts their peers.
 
@@ -62,8 +62,8 @@ and chat state. Relays only store encrypted packets and deliver them.
    last packet that this device processed. For each packet, the device
    decrypts it, checks Alice's signature, checks that Alice is allowed to send
    this event in this conversation, and saves it (§2.3, §4). The relay
-   deletes each packet after its time to live, normally one week. The relay never
-   learns whether a packet was read. A photo, video, voice message, or other
+   deletes each packet after its time to live, normally one week. The relay sees
+   when each device reads and how far its cursor is, not what it read. A photo, video, voice message, or other
    file travels as a **blob**: the sender encrypts it with a new key, stores
    it once at its own relay, and puts the key in the message (§2.4).
 6. **Keep devices up to date.** All devices of a profile read the same
@@ -77,11 +77,10 @@ and chat state. Relays only store encrypted packets and deliver them.
    even if they are not peers. When a peer adds the user to a group, the
    client asks the user first. To join or leave a group, a member tells the
    owner (§5.3).
-8. **Block, move, recover.** To block a peer, the user revokes (cancels) the
+8. **Block, recover.** To block a peer, the user revokes (cancels) the
    send token that they gave to that peer. The relay then refuses that
    peer's direct packets (§2.2); its content in a shared group still arrives
-   until the user leaves the group (§5.3). To move to another relay, the user tells each peer
-   the new destination (§3.2). To recover the profile on a new device, the
+   until the user leaves the group (§5.3). To recover the profile on a new device, the
    user enters the phrase and the relay address. The device finds the same
    mailbox again, and the profile's other devices send it the contacts and
    groups (§1.2).
@@ -92,7 +91,7 @@ and chat state. Relays only store encrypted packets and deliver them.
 |---|---|
 | Recovery phrase | The profile keys; the mailbox ID and owner capability at any relay; every send token that the profile gives out, except invitation tokens |
 | Each device | Peers, groups, open invitations, messages, and how far this device has read the mailbox |
-| Relay | Mailboxes, encrypted packets and blobs until they are deleted, hashes of active capabilities, and optional push registrations |
+| Relay | Mailboxes, encrypted packets and blobs until they are deleted, hashes of every capability it has accepted, and optional push registrations |
 
 Send tokens are derived from the phrase and are not stored, so devices never
 need to sync them.
@@ -143,6 +142,13 @@ exactly.
 - **HPKE** is public-key encryption. Anyone can encrypt to a public key, and
   only the matching private key can decrypt. To “open” a packet means to
   decrypt it.
+- **Ed25519** and **X25519** are the signature and Diffie-Hellman curves qxp
+  uses. **Clamped** means the X25519 private key has its bit pattern fixed as
+  §1.1 shows, so any implementation derives the same key from a seed.
+- **AEAD** (authenticated encryption with associated data) encrypts and proves
+  nothing was changed. qxp uses ChaCha20-Poly1305 with a 16-byte **tag** and a
+  **nonce**, the per-message input that keeps two encryptions under one key
+  apart.
 - **CBOR** is a compact binary format. “Deterministic CBOR” means that every
   implementation turns the same value into exactly the same bytes.
 
@@ -251,7 +257,6 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | `self` record `settings` (§5.2) | 4096 bytes |
 | File `type`, file `name` | 256 bytes each |
 | Blob (§2.4) | 67108864 bytes (64 MiB) |
-| Relay origin | 512 bytes |
 
 A group-state (§5.3) MUST NOT list more than 128 members, a read response
 (§2.3) MUST NOT hold more than 256 items, a request inbox (§3.4) holds at
@@ -279,10 +284,10 @@ implementations MUST abort when a Diffie-Hellman output is all zero
 
 ### 0.4 Time
 
-Some rules keep “the newer” of two values by comparing `created_at`
-timestamps (§4). A device whose clock runs ahead must not win forever, so
-when comparing, a receiver treats any `created_at` later than its own clock
-at receipt as equal to its clock at receipt, and stores that value.
+Some rules keep “the newer” of two values by comparing a date: `created_at`
+(§4) or a record's own date (§5.2, §5.5). A device whose clock runs ahead must
+not win forever, so when comparing, a receiver treats any date later than its
+own clock at receipt as equal to its clock at receipt, and stores that value.
 
 ### 0.5 Sharing and vectors
 
@@ -334,9 +339,13 @@ the phrase does not contain and the user supplies again, the client re-derives
 the mailbox already exists. The device registers `self_token` (§2.2), reads
 the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
 The registration is also the proof: if the relay answers 401, no mailbox is
-there — the origin is wrong, or the mailbox was never created or has since
-been removed — and the device MUST NOT read or send until its user provisions
-one again from an invitation or a provisioning record (§2.1).
+there — the origin is wrong, or the mailbox was never created. If it answers
+410, the mailbox was deleted for inactivity (§2.5); the device MUST NOT read or
+send, and its user may re-create the mailbox at the same relay from the seed
+(§2.1) without an invitation, or provision one at another relay from an
+invitation or a provisioning record. If it answers 409, the operator removed
+the mailbox (§2.1); it cannot be created again at that relay, so the user must
+provision one at another relay.
 
 Reading from the start returns every packet the relay still holds, so a new
 device sees recent history up to the relay's `max_ttl` (§2.1); older
@@ -345,8 +354,7 @@ invitations, groups, and the profile's own name, bio, avatar, and relay
 older than that reach it only through device sync from another device of the
 profile. Until one answers, or the user sets them on the new device, it does
 not know the profile's own profile data and MUST NOT send `profile-update`,
-`peer-hello`, or `peer-accept`, create an invitation, or move to another
-relay: with absent fields, its snapshot would clear what its peers and its
+`peer-hello`, or `peer-accept`, or create an invitation: with absent fields, its snapshot would clear what its peers and its
 other devices store (§3.2, §5.2). If no other device remains, that state is
 lost; the user sets the profile again and the profile re-invites the peers it
 wants back. Peers it no longer knows still hold valid tokens, but their
@@ -374,10 +382,9 @@ shown. Failures have no defined body and use these statuses:
 | 401 | Missing capability, or a capability that is unknown, revoked, or not valid for the named mailbox. Also returned when the named mailbox does not exist, so callers cannot probe for mailboxes. | Do not retry; a send token that gets 401 is unusable (§7). |
 | 404 | Unknown path, blob not held (§2.4), or no pushes at this relay (§6). | Do not retry unchanged. |
 | 405 | Known path, wrong method. | Do not retry unchanged. |
-| 409 | Idempotency conflict, capability hash already in use, or request inbox full (§3.4). | Do not retry unchanged; a full inbox MAY be retried later. |
-| 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry; the mailbox is gone for good. |
+| 409 | Idempotency conflict, capability hash already in use, request inbox full (§3.4), or the mailbox was removed by the operator (§2.1). | Do not retry unchanged; a full inbox MAY be retried later. |
+| 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry until the owner re-creates the mailbox from the seed. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
-| 429 | Rate limited; MAY carry `Retry-After`. | Retry later. |
 | 5xx | Transient relay failure. | MAY retry. |
 
 Relays MUST serve web clients on any origin; capabilities travel in a header,
@@ -425,7 +432,7 @@ relay only as:
 Authorization: qxp <unpadded-base64url(capability)>
 ```
 
-They MUST NOT occur in URLs or logs. In relay bodies they appear only as a
+They MUST NOT occur in URLs. In relay bodies they appear only as a
 `send_token` in its registration and revocation requests (§2.2). Outside the
 relay, an `invite_cap` travels in a provisioning record or is derived from an
 invitation (below), and send tokens travel to peers inside invitations and
@@ -502,14 +509,20 @@ packet fits. It MUST reject a mailbox ID that already exists under a different
 Re-creating an existing mailbox with the same `owner_cap_hash` and the invite
 that created it is idempotent and returns success, even though the invite is
 consumed; an invite is consumed only after successful creation. With any
-other invite it is rejected (409), so a profile cannot move back to a relay
-it left; recovering there (§1.2) still works.
+other invite it is rejected (409): a mailbox ID cannot be created again under
+another invite; recovering there (§1.2) still works.
 
-An operator MAY remove a mailbox. Afterwards its blobs (§2.4) are gone, its
-`owner_cap` and send tokens fail with 401, invites it registered and nobody
-used yet are withdrawn (401), and its mailbox ID cannot be created again
-(409). Clients treat this like a
-lost relay (§3.3).
+A mailbox deleted for inactivity (§2.5) leaves a tombstone holding its
+`owner_cap_hash`. `POST /v0/mailboxes` with `Authorization: qxp <owner_cap>`
+whose hash matches that tombstone and `owner_cap_hash` re-creates the same
+`mailbox_id` with no invitation, inserts the owner capability, and removes the
+tombstone. With any other capability the relay answers 410.
+
+An operator MAY remove a mailbox. Afterwards its `owner_cap` and send tokens
+fail with 401, invites it registered and nobody used yet are withdrawn (401),
+and its mailbox ID cannot be created again (409). Its blobs (§2.4) are not
+tied to the mailbox and stay fetchable until they expire. Clients treat this
+like a lost relay (§3.3).
 
 A relay destination is public routing data:
 
@@ -578,7 +591,7 @@ Authorization: qxp <send_token>
 
 `ttl` is a positive duration in milliseconds. `quiet: true` marks a packet
 not worth a push (§6); absent means false. Senders cannot see the
-recipient relay's limits, so they SHOULD use 7 days (604800000), except for
+recipient relay's limits, so they MUST use 7 days (604800000), except for
 `typing` and `presence` (§5.4), and the relay
 clamps a larger `ttl` to its `max_ttl`. The relay accepts only an active token
 for the mailbox, enforces limits, appends the packet to the mailbox's log, and
@@ -668,7 +681,7 @@ Uploading the same blob again is idempotent and MAY move `expires_at` later.
 Encrypting the same plaintext again under its own `blob_key` yields the same
 ciphertext and `blob_id`; that is not a second use of the key, so any
 device holding a file MAY upload it again, to its own relay, to make it
-fetchable for another 7 days (§5.5).
+fetchable for another `max_ttl` (§5.5).
 Fetching needs no capability:
 
 ```text
@@ -676,8 +689,7 @@ GET /v0/blobs/{blob_id}
 ```
 
 The relay answers with the ciphertext as `application/octet-stream`, or 404
-when it does not hold the blob: never uploaded, expired, or its mailbox
-removed. A receiver rejects a body whose length is not the file's `size`
+when it does not hold the blob: never uploaded, or expired. A receiver rejects a body whose length is not the file's `size`
 plus 16 (§5.4), then decrypts it; a failed decryption means the blob is
 invalid. Blobs expire like packets, so receivers SHOULD fetch a blob soon
 after its event arrives and keep the file locally.
@@ -713,9 +725,10 @@ Authorization: qxp <owner_cap>
 days (31536000000), else 400; it is 180 days (15552000000) until the owner
 sets it. `active_at` is when the owner last used the mailbox. A mailbox
 whose `active_at` plus `inactive_after` has passed is deleted with its
-packets, blobs, send tokens, and push registrations. From then on, every
-request naming it, including one creating it again, gets 410. Clients show
-the choice as 1, 3, 6, or 12 months.
+packets, send tokens, and push registrations, leaving a tombstone (§2.1);
+blobs expire by their own TTL (§2.4). While the tombstone stands, every request
+naming the mailbox gets 410, except the owner's re-creation (§2.1). Clients
+show the choice as 1, 3, 6, or 12 months.
 
 ## 3. Peer trust
 
@@ -801,18 +814,16 @@ initiator. An invalid `peer-hello` is discarded.
 `profile-update` content tells one peer about a profile change:
 
 ```js
-{ "relay": relay_destination?, "send_token": h'32 bytes'?,
-  "name": text?, "bio": text?, "avatar": bytes? }
+{ "name": text?, "bio": text?, "avatar": bytes? }
 ```
 
-`send_token` is the sender's `peer_token` for that peer on `relay`; the two are
-both present or both absent. `avatar` is the profile's picture: a square JPEG
+`avatar` is the profile's picture: a square JPEG
 or WebP image, recognized by its first bytes (`ff d8 ff`, or `RIFF` and
 `WEBP` at offset 8); clients SHOULD send 512×512 pixels. A body whose avatar
 is neither is invalid. Each update is a full snapshot: an absent
-optional field clears the stored value. Because the token differs per peer, a
-profile-update is sent only to that peer, never as a self-copy; the profile's
-own devices learn the change from a `self` sync record (§5.2). A device that
+optional field clears the stored value. A profile-update is sent to each
+peer and never as a self-copy; the profile's own devices learn the change from
+a `self` sync record (§5.2). A device that
 does not yet know the profile's own profile data MUST NOT send one (§1.2).
 
 A profile-update is accepted only from the peer, in the direct conversation,
@@ -821,15 +832,13 @@ stored profile data (§0.4).
 
 ### 3.3 Relay loss
 
-A `profile-update` travels from the sender to the peer's relay, so moving
-relays normally works by sending each peer an update (and each group owner a
-`group-join`, §5.3). A peer that has not yet answered a `peer-hello` would
-answer to the old relay, so the profile also sends each such peer a contact
-request (§3.4) from the new one. If the old relay is lost before an update
-reaches a peer, that peer cannot reach the profile any more.
-Re-establishment is then out of band: the profile sends that peer a fresh
-peer invitation (§3.1). The peer scans it even though it already knows the profile, and the
-`peer-accept` gives it the current relay and token.
+A profile uses one relay for its lifetime (§2.1); it does not move to
+another one. If that relay is lost or refuses the mailbox, peers cannot reach
+the profile any more. Recovering the profile from its phrase on another relay
+(§1.2, §2.1) gives it a new mailbox there. Re-establishing with peers is out
+of band: the profile sends each peer a fresh peer invitation (§3.1). The peer
+scans it even though it already knows the profile, and the `peer-accept` gives
+it the current relay and token.
 
 ### 3.4 Contact requests
 
@@ -843,7 +852,9 @@ POST /v0/mailboxes/{mailbox_id}/requests
 { "packet": h'opaque delivery-packet bytes' }
 ```
 
-The relay answers 409 if the mailbox already holds 7 requests. Otherwise it
+A contact request carries no `Authorization` header; a relay MUST ignore that
+header on this path. The relay answers 409 if the mailbox already holds 7
+requests. Otherwise it
 appends the packet to the mailbox log (§2.3) as an item with `request: true`
 and `expires_at` 7 days (604800000) after `accepted_at`, and returns `{}`. A
 request counts until it expires or the owner releases it, which deletes it
@@ -981,7 +992,7 @@ Each record is a snapshot of one item:
   "updated_at": uint, "blocked": bool, "blocked_at": uint,
   "removed": bool?, "removed_at": uint? }
 
-{ "type": "invite", "invite": peer_invite, "consumed": bool }
+{ "type": "invite", "invite": peer_invite, "consumed": bool, "consumed_by": h'profile_key'? }
 
 { "type": "group", "status": "pending" | "joined" | "left",
   "status_at": uint,
@@ -1004,7 +1015,8 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
   changed it (0 if never), and `removed` by `removed_at` (absent means false
   and 0).
 - `invite`, keyed by `secret`: the invitation never changes, and once
-  `consumed` is true it stays true.
+  `consumed` is true it stays true. `consumed_by` is the initiator that
+  consumed it, present once a device knows it.
 - `group`: the device verifies the owner's original event and applies it
   as if it had arrived from the owner (§5.3), except for relay work
   (registering or revoking tokens, sending `group-join`): the device that
@@ -1017,8 +1029,10 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
 `settings` holds the clients' preferences for the user's own devices, such
 as a color; it is never sent to peers and the protocol does not read it. It
 is one CBOR map with text keys, encoded as in §0.1; the newest `settings_at`
-replaces it whole. A client changing it MUST keep the keys it does not know,
-and ignores a value it cannot read.
+replaces it whole. Clients write a version key `"v"` with value `1`. A client
+changing it MUST keep the keys it does not know and ignores a value it cannot
+read. A client that cannot read the map, or whose version value is not 1,
+ignores it and MUST NOT overwrite it with its own.
 
 Removing a peer revokes the send token issued to it, as blocking does
 (§2.2), and every device then treats it as no peer: it shows it nowhere
@@ -1032,8 +1046,8 @@ more. Each device learns this from its own 410; it is not synced. A
 that (§3.1, §3.2) means it lives on elsewhere and clears the mark.
 
 Device records are optional. A device that sends them picks a random
-32-byte `id` once, sends its record when it first reads its mailbox, when
-its user renames it, and at most once a day to move `seen_at`. Any device
+32-byte `id` once, sends its record when it first reads its mailbox and when
+its user renames it; `seen_at` is when it last ran. Any device
 may mark another `removed`, for one that is lost; a device that receives a
 newer record marking itself removed while it still runs sends its record
 again with `removed` false. A `name` obeys the `name` bound (§0.2).
@@ -1114,8 +1128,7 @@ content in the group conversation, sent only to the owner:
 ```
 
 The owner accepts `group-join` only from a member of its current state, and
-includes the values in its next state. A member also sends `group-join` after
-moving relays.
+includes the values in its next state.
 
 A member that accepts a state no longer listing it revokes its
 `group_token`, sets the status to `pending` dated by that state's
@@ -1357,7 +1370,7 @@ GET /v0/push-key
 ```
 
 Each device picks a random 32-byte `device_id`, whether it gets pushes or
-not. A device that wants them registers its Web Push
+not. It is independent of the `device` sync record's `id` (§5.2). A device that wants them registers its Web Push
 subscription's endpoint (an https URL from the browser) on its mailbox:
 
 ```text
@@ -1368,9 +1381,11 @@ Authorization: qxp <owner_cap>
 ```
 
 Registering again with the same `device_id` replaces that device's endpoint;
-a body with only `device_id` removes it. The relay MAY refuse endpoints
-outside known push services (400), and forgets a device whose push service
-answers 404 or 410.
+a body with only `device_id` removes it. `provider` has one defined value,
+`"webpush"`; a relay MUST answer 400 for any other value, and an extension
+that adds one changes this section. The relay MAY refuse endpoints outside
+known push services (400), and forgets a device whose push service answers
+404 or 410.
 
 For each accepted packet that is not `quiet`, the relay sends each
 registered device an empty Web Push (RFC 8030) signed for that key, except:
@@ -1439,11 +1454,12 @@ sender can tell that its token stopped working (though not why).
 
 **Deletion is observable.** A mailbox deleted for inactivity answers 410 to
 anyone who names it (§2.5), so whoever knows its ID, normally only its
-owner's contacts, learns that it is gone and roughly when.
+owner's contacts, learns that it is gone.
 
-**Inactivity loses everything.** A profile unused on all its devices for
-its chosen period loses its mailbox for good; its contacts mark it gone
-(§5.2). The recovery phrase restores its keys, not its contacts.
+**Inactivity loses messages.** A profile unused on all its devices for its
+chosen period loses its mailbox with its messages and files; its contacts mark
+it gone (§5.2). The recovery phrase restores its keys; it may re-create an
+empty mailbox at the same relay, but not its contacts or old messages.
 
 **Silent loss.** Packets expire after their TTL whether or not a device read
 them, so a device offline longer than the TTL misses events without notice. It
@@ -1503,7 +1519,7 @@ reproducibility; production MUST generate them randomly.
 |---|---|
 | `origins` | which relay origins are valid (§2.1) |
 | `profiles` | profile keys from a seed (§1.1) |
-| `relay` | mailbox credentials, send tokens, a group's conversation ID, and request and response bodies (§2.1–§2.5, §5.3, §6) |
+| `relay` | mailbox credentials, send tokens, a group's conversation ID, a provisioning record, and request and response bodies (§2.1–§2.5, §5.3, §6) |
 | `direct_message` | event, signature, and delivery packets for two recipients (§4), and its body with `"reply_to": null`, read as without (§0.1) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
@@ -1515,6 +1531,9 @@ reproducibility; production MUST generate them randomly.
 | `device_sync` | `device-sync` records of each type, group status, a removed peer, a device record, and a malformed record that is skipped (§5.2, §5.3) |
 | `history` | `history-request`, `history-answer` (accepted and declined), and `history` bodies, and a part's plaintext and blob with a file moved to another relay, an edit, a reaction, and a delete (§5.5) |
 | `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), a `peer-hello` with the wrong secret (§3.1), invalid event bodies by kind (§0.1, §0.2, §3.2, §5.3, §5.4), and invalid base64url (§2) |
+
+The file also has a top-level `description` note; the table above lists its
+vector groups.
 
 The file is generated by `scripts/gen-test-vectors.py`, which first checks its
 HPKE code against RFC 9180 §A.2.1, its Ed25519-to-X25519 conversion against

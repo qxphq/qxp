@@ -223,8 +223,8 @@ impl Core {
             p.removed = false;
             p.removed_at = at;
         }
-        let data =
-            ProfileUpdate { bio: hello.bio, name: hello.name, relay: Some(hello.relay.clone()), avatar: hello.avatar, send_token: Some(hello.send_token) };
+        p.apply_destination(at, hello.relay.clone(), hello.send_token);
+        let data = ProfileUpdate { bio: hello.bio, name: hello.name, avatar: hello.avatar };
         p.apply_profile(at, data);
         let Ok(creds) = self.creds() else { return };
         let me = &self.state.me;
@@ -250,8 +250,8 @@ impl Core {
             return;
         }
         if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| p.is_active()) {
-            let data =
-                ProfileUpdate { bio: accept.bio, name: accept.name, relay: Some(accept.relay), avatar: accept.avatar, send_token: Some(accept.send_token) };
+            p.apply_destination(at, accept.relay, accept.send_token);
+            let data = ProfileUpdate { bio: accept.bio, name: accept.name, avatar: accept.avatar };
             p.apply_profile(at, data);
         }
     }
@@ -326,6 +326,9 @@ impl Core {
                     }
                     let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None });
                     inv.consumed |= r.consumed;
+                    if inv.consumed_by.is_none() {
+                        inv.consumed_by = r.consumed_by;
+                    }
                 }
                 SyncRecord::Device(r) => self.on_device_record(env, r),
                 SyncRecord::Group(r) => {

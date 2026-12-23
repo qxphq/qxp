@@ -361,7 +361,7 @@ async fn profile_recovery_handshake_and_direct_messages() {
     w.with("a2", |c, env| c.set_profile(env, Some("Alicia".into()), Some("hi!".into()), Some(jpeg(1)))).unwrap();
     w.with("a2", |c, env| c.set_setting(env, "accent", Some(text("pink")))).unwrap();
     w.settle().await;
-    let want = vec![(text("accent"), text("pink")), (text("zz-other-client"), Value::Bool(true))];
+    let want = vec![(text("v"), Value::Integer(1u64.into())), (text("accent"), text("pink")), (text("zz-other-client"), Value::Bool(true))];
     assert_eq!(w.devices["a1"].core.settings(), want);
     assert_eq!(w.devices["a1"].core.state().me.name.as_deref(), Some("Alicia"));
     assert!(w.with("a1", |c, env| c.set_setting(env, "big", Some(Value::Bytes(vec![0; 5000])))).is_err());
@@ -378,8 +378,8 @@ async fn profile_recovery_handshake_and_direct_messages() {
 }
 
 /// §1.2: a recovered device that has not learned the profile's own profile
-/// data yet sends no snapshot and moves no relay, so its peers keep the
-/// stored name and picture. Once a device answers its sync, it can.
+/// data yet sends no snapshot, so its peers keep the stored name and picture.
+/// Once a device answers its sync, it can.
 #[tokio::test]
 async fn a_recovered_device_without_profile_data_changes_nothing() {
     let mut w = alice_and_bob().await;
@@ -401,24 +401,20 @@ async fn a_recovered_device_without_profile_data_changes_nothing() {
         _ => None,
     });
     let invite = invite.unwrap();
-    let rec = w.provision_record(R2);
-    w.counter += 1;
-    assert_eq!(w.with("a3", |c, env| c.move_relay(env, &rec)), Err(ActionError::Unsynced));
     assert_eq!(w.with("a3", |c, env| c.create_invite(env)), Err(ActionError::Unsynced));
     assert_eq!(w.with("a3", |c, env| c.accept_invite(env, &invite)), Err(ActionError::Unsynced));
     w.settle().await;
     let bob_sees = w.peer("b1", "a1").unwrap();
     assert_eq!((bob_sees.name.as_deref(), bob_sees.avatar), (Some("Alice"), Some(jpeg(1))));
 
-    // Once another device answers, a3 knows the profile and can move.
+    // Once another device answers, a3 knows the profile and can invite.
     w.devices.get_mut("a1").unwrap().online = true;
     w.settle().await;
     assert_eq!(w.devices["a3"].core.state().me.name.as_deref(), Some("Alice"));
     assert_eq!(w.devices["a3"].core.state().me.avatar, Some(jpeg(1)));
-    w.with("a3", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.with("a3", |c, env| c.create_invite(env)).unwrap();
     w.settle().await;
     let bob_sees = w.peer("b1", "a1").unwrap();
-    assert_eq!(bob_sees.relay.unwrap().url, R2);
     assert_eq!((bob_sees.name.as_deref(), bob_sees.avatar), (Some("Alice"), Some(jpeg(1))));
 }
 
@@ -827,86 +823,6 @@ async fn blocking() {
 }
 
 #[tokio::test]
-async fn unblocking_tells_the_peer_a_relay_moved_meanwhile() {
-    let mut w = alice_and_bob().await;
-    let alice = w.key("a1");
-    w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
-    w.settle().await;
-    let rec = w.provision_record(R2);
-    w.counter += 1;
-    w.with("b1", |c, env| c.move_relay(env, &rec)).unwrap();
-    w.settle().await;
-    assert_ne!(w.peer("a1", "b1").unwrap().relay.unwrap().url, R2);
-    w.with("b1", |c, env| c.set_blocked(env, &alice, false)).unwrap();
-    w.settle().await;
-    assert_eq!(w.peer("a1", "b1").unwrap().relay.unwrap().url, R2);
-    let conv = w.dm("a1", "b1");
-    w.send("a1", conv, "found you");
-    w.settle().await;
-    assert_eq!(w.texts("b1"), ["found you"]);
-}
-
-/// §3.3: a move while an invitation is unanswered; the answer would go to
-/// the old relay, so the scanner asks again from the new one.
-#[tokio::test]
-async fn a_move_during_a_handshake_asks_again_from_the_new_relay() {
-    let mut w = World::new();
-    w.profile("a1", 1, R1, "Alice").await;
-    w.profile("b1", 2, R1, "Bob").await;
-    w.with("b1", |c, env| c.create_invite(env)).unwrap();
-    w.settle().await;
-    let invite = w.devices["b1"].effects.iter().rev().find_map(|e| match e {
-        Effect::InviteReady(b) => Some(b.clone()),
-        _ => None,
-    });
-    w.devices.get_mut("b1").unwrap().online = false;
-    w.with("a1", |c, env| c.accept_invite(env, &invite.unwrap())).unwrap();
-    w.settle().await;
-    let rec = w.provision_record(R2);
-    w.counter += 1;
-    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
-    w.settle().await;
-    w.devices.get_mut("b1").unwrap().online = true;
-    w.settle().await;
-    assert!(w.peer("a1", "b1").unwrap().send_token.is_some());
-    assert_eq!(w.peer("b1", "a1").unwrap().relay.unwrap().url, R2);
-    let conv = w.dm("a1", "b1");
-    w.send("b1", conv, "hi alice");
-    w.settle().await;
-    assert_eq!(w.texts("a1"), ["hi alice"]);
-}
-
-#[tokio::test]
-async fn a_fresh_invitation_lets_a_stale_peer_find_a_moved_relay() {
-    let mut w = alice_and_bob().await;
-    // Bob moves while Alice is away, and his updates to her are lost (§3.3).
-    for d in ["a1", "a2"] {
-        w.devices.get_mut(d).unwrap().online = false;
-    }
-    let rec = w.provision_record(R2);
-    w.counter += 1;
-    w.with("b1", |c, env| c.move_relay(env, &rec)).unwrap();
-    w.settle().await;
-    let mb = qxp_protocol::relay::RelayCredentials::derive(&[1; 16], R1).unwrap().mailbox_id;
-    w.relays[R1].admin.execute("DELETE FROM packets WHERE mailbox = ?1", [&mb]).unwrap();
-    for d in ["a1", "a2"] {
-        w.devices.get_mut(d).unwrap().online = true;
-    }
-    w.settle().await;
-    assert_eq!(w.peer("a1", "b1").unwrap().relay.unwrap().url, R1);
-
-    // Alice scans Bob's new invitation although Bob is already her contact.
-    w.handshake("b1", "a1").await;
-    for d in ["a1", "a2"] {
-        assert_eq!(w.peer(d, "b1").unwrap().relay.unwrap().url, R2, "{d}");
-    }
-    let conv = w.dm("a1", "b1");
-    w.send("a1", conv, "found you");
-    w.settle().await;
-    assert_eq!(w.texts("b1"), ["found you"]);
-}
-
-#[tokio::test]
 async fn a_forged_invitation_does_not_change_a_peer() {
     let mut w = alice_and_bob().await;
     let bob = w.key("b1");
@@ -1210,78 +1126,6 @@ async fn relay_loses_its_log() {
     }
 }
 
-#[tokio::test]
-async fn relay_move() {
-    let mut w = alice_and_bob().await;
-    let bob = w.key("b1");
-    let gid = w.with("b1", |c, env| c.create_group(env, Some("pair".into()), &[w_key_dummy()])).err();
-    assert!(gid.is_some(), "unknown members are rejected");
-    let gid = w.with("b1", |c, env| c.create_group(env, Some("pair".into()), &[])).unwrap();
-    let alice = w.key("a1");
-    w.with("b1", |c, env| c.set_group_members(env, &gid, &[alice])).unwrap();
-    w.settle().await;
-    w.with("a1", |c, env| c.join_group(env, &gid)).unwrap();
-    w.settle().await;
-
-    let rec = w.provision_record(R2);
-    w.counter += 1;
-    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
-    w.settle().await;
-    for d in ["a1", "a2"] {
-        assert_eq!(w.devices[d].core.state().relay.as_ref().unwrap().origin, R2, "{d}");
-    }
-    for d in ["b1", "b2"] {
-        assert_eq!(w.peer(d, "a1").unwrap().relay.unwrap().url, R2, "{d}");
-    }
-    let member = w.devices["b1"].core.state().groups[&gid].state.member(&alice).unwrap().clone();
-    assert_eq!(member.relay.unwrap().url, R2);
-
-    let conv = w.dm("a1", "b1");
-    w.send("b1", conv, "to new relay");
-    w.send("b2", gid, "group to new relay");
-    w.settle().await;
-    for d in ["a1", "a2"] {
-        assert!(w.texts(d).contains(&"to new relay".to_string()), "{d}");
-        assert!(w.texts(d).contains(&"group to new relay".to_string()), "{d}");
-    }
-    let _ = bob;
-}
-
-#[tokio::test]
-async fn relay_move_reaches_groups_after_one_whose_owner_is_blocked() {
-    let mut w = alice_and_bob().await;
-    w.profile("c1", 3, R1, "Carol").await;
-    w.handshake("a1", "c1").await;
-    let alice = w.key("a1");
-    let mut carols = vec![];
-    for i in 0..3 {
-        for owner in ["b1", "c1"] {
-            let gid = w.with(owner, |c, env| c.create_group(env, Some(format!("{owner} {i}")), &[alice])).unwrap();
-            w.settle().await;
-            w.with("a1", |c, env| c.join_group(env, &gid)).unwrap();
-            w.settle().await;
-            if owner == "c1" {
-                carols.push(gid);
-            }
-        }
-    }
-    let bob = w.key("b1");
-    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
-    w.settle().await;
-    let rec = w.provision_record(R2);
-    w.counter += 1;
-    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
-    w.settle().await;
-    for gid in &carols {
-        let member = w.devices["c1"].core.state().groups[gid].state.member(&alice).unwrap().clone();
-        assert_eq!(member.relay.unwrap().url, R2);
-    }
-}
-
-fn w_key_dummy() -> ProfileKey {
-    qxp_protocol::keys::ProfileKeys::from_seed([99; 16]).profile_key
-}
-
 /// §1.2: a recovered device does not assume its mailbox exists; the first
 /// successful relay request confirms it, and an unknown mailbox stays unready.
 #[tokio::test]
@@ -1349,11 +1193,7 @@ async fn a_refused_contact_request_is_a_contact_request_refusal() {
     w.add_device("z1", Core::create([9; 16]));
     let stranger = w.key("z1");
     // A card whose relay knows no such mailbox: the request is refused.
-    let card = Contact {
-        name: None,
-        relay: Destination { v: 0, url: R1.into(), mailbox_id: [4; 32] },
-        profile: stranger,
-    };
+    let card = Contact { name: None, relay: Destination { v: 0, url: R1.into(), mailbox_id: [4; 32] }, profile: stranger };
     w.with("a1", |c, env| c.send_request(env, &card)).unwrap();
     w.settle().await;
     let kinds: Vec<_> = w.devices["a1"]
@@ -1722,14 +1562,14 @@ async fn devices_are_listed_renamed_and_removed() {
     w.settle().await;
     assert_eq!(w.devices["a2"].core.state().devices[&ids["a2"]].name.as_deref(), Some("Phone"));
 
-    // seen_at moves at most once a day.
+    // seen_at is when the device last started; it is not resent daily.
     let seen = w.devices["a1"].core.state().devices[&ids["a2"]].seen_at;
     w.advance(3_600_000);
     w.settle().await;
     assert_eq!(w.devices["a1"].core.state().devices[&ids["a2"]].seen_at, seen);
     w.advance(86_400_000);
     w.settle().await;
-    assert!(w.devices["a1"].core.state().devices[&ids["a2"]].seen_at > seen);
+    assert_eq!(w.devices["a1"].core.state().devices[&ids["a2"]].seen_at, seen);
 
     // A device is not removed from itself; one removed while it runs comes back.
     assert!(w.with("a1", |c, env| c.remove_device(env, &ids["a1"])).is_err());

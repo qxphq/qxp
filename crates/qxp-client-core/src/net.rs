@@ -71,8 +71,6 @@ pub enum Followup {
     Enqueue(Vec<Request>),
     /// The invitation is registered and synced; it may be shown.
     InviteReady([u8; 32]),
-    /// The new relay is set up; switch to it (§3.2).
-    SwitchRelay(String),
 }
 
 /// Requests to the same mailbox (a lane) run in order; lanes are independent.

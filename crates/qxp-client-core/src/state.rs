@@ -73,6 +73,14 @@ impl Peer {
         !self.blocked && !self.removed
     }
 
+    /// Takes a peer's relay and send token dated `at` (§3.1) unless it holds
+    /// newer profile data.
+    pub(crate) fn apply_destination(&mut self, at: u64, relay: Destination, send_token: [u8; 32]) {
+        if at >= self.updated_at {
+            (self.relay, self.send_token) = (Some(relay), Some(send_token));
+        }
+    }
+
     /// Takes signed profile data dated `at` (§3.1, §3.2) unless it holds
     /// newer. Heard from after its mailbox went, it lives on elsewhere (§5.2).
     pub(crate) fn apply_profile(&mut self, at: u64, up: ProfileUpdate) {
@@ -80,7 +88,7 @@ impl Peer {
             (self.gone, self.gone_at) = (false, at);
         }
         if at >= self.updated_at {
-            (self.relay, self.send_token, self.name, self.bio, self.avatar, self.updated_at) = (up.relay, up.send_token, up.name, up.bio, up.avatar, at);
+            (self.name, self.bio, self.avatar, self.updated_at) = (up.name, up.bio, up.avatar, at);
         }
     }
 }

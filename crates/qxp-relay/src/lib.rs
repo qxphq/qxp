@@ -100,10 +100,12 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   active_at      INTEGER NOT NULL DEFAULT 0,
   inactive_after INTEGER
 );
--- Mailboxes deleted for inactivity: their IDs answer 410 from then on.
+-- Mailboxes deleted for inactivity: their IDs answer 410 until the owner
+-- re-creates them with the same owner capability (§2.5).
 CREATE TABLE IF NOT EXISTS gone (
   id         BLOB PRIMARY KEY,
-  deleted_at INTEGER NOT NULL
+  deleted_at INTEGER NOT NULL,
+  owner_hash BLOB
 );
 CREATE TABLE IF NOT EXISTS packets (
   mailbox     BLOB NOT NULL,
@@ -115,15 +117,13 @@ CREATE TABLE IF NOT EXISTS packets (
   PRIMARY KEY (mailbox, position)
 );
 CREATE INDEX IF NOT EXISTS packets_expiry ON packets (expires_at);
--- Blobs (§2.4), by ID; `mailbox` is the uploader's, for removal.
+-- Blobs (§2.4), by ID; they expire by TTL only.
 CREATE TABLE IF NOT EXISTS blobs (
   id         BLOB PRIMARY KEY,
-  mailbox    BLOB NOT NULL,
   data       BLOB NOT NULL,
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS blobs_expiry ON blobs (expires_at);
-CREATE INDEX IF NOT EXISTS blobs_mailbox ON blobs (mailbox);
 -- For the operator (qxp-relay mailboxes, ban): who registered each member
 -- invite, and when each mailbox joined and through whose invite.
 CREATE TABLE IF NOT EXISTS invites_issued (
@@ -150,6 +150,22 @@ CREATE TABLE IF NOT EXISTS members (
   banned     INTEGER NOT NULL DEFAULT 0
 );
 ";
+
+/// Brings an existing database to the current schema.
+fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let columns =
+        |table: &str| -> rusqlite::Result<Vec<String>> { conn.prepare(&format!("PRAGMA table_info({table})"))?.query_map([], |r| r.get(1))?.collect() };
+    let gone = columns("gone")?;
+    if !gone.iter().any(|c| c == "owner_hash") {
+        conn.execute("ALTER TABLE gone ADD COLUMN owner_hash BLOB", [])?;
+    }
+    let blobs = columns("blobs")?;
+    if blobs.iter().any(|c| c == "mailbox") {
+        conn.execute("DROP INDEX IF EXISTS blobs_mailbox", [])?;
+        conn.execute("ALTER TABLE blobs DROP COLUMN mailbox", [])?;
+    }
+    Ok(())
+}
 
 /// A mailbox as the operator sees it.
 #[derive(Debug, PartialEq, Eq)]
@@ -238,6 +254,7 @@ impl Relay {
         assert!(limits.max_packet as usize <= bounds::READ_BODY - READ_OVERHEAD - ITEM_OVERHEAD, "max_packet does not fit a read response");
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default() })
     }
 
@@ -351,17 +368,38 @@ impl Relay {
     }
 
     /// `POST /v0/mailboxes` (§2.1).
-    pub fn create_mailbox(&self, invite_cap: &Capability, req: &CreateMailbox) -> R<CreateMailboxResponse> {
-        let invite = cap_hash(invite_cap);
+    pub fn create_mailbox(&self, cap: &Capability, req: &CreateMailbox) -> R<CreateMailboxResponse> {
+        let invite = cap_hash(cap);
         let mut db = self.db();
         let tx = db.transaction()?;
         // A mailbox the operator removed is not made again (§2.1).
         if tx.query_row("SELECT 1 FROM members WHERE mailbox = ?1 AND banned = 1", [&req.mailbox_id], |_| Ok(())).optional()?.is_some() {
             return Err(Fail::Conflict);
         }
-        // A mailbox deleted for inactivity is not made again (§2.5).
-        if let Fail::Gone = Self::refused(&tx, &req.mailbox_id) {
-            return Err(Fail::Gone);
+        // A mailbox deleted for inactivity is re-created by its owner's
+        // capability (§2.5); any other capability gets 410.
+        let tomb: Option<Option<Vec<u8>>> = tx.query_row("SELECT owner_hash FROM gone WHERE id = ?1", [&req.mailbox_id], |r| r.get(0)).optional()?;
+        if let Some(hash) = tomb {
+            let matches = hash.as_deref() == Some(&cap_hash(cap)[..]) && hash.as_deref() == Some(&req.owner_cap_hash[..]);
+            if !matches {
+                return Err(Fail::Gone);
+            }
+            let hash_used = tx.query_row("SELECT 1 FROM caps WHERE hash = ?1", [&req.owner_cap_hash], |_| Ok(())).optional()?.is_some();
+            if hash_used {
+                return Err(Fail::Conflict);
+            }
+            tx.execute(
+                "INSERT INTO mailboxes (id, owner_hash, last, active_at) VALUES (?1, ?2, 0, ?3)",
+                params![req.mailbox_id, req.owner_cap_hash, (self.clock)()],
+            )?;
+            tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'owner', ?2, 1)", params![req.owner_cap_hash, req.mailbox_id])?;
+            tx.execute(
+                "INSERT OR REPLACE INTO members (mailbox, joined_at, invited_by, banned) VALUES (?1, ?2, NULL, 0)",
+                params![req.mailbox_id, (self.clock)()],
+            )?;
+            tx.execute("DELETE FROM gone WHERE id = ?1", [&req.mailbox_id])?;
+            tx.commit()?;
+            return Ok(CreateMailboxResponse { limits: self.limits });
         }
         let row: Option<(Option<Vec<u8>>, bool)> =
             tx.query_row("SELECT mailbox, active FROM caps WHERE hash = ?1 AND kind = 'invite'", [&invite], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
@@ -421,7 +459,8 @@ impl Relay {
     /// Operator: removes a mailbox for good. Its packets go, its owner
     /// capability and send tokens stop working, and invites it registered
     /// but nobody used yet are withdrawn. The mailbox ID stays taken, so the
-    /// same profile cannot come back at this relay. False if unknown.
+    /// same profile cannot come back at this relay. Blobs expire by TTL only
+    /// (§2.4). False if unknown.
     pub fn ban(&self, mailbox: &MailboxId) -> R<bool> {
         let mut db = self.db();
         let tx = db.transaction()?;
@@ -429,7 +468,6 @@ impl Relay {
             return Ok(false);
         }
         tx.execute("DELETE FROM packets WHERE mailbox = ?1", [mailbox])?;
-        tx.execute("DELETE FROM blobs WHERE mailbox = ?1", [mailbox])?;
         tx.execute("DELETE FROM push WHERE mailbox = ?1", [mailbox])?;
         tx.execute("DELETE FROM caps WHERE mailbox = ?1 AND kind IN ('owner', 'send')", [mailbox])?;
         tx.execute(
@@ -663,9 +701,9 @@ impl Relay {
         let expires_at = (self.clock)() + self.limits.max_ttl;
         // The ID is the data's hash, so a stored blob already has these bytes.
         db.execute(
-            "INSERT INTO blobs (id, mailbox, data, expires_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (id) DO UPDATE SET expires_at = max(expires_at, ?4)",
-            params![id, mailbox, data, expires_at],
+            "INSERT INTO blobs (id, data, expires_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET expires_at = max(expires_at, ?3)",
+            params![id, data, expires_at],
         )?;
         Ok(BlobResponse { expires_at })
     }
@@ -684,22 +722,22 @@ impl Relay {
         let mut db = self.db();
         let now = (self.clock)();
         let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])? + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
-        let unused: Vec<Vec<u8>> = db
+        let unused: Vec<(Vec<u8>, Vec<u8>)> = db
             // A removed mailbox stays removed (401, 409), not gone (410).
             .prepare(
-                "SELECT id FROM mailboxes WHERE active_at + COALESCE(inactive_after, ?2) <= ?1
+                "SELECT id, owner_hash FROM mailboxes WHERE active_at + COALESCE(inactive_after, ?2) <= ?1
                  AND id NOT IN (SELECT mailbox FROM members WHERE banned = 1)",
             )?
-            .query_map(params![now, INACTIVE_DEFAULT], |r| r.get(0))?
+            .query_map(params![now, INACTIVE_DEFAULT], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        for id in &unused {
+        for (id, owner_hash) in &unused {
             let tx = db.transaction()?;
-            for table in ["packets", "blobs", "push"] {
+            for table in ["packets", "push"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE mailbox = ?1"), [id])?;
             }
             tx.execute("DELETE FROM caps WHERE mailbox = ?1 AND kind IN ('owner', 'send')", [id])?;
             tx.execute("DELETE FROM mailboxes WHERE id = ?1", [id])?;
-            tx.execute("INSERT OR REPLACE INTO gone (id, deleted_at) VALUES (?1, ?2)", params![id, now])?;
+            tx.execute("INSERT OR REPLACE INTO gone (id, deleted_at, owner_hash) VALUES (?1, ?2, ?3)", params![id, now, owner_hash])?;
             tx.commit()?;
         }
         Ok(n + unused.len())
@@ -749,7 +787,6 @@ async fn cors(req: axum::extract::Request, next: Next) -> Response {
     };
     let h = resp.headers_mut();
     h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
-    h.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("Retry-After"));
     resp
 }
 

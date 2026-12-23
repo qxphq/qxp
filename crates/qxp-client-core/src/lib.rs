@@ -310,7 +310,6 @@ impl Core {
                         self.effects.push(Effect::InviteReady(cbor::to_vec(&inv.invite)));
                     }
                 }
-                Followup::SwitchRelay(origin) => self.switch_relay(env, origin),
             }
         }
     }
@@ -633,10 +632,9 @@ impl Core {
 
     /// Marks what each submission belongs to, for a refused request's message.
     fn tag_requests(&self, conv: Id, event_kind: &str, reqs: &mut [Request]) {
-        let group = matches!(
-            event_kind,
-            kind::TEXT | kind::REACTION | kind::EDIT | kind::DELETE | kind::RECEIPT | kind::TYPING | kind::GROUP_STATE | kind::GROUP_JOIN
-        ) && self.state.groups.contains_key(&conv);
+        let group =
+            matches!(event_kind, kind::TEXT | kind::REACTION | kind::EDIT | kind::DELETE | kind::RECEIPT | kind::TYPING | kind::GROUP_STATE | kind::GROUP_JOIN)
+                && self.state.groups.contains_key(&conv);
         for r in reqs {
             r.kind = if self.is_own_mailbox(&r.dest) {
                 RefusedKind::Mailbox
@@ -687,7 +685,7 @@ impl Core {
     }
 
     fn invite_record(inv: &Invite) -> SyncRecord {
-        SyncRecord::Invite(InviteRecord { r#type: InviteRecord::TYPE.into(), invite: inv.invite.clone(), consumed: inv.consumed })
+        SyncRecord::Invite(InviteRecord { r#type: InviteRecord::TYPE.into(), invite: inv.invite.clone(), consumed: inv.consumed, consumed_by: inv.consumed_by })
     }
 
     fn group_record(g: &Group) -> SyncRecord {
@@ -740,13 +738,13 @@ impl Core {
     // --- relay (§2) ----------------------------------------------------------
 
     /// Sets up the mailbox from a provisioning record or an invitation
-    /// (§2.1), and registers `self_token`. Moves the relay if one is ready;
-    /// replaces one whose mailbox was never created (for example after the
-    /// relay refused it). For an invitation, returns the inviter's key: once
-    /// the relay is ready, accept the same invitation to add them.
+    /// (§2.1), and registers `self_token`. Replaces one whose mailbox was
+    /// never created (for example after the relay refused it). For an
+    /// invitation, returns the inviter's key: once the relay is ready,
+    /// accept the same invitation to add them.
     pub fn provision(&mut self, env: &mut Env, record: &[u8]) -> Result<Option<ProfileKey>> {
         if self.state.relay.as_ref().is_some_and(|r| r.ready) {
-            return self.move_relay(env, record);
+            return Err(ActionError::AlreadyProvisioned);
         }
         let (origin, invite_cap, inviter) = Self::relay_invite(record)?;
         let mut kept = vec![];
@@ -794,43 +792,9 @@ impl Core {
         Ok((rec.origin, rec.invite_cap, None))
     }
 
-    /// §3.2: create the new mailbox, register every token in use there, then
-    /// switch and tell the other devices, peers, and group owners.
-    pub fn move_relay(&mut self, _env: &mut Env, record: &[u8]) -> Result<Option<ProfileKey>> {
-        self.ready_creds()?;
-        if !self.knows_profile() {
-            return Err(ActionError::Unsynced);
-        }
-        let (origin, invite_cap, _) = Self::relay_invite(record)?;
-        if self.state.relay.as_ref().is_some_and(|r| r.origin == origin) {
-            return Err(ActionError::AlreadyProvisioned);
-        }
-        let new = RelayCredentials::derive(&self.state.seed, &origin)?;
-        let dest = new.destination();
-        let mut tokens = vec![new.self_token()];
-        tokens.extend(self.state.peers.iter().filter(|(_, p)| p.is_active()).map(|(k, _)| new.peer_token(k)));
-        tokens.extend(self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(_, g)| new.group_token(&g.state.group_id)));
-        let mut regs: Vec<Request> = tokens.into_iter().map(|t| Request::new(dest.clone(), Op::Register { token: t })).collect();
-        let last = regs.pop().expect("self_token").then(Followup::SwitchRelay(origin));
-        regs.push(last);
-        self.enqueue(Request::new(dest, Op::CreateMailbox { invite_cap }).then_enqueue(regs));
-        Ok(None)
-    }
-
-    fn switch_relay(&mut self, env: &mut Env, origin: String) {
-        let Ok(old) = self.self_recipient() else { return };
-        self.state.relay = Some(RelayState { origin, cursor: 0, ready: true });
-        (self.state.mailbox_gone, self.state.expiry) = (false, None);
-        self.state.me.updated_at = env.now;
-        let _ = self.announce(env, Some(old), true);
-    }
-
-    /// Sends the self record (also to `old_self`, the mailbox the other devices
-    /// still read) and a profile-update to every peer; after a relay move also
-    /// the new group entries.
-    fn announce(&mut self, env: &mut Env, old_self: Option<Recipient>, moved: bool) -> Result<()> {
-        let mut to = vec![self.self_recipient()?];
-        to.extend(old_self);
+    /// Sends the self record and a profile-update to every peer.
+    fn announce(&mut self, env: &mut Env) -> Result<()> {
+        let to = [self.self_recipient()?];
         let body = DeviceSync::new(&[self.self_record()]);
         let (_, reqs) = self.event_to(env, event::self_conversation_id(&self.me()), kind::DEVICE_SYNC, &body, &to)?;
         reqs.into_iter().for_each(|r| self.enqueue(r));
@@ -838,50 +802,8 @@ impl Core {
         let peers: Vec<ProfileKey> = self.state.peers.keys().copied().collect();
         for k in peers {
             if let Some(to) = self.peer_recipient(&k) {
-                let body = self.profile_update_for(&k)?;
+                let body = self.profile_update();
                 let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PROFILE_UPDATE, &body, &[to])?;
-                reqs.into_iter().for_each(|r| self.enqueue(r));
-            }
-        }
-        if !moved {
-            return Ok(());
-        }
-        // A contact that has not answered yet would answer to the old relay,
-        // which this profile no longer reads: ask again from here (§3.3).
-        let creds = self.creds()?;
-        let waiting: Vec<(ProfileKey, Destination)> = self
-            .state
-            .peers
-            .iter()
-            .filter(|(_, p)| p.is_active() && !p.gone && p.send_token.is_none())
-            .filter_map(|(k, p)| Some((*k, p.relay.clone()?)))
-            .collect();
-        for (k, relay) in waiting {
-            let me = &self.state.me;
-            let hello = PeerHello {
-                bio: me.bio.clone(),
-                name: me.name.clone(),
-                relay: creds.destination(),
-                avatar: me.avatar.clone(),
-                secret: None,
-                send_token: creds.peer_token(&k),
-            };
-            let req = self.request_to(env, &k, &relay, &hello)?;
-            self.enqueue(req);
-        }
-        let joined: Vec<Id> = self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| *id).collect();
-        for gid in joined {
-            if self.state.groups[&gid].state.owner == self.me() {
-                let mut st = self.state.groups[&gid].state.clone();
-                let me = self.my_member(&st.group_id)?;
-                if let Ok(i) = st.members.binary_search_by(|m| m.profile.cmp(&me.profile)) {
-                    st.members[i] = me;
-                }
-                let reqs = self.publish(env, st)?;
-                reqs.into_iter().for_each(|r| self.enqueue(r));
-            } else if let Ok(reqs) = self.join_requests(env, &gid) {
-                // An owner this profile cannot reach (blocked, removed, gone)
-                // is skipped; the other groups still learn the new relay.
                 reqs.into_iter().for_each(|r| self.enqueue(r));
             }
         }
@@ -890,46 +812,61 @@ impl Core {
 
     // --- profile (§3.2) ------------------------------------------------------
 
-    fn profile_update_for(&self, peer: &ProfileKey) -> Result<ProfileUpdate> {
-        let c = self.creds()?;
-        Ok(ProfileUpdate {
-            bio: self.state.me.bio.clone(),
-            name: self.state.me.name.clone(),
-            relay: Some(c.destination()),
-            avatar: self.state.me.avatar.clone(),
-            send_token: Some(c.peer_token(peer)),
-        })
+    fn profile_update(&self) -> ProfileUpdate {
+        ProfileUpdate { bio: self.state.me.bio.clone(), name: self.state.me.name.clone(), avatar: self.state.me.avatar.clone() }
     }
 
     /// Sets name, bio, and avatar (absent ones are cleared) and tells peers,
     /// groups, and the other devices.
     pub fn set_profile(&mut self, env: &mut Env, name: Option<String>, bio: Option<String>, avatar: Option<Vec<u8>>) -> Result<()> {
-        let up = ProfileUpdate { bio, name, relay: None, avatar, send_token: None };
+        let up = ProfileUpdate { bio, name, avatar };
         up.validate()?;
         self.ready_creds()?;
         let me = &mut self.state.me;
         (me.name, me.bio, me.avatar, me.updated_at) = (up.name, up.bio, up.avatar, env.now);
-        self.announce(env, None, false)
+        self.announce(env)
     }
 
-    /// The settings map (§5.2), empty if there is none or it is not a map.
-    pub fn settings(&self) -> Vec<(cbor::Value, cbor::Value)> {
-        let bytes = self.state.me.settings.as_deref().unwrap_or_default();
-        match cbor::from_slice::<cbor::Value>(bytes, bounds::SETTINGS) {
-            Ok(cbor::Value::Map(m)) => m,
-            _ => vec![],
+    /// The version key of the settings map (§5.2); clients write it.
+    const SETTINGS_VERSION: &'static str = "v";
+    const SETTINGS_VERSION_VALUE: i128 = 1;
+
+    /// The settings map, or none when the blob is present but cannot be read
+    /// (malformed or a version this client does not know).
+    fn settings_map(&self) -> Option<Vec<(cbor::Value, cbor::Value)>> {
+        let Some(bytes) = self.state.me.settings.as_deref() else { return Some(vec![]) };
+        let Ok(cbor::Value::Map(m)) = cbor::from_slice::<cbor::Value>(bytes, bounds::SETTINGS) else { return None };
+        if !m.iter().all(|(k, _)| matches!(k, cbor::Value::Text(_)) && matches!(k.as_text(), Some(t) if !t.is_empty())) {
+            return None;
         }
+        let keys: Vec<Vec<u8>> = m.iter().map(|(k, _)| cbor::to_vec(k)).collect();
+        if !keys.windows(2).all(|w| w[0] < w[1]) {
+            return None;
+        }
+        match m.iter().find(|(k, _)| k.as_text() == Some(Self::SETTINGS_VERSION)) {
+            Some((_, cbor::Value::Integer(v))) if i128::from(*v) == Self::SETTINGS_VERSION_VALUE => Some(m.clone()),
+            None => Some(m.clone()),
+            _ => None,
+        }
+    }
+
+    /// The settings map (§5.2), empty if there is none or it is not one this
+    /// client can read.
+    pub fn settings(&self) -> Vec<(cbor::Value, cbor::Value)> {
+        self.settings_map().unwrap_or_default()
     }
 
     /// Sets one setting (removes it with `None`), keeping the others, even
-    /// those of other clients, and tells the other devices (§5.2).
+    /// those of other clients, and tells the other devices (§5.2). A stored
+    /// blob this client cannot read is left untouched: the change is ignored.
     pub fn set_setting(&mut self, env: &mut Env, key: &str, value: Option<cbor::Value>) -> Result<()> {
         self.ready_creds()?;
-        let mut map = self.settings();
-        map.retain(|(k, _)| k.as_text() != Some(key));
+        let Some(mut map) = self.settings_map() else { return Ok(()) };
+        map.retain(|(k, _)| k.as_text() != Some(key) && k.as_text() != Some(Self::SETTINGS_VERSION));
         if let Some(v) = value {
             map.push((cbor::Value::Text(key.into()), v));
         }
+        map.push((cbor::Value::Text(Self::SETTINGS_VERSION.into()), cbor::Value::Integer(1u64.into())));
         map.sort_by_cached_key(|(k, _)| cbor::to_vec(k));
         let bytes = cbor::to_vec(&cbor::Value::Map(map));
         if bytes.len() > bounds::SETTINGS {
@@ -1128,9 +1065,9 @@ impl Core {
         }
         let record = self.peer_record(peer).expect("known");
         self.sync_now(env, vec![record])?;
-        // While blocked it heard no profile-update, so it may not know the current relay.
+        // While blocked it heard no profile-update, so send the current profile.
         if let Some(to) = self.peer_recipient(peer).filter(|_| !blocked && self.knows_profile()) {
-            let body = self.profile_update_for(peer)?;
+            let body = self.profile_update();
             let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), peer), kind::PROFILE_UPDATE, &body, &[to])?;
             reqs.into_iter().for_each(|r| self.enqueue(r));
         }

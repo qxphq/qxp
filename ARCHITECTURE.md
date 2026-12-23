@@ -41,7 +41,7 @@ in one transaction. The cursor and the outbox are part of that state, so
 "durably record, then advance the cursor" and "never lose a queued send" hold
 by construction. The adapter sends the head request of each outbox lane (one
 lane per mailbox) and reports the HTTP status back; a contact request
-(`SPEC.md` §3.4) has an empty `authorization` and goes without that header. This keeps protocol
+(`SPEC.md` §3.4) carries no `Authorization` header. This keeps protocol
 decisions deterministic and testable with a simulator.
 
 Blobs (`SPEC.md` §2.4) stay out of the core state: a file can be 64 MiB, and

@@ -104,14 +104,14 @@ impl Core {
         }))
     }
 
-    /// After a read: sends this device's record if it is new, or a day
-    /// old; drops requests nobody answered in time.
+    /// After a read: sends this device's record if it has not been sent yet;
+    /// drops requests nobody answered in time.
     pub(crate) fn touch_device(&mut self, env: &mut Env) {
         let now = env.now;
         self.state.history_requests.retain(|_, a| now.saturating_sub(a.at) < REQUEST_LIFE);
         let Some(id) = self.state.device else { return };
         let d = self.state.devices.entry(id).or_default();
-        if d.seen_at != 0 && now.saturating_sub(d.seen_at) < DAY {
+        if d.seen_at != 0 {
             return;
         }
         d.seen_at = now;

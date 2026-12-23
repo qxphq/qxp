@@ -59,12 +59,7 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             copy(&b64::encode(&app.me()));
             app.info("Profile key copied".into());
         }
-        Target::Relay => input(app, "Move to another relay", "paste a provisioning record or an invitation for the new relay", "", |app, text| {
-            let rec = qxp_cli::decode(&text)?;
-            app.step(|c, env| c.move_relay(env, &rec))?.map_err(err)?;
-            app.info("Moving. Your contacts get the new address.".into());
-            Ok(())
-        }),
+        Target::Relay => {}
         Target::Presence => {
             let value = app.shares_presence().then(|| qxp_protocol::cbor::Value::Text("off".into()));
             app.step(|c, env| c.set_setting(env, settings::PRESENCE, value))?.map_err(err)?;

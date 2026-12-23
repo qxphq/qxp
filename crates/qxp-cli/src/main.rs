@@ -48,7 +48,6 @@ profile  (order: create or recover -> provision -> sync)
                                the relay has no mailbox yet, provision it first
   provision RECORD             create the mailbox from a provisioning record or
                                an invitation (which also adds the inviter)
-  move-relay RECORD            move to a new relay (record or invitation)
   profile [--name N] [--bio B] [--avatar FILE]
                                set all three (a JPEG or WebP avatar of at most
                                16 KiB); omitted ones are cleared
@@ -243,7 +242,7 @@ fn aerr(e: ActionError) -> String {
     match e {
         ActionError::NoRelay => NOT_REGISTERED.into(),
         ActionError::Unsynced => "this device has no profile data yet — run `sync` while another device is online, or set it with `profile --name`".into(),
-        ActionError::AlreadyProvisioned => "this profile already has a mailbox on that relay — use `accept <invitation>` to add someone".into(),
+        ActionError::AlreadyProvisioned => "this profile already has a mailbox on that relay".into(),
         e => err(e),
     }
 }
@@ -424,9 +423,6 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
                 app.sync()?;
                 app.step(|c, env| c.accept_invite(env, &rec).map_err(aerr))??;
             }
-        }
-        "move-relay" => {
-            app.step(|c, env| c.move_relay(env, &decode(a.arg(0)?)?).map_err(aerr))??;
         }
         "profile" => {
             let avatar = a.opt("--avatar").map(std::fs::read).transpose().map_err(err)?;

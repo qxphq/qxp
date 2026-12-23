@@ -459,7 +459,7 @@ async fn cors() {
         let resp = send(method, path).await.unwrap();
         assert_eq!(resp.status(), status);
         assert_eq!(resp.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
-        assert_eq!(resp.headers()[header::ACCESS_CONTROL_EXPOSE_HEADERS], "Retry-After");
+        assert!(resp.headers().get(header::ACCESS_CONTROL_EXPOSE_HEADERS).is_none(), "no Retry-After");
     }
 }
 
@@ -634,8 +634,11 @@ async fn blobs() {
     let over_put = format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&alice.id), b64::encode(&blob::blob_id(&over)));
     assert_eq!(h.call("PUT", &over_put, Some(&alice.owner), over).await.0, StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(fetch("/v0/blobs/nope".into()).await.0, StatusCode::BAD_REQUEST);
-    // Removing the mailbox removes its blobs.
+    // Removing the mailbox leaves its blobs until they expire (§2.4).
     assert!(h.relay.ban(&alice.id).unwrap());
+    assert_eq!(fetch(format!("/v0/blobs/{}", b64::encode(&big_id))).await.0, StatusCode::OK);
+    h.advance(DEFAULT_LIMITS.max_ttl);
+    h.relay.purge_expired().unwrap();
     assert_eq!(fetch(format!("/v0/blobs/{}", b64::encode(&big_id))).await.0, StatusCode::NOT_FOUND);
 }
 
@@ -674,8 +677,15 @@ async fn unused_mailboxes_are_deleted() {
     assert_eq!(h.submit(&mb, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::GONE));
     assert_eq!(h.read(&mb, "").await.err(), Some(StatusCode::GONE));
     assert_eq!(h.call("GET", &path, Some(&mb.owner), vec![]).await.0, StatusCode::GONE);
-    // Its ID is not made again; another mailbox still says 401 to a wrong token.
-    assert_eq!(h.create(&h.invite(9), mb.id, mb.owner).await, StatusCode::GONE);
+    // Another capability cannot re-create it; its owner can, without an invite.
+    let inv = h.invite(9);
+    assert_eq!(h.create(&inv, mb.id, mb.owner).await, StatusCode::GONE);
+    let body = cbor::to_vec(&CreateMailbox { mailbox_id: mb.id, owner_cap_hash: cap_hash(&mb.owner) });
+    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&[7; 32]), body.clone()).await.0, StatusCode::GONE);
+    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&mb.owner), body).await.0, StatusCode::OK);
+    assert!(h.read(&mb, "").await.is_ok());
+    // A re-created mailbox's old tokens stay dead.
+    assert_eq!(h.submit(&mb, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
     let other = h.mailbox(20).await;
     assert_eq!(h.submit(&other, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
 }
