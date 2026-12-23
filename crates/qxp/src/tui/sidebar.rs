@@ -101,7 +101,10 @@ impl App {
         for r in self.chat.as_mut().expect("open").rows.iter_mut() {
             r.reported = true;
         }
-        let read = self.receipts();
+        let read = match self.receipts() {
+            Ok(v) => v,
+            Err(e) => return self.error(e),
+        };
         for (author, (_, target)) in latest {
             let _ = self.step(|c, env| c.receipt(env, conv, author, target, read));
         }

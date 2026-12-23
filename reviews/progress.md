@@ -64,7 +64,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## Terminal client
 
-- [ ] [Terminal client architecture](tui-architecture.md)
+- [x] [Terminal client architecture](tui-architecture.md)
 - [ ] [Terminal client trust and secrets](tui-trust.md)
 - [ ] [Terminal client UX and UI](tui-ux.md)
 

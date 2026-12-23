@@ -58,7 +58,11 @@ impl App {
 
     /// Tells the chat's others this device is typing, at most every few seconds.
     pub fn typing(&mut self, conv: Id) {
-        if !self.receipts() || self.typing_sent.is_some_and(|(c, at)| c == conv && at.elapsed() < TYPING_EVERY) {
+        let receipts = match self.receipts() {
+            Ok(v) => v,
+            Err(e) => return self.error(e),
+        };
+        if !receipts || self.typing_sent.is_some_and(|(c, at)| c == conv && at.elapsed() < TYPING_EVERY) {
             return;
         }
         self.typing_sent = Some((conv, Instant::now()));

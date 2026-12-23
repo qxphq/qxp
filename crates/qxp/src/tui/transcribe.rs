@@ -16,11 +16,18 @@ impl App {
     /// the web client does: queued, one at a time, kept on this device. A
     /// failed one waits for `t`.
     pub fn want_transcript(&mut self, file: &FileRef) {
-        if !is_audio(file) || self.transcribing.contains(&file.id) || self.stt_failed.contains_key(&file.id) || self.stt().is_none() {
+        let set_up = match self.stt() {
+            Ok(s) => s.is_some(),
+            Err(e) => return self.error(e),
+        };
+        if !is_audio(file) || self.transcribing.contains(&file.id) || self.stt_failed.contains_key(&file.id) || !set_up {
             return;
         }
-        if self.p.as_ref().is_none_or(|p| store::transcript(p, &file.id).is_some()) {
-            return;
+        let Some(p) = self.p.as_ref() else { return };
+        match store::transcript(p, &file.id) {
+            Ok(Some(_)) => return,
+            Ok(None) => {}
+            Err(e) => return self.error(e),
         }
         self.transcribing.insert(file.id);
         self.stt_queue.push_back(file.clone());
@@ -39,7 +46,10 @@ impl App {
         if self.stt_busy {
             return;
         }
-        let Some(server) = self.stt() else {
+        let Some(server) = (match self.stt() {
+            Ok(s) => s,
+            Err(e) => return self.error(e),
+        }) else {
             self.stt_queue.clear();
             self.transcribing.clear();
             return;

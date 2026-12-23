@@ -22,7 +22,7 @@ use qxp_protocol::keys::{ProfileKey, ProfileKeys};
 use qxp_protocol::relay::{RelayCredentials, cap_hash, invitation_invite_cap};
 use qxp_protocol::types::*;
 use qxp_protocol::{bounds, cbor, packet};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use state::*;
 
 /// A read response, if it decodes and validates (§2.3).
@@ -81,8 +81,9 @@ pub struct Receipt {
 }
 
 /// What changed between two states of a group (§5.3). Each device works it
-/// out for itself; nothing is sent.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// out for itself; nothing is sent. Stored in a notice row by the adapters
+/// that keep notices (as CBOR, local format).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GroupChange {
     /// The new name, or none.
     Name(Option<String>),

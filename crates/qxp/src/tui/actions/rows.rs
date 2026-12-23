@@ -79,11 +79,11 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             Ok(())
         }),
         Target::Notify => {
-            let v = if app.notifies() { "off" } else { "on" };
+            let v = if app.notifies()? { "off" } else { "on" };
             store::set_pref(app.p(), crate::tui::prefs::PREF_NOTIFY, Some(v))?;
         }
         Target::Receipts => {
-            let v = if app.receipts() { "off" } else { "on" };
+            let v = if app.receipts()? { "off" } else { "on" };
             store::set_pref(app.p(), crate::tui::prefs::PREF_RECEIPTS, Some(v))?;
         }
         Target::Keep => {
@@ -100,7 +100,7 @@ pub fn page_enter(app: &mut App) -> Res<()> {
         Target::Backup => backup(app)?,
         Target::RestoreBackup => input_path(app, "Restore a backup", "the .tar file", restore_backup),
         Target::SttUrl => {
-            let cur = app.pref(crate::tui::prefs::PREF_STT_URL).unwrap_or_default();
+            let cur = app.pref(crate::tui::prefs::PREF_STT_URL)?.unwrap_or_default();
             input(app, "Transcription server", "such as llm.example.ts.net or localhost:8000 · empty removes it", &cur, |app, url| {
                 let url = url.trim();
                 if !url.is_empty() {
@@ -117,9 +117,10 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             Ok(())
         }),
         Target::SttModel => {
-            let url = app.pref(crate::tui::prefs::PREF_STT_URL).ok_or("Set the server address first.")?;
+            let url = app.pref(crate::tui::prefs::PREF_STT_URL)?.ok_or("Set the server address first.")?;
             app.jobs += 1;
-            app.net.models(url, app.pref(crate::tui::prefs::PREF_STT_KEY).unwrap_or_default());
+            let key = app.pref(crate::tui::prefs::PREF_STT_KEY)?.unwrap_or_default();
+            app.net.models(url, key);
         }
         Target::Away => {
             let items = crate::tui::pages::AWAY

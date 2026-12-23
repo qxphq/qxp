@@ -23,37 +23,42 @@ pub const PREF_STT_KEY: &str = "stt-key";
 pub const PREF_STT_MODEL: &str = "stt-model";
 
 impl App {
-    /// A setting of this device: its own (Settings), else none.
-    pub fn pref(&self, key: &str) -> Option<String> {
-        self.p.as_ref().and_then(|p| store::pref(p, key))
+    /// A setting of this device: its own (Settings), else none. A failed
+    /// read is the caller's to report (`?`), never a silent "unset".
+    pub fn pref(&self, key: &str) -> Res<Option<String>> {
+        match self.p.as_ref() {
+            Some(p) => store::pref(p, key),
+            None => Ok(None),
+        }
     }
 
     /// Sends read receipts and typing (Settings, else the config file).
-    pub fn receipts(&self) -> bool {
-        self.pref(PREF_RECEIPTS).map_or(self.cfg.receipts, |v| v == "on")
+    pub fn receipts(&self) -> Res<bool> {
+        Ok(self.pref(PREF_RECEIPTS)?.map_or(self.cfg.receipts, |v| v == "on"))
     }
 
     /// Notifies of new messages (Settings, else the config file).
-    pub fn notifies(&self) -> bool {
-        self.pref(PREF_NOTIFY).map_or(self.cfg.notify, |v| v == "on")
+    pub fn notifies(&self) -> Res<bool> {
+        Ok(self.pref(PREF_NOTIFY)?.map_or(self.cfg.notify, |v| v == "on"))
     }
 
     /// How long this device keeps messages, in ms; 0 for good.
-    pub fn keep_ms(&self) -> u64 {
-        self.pref(PREF_KEEP).and_then(|v| v.parse().ok()).unwrap_or(0)
+    pub fn keep_ms(&self) -> Res<u64> {
+        Ok(self.pref(PREF_KEEP)?.and_then(|v| v.parse().ok()).unwrap_or(0))
     }
 
     /// The speech to text server (address, key, model), if set up.
-    pub fn stt(&self) -> Option<crate::stt::Server> {
-        let url = self.pref(PREF_STT_URL)?;
-        let model = self.pref(PREF_STT_MODEL)?;
-        Some(crate::stt::Server { url, key: self.pref(PREF_STT_KEY).unwrap_or_default(), model })
+    pub fn stt(&self) -> Res<Option<crate::stt::Server>> {
+        let Some(url) = self.pref(PREF_STT_URL)? else { return Ok(None) };
+        let Some(model) = self.pref(PREF_STT_MODEL)? else { return Ok(None) };
+        let key = self.pref(PREF_STT_KEY)?.unwrap_or_default();
+        Ok(Some(crate::stt::Server { url, key, model }))
     }
 
     /// Deletes messages older than this device keeps them.
     pub fn cleanup(&mut self) -> Res<()> {
         self.cleaned = Instant::now();
-        let keep = self.keep_ms();
+        let keep = self.keep_ms()?;
         let Some(p) = self.p.as_mut() else { return Ok(()) };
         if keep > 0 && store::delete_older(p, now_ms().saturating_sub(keep))? > 0 {
             self.refresh();

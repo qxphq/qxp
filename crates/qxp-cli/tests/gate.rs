@@ -218,13 +218,26 @@ fn two_profiles_two_devices() {
     net.qxp("a2", &["sync"]);
     net.qxp("b1", &["sync"]);
     assert!(net.qxp("b1", &["groups"]).starts_with(&format!("{gid} joined club")));
+    // A notice is never unread (§5.3).
+    let unread = net.qxp("b2", &["unread"]);
+    assert!(!unread.contains("joined"), "{unread}");
     net.qxp("b1", &["send", "club", "hello club"]);
     net.qxp("a1", &["send", "club", "welcome"]);
+    // Each device keeps the group notices as chat lines (§5.3), never
+    // unread, never sent as history: the one for Bob's joining comes first.
     for dev in ["a2", "b2"] {
         let texts = net.texts(dev, "club");
-        assert_eq!(texts.len(), 2, "{dev}: {texts:?}");
-        assert!(texts[0].ends_with("hello club") && texts[1].ends_with("welcome"), "{dev}: {texts:?}");
+        assert_eq!(texts.len(), 3, "{dev}: {texts:?}");
+        assert!(texts[0].contains("joined"), "{dev}: {texts:?}");
+        assert!(texts[1].ends_with("hello club") && texts[2].ends_with("welcome"), "{dev}: {texts:?}");
     }
+    net.qxp("a2", &["group-members", "club"]);
+    net.qxp("a2", &["sync"]);
+    net.qxp("b2", &["sync"]);
+    let a2_club = net.qxp("a2", &["messages", "club"]);
+    assert!(a2_club.contains("bob is no longer in the group"), "{a2_club}");
+    let b2_club = net.qxp("b2", &["messages", "club"]);
+    assert!(b2_club.contains("You are no longer in the group"), "{b2_club}");
 
     // Files (§2.4): Bob's phone sends a photo; Alice's laptop saves it.
     let photo: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();

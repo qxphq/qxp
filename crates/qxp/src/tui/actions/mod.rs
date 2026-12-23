@@ -58,8 +58,9 @@ pub fn current_chat(app: &App) -> Option<Id> {
     }
 }
 
-/// The selected message of the open chat.
+/// The selected message of the open chat; a group notice is a line, not a
+/// message, and has no actions.
 fn selected(app: &App) -> Option<qxp_cli::Row> {
     let c = app.chat.as_ref()?;
-    c.rows.get(c.sel?).cloned()
+    c.rows.get(c.sel?).filter(|r| r.notice.is_none()).cloned()
 }

@@ -53,8 +53,10 @@ impl App {
         }
         print!("\x07");
         let _ = std::io::stdout().flush();
-        if !self.notifies() {
-            return;
+        match self.notifies() {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => return self.error(e),
         }
         let notes = group_notes(notes);
         // D-Bus round trips stay off the UI thread.

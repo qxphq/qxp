@@ -6,6 +6,7 @@ use super::*;
 use crate::config::{Config, IconSet};
 use crate::store;
 use qxp_cli::rusqlite::params;
+use qxp_client_core::GroupChange;
 use qxp_client_core::state::{Peer, RelayState, State};
 use qxp_protocol::b64;
 use qxp_protocol::cbor::{self, Value};
@@ -384,10 +385,10 @@ fn settings_has_what_a_device_needs() {
         assert!(s.contains(row), "{row}:\n{s}");
     }
     select_row(&mut f.app, "Receipts and typing");
-    assert!(f.app.receipts());
+    assert!(f.app.receipts().unwrap());
     press(&mut f.app, KeyCode::Enter);
-    assert!(!f.app.receipts(), "switched off, over the config file");
-    assert_eq!(store::pref(f.app.p(), prefs::PREF_RECEIPTS).as_deref(), Some("off"));
+    assert!(!f.app.receipts().unwrap(), "switched off, over the config file");
+    assert_eq!(store::pref(f.app.p(), prefs::PREF_RECEIPTS).unwrap().as_deref(), Some("off"));
 }
 
 #[test]
@@ -399,7 +400,7 @@ fn keeping_messages_shorter_deletes_older_ones_after_asking() {
     press(&mut f.app, KeyCode::Char('2')); // 1 day
     assert!(screen(&mut f.app, 110, 26).contains("Delete 3 messages older than that"));
     press(&mut f.app, KeyCode::Char('y'));
-    assert_eq!(f.app.keep_ms(), 86_400_000);
+    assert_eq!(f.app.keep_ms().unwrap(), 86_400_000);
     assert!(f.app.p().rows("", []).unwrap().is_empty());
 }
 
@@ -418,7 +419,7 @@ fn deleting_old_messages_deletes_their_transcripts() {
         .unwrap();
     store::set_transcript(f.app.p(), &[6; 32], "hello").unwrap();
     store::delete_older(f.app.p_mut(), qxp_cli::now_ms()).unwrap();
-    assert_eq!(store::transcript(f.app.p(), &[6; 32]), None);
+    assert_eq!(store::transcript(f.app.p(), &[6; 32]).unwrap(), None);
 }
 
 /// A voice message's file, at `url`.
@@ -565,9 +566,38 @@ fn voice_messages_are_transcribed_by_themselves_and_kept() {
             f.app.done(d).unwrap();
         }
     }
-    assert_eq!(store::transcript(f.app.p(), &id).as_deref(), Some("hello there"), "kept on this device");
+    assert_eq!(store::transcript(f.app.p(), &id).unwrap().as_deref(), Some("hello there"), "kept on this device");
     assert!(screen(&mut f.app, 110, 30).contains("hello there"));
     // Shown again: from the device, not the server (it answers no more).
     f.app.load_chat();
     assert!(!f.app.transcribing.contains(&id));
+}
+
+#[test]
+fn group_notice_is_a_chat_line_never_unread_or_history() {
+    let mut f = fixture();
+    let (me, alice, bob, conv) = (f.me, f.alice, f.bob, f.conv);
+    let changes = vec![GroupChange::Added(alice), GroupChange::Gone(bob)];
+    let body = TextBody { text: String::new(), file: None, reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+    f.app
+        .p()
+        .db
+        .execute(
+            "INSERT INTO messages (sender, message_id, conversation, created_at, text, body, reported, received_at, notice)
+             VALUES (?1, ?2, ?3, 1700000003000, '', ?4, 1, 1700000003000, ?5)",
+            params![me, [9u8; 32], conv, cbor::to_vec(&body), cbor::to_vec(&changes)],
+        )
+        .unwrap();
+    let p = f.app.p();
+    // The fixture has one unread message; the notice adds none.
+    assert_eq!(store::unread(p, &conv).unwrap(), 1, "a notice is never unread");
+    let (entries, _) = store::history_entries(p, 0).unwrap();
+    assert!(entries.iter().all(|e| e.message_id != [9u8; 32]), "a notice is never sent as history");
+    let chats = store::chats(p).unwrap();
+    assert!(!store::export_text(p, &chats).unwrap().contains("You added Alice"), "nor exported");
+    let rows = store::chat_rows(p, &conv, 10).unwrap();
+    assert!(rows.iter().any(|r| r.notice.as_ref().is_some_and(|c| c.len() == 2)), "kept in the chat");
+    actions::chat::open_chat(&mut f.app, conv);
+    let s = screen(&mut f.app, 110, 30);
+    assert!(s.contains("You added Alice") && s.contains("Bob is no longer in the group"), "{s}");
 }

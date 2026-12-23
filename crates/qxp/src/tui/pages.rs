@@ -144,7 +144,10 @@ fn settings(app: &App) -> Vec<Entry> {
     let s = p.core.state();
     let none = || "-".to_string();
     let on = |b: bool| if b { "on" } else { "off" };
-    let stt_key = app.pref(super::prefs::PREF_STT_KEY).map(|k| "•".repeat(k.chars().count().min(12)));
+    // Display only: a failed read shows as unset or off; the action that
+    // changes a setting reports the error.
+    let pref = |key: &str| app.pref(key).ok().flatten();
+    let stt_key = pref(super::prefs::PREF_STT_KEY).map(|k| "•".repeat(k.chars().count().min(12)));
     let mut out = vec![
         Entry::Header("Profile".into()),
         item("Name", s.me.name.clone().unwrap_or_else(none), "", Target::Name),
@@ -153,12 +156,12 @@ fn settings(app: &App) -> Vec<Entry> {
         item("Profile key", qxp_protocol::b64::encode(&p.core.profile_key()), "Enter: copy", Target::Key),
         Entry::Blank,
         Entry::Header("Notifications and privacy".into()),
-        item("Notifications", on(app.notifies()), "this device", Target::Notify),
-        item("Receipts and typing", on(app.receipts()), "this device: send read receipts and typing", Target::Receipts),
+        item("Notifications", on(app.notifies().unwrap_or_default()), "this device", Target::Notify),
+        item("Receipts and typing", on(app.receipts().unwrap_or_default()), "this device: send read receipts and typing", Target::Receipts),
         item("Share when I'm online", on(app.shares_presence()), "all devices", Target::Presence),
         Entry::Blank,
         Entry::Header("Chats and storage".into()),
-        item("Keep messages", label(KEEPS, app.keep_ms()), "on this device", Target::Keep),
+        item("Keep messages", label(KEEPS, app.keep_ms().unwrap_or_default()), "on this device", Target::Keep),
         item("Export all chats", "", "as text, to the download folder", Target::Export),
         item("Back up", "", "all messages and files, a plain .tar anyone who has it can read", Target::Backup),
         item("Restore a backup", "", "from any qxp app", Target::RestoreBackup),
@@ -166,12 +169,12 @@ fn settings(app: &App) -> Vec<Entry> {
         Entry::Header("Transcription".into()),
         item(
             "Server address",
-            app.pref(super::prefs::PREF_STT_URL).unwrap_or_else(none),
+            pref(super::prefs::PREF_STT_URL).unwrap_or_else(none),
             "OpenAI-compatible speech to text; voice messages go to it",
             Target::SttUrl,
         ),
         item("API key", stt_key.unwrap_or_else(none), "optional", Target::SttKey),
-        item("Model", app.pref(super::prefs::PREF_STT_MODEL).unwrap_or_else(none), "Enter: load the server's models", Target::SttModel),
+        item("Model", pref(super::prefs::PREF_STT_MODEL).unwrap_or_else(none), "Enter: load the server's models", Target::SttModel),
         Entry::Blank,
         Entry::Header("Account".into()),
         item("Relay", s.relay.as_ref().map_or_else(none, |r| r.origin.clone()), "", Target::Relay),

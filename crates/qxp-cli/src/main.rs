@@ -8,7 +8,7 @@
 use qxp_cli::rusqlite::params;
 use qxp_cli::*;
 use qxp_client_core::state::Id;
-use qxp_client_core::{ActionError, Core, Effect, GroupChange};
+use qxp_client_core::{ActionError, Core, Effect};
 use qxp_protocol::b64;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
@@ -145,7 +145,8 @@ impl Cli for App {
         }
         let me = self.core.profile_key();
         let mut latest: std::collections::BTreeMap<(Id, ProfileKey), &Row> = Default::default();
-        for r in rows.iter().filter(|r| r.sender != me) {
+        // A notice row is the chat's own line, not something to acknowledge.
+        for r in rows.iter().filter(|r| r.sender != me && r.notice.is_none()) {
             self.db.execute("UPDATE messages SET reported = 1 WHERE sender = ?1 AND message_id = ?2", params![r.sender, r.message_id]).map_err(err)?;
             let e = latest.entry((r.conversation, r.sender)).or_insert(r);
             if r.created_at >= e.created_at {
@@ -169,8 +170,12 @@ impl Cli for App {
         } else {
             self.peer_name(&r.sender)
         };
-        let b = &r.body;
         let mut out = format!("{} {} {who}: ", short(&r.message_id), time(r.created_at));
+        if let Some(changes) = &r.notice {
+            out.push_str(&escape(&self.notice_lines(&r.sender, changes).join(". ")));
+            return Ok(out);
+        }
+        let b = &r.body;
         if r.deleted {
             out.push_str("(deleted)");
             return Ok(out);
@@ -335,18 +340,10 @@ fn report(app: &mut App) {
             Effect::InviteReady(inv) => println!("{}", b64::encode(&inv)),
             Effect::GroupInvite(gid) => eprintln!("group invitation: {} {} (group-join to accept)", short(&gid), app.group_name(&gid)),
             Effect::ContactRequest(k) => eprintln!("contact request: {} (see requests)", short(&k)),
-            Effect::GroupNotice { conversation, changes, .. } => {
+            Effect::GroupNotice { conversation, sender, changes, .. } => {
                 let group = app.group_name(&conversation);
-                for c in changes {
-                    let what = match c {
-                        GroupChange::Name(Some(n)) => format!("named \"{}\"", escape(&n)),
-                        GroupChange::Name(None) => "name removed".into(),
-                        GroupChange::Avatar(set) => if set { "picture changed" } else { "picture removed" }.into(),
-                        GroupChange::Added(k) => format!("{} added", app.peer_name(&k)),
-                        GroupChange::Joined(k) => format!("{} joined", app.peer_name(&k)),
-                        GroupChange::Gone(k) => format!("{} no longer in the group", app.peer_name(&k)),
-                    };
-                    eprintln!("group {group}: {what}");
+                for line in app.notice_lines(&sender, &changes) {
+                    eprintln!("group {group}: {line}");
                 }
             }
             Effect::RequestFailed { .. } | Effect::ReadFailed { .. } => {}

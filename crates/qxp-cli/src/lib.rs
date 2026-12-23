@@ -16,7 +16,7 @@
 use qxp_client_core::net::blob_url;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
-use qxp_client_core::{Change, ChangeKind, Core, Effect, Env, RefusedKind};
+use qxp_client_core::{Change, ChangeKind, Core, Effect, Env, GroupChange, RefusedKind};
 use qxp_protocol::blob;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS messages (
     text TEXT NOT NULL,        -- the latest text, after edits
     reply_to BLOB,
     file BLOB,                 -- CBOR of the text body's `file`, if any
+    notice BLOB,               -- CBOR of a group notice's changes (§5.3), else NULL
     PRIMARY KEY (sender, message_id)
 );
 -- The latest reaction per sender and message; an empty emoji is none.
@@ -70,6 +71,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("reported", "ALTER TABLE messages ADD COLUMN reported INTEGER NOT NULL DEFAULT 0; UPDATE messages SET reported = 1"),
     // When it first reached one of the profile's devices (kept by history, §5.5).
     ("received_at", "ALTER TABLE messages ADD COLUMN received_at INTEGER NOT NULL DEFAULT 0; UPDATE messages SET received_at = created_at"),
+    // A group notice kept as a message row (§5.3); NULL for ordinary messages.
+    ("notice", "ALTER TABLE messages ADD COLUMN notice BLOB"),
 ];
 
 /// Long enough for a sync to settle, short enough to stop on a stuck relay.
@@ -107,9 +110,12 @@ pub struct Row {
     pub deleted: bool,
     /// Shown to the user (by `unread`, `messages`, or an open chat).
     pub reported: bool,
+    /// A group notice's changes (§5.3): the row is a line in the chat, not a
+    /// message anyone sent. Never sent as history or exported.
+    pub notice: Option<Vec<GroupChange>>,
 }
 
-const ROW_COLUMNS: &str = "sender, message_id, conversation, created_at, text, reply_to, file, body, edited_at, deleted, reported";
+const ROW_COLUMNS: &str = "sender, message_id, conversation, created_at, text, reply_to, file, body, edited_at, deleted, reported, notice";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
     let blob32 = |i: usize| -> rusqlite::Result<[u8; 32]> {
@@ -145,6 +151,13 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         edited: r.get::<_, Option<i64>>(8)?.is_some(),
         deleted: r.get::<_, i64>(9)? != 0,
         reported: r.get::<_, i64>(10)? != 0,
+        notice: r
+            .get::<_, Option<Vec<u8>>>(11)?
+            .map(|b| {
+                cbor::from_slice::<Vec<GroupChange>>(&b, bounds::OBJECT)
+                    .map_err(|_| rusqlite::Error::InvalidColumnType(11, "notice".into(), rusqlite::types::Type::Blob))
+            })
+            .transpose()?,
     })
 }
 
@@ -394,6 +407,18 @@ impl App {
                     .map_err(err)?;
                 }
                 Effect::Change(c) => apply_change_db(&tx, c).map_err(err)?,
+                // A group notice is a line in the chat, like the web client's
+                // (§5.3): stored as a message row, from the owner's state
+                // event, and never unread.
+                Effect::GroupNotice { conversation, sender, message_id, created_at, changes } => {
+                    let body = TextBody { text: String::new(), file: None, reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+                    tx.execute(
+                        "INSERT OR IGNORE INTO messages (sender, message_id, conversation, created_at, text, reply_to, file, body, reported, received_at, notice)
+                         VALUES (?1, ?2, ?3, ?4, '', NULL, NULL, ?5, 1, ?6, ?7)",
+                        params![sender, message_id, conversation, *created_at as i64, cbor::to_vec(&body), now_ms() as i64, cbor::to_vec(&changes)],
+                    )
+                    .map_err(err)?;
+                }
                 // A receipt reaches as far as the message it names; one for
                 // a message not stored here is dropped.
                 Effect::Receipt(r) => {
@@ -564,6 +589,27 @@ impl App {
 
     pub fn group_name(&self, gid: &Id) -> String {
         escape(&self.core.state().groups.get(gid).and_then(|g| g.state.name.clone()).unwrap_or_default())
+    }
+
+    /// A group notice's lines (§5.3), worded as the web client words them:
+    /// one line per change, with the names known now.
+    pub fn notice_lines(&self, sender: &ProfileKey, changes: &[GroupChange]) -> Vec<String> {
+        let me = self.core.profile_key();
+        let name = |k: &ProfileKey| if *k == me { "You".to_string() } else { self.peer_name(k) };
+        let by = name(sender);
+        changes
+            .iter()
+            .map(|c| match c {
+                GroupChange::Name(Some(n)) => format!("{by} renamed the group to \"{}\"", escape(n)),
+                GroupChange::Name(None) => format!("{by} removed the group name"),
+                GroupChange::Avatar(true) => format!("{by} changed the group photo"),
+                GroupChange::Avatar(false) => format!("{by} removed the group photo"),
+                GroupChange::Added(k) => format!("{by} added {}", name(k)),
+                GroupChange::Joined(k) => format!("{} joined", name(k)),
+                GroupChange::Gone(k) if *k == me => "You are no longer in the group".into(),
+                GroupChange::Gone(k) => format!("{} is no longer in the group", name(k)),
+            })
+            .collect()
     }
 
     pub fn peer(&self, s: &str) -> Res<ProfileKey> {

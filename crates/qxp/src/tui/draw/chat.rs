@@ -75,6 +75,16 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             lines.push((Line::raw(""), None));
             lines.push((Line::styled(format!("{}{label}{}", "─".repeat(side), "─".repeat(side)), dim()), None));
         }
+        // A group notice is a dim line of its own (§5.3), not a sender's turn.
+        if let Some(changes) = &r.notice {
+            for l in p.notice_lines(&r.sender, changes) {
+                for piece in wrap(&format!("  {}", qxp_cli::escape(&l)), mw) {
+                    lines.push((Line::styled(piece, dim().add_modifier(Modifier::ITALIC)), None));
+                }
+            }
+            prev = Some(r);
+            continue;
+        }
         let new_head = prev.is_none_or(|p| p.sender != r.sender || r.created_at.saturating_sub(p.created_at) > GAP || local(p.created_at).date_naive() != day);
         if new_head {
             lines.push((Line::raw(""), None));
@@ -118,7 +128,8 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
                     Style::default().fg(KEY),
                 ));
                 if crate::tui::transcribe::is_audio(file) {
-                    if let Some(t) = crate::store::transcript(p, &file.id) {
+                    // Display only: a failed read draws as no transcript.
+                    if let Some(t) = crate::store::transcript(p, &file.id).ok().flatten() {
                         let t = if t.is_empty() { "(No speech)".to_string() } else { qxp_cli::escape(&t) };
                         body.extend(wrap(&t, mw).into_iter().map(|l| Line::styled(l, dim().add_modifier(Modifier::ITALIC))));
                     } else if app.transcribing.contains(&file.id) {

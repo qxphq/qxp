@@ -4,10 +4,12 @@
 //! (`qxp_client_core::settings`, `pack_history`).
 //!
 //! Invariants: a message counts as unread while it is from someone else,
-//! not deleted, and not `reported`; reading it here or on another device of
-//! the profile (an own read receipt) sets `reported`.
+//! not deleted, not `reported`, and not a group notice; reading it here or
+//! on another device of the profile (an own read receipt) sets `reported`.
+//! A group notice is a row in the chat, never unread, never sent as history
+//! or exported.
 
-use qxp_cli::rusqlite::params;
+use qxp_cli::rusqlite::{OptionalExtension, params};
 use qxp_cli::{App, Res, Row, err, now_ms};
 use qxp_client_core::settings;
 use qxp_client_core::state::Id;
@@ -75,9 +77,11 @@ pub fn chats(app: &App) -> Res<Vec<Chat>> {
 pub fn unread(app: &App, conv: &Id) -> Res<usize> {
     let me = app.core.profile_key();
     app.db
-        .query_row("SELECT count(*) FROM messages WHERE conversation = ?1 AND sender != ?2 AND reported = 0 AND deleted = 0", params![conv, me], |r| {
-            r.get::<_, i64>(0)
-        })
+        .query_row(
+            "SELECT count(*) FROM messages WHERE conversation = ?1 AND sender != ?2 AND reported = 0 AND deleted = 0 AND notice IS NULL",
+            params![conv, me],
+            |r| r.get::<_, i64>(0),
+        )
         .map(|n| n as usize)
         .map_err(err)
 }
@@ -199,6 +203,10 @@ pub fn history_entries(app: &App, since: u64) -> Res<(Vec<HistoryEntry>, usize)>
     let rows = app.rows("WHERE created_at >= ?1 ORDER BY created_at, rowid", [since as i64])?;
     let (mut out, mut dropped) = (vec![], 0usize);
     for r in rows {
+        // A group notice is the device's own line, not the user's message.
+        if r.notice.is_some() {
+            continue;
+        }
         let (edited_at, received_at): (Option<i64>, i64) = app
             .db
             .query_row("SELECT edited_at, received_at FROM messages WHERE sender = ?1 AND message_id = ?2", params![r.sender, r.message_id], |x| {
@@ -257,8 +265,8 @@ pub fn init(app: &App) -> Res<()> {
         .map_err(err)
 }
 
-pub fn pref(app: &App, key: &str) -> Option<String> {
-    app.db.query_row("SELECT value FROM prefs WHERE key = ?1", [key], |r| r.get(0)).ok()
+pub fn pref(app: &App, key: &str) -> Res<Option<String>> {
+    app.db.query_row("SELECT value FROM prefs WHERE key = ?1", [key], |r| r.get(0)).optional().map_err(err)
 }
 
 /// Sets a setting of this device; none removes it.
@@ -271,8 +279,8 @@ pub fn set_pref(app: &App, key: &str, value: Option<&str>) -> Res<()> {
     Ok(())
 }
 
-pub fn transcript(app: &App, file: &Id) -> Option<String> {
-    app.db.query_row("SELECT text FROM transcripts WHERE file = ?1", [&file[..]], |r| r.get(0)).ok()
+pub fn transcript(app: &App, file: &Id) -> Res<Option<String>> {
+    app.db.query_row("SELECT text FROM transcripts WHERE file = ?1", [&file[..]], |r| r.get(0)).optional().map_err(err)
 }
 
 pub fn set_transcript(app: &App, file: &Id, text: &str) -> Res<()> {
@@ -287,7 +295,7 @@ pub fn save_seen(app: &App, seen: &std::collections::HashMap<ProfileKey, (bool, 
 }
 
 pub fn load_seen(app: &App) -> std::collections::HashMap<ProfileKey, (bool, u64)> {
-    let Some(text) = pref(app, "seen") else { return Default::default() };
+    let Some(text) = pref(app, "seen").ok().flatten() else { return Default::default() };
     let Ok(v) = serde_json::from_str::<Vec<(String, bool, u64)>>(&text) else { return Default::default() };
     v.into_iter().filter_map(|(k, on, at)| Some((qxp_protocol::b64::decode32(&k)?, (on, at)))).collect()
 }
@@ -328,7 +336,7 @@ pub fn export_text(app: &App, chats: &[Chat]) -> Res<String> {
             continue;
         }
         out.push_str(&format!("# {}\n\n", c.name));
-        for r in rows {
+        for r in rows.into_iter().filter(|r| r.notice.is_none()) {
             let at = chrono::DateTime::from_timestamp_millis(r.created_at as i64)
                 .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
                 .unwrap_or_default();

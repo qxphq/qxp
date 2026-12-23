@@ -69,7 +69,7 @@ pub fn transcribe(app: &mut App) -> Res<()> {
     let Some(file) = selected(app).and_then(|m| m.body.file).filter(crate::tui::transcribe::is_audio) else {
         return Err("That is not a voice message.".into());
     };
-    app.stt().ok_or("Set up transcription first: Settings, Transcription.")?;
+    app.stt()?.ok_or("Set up transcription first: Settings, Transcription.")?;
     app.stt_failed.remove(&file.id);
     store::delete_transcript(app.p(), &file.id)?;
     app.want_transcript(&file);

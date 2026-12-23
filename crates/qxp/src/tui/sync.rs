@@ -8,7 +8,7 @@ use super::{App, Popup, View, actions};
 use crate::store;
 use qxp_cli::{Res, err};
 use qxp_client_core::state::Id;
-use qxp_client_core::{Core, Effect, Env, GroupChange};
+use qxp_client_core::{Core, Effect, Env};
 use std::time::Instant;
 
 impl App {
@@ -111,21 +111,12 @@ impl App {
                 self.notify("Contact request", &name);
                 true
             }
-            Effect::GroupNotice { conversation, changes, .. } => {
+            Effect::GroupNotice { conversation, sender, changes, .. } => {
                 let p = self.p();
                 let group = p.group_name(&conversation);
-                let what: Vec<String> = changes
-                    .into_iter()
-                    .map(|c| match c {
-                        GroupChange::Name(Some(n)) => format!("named {n}"),
-                        GroupChange::Name(None) => "name removed".into(),
-                        GroupChange::Avatar(set) => if set { "picture changed" } else { "picture removed" }.into(),
-                        GroupChange::Added(k) => format!("{} added", p.peer_name(&k)),
-                        GroupChange::Joined(k) => format!("{} joined", p.peer_name(&k)),
-                        GroupChange::Gone(k) => format!("{} left", p.peer_name(&k)),
-                    })
-                    .collect();
+                let what = p.notice_lines(&sender, &changes);
                 self.info(format!("{group}: {}", what.join(", ")));
+                // The notice row is stored by the adapter (`persist`); refresh shows it.
                 true
             }
             Effect::ReadFailed { status, body } => {
