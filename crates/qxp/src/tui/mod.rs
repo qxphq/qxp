@@ -353,6 +353,7 @@ impl App {
     /// The profile is ready: name this device, say it is here, and connect.
     fn start(&mut self) -> Res<()> {
         store::init(self.p())?;
+        self.seen = store::load_seen(self.p());
         self.cleanup()?;
         let _ = self.step(|c, _| c.fetch_expiry())?;
         let name = self.cfg.device_name.clone();

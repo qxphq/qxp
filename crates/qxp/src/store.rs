@@ -220,6 +220,18 @@ pub fn set_transcript(app: &App, file: &Id, text: &str) -> Res<()> {
     Ok(())
 }
 
+/// Saves contacts' presence so "last seen" survives a restart.
+pub fn save_seen(app: &App, seen: &std::collections::HashMap<ProfileKey, (bool, u64)>) -> Res<()> {
+    let v: Vec<(String, bool, u64)> = seen.iter().map(|(k, (on, at))| (qxp_protocol::b64::encode(k), *on, *at)).collect();
+    set_pref(app, "seen", Some(&serde_json::to_string(&v).map_err(err)?))
+}
+
+pub fn load_seen(app: &App) -> std::collections::HashMap<ProfileKey, (bool, u64)> {
+    let Some(text) = pref(app, "seen") else { return Default::default() };
+    let Ok(v) = serde_json::from_str::<Vec<(String, bool, u64)>>(&text) else { return Default::default() };
+    v.into_iter().filter_map(|(k, on, at)| Some((qxp_protocol::b64::decode32(&k)?.try_into().ok()?, (on, at)))).collect()
+}
+
 pub fn delete_transcript(app: &App, file: &Id) -> Res<()> {
     app.db.execute("DELETE FROM transcripts WHERE file = ?1", [&file[..]]).map_err(err)?;
     Ok(())

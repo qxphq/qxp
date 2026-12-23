@@ -80,12 +80,16 @@ impl App {
                 // The newest wins (§5.4).
                 if self.seen.get(&sender).is_none_or(|(_, t)| at >= *t) {
                     self.seen.insert(sender, (online, at));
+                    let _ = store::save_seen(self.p(), &self.seen);
                 }
                 false
             }
             Effect::Seen { sender, at } => {
                 let e = self.seen.entry(sender).or_insert((false, at));
-                e.1 = e.1.max(at);
+                if at > e.1 {
+                    e.1 = at;
+                    let _ = store::save_seen(self.p(), &self.seen);
+                }
                 false
             }
             Effect::InviteReady(inv) => {
