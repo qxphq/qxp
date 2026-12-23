@@ -462,7 +462,7 @@ function historyHtml(m, chats) {
         continue;
       }
       const reply = msg.reply_to && m.replied(msg.conversation, msg.reply_to);
-      const reactions = m.reactions(msg).map((r) => `${r.emoji} ${r.from.map((k) => esc(m.name(k))).join(', ')}`);
+      const reactions = m.reactions(msg).map((r) => `${esc(r.emoji)} ${r.from.map((k) => esc(m.name(k))).join(', ')}`);
       out.push(
         `<div class="msg${msg.sender === m.me ? ' mine' : ''}">`,
         `<div class="meta"><b>${esc(m.name(msg.sender))}</b> · ${esc(full.format(msg.created_at))}${msg.edited_at ? ' · edited' : ''}</div>`,

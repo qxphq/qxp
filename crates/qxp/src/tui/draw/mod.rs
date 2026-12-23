@@ -89,7 +89,7 @@ fn draw_side(f: &mut Frame, app: &mut App, area: Rect) {
                         Kind::Direct(_) => ic.person,
                         Kind::Group(_) => ic.group,
                     };
-                    let mut name = format!("{}{}", prefix(icon), c.name);
+                    let mut name = format!("{}{}", prefix(icon), qxp_cli::escape(&c.name));
                     if c.pinned {
                         name = format!("{} {name}", ic.pinned);
                     }

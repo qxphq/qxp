@@ -4,7 +4,7 @@ use std::io::Write;
 
 /// A message in one line, for lists and notifications.
 pub fn summary(b: &qxp_protocol::types::TextBody) -> String {
-    let text = b.text.replace('\n', " ");
+    let text = qxp_cli::escape(&b.text.replace('\n', " "));
     if b.location.is_some() {
         return format!("Location {text}").trim_end().into();
     }
@@ -12,11 +12,11 @@ pub fn summary(b: &qxp_protocol::types::TextBody) -> String {
         return format!("GIF {text}").trim_end().into();
     }
     if let Some(c) = &b.contact {
-        return format!("Contact: {}", c.name.as_deref().unwrap_or("Someone"));
+        return format!("Contact: {}", qxp_cli::escape(c.name.as_deref().unwrap_or("Someone")));
     }
     match &b.file {
         Some(f) if f.voice => "Voice message".into(),
-        Some(f) if text.is_empty() => format!("File: {}", f.name.as_deref().unwrap_or(&f.r#type)),
+        Some(f) if text.is_empty() => format!("File: {}", qxp_cli::escape(f.name.as_deref().unwrap_or(&f.r#type))),
         Some(_) => format!("File: {text}"),
         None => text,
     }

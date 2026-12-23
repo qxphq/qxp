@@ -38,7 +38,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     let me = app.me();
     let focused = app.focus == Focus::Main;
 
-    let mut title = vec![Span::styled(chat.name.clone(), title_style(focused || app.focus == Focus::Compose))];
+    let mut title = vec![Span::styled(qxp_cli::escape(&chat.name), title_style(focused || app.focus == Focus::Compose))];
     let sub = subtitle(app, &chat);
     if !sub.is_empty() {
         title.push(Span::styled(format!("  {sub}"), dim()));
@@ -106,21 +106,27 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
                 }
             }
             if let Some(file) = &b.file {
-                let kind = if file.voice { "Voice message".to_string() } else { file.name.clone().unwrap_or_else(|| "File".into()) };
-                body.push(Line::styled(cut(&format!("{} {kind} · {} · {}", ic.file, file.r#type, qxp_cli::size(file.size)), mw), Style::default().fg(KEY)));
+                let kind = if file.voice { "Voice message".to_string() } else { qxp_cli::escape(file.name.as_deref().unwrap_or("File")) };
+                body.push(Line::styled(
+                    cut(&format!("{} {kind} · {} · {}", ic.file, qxp_cli::escape(&file.r#type), qxp_cli::size(file.size)), mw),
+                    Style::default().fg(KEY),
+                ));
                 if crate::tui::transcribe::is_audio(file) {
                     if let Some(t) = crate::store::transcript(p, &file.id) {
-                        let t = if t.is_empty() { "(No speech)".to_string() } else { t };
+                        let t = if t.is_empty() { "(No speech)".to_string() } else { qxp_cli::escape(&t) };
                         body.extend(wrap(&t, mw).into_iter().map(|l| Line::styled(l, dim().add_modifier(Modifier::ITALIC))));
                     } else if app.transcribing.contains(&file.id) {
                         body.push(Line::styled("transcribing…", dim()));
                     } else if let Some(e) = app.stt_failed.get(&file.id) {
-                        body.push(Line::styled(cut(&format!("transcription failed: {e} · t retries"), mw), red()));
+                        body.push(Line::styled(cut(&format!("transcription failed: {} · t retries", qxp_cli::escape(e)), mw), red()));
                     }
                 }
             }
             if let Some(card) = &b.contact {
-                body.push(Line::styled(format!("{} Contact: {}", ic.contact, card.name.as_deref().unwrap_or("Someone")), Style::default().fg(KEY)));
+                body.push(Line::styled(
+                    format!("{} Contact: {}", ic.contact, qxp_cli::escape(card.name.as_deref().unwrap_or("Someone"))),
+                    Style::default().fg(KEY),
+                ));
             }
             if let Some(l) = &b.location {
                 let (lat, lon) = l.degrees();
@@ -130,7 +136,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
                 body.push(Line::styled("GIF", Style::default().fg(KEY)));
             }
             if !b.text.is_empty() {
-                body.extend(wrap(&b.text, mw).into_iter().map(Line::raw));
+                body.extend(wrap(&qxp_cli::escape(&b.text), mw).into_iter().map(Line::raw));
             }
             if body.is_empty() {
                 body.push(Line::raw(""));

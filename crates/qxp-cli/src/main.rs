@@ -35,7 +35,7 @@ write
   save-file ID PATH            a received file
   share-contact CHAT PEER|me   a contact card
 contacts and groups
-  invite | accept INVITE       print an invitation, or use one
+  invite | accept INVITE       print an invitation, or use one (- for stdin)
   add-contact ID               send a contact request to a card in message ID
   add-contact KEY ORIGIN MAILBOX [NAME]
   accept-request PEER | decline-request PEER
@@ -47,7 +47,7 @@ profile  (order: create or recover -> provision -> sync)
   recover ORIGIN               restore a profile from the phrase on stdin; if
                                the relay has no mailbox yet, provision it first
   provision RECORD             create the mailbox from a provisioning record or
-                               an invitation (which also adds the inviter)
+                               an invitation (- for stdin; also adds the inviter)
   profile [--name N] [--bio B] [--avatar FILE]
                                set all three (a JPEG or WebP avatar of at most
                                16 KiB); omitted ones are cleared
@@ -71,7 +71,7 @@ and exits. Run `qxp-cli --help` for all commands.
 ## Setup
 
 Order: `qxp-cli create` (or `qxp-cli recover ORIGIN` with the phrase on
-stdin), then `qxp-cli provision RECORD` (an invitation or an operator's
+stdin), then `qxp-cli provision -` (an invitation or an operator's
 provisioning record) to create the mailbox, then `qxp-cli sync`. `accept`
 needs a provisioned mailbox.
 
@@ -162,7 +162,7 @@ impl Cli for App {
     fn line(&self, r: &Row) -> Res<String> {
         let me = self.core.profile_key();
         let who = if let Some(g) = self.core.state().groups.get(&r.conversation) {
-            format!("{}/{}", g.state.name.as_deref().unwrap_or("group"), self.peer_name(&r.sender))
+            format!("{}/{}", escape(g.state.name.as_deref().unwrap_or("group")), self.peer_name(&r.sender))
         } else if r.sender == me {
             let peer = self.core.state().peers.keys().find(|k| dm_conversation_id(&me, k) == r.conversation);
             format!("me → {}", peer.map_or("?".into(), |k| self.peer_name(k)))
@@ -188,7 +188,7 @@ impl Cli for App {
         if let Some(f) = &b.file {
             let kind = if f.voice { "voice" } else { "file" };
             let name = f.name.as_deref().map(|n| format!("{} ", escape(n))).unwrap_or_default();
-            out.push_str(&format!(" [{kind} {name}{} {}]", f.r#type, size(f.size)));
+            out.push_str(&format!(" [{kind} {name}{} {}]", escape(&f.r#type), size(f.size)));
         }
         if let Some(c) = &b.contact {
             out.push_str(&format!(" [contact {}]", escape(c.name.as_deref().unwrap_or("unnamed"))));
@@ -202,7 +202,7 @@ impl Cli for App {
         }
         let reactions = self.reactions(&r.message_id)?;
         if !reactions.is_empty() {
-            let list: Vec<_> = reactions.iter().map(|(e, k)| format!("{e} {}", self.peer_name(k))).collect();
+            let list: Vec<_> = reactions.iter().map(|(e, k)| format!("{} {}", escape(e), self.peer_name(k))).collect();
             out.push_str(&format!(" {{{}}}", list.join(", ")));
         }
         Ok(out)
@@ -310,6 +310,16 @@ impl Args {
     }
 }
 
+/// An argument value, or stdin when it is `-` (§3, secret off argv).
+fn arg_stdin(v: &str) -> Res<String> {
+    if v != "-" {
+        return Ok(v.to_string());
+    }
+    let mut s = String::new();
+    std::io::stdin().read_to_string(&mut s).map_err(err)?;
+    Ok(s.trim().to_string())
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("qxp-cli: {e}");
@@ -329,7 +339,7 @@ fn report(app: &mut App) {
                 let group = app.group_name(&conversation);
                 for c in changes {
                     let what = match c {
-                        GroupChange::Name(Some(n)) => format!("named \"{n}\""),
+                        GroupChange::Name(Some(n)) => format!("named \"{}\"", escape(&n)),
                         GroupChange::Name(None) => "name removed".into(),
                         GroupChange::Avatar(set) => if set { "picture changed" } else { "picture removed" }.into(),
                         GroupChange::Added(k) => format!("{} added", app.peer_name(&k)),
@@ -418,7 +428,7 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
         }
         "provision" => {
             // An invitation also adds the inviter, once the mailbox exists.
-            let rec = decode(a.arg(0)?)?;
+            let rec = decode(&arg_stdin(a.arg(0)?)?)?;
             if app.step(|c, env| c.provision(env, &rec).map_err(aerr))??.is_some() {
                 app.sync()?;
                 app.step(|c, env| c.accept_invite(env, &rec).map_err(aerr))??;
@@ -432,7 +442,7 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
             app.step(|c, env| c.create_invite(env).map_err(aerr))??;
         }
         "accept" => {
-            let inv = decode(a.arg(0)?)?;
+            let inv = decode(&arg_stdin(a.arg(0)?)?)?;
             app.step(|c, env| c.accept_invite(env, &inv).map_err(aerr))??;
         }
         "block" | "unblock" => {
@@ -542,7 +552,7 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
             let s = app.core.state();
             println!("profile {}", b64::encode(&app.core.profile_key()));
             println!("relay {}", s.relay.as_ref().map_or("-", |r| r.origin.as_str()));
-            println!("name {}", s.me.name.as_deref().unwrap_or("-"));
+            println!("name {}", s.me.name.as_deref().map_or("-".into(), escape));
             println!("bio {}", s.me.bio.as_deref().map_or("-".into(), escape));
             println!("avatar {}", s.me.avatar.as_ref().map_or("-".into(), |a| size(a.len() as u64)));
         }
@@ -555,19 +565,19 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
                 } else {
                     ""
                 };
-                println!("{} {}{flag}", short(k), p.name.as_deref().unwrap_or("-"));
+                println!("{} {}{flag}", short(k), p.name.as_deref().map_or("-".into(), escape));
             }
         }
         "groups" => {
             for (gid, g) in &app.core.state().groups {
                 let members: Vec<_> = g.state.members.iter().map(|m| app.peer_name(&m.profile)).collect();
                 let status = format!("{:?}", g.status).to_lowercase();
-                println!("{} {status} {} [{}]", short(gid), g.state.name.as_deref().unwrap_or("-"), members.join(", "));
+                println!("{} {status} {} [{}]", short(gid), g.state.name.as_deref().map_or("-".into(), escape), members.join(", "));
             }
         }
         "requests" => {
             for (k, r) in &app.core.state().requests {
-                println!("{} {}", short(k), r.hello.name.as_deref().unwrap_or("-"));
+                println!("{} {}", short(k), r.hello.name.as_deref().map_or("-".into(), escape));
             }
         }
         "messages" => {

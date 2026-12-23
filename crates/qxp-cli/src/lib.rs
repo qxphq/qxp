@@ -516,13 +516,13 @@ impl App {
             return "me".into();
         }
         match self.core.state().peers.get(k).and_then(|p| p.name.clone()) {
-            Some(n) => n,
+            Some(n) => escape(&n),
             None => short(k),
         }
     }
 
     pub fn group_name(&self, gid: &Id) -> String {
-        self.core.state().groups.get(gid).and_then(|g| g.state.name.clone()).unwrap_or_default()
+        escape(&self.core.state().groups.get(gid).and_then(|g| g.state.name.clone()).unwrap_or_default())
     }
 
     pub fn peer(&self, s: &str) -> Res<ProfileKey> {
@@ -565,9 +565,27 @@ pub fn short(id: &[u8; 32]) -> String {
     b64::encode(id)[..SHORT].to_string()
 }
 
-/// One line per item: newlines and backslashes escaped.
+/// One line per item: backslashes, newlines, and C0/C1 control characters
+/// are rendered as visible escapes (peers can put them in text and names).
 pub fn escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('\r', "").replace('\n', "\\n")
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\r' => {}
+            '\n' => out.push_str("\\n"),
+            c if c.is_control() => {
+                let n = c as u32;
+                if n < 0x7f {
+                    out.push_str(&format!("\\x{n:02x}"));
+                } else {
+                    out.push_str(&format!("\\u{{{n:x}}}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 pub fn size(n: u64) -> String {

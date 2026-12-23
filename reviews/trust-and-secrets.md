@@ -7,7 +7,7 @@ not, and the client leaks to third parties only what §7 admits.**
 Read first: `SPEC.md` "Security in brief" and §7 (especially "Profile
 compromise", "GIFs", "Blobs", "What a relay sees"); `AGENTS.md` (`.env` and
 `.qxp/` are never printed or committed). Then `web/index.html` (CSP),
-`web/src/dom.js`, `web/src/ui.js` (`linkify`, `explain`, `token`),
+`web/src/dom.js`, `web/src/markdown.js` (`isSafeUrl`, `autolinkAt`), `web/src/md-dom.js`, `web/src/ui.js` (`explain`, `token`),
 `web/src/store.js`, `web/src/engine.js`, `web/src/main.js` (`report`,
 `toast`, `notify`), `web/src/giphy.js`, `web/sw.js`, the screens that render
 peer data (`web/src/screens/chat.js`, `chats.js`, `people.js`), the
