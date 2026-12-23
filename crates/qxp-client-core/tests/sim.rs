@@ -1795,6 +1795,21 @@ async fn blocking_a_sender_releases_their_waiting_request() {
 }
 
 #[tokio::test]
+async fn a_waiting_request_older_than_the_relay_life_is_dropped() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let card = w.with("a1", |c, _| c.contact_card(&alice)).unwrap();
+    w.with("b1", |c, env| c.send_request(env, &card)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().requests.contains_key(&bob));
+    w.advance(qxp_protocol::types::REQUEST_TTL + 1);
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().requests.is_empty());
+}
+
+#[tokio::test]
 async fn group_state_and_group_join_refusals_are_group_kind() {
     // Owner's group-state to a member who blocked it.
     let mut w = World::new();

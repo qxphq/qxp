@@ -29,7 +29,7 @@ Verify with depth — walk each state of a peer:
 - Tokens: the send token registered for a new peer, its revocation on
   remove/block, invitation-token retirement, and what happens when
   registration fails (a peer that can never write to us is a lasting loss).
-- Contact requests (§3.4): who can post, the 3-request inbox, release,
+- Contact requests (§3.4): who can post, the 7-request inbox, release,
   accept (becomes a peer without a second round trip?), decline, a request
   from an existing or blocked peer, and that a request's contents are not
   trusted until accepted.

@@ -468,6 +468,7 @@ impl Core {
             self.set_cursor(origin, item.position);
         }
         self.prune_seen(env.now);
+        self.prune_requests(env.now);
         self.touch_device(env);
         if self.state.reread {
             self.state.reread = false;
@@ -551,6 +552,13 @@ impl Core {
         if let Some(r) = self.state.relay.as_mut().filter(|r| r.origin == origin) {
             r.cursor = cursor;
         }
+    }
+
+    /// A waiting request older than the relay's request life is gone from
+    /// the relay too (§3.4).
+    fn prune_requests(&mut self, now: u64) {
+        let cutoff = now.saturating_sub(REQUEST_TTL);
+        self.state.requests.retain(|_, req| req.at >= cutoff);
     }
 
     /// Our senders keep packets `PACKET_TTL` (§2.3), so older repeats
@@ -1077,22 +1085,25 @@ impl Core {
     pub fn set_blocked(&mut self, env: &mut Env, peer: &ProfileKey, blocked: bool) -> Result<()> {
         let creds = self.ready_creds()?;
         let p = self.state.peers.get_mut(peer).ok_or(ActionError::UnknownPeer)?;
+        let removed = p.removed;
         p.blocked = blocked;
         p.blocked_at = env.now;
         let token = creds.peer_token(peer);
-        let op = if blocked { Op::Revoke { token } } else { Op::Register { token } };
-        self.enqueue(Request::new(creds.destination(), op));
+        // A removed peer's token stays revoked, blocked or not (§5.1).
+        let mut register = Request::new(creds.destination(), if blocked || removed { Op::Revoke { token } } else { Op::Register { token } });
+        // While blocked it heard no profile-update, so send the current
+        // profile, after the token that signs it.
+        if !blocked && let Some(to) = self.peer_recipient(peer).filter(|_| self.knows_profile()) {
+            let body = self.profile_update();
+            let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), peer), kind::PROFILE_UPDATE, &body, &[to])?;
+            register = register.then_enqueue(reqs);
+        }
+        self.enqueue(register);
         if blocked && let Some(req) = self.state.requests.remove(peer) {
             self.enqueue(Request::new(req.mailbox, Op::ReleaseRequest { position: req.position }));
         }
         let record = self.peer_record(peer).expect("known");
         self.sync_now(env, vec![record])?;
-        // While blocked it heard no profile-update, so send the current profile.
-        if let Some(to) = self.peer_recipient(peer).filter(|_| !blocked && self.knows_profile()) {
-            let body = self.profile_update();
-            let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), peer), kind::PROFILE_UPDATE, &body, &[to])?;
-            reqs.into_iter().for_each(|r| self.enqueue(r));
-        }
         Ok(())
     }
 

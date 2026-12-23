@@ -50,7 +50,7 @@ profile  (order: create or recover -> provision -> sync)
                                an invitation (- for stdin; also adds the inviter)
   profile [--name N] [--bio B] [--avatar FILE]
                                set all three (a JPEG or WebP avatar of at most
-                               16 KiB); omitted ones are cleared
+                               48 KiB); omitted ones are cleared
   sync                         send and receive
   skill                        instructions for AI agents (SKILL.md)
 
