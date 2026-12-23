@@ -641,22 +641,33 @@ impl App {
 
     /// A group, or the direct conversation with a peer.
     pub fn conversation(&self, s: &str) -> Res<Id> {
-        match self.group(s) {
-            Ok(g) => Ok(g),
-            Err(e) if e.starts_with("no group") => Ok(dm_conversation_id(&self.core.profile_key(), &self.peer(s)?)),
-            Err(e) => Err(e),
+        let groups = self.core.state().groups.iter().map(|(k, g)| (*k, g.state.name.as_deref()));
+        match pick_one(groups, s, "group")? {
+            Some(g) => Ok(g),
+            None => Ok(dm_conversation_id(&self.core.profile_key(), &self.peer(s)?)),
         }
     }
 }
 
 /// The one of `items` named `s`, or whose key starts with `s`.
 fn pick<'a>(items: impl Iterator<Item = ([u8; 32], Option<&'a str>)> + Clone, s: &str, what: &str) -> Res<[u8; 32]> {
+    pick_one(items, s, what)?.ok_or_else(|| {
+        if s.len() < 4 {
+            format!("no {what} {s} (nor a prefix: one takes at least 4 characters)")
+        } else {
+            format!("no {what} {s}")
+        }
+    })
+}
+
+/// Like `pick`, but `None` when nothing matches: the caller may try
+/// something else first.
+fn pick_one<'a>(items: impl Iterator<Item = ([u8; 32], Option<&'a str>)> + Clone, s: &str, what: &str) -> Res<Option<[u8; 32]>> {
     let by_name: Vec<_> = items.clone().filter(|(_, n)| *n == Some(s)).map(|(k, _)| k).collect();
     let found = if by_name.is_empty() && s.len() >= 4 { items.filter(|(k, _)| b64::encode(k).starts_with(s)).map(|(k, _)| k).collect() } else { by_name };
     match found[..] {
-        [k] => Ok(k),
-        [] if s.len() < 4 => Err(format!("no {what} {s} (nor a prefix: one takes at least 4 characters)")),
-        [] => Err(format!("no {what} {s}")),
+        [k] => Ok(Some(k)),
+        [] => Ok(None),
         _ => Err(format!("several: {s}; use a longer key or ID")),
     }
 }

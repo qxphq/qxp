@@ -51,6 +51,13 @@ const RECEIPT_LOG = 300;
 
 /** @param {Message} m */
 const key = (m) => `${m.sender}/${m.message_id}`;
+/**
+ * The conversations the state knows: every contact not removed and every group.
+ * @param {any} state
+ */
+function knownConversations(state) {
+  return new Set([...state.peers.filter((p) => !p.removed).map((p) => p.conversation), ...state.groups.map((g) => g.id)]);
+}
 
 /** A short, stable label for a key nobody named. @param {string} key */
 export const short = (key) => key.slice(0, 8);
@@ -139,10 +146,7 @@ export class Model {
     const m = new Model(engine);
     m.#meta = await m.store.metas();
     const state = m.state;
-    const known = new Set([
-      ...state.peers.filter((p) => !p.removed).map((p) => p.conversation),
-      ...state.groups.map((g) => g.id),
-    ]);
+    const known = knownConversations(state);
     m.#known = new Set(known);
     const stored = new Set(await m.store.conversations());
     const summaries = await m.store.summaries([...known], m.me, (id) => m.meta(id).last_read ?? 0);
@@ -966,10 +970,7 @@ export class Model {
    */
   #dropRemoved(stored = null) {
     const state = this.state;
-    const known = new Set([
-      ...state.peers.filter((p) => !p.removed).map((p) => p.conversation),
-      ...state.groups.map((g) => g.id),
-    ]);
+    const known = knownConversations(state);
     const gone = new Set();
     for (const id of this.#known) if (!known.has(id)) gone.add(id);
     for (const p of state.peers) if (p.removed) gone.add(p.conversation);

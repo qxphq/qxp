@@ -722,8 +722,8 @@ export class Engine {
    * @param {GroupAvatar} avatar @returns {Promise<string>}
    */
   loadAvatar(avatar) {
-    const known = this.#fileUrls.get(avatar.id);
-    if (known) return Promise.resolve(known);
+    const cached = this.#fileUrls.get(avatar.id);
+    if (cached) return Promise.resolve(cached);
     let load = this.#fileLoads.get(avatar.id);
     if (load) return load;
     // Gone or damaged is final: fetching again gets the same.

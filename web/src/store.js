@@ -474,15 +474,20 @@ export class IdbStore {
     // this connection to upgrade the database: let it, and reload into it.
     db.onversionchange = () => {
       db.close();
-      if (typeof window !== 'undefined') globalThis.location.reload();
+      globalThis.location?.reload?.();
     };
   }
 
   /** Closes the database and deletes it. */
   async destroy() {
     this.db.close();
-    await new Promise((resolve, reject) => {
-      const r = indexedDB.deleteDatabase(this.name);
+    await IdbStore.destroy(this.name);
+  }
+
+  /** Deletes the database `name`; rejects while another tab or the worker still has it open. */
+  static destroy(name) {
+    return new Promise((resolve, reject) => {
+      const r = indexedDB.deleteDatabase(name);
       r.onsuccess = () => resolve(undefined);
       r.onerror = () => reject(r.error);
       // Another tab or the service worker still has it open: say so rather

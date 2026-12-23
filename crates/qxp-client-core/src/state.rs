@@ -95,6 +95,11 @@ impl Peer {
         }
     }
 
+    /// Whether a handshake dated `at` adds a removed peer again (§5.2).
+    pub(crate) fn readds(&self, at: u64) -> bool {
+        !self.blocked && self.removed_at <= at && (self.removed || self.removed_at < at)
+    }
+
     /// Takes signed profile data dated `at` (§3.1, §3.2) unless it holds
     /// newer. Heard from after its mailbox went, it lives on elsewhere (§5.2).
     pub(crate) fn apply_profile(&mut self, at: u64, up: ProfileUpdate) {

@@ -990,7 +990,7 @@ impl Core {
         }
         match self.state.peers.get_mut(k) {
             Some(p) if p.blocked => return Err(ActionError::Unreachable),
-            Some(p) if env.now >= p.removed_at && (p.removed || env.now > p.removed_at) => {
+            Some(p) if p.readds(env.now) => {
                 // A handshake dated at or after a removal adds the peer again (§5.2).
                 p.removed = false;
                 p.removed_at = env.now;

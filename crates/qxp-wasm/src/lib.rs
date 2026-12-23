@@ -46,6 +46,11 @@ fn err(e: impl std::fmt::Debug) -> JsError {
     JsError::new(&format!("{e:?}"))
 }
 
+/// A relay body as one short line for a notice.
+fn short_body(body: &[u8]) -> String {
+    String::from_utf8_lossy(body).trim().chars().take(200).collect()
+}
+
 fn decode(s: &str) -> Result<Vec<u8>, JsError> {
     b64::decode(s).ok_or_else(|| JsError::new("not base64url"))
 }
@@ -485,13 +490,9 @@ impl Client {
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
                 // Relay bodies reach the UI as a short line, not a page: the
                 // core hands over the whole body, the wrapper trims it.
-                Effect::ReadFailed { status, body } => {
-                    let body: String = String::from_utf8_lossy(&body).trim().chars().take(200).collect();
-                    EffectView::ReadFailed { status, body }
-                }
+                Effect::ReadFailed { status, body } => EffectView::ReadFailed { status, body: short_body(&body) },
                 Effect::RequestFailed { request, status, body, kind } => {
-                    let body: String = String::from_utf8_lossy(&body).trim().chars().take(200).collect();
-                    EffectView::RequestFailed { kind: kind.as_str(), url: request.dest.url, status, body }
+                    EffectView::RequestFailed { kind: kind.as_str(), url: request.dest.url, status, body: short_body(&body) }
                 }
                 Effect::ContactRequest(k) => EffectView::ContactRequest { sender: b64::encode(&k) },
                 Effect::Presence { sender, online, at } => EffectView::Presence { sender: b64::encode(&sender), online, at },
@@ -979,23 +980,23 @@ fn stored_fields(m: &qxp_client_core::messages::StoredMessage) -> String {
         out.insert("forwarded".into(), true.into());
     }
     if let Some(f) = &m.text.file {
-        out.insert("file".into(), serde_json::to_value(FileView::from(f.clone())).unwrap_or_default());
+        out.insert("file".into(), serde_json::json!(FileView::from(f.clone())));
     }
     if let Some(l) = &m.text.location {
-        out.insert("location".into(), serde_json::to_value(LocationView::from(l.clone())).unwrap_or_default());
+        out.insert("location".into(), serde_json::json!(LocationView::from(l.clone())));
     }
     if let Some(g) = &m.text.gif {
-        out.insert("gif".into(), serde_json::to_value(GifView::from(g.clone())).unwrap_or_default());
+        out.insert("gif".into(), serde_json::json!(GifView::from(g.clone())));
     }
     if let Some(c) = &m.text.contact {
-        out.insert("contact".into(), serde_json::to_value(ContactView::from(c.clone())).unwrap_or_default());
+        out.insert("contact".into(), serde_json::json!(ContactView::from(c.clone())));
     }
     out.insert("edited_at".into(), m.edited_at.into());
     out.insert("deleted".into(), m.deleted.into());
     let reactions: serde_json::Map<String, serde_json::Value> =
         m.reactions.iter().map(|(k, r)| (b64::encode(k), serde_json::json!({ "emoji": r.emoji, "at": r.at }))).collect();
     out.insert("reactions".into(), reactions.into());
-    serde_json::to_string(&out).unwrap_or_default()
+    serde_json::to_string(&out).expect("a JSON object serializes")
 }
 
 fn stored_from_view(v: &HistoryView) -> Result<qxp_client_core::messages::StoredMessage, JsError> {
@@ -1004,7 +1005,8 @@ fn stored_from_view(v: &HistoryView) -> Result<qxp_client_core::messages::Stored
 }
 
 /// A reaction, edit, or delete (§5.4) applied to a stored message (JSON
-/// like a `Message`). Returns its changed fields, or none when ignored.
+/// like a `Message`). Returns the message's fields, or none when the
+/// change does not apply.
 #[wasm_bindgen]
 pub fn message_change(message: &str, change: &str) -> Result<Option<String>, JsError> {
     #[derive(Deserialize)]
@@ -1022,10 +1024,10 @@ pub fn message_change(message: &str, change: &str) -> Result<Option<String>, JsE
     let view: HistoryView = serde_json::from_str(message).map_err(err)?;
     let c: C = serde_json::from_str(change).map_err(err)?;
     let kind = match c.kind.as_str() {
-        "reaction" => qxp_client_core::ChangeKind::React(c.emoji.unwrap_or_default()),
-        "edit" => qxp_client_core::ChangeKind::Edit(c.text.unwrap_or_default()),
+        "reaction" => qxp_client_core::ChangeKind::React(c.emoji.ok_or_else(|| JsError::new("a reaction needs an emoji"))?),
+        "edit" => qxp_client_core::ChangeKind::Edit(c.text.ok_or_else(|| JsError::new("an edit needs text"))?),
         "delete" => qxp_client_core::ChangeKind::Delete,
-        _ => return Ok(None),
+        _ => return Err(JsError::new("unknown change kind")),
     };
     let ch = qxp_client_core::Change {
         conversation: decode32(&c.conversation)?,

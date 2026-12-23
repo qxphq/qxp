@@ -58,6 +58,15 @@ pub fn current_chat(app: &App) -> Option<Id> {
     }
 }
 
+/// Why the chat takes no message: the group was left, or the contact is gone.
+pub fn inactive_reason(app: &App, conv: &Id) -> Option<&'static str> {
+    let c = app.chat_by_id(conv)?;
+    if !c.inactive {
+        return None;
+    }
+    Some(if matches!(c.kind, crate::store::Kind::Group(_)) { "You left this group." } else { "You cannot message this contact." })
+}
+
 /// The selected message of the open chat; a group notice is a line, not a
 /// message, and has no actions.
 fn selected(app: &App) -> Option<qxp_cli::Row> {

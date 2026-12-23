@@ -68,8 +68,10 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
             out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("↑", "messages"), ("Tab ⇧Tab", "items")])
         }
         (Focus::Main, View::Chat(_)) => {
-            let writable =
-                current_chat(app).and_then(|id| app.chat_by_id(&id)).is_some_and(|c| !c.inactive && !matches!(c.kind, Kind::Group(GroupStatus::Pending)));
+            let writable = current_chat(app).is_some_and(|id| {
+                crate::tui::actions::inactive_reason(app, &id).is_none()
+                    && !matches!(app.chat_by_id(&id).map(|c| &c.kind), Some(Kind::Group(GroupStatus::Pending)))
+            });
             let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?)).filter(|r| r.notice.is_none());
             match sel {
                 Some(m) => {

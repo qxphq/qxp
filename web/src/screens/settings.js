@@ -364,7 +364,7 @@ export function settings(app) {
       fill(
         away,
         AWAY.map(([label, ms]) => {
-          const b = actionButton(app, label, () => app.engine.setExpiry(ms).catch((e) => app.toast(explain(e))), { class: 'button small' });
+          const b = actionButton(app, label, () => app.engine.setExpiry(ms), { class: 'button small' });
           b.dataset.ms = String(ms);
           return b;
         }),

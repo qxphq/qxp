@@ -71,10 +71,7 @@ pub(super) fn restore_backup(app: &mut App, path: std::path::PathBuf) -> Res<()>
     let mut jobs = vec![];
     for e in entries.iter_mut() {
         let Some(f) = e.body.file.as_mut() else { continue };
-        let Some(&(offset, size)) = files.get(&f.id).filter(|(_, size)| *size == f.size) else { continue };
-        if size > qxp_protocol::blob::MAX_PLAINTEXT as u64 {
-            return Err("This is not a qxp backup.".into());
-        }
+        let Some(&(offset, _)) = files.get(&f.id).filter(|(_, size)| *size == f.size) else { continue };
         if !jobs.iter().any(|(x, _, _): &(qxp_protocol::types::FileRef, u64, _)| x.id == f.id) {
             let (_, req) = p.core.blob_upload(&f.id).map_err(err)?;
             jobs.push((f.clone(), offset, req));
@@ -105,8 +102,7 @@ pub fn save_file(app: &mut App, open: bool) -> Res<()> {
 /// Sends a file from disk to the open chat, with the composer's text as its caption.
 pub fn attach(app: &mut App) {
     let View::Chat(conv) = app.view else { return };
-    if let Some(c) = app.chat_by_id(&conv).filter(|c| c.inactive) {
-        let why = if matches!(&c.kind, crate::store::Kind::Group(_)) { "You left this group." } else { "You cannot message this contact." };
+    if let Some(why) = super::inactive_reason(app, &conv) {
         return app.error(why.into());
     }
     input_path(app, "Send a file", "its path", move |app, path| {

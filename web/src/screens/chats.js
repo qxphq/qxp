@@ -180,7 +180,7 @@ function row(app, c, open, folded) {
     const nextPreview = preview(app, c);
     if (previewEl.className !== nextPreview.className || previewEl.textContent !== nextPreview.textContent) previewEl.replaceWith((previewEl = nextPreview));
     const nextFlags = flags(app, c);
-    if (flagsEl.textContent !== nextFlags.textContent || flagsEl.innerHTML !== nextFlags.innerHTML) flagsEl.replaceWith((flagsEl = nextFlags));
+    if (flagsEl.innerHTML !== nextFlags.innerHTML) flagsEl.replaceWith((flagsEl = nextFlags));
     if ((el.dataset.photo ?? '') !== (c.photo ?? '')) {
       el.dataset.photo = c.photo ?? '';
       avatarEl.replaceWith((avatarEl = avatar(c.title, c.peer?.profile ?? c.id, c.photo)));
@@ -416,6 +416,9 @@ export function chats(app, archived = false) {
     const open = current();
     const all = m.conversations();
     const shown = all.filter((c) => m.isArchived(c.id) === archived);
+    // Nodes of chats that left the list do not stay referenced.
+    const shownIds = new Set(shown.map((c) => c.id));
+    for (const k of kept.keys()) if (!shownIds.has(k)) kept.delete(k);
     const archivedCount = all.filter((c) => m.isArchived(c.id)).length;
     const invitations = archived ? [] : m.invitations();
     const requests = archived ? [] : m.requests();

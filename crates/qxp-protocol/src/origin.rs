@@ -1,11 +1,6 @@
 //! Relay origin validation (§2.1). Exact spelling only; no normalization.
 
-use crate::bounds;
-
 pub fn is_valid_origin(s: &str) -> bool {
-    if s.len() > bounds::ORIGIN {
-        return false;
-    }
     let Some(rest) = s.strip_prefix("https://") else { return false };
     let (host, port) = match rest.split_once(':') {
         Some((h, p)) => (h, Some(p)),

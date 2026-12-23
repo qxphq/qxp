@@ -237,3 +237,14 @@ test('a burst of media redraws once, not once per file', async () => {
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(redraws, 1, 'one redraw for the burst');
 });
+
+test('a group picture arriving repaints its chat', async () => {
+  const gid = b64_encode(new Uint8Array(32).fill(7));
+  const state = { profile: ME, peers: [], groups: [{ id: gid, name: 'G', avatar: { id: 'f1', url: 'https://relay.one', key: 'k', size: 1 } }], requests: [] };
+  const { m, send } = await setup({ state });
+  const seen = [];
+  m.onChange((changed) => seen.push(changed));
+  send({ type: 'file', id: 'f1' });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(seen.at(-1)?.conversations.includes(gid), JSON.stringify(seen.at(-1)));
+});

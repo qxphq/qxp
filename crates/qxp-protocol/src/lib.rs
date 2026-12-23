@@ -43,8 +43,6 @@ pub mod bounds {
     pub const FILE_NAME: usize = 256;
     /// §2.4.
     pub const BLOB: usize = 67_108_864;
-    /// §2.1.
-    pub const ORIGIN: usize = 512;
     /// §5.3.
     pub const GROUP_MEMBERS: usize = 128;
     /// §2.3.

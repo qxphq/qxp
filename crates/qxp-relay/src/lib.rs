@@ -518,6 +518,11 @@ impl Relay {
     pub fn release_request(&self, mailbox: &MailboxId, owner_cap: &Capability, req: &ReleaseRequest) -> R<()> {
         let db = self.db();
         self.check_owner(&db, mailbox, owner_cap)?;
+        self.delete_request(&db, mailbox, req)
+    }
+
+    /// The delete, the owner already checked.
+    fn delete_request(&self, db: &Connection, mailbox: &MailboxId, req: &ReleaseRequest) -> R<()> {
         // No position exceeds i64::MAX (SQLite's integer range).
         db.execute("DELETE FROM packets WHERE mailbox = ?1 AND position = ?2 AND request = 1", params![mailbox, req.position.min(i64::MAX as u64)])?;
         Ok(())
@@ -593,14 +598,19 @@ impl Relay {
     /// `PUT .../blobs/{blob_id}` (§2.4). Storing it again moves its expiry
     /// later.
     pub fn put_blob(&self, mailbox: &MailboxId, owner_cap: &Capability, id: &BlobId, data: &[u8]) -> R<BlobResponse> {
+        let db = self.db();
+        self.check_owner(&db, mailbox, owner_cap)?;
+        self.store_blob(&db, id, data)
+    }
+
+    /// The store, the owner already checked.
+    fn store_blob(&self, db: &Connection, id: &BlobId, data: &[u8]) -> R<BlobResponse> {
         if data.len() > bounds::BLOB {
             return Err(Fail::TooLarge);
         }
         if blob::blob_id(data) != *id {
             return Err(Fail::BadRequest);
         }
-        let db = self.db();
-        self.check_owner(&db, mailbox, owner_cap)?;
         let expires_at = (self.clock)() + self.limits.max_ttl;
         // The ID is the data's hash, so a stored blob already has these bytes.
         db.execute(
@@ -793,7 +803,7 @@ async fn release_request(State(relay): State<Arc<Relay>>, Path(id): Path<String>
     // A stranger is refused before the body is parsed (§2.1).
     relay.owner_only(&mb, &cap)?;
     let req: ReleaseRequest = body(&b, bounds::OBJECT)?;
-    relay.release_request(&mb, &cap, &req)?;
+    relay.delete_request(&relay.db(), &mb, &req)?;
     Ok(ok(&Empty {}))
 }
 
@@ -831,9 +841,9 @@ async fn push_key(State(relay): State<Arc<Relay>>) -> R<Response> {
 async fn put_blob(State(relay): State<Arc<Relay>>, Path((id, blob)): Path<(String, String)>, headers: HeaderMap, body: Body) -> R<Response> {
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let blob = b64::decode32(&blob).ok_or(Fail::BadRequest)?;
-    relay.check_owner(&relay.db(), &mb, &cap)?;
+    relay.owner_only(&mb, &cap)?;
     let b = axum::body::to_bytes(body, bounds::BLOB).await.map_err(|_| Fail::TooLarge)?;
-    Ok(ok(&relay.put_blob(&mb, &cap, &blob, &b)?))
+    Ok(ok(&relay.store_blob(&relay.db(), &blob, &b)?))
 }
 
 async fn get_blob(State(relay): State<Arc<Relay>>, Path(blob): Path<String>) -> R<Response> {

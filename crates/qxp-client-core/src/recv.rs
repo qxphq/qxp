@@ -264,7 +264,7 @@ impl Core {
         let p = self.state.peers.entry(k).or_default();
         // Removed earlier: a handshake dated at or after the removal adds
         // it again, on every device (§5.2).
-        let readded = !p.blocked && at >= p.removed_at && (p.removed || at > p.removed_at);
+        let readded = p.readds(at);
         if readded {
             p.removed = false;
             p.removed_at = at;

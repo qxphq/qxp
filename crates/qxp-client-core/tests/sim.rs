@@ -2009,6 +2009,93 @@ async fn blocking_a_sender_releases_their_waiting_request() {
 }
 
 #[tokio::test]
+async fn a_blocked_peer_repeating_its_hello_is_ignored() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.with("a1", |c, env| c.create_invite(env)).unwrap();
+    w.settle().await;
+    let invite = w.devices["a1"].effects.iter().rev().find_map(|e| match e {
+        Effect::InviteReady(b) => Some(b.clone()),
+        _ => None,
+    });
+    let invite = invite.expect("invite ready");
+    w.add_device("b1", Core::create([2; 16]));
+    w.with("b1", |c, env| c.provision(env, &invite)).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.accept_invite(env, &invite)).unwrap();
+    w.settle().await;
+    let bob = w.key("b1");
+    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.settle().await;
+    let before = w.peer("a1", "b1").unwrap();
+    assert!(before.blocked);
+    // The invitation is still consumed by Bob: a repeated hello must not
+    // answer him (no peer-accept, no rewrite of his record).
+    w.with("b1", |c, env| c.accept_invite(env, &invite)).unwrap();
+    w.settle().await;
+    assert_eq!(w.peer("a1", "b1").unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_consumed_invitation_is_revoked_once() {
+    use qxp_client_core::net::Op;
+    let mut w = alice_and_bob().await;
+    let revokes = |w: &World| w.devices["a1"].core.state().outbox.iter().filter(|r| matches!(r.op, Op::Revoke { .. })).count();
+    let conv = w.dm("b1", "a1");
+    // The first non-bootstrap event from the initiator revokes the invitation.
+    w.send("b1", conv, "first");
+    w.settle().await;
+    let invite = w.devices["a1"].core.state().invites.values().next().cloned().expect("a handshake consumed an invitation");
+    assert!(invite.consumed && invite.consumed_by.is_some() && invite.revoked);
+    assert_eq!(revokes(&w), 0, "already sent and settled");
+    // Another event from the same initiator revokes nothing again.
+    w.send("b1", conv, "second");
+    w.step("b1").await;
+    w.step("a1").await;
+    assert_eq!(revokes(&w), 0);
+}
+
+#[tokio::test]
+async fn an_unsorted_settings_map_is_read() {
+    use qxp_protocol::cbor::Value;
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    let mut st = w.devices["a1"].core.state().clone();
+    let map = vec![(Value::Text("b".into()), Value::Integer(1.into())), (Value::Text("a".into()), Value::Integer(2.into()))];
+    st.me.settings = Some(cbor::to_vec(&Value::Map(map)));
+    w.devices.get_mut("a1").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
+    assert_eq!(w.devices["a1"].core.settings().len(), 2);
+}
+
+#[tokio::test]
+async fn a_listed_member_joins_again_without_reaching_the_owner() {
+    let mut w = alice_and_bob().await;
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("duo".into()), &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    // The state now lists Bob with his own entry; the owner is unreachable.
+    w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    assert_eq!(w.devices["b1"].core.state().groups[&gid].status, GroupStatus::Joined);
+}
+
+#[tokio::test]
+async fn a_waiting_request_is_pruned_by_this_device_clock() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    // Bob's clock is far behind: his hello's date is older than the request life.
+    w.skew("b1", -(qxp_protocol::types::REQUEST_TTL as i64) - 1000);
+    let (alice, bob) = (w.key("a1"), w.key("b1"));
+    let card = w.with("a1", |c, _| c.contact_card(&alice)).unwrap();
+    w.with("b1", |c, env| c.send_request(env, &card)).unwrap();
+    w.settle().await;
+    assert!(w.devices["a1"].core.state().requests.contains_key(&bob));
+}
+
+#[tokio::test]
 async fn a_waiting_request_older_than_the_relay_life_is_dropped() {
     let mut w = World::new();
     w.profile("a1", 1, R1, "Alice").await;
