@@ -249,8 +249,9 @@ export class Engine {
    */
   /**
    * Set by `Model` before any change arrives: how a batch's changes apply to
-   * its messages (§5.4). Required; `#persist` throws without it.
-   * @type {((changes: any[], messages?: any[]) => any) | null}
+   * its messages (§5.4), after loading any conversations a change or receipt
+   * targets. May be async. Required; `#persist` throws without it.
+   * @type {((changes: Change[], messages?: Message[], receipts?: string[]) => Message[] | Promise<Message[]>) | null}
    */
   applyChanges = null;
 
@@ -662,7 +663,7 @@ export class Engine {
    */
   async fetchMissingFiles() {
     const since = Date.now() - BLOB_LIFE;
-    for (const m of await this.store.allMessages()) {
+    for (const m of await this.store.messagesSince(since)) {
       if (!m.file || m.deleted || m.created_at < since) continue;
       // Gone or damaged is final: fetching again gets the same.
       const failed = this.#fileErrors.get(m.file.id);
@@ -997,6 +998,9 @@ export class Engine {
 
   // --- storage --------------------------------------------------------------
 
+  /** Commits run one after another, in call order. @type {Promise<unknown>} */
+  #persisting = Promise.resolve();
+
   /**
    * Stores the state with the new messages; then tells the UI. With `before`,
    * the state bytes before the call, an unchanged state with no effects is
@@ -1022,32 +1026,47 @@ export class Engine {
     });
     const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
     const changes = events.flatMap((e) => (e.type === 'change' ? [e.change] : []));
+    const receipts = events.flatMap((e) => (e.type === 'receipt' ? [e.conversation] : []));
     const state = this.client.save();
-    if (before && !events.length && before.length === state.length && before.every((b, i) => b === state[i])) return Promise.resolve();
+    const parsedState = JSON.parse(this.client.state());
+    if (before && !events.length && before.length === state.length && before.every((b, i) => b === state[i])) return this.#persisting.then(() => undefined);
     if (!this.applyChanges && changes.length) throw new Error('Engine.applyChanges is not set');
-    const changed = this.applyChanges ? this.applyChanges(changes, messages) : [];
-    const saved = this.store.commit(state, messages, changed);
-    this.state = JSON.parse(this.client.state());
-    this.#loadAvatars();
-    if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
-    return saved.then(() => {
+    const apply = this.applyChanges;
+    const run = async () => {
+      if (this.#removed) return;
       if (this.#failed) throw this.#failed;
-      // Blobs expire like packets: fetch received files now (§2.4).
-      for (const m of messages) if (m.file) this.loadFile(m.file).catch(() => {});
-      // GIFs too, so they show offline; the sender's own go into its cache.
-      for (const m of messages) if (m.gif) this.loadGif(m.gif).catch(() => {});
-      for (const e of events) this.#emit(e);
-      this.#emit({ type: 'changed' });
-      this.#wake();
-    }, (e) => {
-      if (!this.#failed) {
-        this.#failed = e;
-        this.opts.log?.(`save failed: ${e}`);
-        this.close();
-        this.#emit({ type: 'save_failed' });
-      }
-      throw e;
-    });
+      const changed = apply ? await apply(changes, messages, receipts) : [];
+      if (this.#removed) return;
+      if (this.#failed) throw this.#failed;
+      const saved = this.store.commit(state, messages, changed);
+      this.state = parsedState;
+      this.#loadAvatars();
+      if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
+      return saved.then(() => {
+        if (this.#failed) throw this.#failed;
+        // Blobs expire like packets: fetch received files now (§2.4).
+        for (const m of messages) if (m.file) this.loadFile(m.file).catch(() => {});
+        // GIFs too, so they show offline; the sender's own go into its cache.
+        for (const m of messages) if (m.gif) this.loadGif(m.gif).catch(() => {});
+        for (const e of events) this.#emit(e);
+        this.#emit({ type: 'changed' });
+        this.#wake();
+      }, (e) => {
+        if (!this.#failed) {
+          this.#failed = e;
+          this.opts.log?.(`save failed: ${e}`);
+          this.close();
+          this.#emit({ type: 'save_failed' });
+        }
+        throw e;
+      });
+    };
+    const out = this.#persisting.then(run, run);
+    this.#persisting = out.then(
+      () => undefined,
+      () => undefined,
+    );
+    return out;
   }
 
   // --- network --------------------------------------------------------------

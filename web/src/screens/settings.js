@@ -324,7 +324,7 @@ export function settings(app) {
             class: ms === now ? 'button small primary' : 'button small',
             'aria-pressed': String(ms === now),
             onclick: async () => {
-              const n = ms ? app.model.older(ms).reduce((sum, [, l]) => sum + l.length, 0) : 0;
+              const n = ms ? (await app.model.older(ms)).reduce((sum, [, l]) => sum + l.length, 0) : 0;
               if (n && !(await ask(`Delete ${n.toLocaleString()} ${n === 1 ? 'message' : 'messages'} older than ${label} on this device now? Export first to keep a copy.`, 'Delete', true))) return;
               if (ms) localStorage.setItem(KEEP, String(ms));
               else localStorage.removeItem(KEEP);

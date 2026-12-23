@@ -220,7 +220,7 @@ test('two profiles with two devices each', async () => {
   const viewer = await Engine.open(a1.store, opts);
   const model = await Model.load(viewer);
   const [hi] = await a1.store.messages(dmA);
-  const [edited] = viewer.applyChanges([{ kind: 'edit', conversation: dmA, sender: hi.sender, target: hi.message_id, created_at: hi.created_at + 1, text: 'hi alice!' }]);
+  const [edited] = await viewer.applyChanges([{ kind: 'edit', conversation: dmA, sender: hi.sender, target: hi.message_id, created_at: hi.created_at + 1, text: 'hi alice!' }]);
   assert.equal(edited?.text, 'hi alice!');
   assert.equal(model.message(dmA, hi.sender, hi.message_id)?.text, 'hi alice!');
   viewer.close();

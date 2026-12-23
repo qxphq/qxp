@@ -800,7 +800,10 @@ export function chatActions(app, c) {
       `Remove ${c.title}? They disappear from your contacts and chats on all your devices, and can no longer send you anything. You can add them again with a new invitation.`,
     ),
     leave: act(() => engine.leaveGroup(c.id), `Leave ${c.title}?`),
-    clear: act(() => m.deleteMessages(c.id, [...m.messages(c.id)]), 'Delete all messages in this chat on this device?'),
+    clear: act(async () => {
+      await m.ensure(c.id);
+      await m.deleteMessages(c.id, [...m.messages(c.id)]);
+    }, 'Delete all messages in this chat on this device?'),
   };
 }
 
@@ -826,10 +829,13 @@ export function blockedReason(c) {
  */
 export async function exportHistory(app, ids) {
   const m = app.model;
-  const chats = ids.flatMap((id) => {
+  const chats = [];
+  for (const id of ids) {
     const c = m.conversation(id);
-    return c ? [{ id, title: c.title, messages: [...m.messages(id)] }] : [];
-  });
+    if (!c) continue;
+    await m.ensure(id);
+    chats.push({ id, title: c.title, messages: [...m.messages(id)] });
+  }
   const name = `qxp-${chats.length === 1 ? chats[0].title.replace(/[^\p{L}\p{N}]+/gu, '-') : 'chats'}-${new Date().toISOString().slice(0, 10)}.html`;
   const file = new File([historyHtml(m, chats)], name, { type: 'text/html' });
   if (navigator.canShare?.({ files: [file] })) {

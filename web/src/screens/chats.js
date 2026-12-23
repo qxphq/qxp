@@ -115,7 +115,7 @@ function chatMenu(app, c, anchor) {
         p && (p.blocked ? item('Unblock', 'block', ...a.unblock) : item('Block', 'block', ...a.block)),
         p && item('Remove contact', 'trash', ...a.remove),
         g && g.owner !== m.me && g.status === 'joined' && item('Leave group', 'leave', ...a.leave),
-        m.messages(c.id).length > 0 && item('Clear chat', 'trash', ...a.clear),
+        m.hasMessages(c.id) && item('Clear chat', 'trash', ...a.clear),
       ),
     ];
   }, { anchor, label: c.title });
@@ -479,9 +479,14 @@ export function chats(app, archived = false) {
 export function search(app) {
   const input = h('input', { type: 'search', placeholder: 'Search messages', 'aria-label': 'Search messages' });
   const results = h('div', { class: 'list' });
-  function update() {
+  let run = 0;
+  async function update() {
     const m = app.model;
-    const found = m.search(input.value).slice(0, 200);
+    const q = input.value;
+    const mine = ++run;
+    const found = (await m.search(q)).slice(0, 200);
+    // A newer keystroke or redraw won.
+    if (mine !== run || input.value !== q) return;
     fill(
       results,
       found.map((msg) => {
@@ -497,7 +502,7 @@ export function search(app) {
           ),
         );
       }),
-      input.value.trim() && !found.length && h('p', { class: 'empty' }, 'Nothing found.'),
+      q.trim() && !found.length && h('p', { class: 'empty' }, 'Nothing found.'),
     );
   }
   /** Runs 150 ms after the last keystroke: search reads every message. */

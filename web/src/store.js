@@ -177,6 +177,17 @@ export function summary(m) {
  * @property {(conversation: string) => Promise<Message[]>} messages
  *   A conversation's messages, oldest first.
  * @property {() => Promise<Message[]>} allMessages
+ * @property {() => Promise<string[]>} conversations
+ *   The IDs of conversations that have messages.
+ * @property {(conversations: string[], me: string, lastRead: (conversation: string) => number) => Promise<Map<string, { last: Message | null, unread: number }>>} summaries
+ *   Each conversation's last message and unread count, without reading its
+ *   other messages.
+ * @property {(since: number) => Promise<Message[]>} messagesSince
+ *   Messages with `created_at` at or after `since`.
+ * @property {(before: number) => Promise<Message[]>} oldMessages
+ *   Messages with `received_at` before `before`.
+ * @property {(id: string) => Promise<boolean>} fileUsed
+ *   Whether any message still refers to this file.
  * @property {(messages: Message[]) => Promise<void>} deleteMessages
  * @property {(messages: Message[]) => Promise<void>} putMessages
  *   Saves changed messages over the stored ones.
@@ -274,6 +285,42 @@ export class MemoryStore {
 
   async allMessages() {
     return [...this.all.values()];
+  }
+
+  async conversations() {
+    return [...new Set([...this.all.values()].map((m) => m.conversation))];
+  }
+
+  /**
+   * @param {string[]} conversations @param {string} me
+   * @param {(conversation: string) => number} lastRead
+   */
+  async summaries(conversations, me, lastRead) {
+    /** @type {Map<string, { last: Message | null, unread: number }>} */
+    const out = new Map(conversations.map((id) => [id, { last: null, unread: 0 }]));
+    const reads = new Map(conversations.map((id) => [id, lastRead(id) ?? 0]));
+    for (const m of this.all.values()) {
+      const s = out.get(m.conversation);
+      if (!s) continue;
+      if (!s.last || m.created_at >= s.last.created_at) s.last = m;
+      if (m.sender !== me && !m.notice && m.received_at > /** @type {number} */ (reads.get(m.conversation))) s.unread++;
+    }
+    return out;
+  }
+
+  /** @param {number} since */
+  async messagesSince(since) {
+    return [...this.all.values()].filter((m) => m.created_at >= since);
+  }
+
+  /** @param {number} before */
+  async oldMessages(before) {
+    return [...this.all.values()].filter((m) => m.received_at < before);
+  }
+
+  /** @param {string} id */
+  async fileUsed(id) {
+    return [...this.all.values()].some((m) => m.file?.id === id);
   }
 
   /** @param {Message[]} messages */
@@ -435,7 +482,7 @@ export class IdbStore {
    *   and a plain one (saved before) is read and then saved encrypted
    */
   static async open(name = 'qxp', crypt = null) {
-    const req = indexedDB.open(name, 7);
+    const req = indexedDB.open(name, 8);
     req.onupgradeneeded = (e) => {
       const db = req.result;
       if (e.oldVersion < 1) {
@@ -455,6 +502,12 @@ export class IdbStore {
       if (e.oldVersion < 5) db.createObjectStore('gif-thumbs');
       // Version 7: voice message transcripts by blob ID (§7).
       if (e.oldVersion < 7) db.createObjectStore('transcripts');
+      // Version 8: unread and old messages by `received_at`, files by ID.
+      if (e.oldVersion < 8) {
+        const messages = /** @type {IDBTransaction} */ (req.transaction).objectStore('messages');
+        messages.createIndex('recent', ['conversation', 'received_at']);
+        messages.createIndex('file', 'file.id');
+      }
     };
     return new IdbStore(await result(req), name, crypt);
   }
@@ -516,6 +569,99 @@ export class IdbStore {
 
   async allMessages() {
     return result(this.db.transaction('messages').objectStore('messages').getAll());
+  }
+
+  /** The distinct conversation IDs with messages: one index key per chat. */
+  #conversationIds() {
+    const index = this.db.transaction('messages').objectStore('messages').index('conversation');
+    return new Promise((resolve, reject) => {
+      /** @type {string[]} */
+      const out = [];
+      const req = index.openKeyCursor();
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) {
+          resolve(out);
+          return;
+        }
+        const id = /** @type {[string, number]} */ (cur.key)[0];
+        out.push(id);
+        // Past every message of this conversation.
+        cur.continue([id, []]);
+      };
+    });
+  }
+
+  async conversations() {
+    return this.#conversationIds();
+  }
+
+  /**
+   * @param {string[]} conversations @param {string} me
+   * @param {(conversation: string) => number} lastRead
+   */
+  summaries(conversations, me, lastRead) {
+    const object = this.db.transaction('messages').objectStore('messages');
+    const convIndex = object.index('conversation');
+    const recentIndex = object.index('recent');
+    /** @type {Map<string, { last: Message | null, unread: number }>} */
+    const out = new Map();
+    return Promise.all(
+      conversations.map((id) => {
+        /** @type {Promise<Message | null>} */
+        const last = new Promise((resolve, reject) => {
+          const req = convIndex.openCursor(IDBKeyRange.bound([id, -Infinity], [id, Infinity]), 'prev');
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => resolve(req.result ? req.result.value : null);
+        });
+        const lr = lastRead(id) ?? 0;
+        /** @type {Promise<number>} */
+        const unread = new Promise((resolve, reject) => {
+          let n = 0;
+          const req = recentIndex.openCursor(IDBKeyRange.bound([id, lr], [id, []], true, false));
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const cur = req.result;
+            if (!cur) {
+              resolve(n);
+              return;
+            }
+            const m = /** @type {Message} */ (cur.value);
+            if (m.sender !== me && !m.notice) n++;
+            cur.continue();
+          };
+        });
+        return Promise.all([last, unread]).then(([l, u]) => out.set(id, { last: l, unread: u }));
+      }),
+    ).then(() => out);
+  }
+
+  /** @param {number} since */
+  async messagesSince(since) {
+    /** @type {Message[]} */
+    const out = [];
+    for (const c of await this.#conversationIds()) {
+      const range = IDBKeyRange.bound([c, since], [c, []]);
+      out.push(...(await result(this.db.transaction('messages').objectStore('messages').index('conversation').getAll(range))));
+    }
+    return out;
+  }
+
+  /** @param {number} before */
+  async oldMessages(before) {
+    /** @type {Message[]} */
+    const out = [];
+    for (const c of await this.#conversationIds()) {
+      const range = IDBKeyRange.bound([c, -Infinity], [c, before], false, true);
+      out.push(...(await result(this.db.transaction('messages').objectStore('messages').index('recent').getAll(range))));
+    }
+    return out;
+  }
+
+  /** @param {string} id */
+  async fileUsed(id) {
+    return (await result(this.db.transaction('messages').objectStore('messages').index('file').count(id))) > 0;
   }
 
   /** @param {Message[]} messages */

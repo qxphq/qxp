@@ -56,8 +56,22 @@ const key = (m) => `${m.sender}/${m.message_id}`;
 export const short = (key) => key.slice(0, 8);
 
 export class Model {
-  /** @type {Map<string, Message[]>} messages per conversation, by `created_at` */
+  /** Complete messages per loaded conversation, by `created_at`. @type {Map<string, Message[]>} */
   #messages = new Map();
+  /** Conversations whose full messages are loaded. @type {Set<string>} */
+  #loaded = new Set();
+  /** Loading conversations by ID. @type {Map<string, Promise<Message[]>>} */
+  #loading = new Map();
+  /** Messages of unloaded conversations, by `sender/message_id`, so none is lost across a load. @type {Map<string, Map<string, Message>>} */
+  #pending = new Map();
+  /** Last message and unread count of unloaded conversations. @type {Map<string, { last: Message | null, unread: number }>} */
+  #summary = new Map();
+  /** Conversation IDs from the last state check, to drop messages of gone chats. @type {Set<string>} */
+  #known = new Set();
+  /** Conversations being dropped. @type {Set<string>} */
+  #deleting = new Set();
+  /** Latest unconfirmed incoming message per author, for unloaded chats. @type {Map<string, Map<string, Message>>} */
+  #pendingAck = new Map();
   /** Every message held, by `sender/message_id`. @type {Set<string>} */
   #keys = new Set();
   /** @type {Map<string, Meta>} */
@@ -66,7 +80,7 @@ export class Model {
   #byFile = new Map();
   /** Messages by GIF ID. @type {Map<string, Message[]>} */
   #byGif = new Map();
-  /** Unread counts by conversation, dropped when its messages or meta change. @type {Map<string, number>} */
+  /** Unread counts by loaded conversation, dropped when its messages or meta change. @type {Map<string, number>} */
   #unread = new Map();
   /** Message keys changed since the last redraw. @type {Set<string>} */
   #dirtyKeys = new Set();
@@ -89,7 +103,10 @@ export class Model {
   constructor(engine) {
     this.engine = engine;
     this.store = engine.store;
-    engine.applyChanges = (changes, messages = []) => {
+    engine.applyChanges = async (changes, messages = [], receipts = []) => {
+      // A change or receipt needs the whole conversation in memory first.
+      const convs = new Set([...changes.map((c) => c.conversation), ...receipts]);
+      for (const id of convs) await this.ensure(id);
       // A change may target a message of the same batch: add the messages
       // first, as the events that do it are emitted only after saving.
       for (const m of messages) this.#add(m);
@@ -99,9 +116,9 @@ export class Model {
       if (e.type === 'message') {
         this.#typing.get(e.message.conversation)?.delete(e.message.sender);
         this.#add(e.message);
-        if (e.message.sender !== this.me) this.#confirmSoon(e.message.conversation);
+        if (e.message.sender !== this.me) this.#confirmSoon(e.message);
       } else if (e.type === 'down') this.#changed();
-      else if (e.type === 'change') this.#dropUnused([e.change.dropped]);
+      else if (e.type === 'change') this.#dropUnused([e.change.dropped]).catch(() => {});
       else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'file') this.#fileReady(e.id);
       else if (e.type === 'gif') this.#gifReady(e.id);
@@ -120,18 +137,17 @@ export class Model {
   /** @param {Engine} engine */
   static async load(engine) {
     const m = new Model(engine);
-    // At once, then sorted: one by one costs a scan per message.
-    for (const msg of await m.store.allMessages()) {
-      if (m.#keys.has(key(msg))) continue;
-      m.#keys.add(key(msg));
-      m.#index(msg);
-      const list = m.#messages.get(msg.conversation);
-      if (list) list.push(msg);
-      else m.#messages.set(msg.conversation, [msg]);
-    }
-    for (const list of m.#messages.values()) list.sort((a, b) => a.created_at - b.created_at);
     m.#meta = await m.store.metas();
-    m.#dropRemoved();
+    const state = m.state;
+    const known = new Set([
+      ...state.peers.filter((p) => !p.removed).map((p) => p.conversation),
+      ...state.groups.map((g) => g.id),
+    ]);
+    m.#known = new Set(known);
+    const stored = new Set(await m.store.conversations());
+    const summaries = await m.store.summaries([...known], m.me, (id) => m.meta(id).last_read ?? 0);
+    for (const [id, s] of summaries) if (s.last || s.unread) m.#summary.set(id, s);
+    m.#dropRemoved(stored);
     try {
       m.asked = JSON.parse(localStorage.getItem(ASKED) ?? 'null');
     } catch {
@@ -140,6 +156,46 @@ export class Model {
     // Cut short by a reload: fetch again; the parts last 7 days.
     if (m.asked?.status === 'receiving' || m.asked?.status === 'files') m.#receive();
     return m;
+  }
+
+  /** Whether a conversation's full messages are in memory. @param {string} conversation */
+  isLoaded(conversation) {
+    return this.#loaded.has(conversation);
+  }
+
+  /**
+   * Loads a conversation's full messages if they are not in memory yet.
+   * @param {string} conversation @returns {Promise<Message[]>}
+   */
+  ensure(conversation) {
+    if (this.#loaded.has(conversation)) return Promise.resolve(this.messages(conversation));
+    let loading = this.#loading.get(conversation);
+    if (!loading) {
+      loading = (async () => {
+        const stored = await this.store.messages(conversation);
+        /** @type {Map<string, Message>} */
+        const byKey = new Map();
+        for (const m of stored) byKey.set(key(m), m);
+        for (const [k, m] of this.#pending.get(conversation) ?? []) byKey.set(k, m);
+        const list = [...byKey.values()].sort((a, b) => a.created_at - b.created_at);
+        this.#pending.delete(conversation);
+        this.#messages.set(conversation, list);
+        this.#loaded.add(conversation);
+        this.#summary.delete(conversation);
+        this.#pendingAck.delete(conversation);
+        for (const m of list) {
+          const k = key(m);
+          if (!this.#keys.has(k)) {
+            this.#keys.add(k);
+            this.#index(m);
+          }
+        }
+        this.#touchConv(conversation);
+        return list;
+      })().finally(() => this.#loading.delete(conversation));
+      this.#loading.set(conversation, loading);
+    }
+    return loading;
   }
 
   // --- history (§5.5) -----------------------------------------------------
@@ -237,11 +293,15 @@ export class Model {
    * @param {Message[]} messages
    */
   async importHistory(messages) {
+    // Merging reads the stored messages it may replace.
+    for (const c of new Set(messages.map((m) => m.conversation))) await this.ensure(c);
     const now = Date.now();
     /** @type {Message[]} */
     const added = [];
     /** @type {Message[]} */
     const changed = [];
+    /** @type {string[]} */
+    const dropped = [];
     /** @type {Map<string, number>} */
     const newest = new Map();
     for (const h of messages) {
@@ -258,9 +318,9 @@ export class Model {
       if (!raw) continue;
       const fields = JSON.parse(raw);
       if (fields.deleted) {
-        if (m.file) this.#dropUnused([m.file.id]);
-        if (m.file) this.#byFile.delete(m.file.id);
-        if (m.gif) this.#byGif.delete(m.gif.id);
+        if (m.file) dropped.push(m.file.id);
+        if (m.file) this.#unindex(m, 'file');
+        if (m.gif) this.#unindex(m, 'gif');
         delete m.file;
         delete m.location;
         delete m.gif;
@@ -272,6 +332,7 @@ export class Model {
       changed.push(m);
     }
     await this.engine.putMessages([...added, ...changed]);
+    await this.#dropUnused(dropped);
     // History is not new: nothing it adds is unread.
     for (const [conversation, at] of newest) {
       if ((this.meta(conversation).last_read ?? 0) < at) await this.setMeta(conversation, { last_read: at });
@@ -327,6 +388,18 @@ export class Model {
     if (m.gif) this.#byGif.set(m.gif.id, [...(this.#byGif.get(m.gif.id) ?? []), m]);
   }
 
+  /** Removes a message from a file or GIF index. @param {Message} m @param {'file' | 'gif'} what */
+  #unindex(m, what) {
+    const ref = what === 'file' ? m.file : m.gif;
+    if (!ref) return;
+    const map = what === 'file' ? this.#byFile : this.#byGif;
+    const list = map.get(ref.id);
+    if (!list) return;
+    const rest = list.filter((x) => key(x) !== key(m));
+    if (rest.length) map.set(ref.id, rest);
+    else map.delete(ref.id);
+  }
+
   /** @param {string} conversation */
   #touchConv(conversation) {
     this.#dirtyConvs.add(conversation);
@@ -344,6 +417,17 @@ export class Model {
     if (this.#keys.has(key(m))) return;
     this.#keys.add(key(m));
     this.#index(m);
+    if (!this.#loaded.has(m.conversation)) {
+      const list = this.#pending.get(m.conversation) ?? new Map();
+      list.set(key(m), m);
+      this.#pending.set(m.conversation, list);
+      const s = this.#summary.get(m.conversation) ?? { last: null, unread: 0 };
+      if (!s.last || m.created_at >= s.last.created_at) s.last = m;
+      if (m.sender !== this.me && !m.notice && m.received_at > (this.meta(m.conversation).last_read ?? 0)) s.unread++;
+      this.#summary.set(m.conversation, s);
+      this.#touch(m);
+      return;
+    }
     const list = this.#messages.get(m.conversation) ?? [];
     let i = list.length;
     while (i > 0 && list[i - 1].created_at > m.created_at) i--;
@@ -354,11 +438,13 @@ export class Model {
 
   /** Redraws the messages showing a file that arrived or failed. @param {string} id */
   #fileReady(id) {
+    let changed = false;
     for (const m of this.#byFile.get(id) ?? []) {
       m.rev = (m.rev ?? 0) + 1;
       this.#touch(m);
+      changed = true;
     }
-    this.#changedSoon();
+    if (changed) this.#changedSoon();
   }
 
   /** Redraws once after a burst of media arrives, not once per file. */
@@ -373,19 +459,23 @@ export class Model {
 
   /** Redraws the messages showing a GIF that arrived or failed. @param {string} id */
   #gifReady(id) {
+    let changed = false;
     for (const m of this.#byGif.get(id) ?? []) {
       m.rev = (m.rev ?? 0) + 1;
       this.#touch(m);
+      changed = true;
     }
-    this.#changedSoon();
+    if (changed) this.#changedSoon();
   }
 
   /** Deletes the kept contents of files no message shows any more. @param {(string | undefined)[]} ids */
-  #dropUnused(ids) {
-    if (!ids.some(Boolean)) return;
-    const used = new Set([...this.#messages.values()].flat().flatMap((m) => (m.file ? [m.file.id] : [])));
-    const gone = [...new Set(ids)].filter((id) => id && !used.has(id));
-    if (gone.length) this.engine.dropFiles(/** @type {string[]} */ (gone)).catch(() => {});
+  async #dropUnused(ids) {
+    const unique = [...new Set(ids.filter((/** @type {string | undefined} */ id) => id))];
+    if (!unique.length) return;
+    /** @type {string[]} */
+    const gone = [];
+    for (const id of unique) if (!(await this.store.fileUsed(/** @type {string} */ (id)))) gone.push(/** @type {string} */ (id));
+    if (gone.length) await this.engine.dropFiles(gone).catch(() => {});
   }
 
   /**
@@ -404,8 +494,8 @@ export class Model {
     const fields = JSON.parse(raw);
     if (fields.deleted) {
       c.dropped = m.file?.id;
-      if (m.file) this.#byFile.delete(m.file.id);
-      if (m.gif) this.#byGif.delete(m.gif.id);
+      if (m.file) this.#unindex(m, 'file');
+      if (m.gif) this.#unindex(m, 'gif');
       delete m.file;
       delete m.location;
       delete m.gif;
@@ -472,13 +562,20 @@ export class Model {
     return { delivered: first(false), read: first(true) };
   }
 
-  /** Confirms new messages as delivered, once per burst. @param {string} conversation */
-  #confirmSoon(conversation) {
+  /** Confirms new messages as delivered, once per burst. @param {Message} message */
+  #confirmSoon(message) {
+    const conversation = message.conversation;
     if (!this.#toConfirm.size) setTimeout(() => {
       for (const id of this.#toConfirm) this.#ack(id, false);
       this.#toConfirm.clear();
     }, 1000);
     this.#toConfirm.add(conversation);
+    if (!this.#loaded.has(conversation) && !message.notice) {
+      const latest = this.#pendingAck.get(conversation) ?? new Map();
+      const prev = latest.get(message.sender);
+      if (!prev || message.created_at >= prev.created_at) latest.set(message.sender, message);
+      this.#pendingAck.set(conversation, latest);
+    }
   }
 
   /**
@@ -491,7 +588,17 @@ export class Model {
     if (read && localStorage.getItem(READ_RECEIPTS) === '0') read = false;
     /** @type {Map<string, Message>} */
     const latest = new Map();
-    for (const x of this.messages(conversation)) if (x.sender !== this.me && !x.notice) latest.set(x.sender, x);
+    if (this.#loaded.has(conversation)) {
+      for (const x of this.messages(conversation)) if (x.sender !== this.me && !x.notice) latest.set(x.sender, x);
+    } else {
+      for (const x of this.#pendingAck.get(conversation)?.values() ?? []) latest.set(x.sender, x);
+      const last = this.#summary.get(conversation)?.last;
+      if (last && last.sender !== this.me && !last.notice) {
+        const prev = latest.get(last.sender);
+        if (!prev || last.created_at >= prev.created_at) latest.set(last.sender, last);
+      }
+      this.#pendingAck.delete(conversation);
+    }
     const acked = { ...this.meta(conversation).acked };
     let sent = false;
     for (const [author, x] of latest) {
@@ -564,12 +671,21 @@ export class Model {
     const peer = group ? null : (this.state.peers.find((p) => p.conversation === id && !p.removed) ?? null);
     if (!group && !peer) return null;
     const meta = this.meta(id);
-    const messages = this.messages(id);
-    let unread = this.#unread.get(id);
-    if (unread === undefined) {
-      const lastRead = meta.last_read ?? 0;
-      unread = messages.filter((m) => m.sender !== this.me && !m.notice && m.received_at > lastRead).length;
-      this.#unread.set(id, unread);
+    let last;
+    let unread;
+    if (this.#loaded.has(id)) {
+      const messages = this.messages(id);
+      last = messages.at(-1) ?? null;
+      unread = this.#unread.get(id);
+      if (unread === undefined) {
+        const lastRead = meta.last_read ?? 0;
+        unread = messages.filter((m) => m.sender !== this.me && !m.notice && m.received_at > lastRead).length;
+        this.#unread.set(id, unread);
+      }
+    } else {
+      const s = this.#summary.get(id);
+      last = s?.last ?? null;
+      unread = s?.unread ?? 0;
     }
     return /** @type {Conversation} */ ({
       id,
@@ -577,17 +693,23 @@ export class Model {
       peer,
       group,
       photo: (group ? (group.avatar ? this.engine?.groupAvatarUrl(group.avatar) : null) : peer?.avatar) ?? null,
-      last: messages.at(-1) ?? null,
+      last,
       unread,
       meta,
     });
   }
 
+  /** Whether a conversation has any messages. @param {string} conversation */
+  hasMessages(conversation) {
+    if (this.#loaded.has(conversation)) return this.messages(conversation).length > 0;
+    return (this.#summary.get(conversation)?.last ?? null) !== null;
+  }
+
   /** Chats for the list: pinned first, then by latest activity. */
   conversations() {
     const ids = [
-      ...this.state.peers.filter((p) => !p.removed && (p.can_send || this.messages(p.conversation).length)).map((p) => p.conversation),
-      ...this.state.groups.filter((g) => g.status === 'joined' || this.messages(g.id).length).map((g) => g.id),
+      ...this.state.peers.filter((p) => !p.removed && (p.can_send || this.hasMessages(p.conversation))).map((p) => p.conversation),
+      ...this.state.groups.filter((g) => g.status === 'joined' || this.hasMessages(g.id)).map((g) => g.id),
     ];
     const list = /** @type {Conversation[]} */ (ids.map((id) => this.conversation(id)).filter(Boolean));
     const at = (/** @type {Conversation} */ c) => c.last?.received_at ?? 0;
@@ -696,44 +818,71 @@ export class Model {
 
   /** @param {string} conversation */
   markRead(conversation) {
-    const last = this.messages(conversation).at(-1);
+    const last = this.#loaded.has(conversation) ? this.messages(conversation).at(-1) : this.#summary.get(conversation)?.last;
     if (!last || last.received_at <= (this.meta(conversation).last_read ?? 0)) return;
     this.#ack(conversation, true);
+    if (!this.#loaded.has(conversation)) {
+      const s = this.#summary.get(conversation);
+      if (s) {
+        s.unread = 0;
+        this.#summary.set(conversation, s);
+      }
+    }
     return this.setMeta(conversation, { last_read: last.received_at });
   }
 
   /**
    * Messages that arrived on this device more than `ms` ago, by chat: by
    * arrival, so a message that waited on the relay does not go at once.
-   * @param {number} ms @returns {[string, Message[]][]}
+   * @param {number} ms @returns {Promise<[string, Message[]][]>}
    */
-  older(ms) {
+  async older(ms) {
     const cutoff = Date.now() - ms;
-    return [...this.#messages].map(([c, list]) => /** @type {[string, Message[]]} */ ([c, list.filter((m) => m.received_at < cutoff)])).filter(([, l]) => l.length);
+    /** @type {Map<string, Message[]>} */
+    const by = new Map();
+    for (const m of await this.store.oldMessages(cutoff)) by.set(m.conversation, [...(by.get(m.conversation) ?? []), m]);
+    return [...by];
   }
 
   /** Deletes messages older than this device keeps them (KEEP), if set. */
   async prune() {
     const ms = Number(localStorage.getItem(KEEP));
     if (!(ms > 0)) return;
-    const old = this.older(ms);
+    const old = await this.older(ms);
     for (const [c, list] of old) await this.deleteMessages(c, list);
     if (old.length) this.engine.opts.log?.(`deleted ${old.reduce((n, [, l]) => n + l.length, 0)} old messages`);
   }
 
   /** Deletes messages on this device only. @param {string} conversation @param {Message[]} messages */
   async deleteMessages(conversation, messages) {
-    const gone = new Set(messages);
+    const gone = new Set(messages.map(key));
     for (const m of messages) {
       this.#keys.delete(key(m));
-      if (m.file) this.#byFile.delete(m.file.id);
-      if (m.gif) this.#byGif.delete(m.gif.id);
+      if (m.file) this.#unindex(m, 'file');
+      if (m.gif) this.#unindex(m, 'gif');
     }
-    this.#messages.set(conversation, this.messages(conversation).filter((m) => !gone.has(m)));
+    if (this.#loaded.has(conversation)) {
+      this.#messages.set(conversation, this.messages(conversation).filter((m) => !gone.has(key(m))));
+    } else {
+      const pending = this.#pending.get(conversation);
+      if (pending) {
+        for (const k of gone) pending.delete(k);
+        if (!pending.size) this.#pending.delete(conversation);
+      }
+    }
     this.#touchConv(conversation);
     await this.engine.deleteMessages(messages);
-    this.#dropUnused(messages.map((m) => m.file?.id));
+    if (!this.#loaded.has(conversation)) await this.#refreshSummary(conversation);
+    await this.#dropUnused(messages.map((m) => m.file?.id));
     this.#changed();
+  }
+
+  /** Re-reads an unloaded conversation's last message and unread count. @param {string} conversation */
+  async #refreshSummary(conversation) {
+    const summaries = await this.store.summaries([conversation], this.me, (id) => this.meta(id).last_read ?? 0);
+    const s = summaries.get(conversation);
+    if (s && (s.last || s.unread)) this.#summary.set(conversation, s);
+    else this.#summary.delete(conversation);
   }
 
   /** Keeps a contact's newest presence (§5.4). @param {string} sender @param {boolean} online @param {number} at */
@@ -801,14 +950,49 @@ export class Model {
     this.engine.typing(conversation).catch(() => {});
   }
 
-  #dropRemoved() {
-    for (const p of this.state.peers) {
-      const gone = p.removed ? this.messages(p.conversation) : [];
-      if (gone.length) this.deleteMessages(p.conversation, [...gone]).catch(() => {});
+  /**
+   * Drops messages of removed contacts and chats the state no longer knows.
+   * With `stored`, the conversation IDs the store held at load, to find old
+   * orphans without reading every message.
+   * @param {Set<string> | null} [stored]
+   */
+  #dropRemoved(stored = null) {
+    const state = this.state;
+    const known = new Set([
+      ...state.peers.filter((p) => !p.removed).map((p) => p.conversation),
+      ...state.groups.map((g) => g.id),
+    ]);
+    const gone = new Set();
+    for (const id of this.#known) if (!known.has(id)) gone.add(id);
+    for (const p of state.peers) if (p.removed) gone.add(p.conversation);
+    if (stored) for (const id of stored) if (!known.has(id)) gone.add(id);
+    this.#known = known;
+    for (const id of gone) {
+      if (!this.#loaded.has(id) && !this.#summary.has(id) && !this.#pending.has(id) && !(stored?.has(id) ?? false)) continue;
+      this.#deleteConversation(id).catch(() => {});
     }
-    const known = new Set([...this.state.peers.map((p) => p.conversation), ...this.state.groups.map((g) => g.id)]);
-    for (const [conversation, list] of this.#messages) {
-      if (!known.has(conversation) && list.length) this.deleteMessages(conversation, [...list]).catch(() => {});
+  }
+
+  /** Deletes every message of a conversation on this device. @param {string} conversation */
+  async #deleteConversation(conversation) {
+    if (this.#deleting.has(conversation)) return;
+    this.#deleting.add(conversation);
+    try {
+      let messages;
+      if (this.#loaded.has(conversation)) messages = [...this.messages(conversation)];
+      else {
+        /** @type {Map<string, Message>} */
+        const byKey = new Map((await this.store.messages(conversation)).map((m) => [key(m), m]));
+        for (const [k, m] of this.#pending.get(conversation) ?? []) byKey.set(k, m);
+        messages = [...byKey.values()];
+      }
+      if (!messages.length) {
+        this.#summary.delete(conversation);
+        return;
+      }
+      await this.deleteMessages(conversation, messages);
+    } finally {
+      this.#deleting.delete(conversation);
     }
   }
 
@@ -871,12 +1055,15 @@ export class Model {
     return added;
   }
 
-  /** Messages containing `query`, newest first. @param {string} query */
-  search(query) {
+  /**
+   * Messages containing `query`, newest first, read from the store so chats
+   * not opened on this start are found too. @param {string} query
+   * @returns {Promise<Message[]>}
+   */
+  async search(query) {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    return [...this.#messages.values()]
-      .flat()
+    return (await this.store.allMessages())
       .filter((m) => !m.deleted && !m.notice && m.text.toLowerCase().includes(q))
       .sort((a, b) => b.created_at - a.created_at);
   }

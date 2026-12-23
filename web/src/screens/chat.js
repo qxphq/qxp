@@ -1414,6 +1414,8 @@ export function chat(app, id, focus) {
       goBack('#/');
       return;
     }
+    // Messages are read from the store when the chat is opened.
+    if (!m.isLoaded(id)) return;
     const unread = m.conversations().reduce((n, x) => (x.id === id || m.isMuted(x.id) ? n : n + x.unread), 0);
     others.hidden = !unread;
     others.textContent = unread > 99 ? '99+' : String(unread);
@@ -1523,16 +1525,28 @@ export function chat(app, id, focus) {
     e.preventDefault();
     if (!compose.el.hidden) compose.stage([...e.dataTransfer.files]);
   });
-  update();
-  queueMicrotask(() => {
-    // On desktop, typing goes straight to the composer. Not on touch, where
-    // focus would pop up the keyboard.
-    if (!compose.el.hidden && matchMedia('(pointer: fine)').matches) compose.input.focus({ preventScroll: true });
-  });
+  let disposed = false;
+  function begin() {
+    update();
+    queueMicrotask(() => {
+      // On desktop, typing goes straight to the composer. Not on touch, where
+      // focus would pop up the keyboard.
+      if (!compose.el.hidden && matchMedia('(pointer: fine)').matches) compose.input.focus({ preventScroll: true });
+    });
+  }
+  if (m.isLoaded(id)) begin();
+  else
+    m.ensure(id).then(
+      () => {
+        if (!disposed && m.conversation(id)) begin();
+      },
+      (e) => app.toast(explain(e)),
+    );
   return {
     el,
     update,
     dispose: () => {
+      disposed = true;
       // Leaving the chat: its pictures, videos, and GIFs leave memory.
       compose.dispose();
       mediaObserver?.disconnect();
