@@ -121,6 +121,12 @@ impl App {
                 self.info(format!("{group}: {}", what.join(", ")));
                 true
             }
+            Effect::ReadFailed { status, body } => {
+                let detail: String = String::from_utf8_lossy(&body).trim().chars().take(120).collect();
+                let detail = if detail.is_empty() { String::new() } else { format!(": {detail}") };
+                self.error(format!("The relay refused a read ({status}{detail})"));
+                false
+            }
             Effect::RequestFailed { request, status, body, kind } => {
                 let body = String::from_utf8_lossy(&body);
                 let body = body.trim();

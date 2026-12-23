@@ -349,7 +349,7 @@ fn report(app: &mut App) {
                     eprintln!("group {group}: {what}");
                 }
             }
-            Effect::RequestFailed { .. } => {}
+            Effect::RequestFailed { .. } | Effect::ReadFailed { .. } => {}
             // Messages and changes are stored; receipts, typing, and presence
             // are for people watching a screen. The CLI lists no device of
             // its own, so no history is asked of it (§5.5).

@@ -321,6 +321,7 @@ async function run(engine, persisted) {
     if (e.type === 'history_request') notifyHistory(app, e.request);
     if (e.type === 'change') reacted(app, e.change);
     if (e.type === 'request_failed') debugLog(`refused: ${e.status}${e.body ? ` ${e.body}` : ''} (${e.kind})`);
+    if (e.type === 'read_failed') debugLog(`read refused: ${e.status}${e.body ? ` ${e.body}` : ''}`);
     // Nothing more is saved or read (engine.js #persist): the user must
     // reload, from the last good save.
     if (e.type === 'save_failed') {

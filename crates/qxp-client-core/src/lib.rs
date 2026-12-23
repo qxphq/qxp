@@ -158,6 +158,8 @@ pub enum Effect {
     ContactRequest(ProfileKey),
     /// A request the relay refused; it and its follow-ups were dropped.
     RequestFailed { request: Request, status: u16, body: Vec<u8>, kind: RefusedKind },
+    /// A mailbox read the relay refused permanently (§2).
+    ReadFailed { status: u16, body: Vec<u8> },
     /// `sender` is typing in `conversation` now (§5.4); never stored.
     Typing { conversation: Id, sender: ProfileKey },
     /// Peer `sender` came to the foreground (`online`) or left it, `at`
@@ -424,7 +426,16 @@ impl Core {
         if let (Outcome::Rejected(410, _), Ok(c)) = (&outcome, self.creds()) {
             self.on_gone(env, &c.destination());
         }
-        let Outcome::Ok(body) = outcome else { return };
+        let body = match outcome {
+            Outcome::Ok(body) => body,
+            Outcome::Rejected(status, body) => {
+                if self.state.relay.as_ref().is_some_and(|r| r.origin == origin) && status != 408 && status != 429 && status < 500 {
+                    self.effects.push(Effect::ReadFailed { status, body });
+                }
+                return;
+            }
+            Outcome::Retry => return,
+        };
         if self.state.relay.as_ref().is_none_or(|r| r.origin != origin) {
             return;
         }

@@ -127,6 +127,10 @@ enum EffectView {
     GroupInvite {
         group: String,
     },
+    ReadFailed {
+        status: u16,
+        body: String,
+    },
     RequestFailed {
         url: String,
         status: u16,
@@ -462,6 +466,10 @@ impl Client {
                 },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
+                Effect::ReadFailed { status, body } => {
+                    let body: String = String::from_utf8_lossy(&body).trim().chars().take(200).collect();
+                    EffectView::ReadFailed { status, body }
+                }
                 Effect::RequestFailed { request, status, body, kind } => {
                     let body: String = String::from_utf8_lossy(&body).trim().chars().take(200).collect();
                     EffectView::RequestFailed { kind: kind.as_str(), url: request.dest.url, status, body }
