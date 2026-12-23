@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS blobs (
 );
 CREATE INDEX IF NOT EXISTS blobs_expiry ON blobs (expires_at);
 -- For the operator (qxp-relay mailboxes, ban): who registered each member
--- invite, and when each mailbox joined and through whose invite.
+-- invite. A member's inviter is its consumed invite's issuer, through caps.
 CREATE TABLE IF NOT EXISTS invites_issued (
   hash   BLOB PRIMARY KEY,
   issuer BLOB NOT NULL
@@ -147,10 +147,9 @@ CREATE TABLE IF NOT EXISTS settings (
   value BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS members (
-  mailbox    BLOB PRIMARY KEY,
-  joined_at  INTEGER,
-  invited_by BLOB,           -- NULL: an operator's provisioning record
-  banned     INTEGER NOT NULL DEFAULT 0
+  mailbox   BLOB PRIMARY KEY,
+  joined_at INTEGER,
+  banned    INTEGER NOT NULL DEFAULT 0
 );
 ";
 
@@ -161,6 +160,10 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let gone = columns("gone")?;
     if !gone.iter().any(|c| c == "owner_hash") {
         conn.execute("ALTER TABLE gone ADD COLUMN owner_hash BLOB", [])?;
+    }
+    let members = columns("members")?;
+    if members.iter().any(|c| c == "invited_by") {
+        conn.execute("ALTER TABLE members DROP COLUMN invited_by", [])?;
     }
     let blobs = columns("blobs")?;
     if blobs.iter().any(|c| c == "mailbox") {
@@ -396,10 +399,7 @@ impl Relay {
                 params![req.mailbox_id, req.owner_cap_hash, (self.clock)()],
             )?;
             tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'owner', ?2, 1)", params![req.owner_cap_hash, req.mailbox_id])?;
-            tx.execute(
-                "INSERT OR REPLACE INTO members (mailbox, joined_at, invited_by, banned) VALUES (?1, ?2, NULL, 0)",
-                params![req.mailbox_id, (self.clock)()],
-            )?;
+            tx.execute("INSERT OR REPLACE INTO members (mailbox, joined_at, banned) VALUES (?1, ?2, 0)", params![req.mailbox_id, (self.clock)()])?;
             tx.execute("DELETE FROM gone WHERE id = ?1", [&req.mailbox_id])?;
             tx.commit()?;
             return Ok(CreateMailboxResponse { limits: self.limits });
@@ -426,11 +426,7 @@ impl Relay {
                 )?;
                 tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'owner', ?2, 1)", params![req.owner_cap_hash, req.mailbox_id])?;
                 tx.execute("UPDATE caps SET active = 0, mailbox = ?2 WHERE hash = ?1", params![invite, req.mailbox_id])?;
-                let issuer: Option<Vec<u8>> = tx.query_row("SELECT issuer FROM invites_issued WHERE hash = ?1", [&invite], |r| r.get(0)).optional()?;
-                tx.execute(
-                    "INSERT OR REPLACE INTO members (mailbox, joined_at, invited_by, banned) VALUES (?1, ?2, ?3, 0)",
-                    params![req.mailbox_id, (self.clock)(), issuer],
-                )?;
+                tx.execute("INSERT OR REPLACE INTO members (mailbox, joined_at, banned) VALUES (?1, ?2, 0)", params![req.mailbox_id, (self.clock)()])?;
             }
             // Withdrawn before use: its issuer was banned.
             Some((None, false)) => return Err(Fail::Unauthorized),
@@ -443,17 +439,20 @@ impl Relay {
     pub fn members(&self) -> R<Vec<Member>> {
         let db = self.db();
         let mut stmt = db.prepare(
-            "SELECT m.id, s.joined_at, s.invited_by, COALESCE(s.banned, 0) FROM mailboxes m
-             LEFT JOIN members s ON s.mailbox = m.id ORDER BY COALESCE(s.joined_at, 0), m.id",
+            "SELECT m.id, s.joined_at, COALESCE(s.banned, 0),
+                    (SELECT i.issuer FROM caps c JOIN invites_issued i ON i.hash = c.hash
+                     WHERE c.mailbox = m.id AND c.kind = 'invite')
+             FROM mailboxes m LEFT JOIN members s ON s.mailbox = m.id
+             ORDER BY COALESCE(s.joined_at, 0), m.id",
         )?;
         let rows = stmt.query_map([], |r| {
             let id: Vec<u8> = r.get(0)?;
-            let by: Option<Vec<u8>> = r.get(2)?;
+            let by: Option<Vec<u8>> = r.get(3)?;
             Ok(Member {
                 mailbox: id.try_into().expect("mailbox IDs are 32 bytes"),
                 joined_at: r.get(1)?,
                 invited_by: by.and_then(|b| b.try_into().ok()),
-                banned: r.get(3)?,
+                banned: r.get(2)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

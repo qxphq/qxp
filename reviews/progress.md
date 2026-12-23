@@ -31,7 +31,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## Removal
 
-- [ ] [Simplicity](simplicity.md)
+- [x] [Simplicity](simplicity.md)
 - [ ] [Deslopification](deslopification.md)
 
 ## Interop
