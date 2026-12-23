@@ -24,7 +24,7 @@
 
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
-use qxp_client_core::views::{ContactView, FileView, GifView, HistoryView, LocationView, contact};
+use qxp_client_core::views::{AvatarView, ContactView, FileView, GifView, HistoryView, LocationView, contact};
 use qxp_client_core::{ChangeKind, Core, Effect, Env, GroupChange};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
@@ -322,8 +322,8 @@ struct GroupView {
     name: Option<String>,
     owner: String,
     members: Vec<String>,
-    /// Its picture, base64url (§5.3).
-    avatar: Option<String>,
+    /// Its picture's blob descriptor (§5.3).
+    avatar: Option<AvatarView>,
     /// `pending`, `joined`, or `left`.
     status: GroupStatus,
     /// Its current state lists this profile, so it may join.
@@ -405,7 +405,7 @@ impl Client {
                     name: g.state.name.clone(),
                     owner: key(&g.state.owner),
                     members: g.state.members.iter().map(|m| key(&m.profile)).collect(),
-                    avatar: g.state.avatar.as_ref().map(|a| b64::encode(a)),
+                    avatar: g.state.avatar.clone().map(AvatarView::from),
                     status: g.status,
                     listed: g.state.member(&me).is_some(),
                 })
@@ -864,9 +864,11 @@ impl Client {
         self.run(|c, env| c.set_group_members(env, &gid, &keys)).map_err(err)
     }
 
-    /// Owner: sets or removes the group's picture (§5.3).
-    pub fn set_group_avatar(&mut self, group: &str, avatar: Option<Vec<u8>>) -> Result<(), JsError> {
+    /// Owner: sets or removes the group's picture (§5.3); `avatar` is JSON
+    /// like the state's group `avatar` (the blob is already uploaded).
+    pub fn set_group_avatar(&mut self, group: &str, avatar: Option<String>) -> Result<(), JsError> {
         let gid = decode32(group)?;
+        let avatar = avatar.as_deref().map(|a| serde_json::from_str::<AvatarView>(a).map_err(err).and_then(|v| v.into_ref().map_err(err))).transpose()?;
         self.run(|c, env| c.set_group_avatar(env, &gid, avatar)).map_err(err)
     }
 

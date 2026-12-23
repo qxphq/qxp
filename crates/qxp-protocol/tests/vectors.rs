@@ -209,7 +209,7 @@ fn group() {
     };
     state1.validate().unwrap();
     same(&state1, &g["successor_state"]);
-    let state2 = GroupState { avatar: Some(h(&v["profile_update"]["avatar"])), ..state1 };
+    let state2 = GroupState { avatar: Some(GroupAvatar { id: [0x77; 32], key: [0x78; 32], url: c.a_relay.origin.clone(), size: 24 }), ..state1 };
     state2.validate().unwrap();
     same(&state2, &g["state_with_avatar"]);
 }

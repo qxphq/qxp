@@ -5,7 +5,7 @@
 
 use crate::{ActionError, Result};
 use qxp_protocol::b64;
-use qxp_protocol::types::{Contact, Destination, FileRef, Gif, HistoryEntry, HistoryReaction, Location, TextBody};
+use qxp_protocol::types::{Contact, Destination, FileRef, Gif, GroupAvatar, HistoryEntry, HistoryReaction, Location, TextBody};
 use serde::{Deserialize, Serialize};
 
 fn decode(s: &str) -> Result<Vec<u8>> {
@@ -59,6 +59,27 @@ impl From<FileRef> for FileView {
             voice: f.voice,
             thumb: f.thumb.as_deref().map(b64::encode),
         }
+    }
+}
+
+/// A group's picture (§5.3), as JSON for the clients.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct AvatarView {
+    pub url: String,
+    pub id: String,
+    pub key: String,
+    pub size: u64,
+}
+
+impl From<GroupAvatar> for AvatarView {
+    fn from(a: GroupAvatar) -> Self {
+        AvatarView { url: a.url, id: b64::encode(&a.id), key: b64::encode(&a.key), size: a.size }
+    }
+}
+
+impl AvatarView {
+    pub fn into_ref(self) -> Result<GroupAvatar> {
+        Ok(GroupAvatar { id: decode32(&self.id)?, key: decode32(&self.key)?, url: self.url, size: self.size })
     }
 }
 

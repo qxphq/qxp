@@ -1082,11 +1082,18 @@ Its owner emits
 { "v": 0, "group_id": h'32 bytes', "owner": h'profile_key',
   "members": [{ "profile": h'profile_key', "relay": relay_destination?,
                 "send_token": h'32 bytes'? }, ...],
-  "name": text?, "avatar": bytes? }
+  "name": text?, "avatar": group_avatar? }
+
+group_avatar = { "id": h'32 bytes', "key": h'32 bytes', "url": origin,
+                 "size": uint }
 ```
 
-`avatar` is the group's picture, under the rules of a profile's (§3.2); only
-the owner sets it, like `name`.
+`avatar` is the group's picture: a sealed blob (§2.4) holding a JPEG or WebP
+image of at most the `avatar` bound (§0.2, §3.2); only the owner sets it,
+like `name`. The owner uploads the blob to its own relay before publishing the
+state. Any device that holds the picture MAY upload it again to its own relay
+to make it fetchable for another `max_ttl` (§2.4), and a receiver SHOULD fetch
+it soon after the state arrives and keep it on the device.
 
 Members are unique, sorted by profile key, and include the owner. The owner
 MUST list only itself and profiles that are its peers. A member's `relay` and

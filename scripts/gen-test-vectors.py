@@ -515,15 +515,16 @@ def main():
         {"profile": p["profile_key"], "relay": d, "send_token": group_token(r, group_id)}
         for p, r, d in members
     ])
+    group_avatar = {"id": bytes([0x77]) * 32, "key": bytes([0x78]) * 32, "url": origin, "size": 24}
     v["group"] = {
         "note": "Alice (owner) creates a two-member group with no tokens yet; Bob "
                 "sends group-join; Alice publishes a state with both entries filled, "
-                "then one with a picture (the start of a JPEG, as in profile_update).",
+                "then one with a picture's blob descriptor (§5.3).",
         "initial_state": hx(cbor(state0)),
         "bob_group_join_body": hx(cbor(join)),
         "bob_group_leave_body": hx(cbor({})),
         "successor_state": hx(cbor(state1)),
-        "state_with_avatar": hx(cbor(dict(state1, avatar=bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")))),
+        "state_with_avatar": hx(cbor(dict(state1, avatar=group_avatar))),
     }
 
     # Peer handshake (§3.1)
@@ -806,6 +807,8 @@ def main():
         ("group-state", dict(state1, members=[{"profile": m["profile"], "send_token": m["send_token"]} for m in state1["members"]]),
          "member send_token without relay"),
         ("group-state", dict(state0, members=[{"profile": bytes([i]) * 32} for i in range(1, 130)]), "129 members"),
+        ("group-state", dict(state1, avatar=dict(group_avatar, url="https://Relay.example")), "avatar url not a valid origin"),
+        ("group-state", dict(state1, avatar=dict(group_avatar, size=49153)), "avatar size over 49152 bytes"),
         ("group-join", {"send_token": group_token(bob_root, group_id)}, "send_token without relay"),
     ]
 

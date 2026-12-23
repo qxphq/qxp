@@ -372,6 +372,32 @@ pub struct Member {
     pub send_token: Option<B32>,
 }
 
+/// A group's picture (§5.3): a sealed blob holding a JPEG or WebP image of
+/// at most `bounds::AVATAR` plaintext bytes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupAvatar {
+    #[serde(with = "serde_bytes")]
+    pub id: B32,
+    #[serde(with = "serde_bytes")]
+    pub key: B32,
+    /// The relay origin holding the blob.
+    pub url: String,
+    /// Plaintext bytes.
+    pub size: u64,
+}
+
+impl GroupAvatar {
+    pub fn validate(&self) -> Result<()> {
+        if !is_valid_origin(&self.url) {
+            return Err(Error::Invalid("avatar url is not a valid origin"));
+        }
+        if self.size == 0 || self.size > bounds::AVATAR as u64 {
+            return Err(Error::TooLarge("avatar"));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct GroupState {
     pub v: u64,
@@ -379,9 +405,9 @@ pub struct GroupState {
     pub name: Option<String>,
     #[serde(with = "serde_bytes")]
     pub owner: ProfileKey,
-    /// The group's picture, set by the owner: like a profile's (§3.2).
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
-    pub avatar: Option<Vec<u8>>,
+    /// The group's picture, set by the owner: a blob like a file's (§2.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<GroupAvatar>,
     pub members: Vec<Member>,
     #[serde(with = "serde_bytes")]
     pub group_id: B32,
@@ -398,7 +424,9 @@ impl GroupState {
             return Err(Error::TooLarge("group members"));
         }
         check_text(&self.name, bounds::NAME, "name")?;
-        check_avatar(&self.avatar)?;
+        if let Some(a) = &self.avatar {
+            a.validate()?;
+        }
         if !self.members.windows(2).all(|w| w[0].profile < w[1].profile) {
             return Err(Error::Invalid("members not unique and sorted"));
         }

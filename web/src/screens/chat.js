@@ -1610,7 +1610,7 @@ export function info(app, id) {
         h(
           'div',
           { class: 'profile' },
-          bigAvatar(avatar(c.title, g.id, g.avatar), g.avatar),
+          bigAvatar(avatar(c.title, g.id, c.photo), c.photo),
           // Only the owner sets the group's picture (§5.3).
           owner &&
             h(

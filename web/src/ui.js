@@ -438,15 +438,16 @@ export function hue(seed) {
  * A round badge with a name's first letter, colored by `seed`.
  * @param {string} name
  * @param {string} seed a profile key or group id
- * @param {string | null} [photo] their picture (base64url), shown instead
+ * @param {string | null} [photo] their picture (base64url or object URL), shown instead
  */
 export const avatar = (name, seed, photo = null) =>
   photo
     ? h('img', { class: 'avatar', src: photoUrl(photo), alt: '' })
     : h('span', { class: `avatar ${hue(seed)}`, 'aria-hidden': 'true' }, [...name][0]?.toUpperCase() ?? '?');
 
-/** A data: URL for a picture (JPEG or WebP, base64url). @param {string} b64url */
+/** A URL for a picture: base64url (JPEG or WebP) or an object URL as is. @param {string} b64url */
 export function photoUrl(b64url) {
+  if (/^(blob|data):/.test(b64url)) return b64url;
   const b = b64url.replace(/-/g, '+').replace(/_/g, '/');
   // JPEG starts with ff d8 ff, "/9j/" in base64.
   const type = b.startsWith('/9j/') ? 'image/jpeg' : 'image/webp';

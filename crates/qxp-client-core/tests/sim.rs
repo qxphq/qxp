@@ -31,6 +31,11 @@ const R1: &str = "https://relay.one";
 const R2: &str = "https://relay.two";
 const R3: &str = "https://relay.three";
 
+/// A group picture's descriptor: a blob like a file's (§5.3).
+fn group_avatar(n: u8) -> qxp_protocol::types::GroupAvatar {
+    qxp_protocol::types::GroupAvatar { id: [n; 32], key: [n + 1; 32], url: R1.into(), size: 7 }
+}
+
 /// Submits a signed event to `to_seed`'s mailbox at `origin`, as a peer
 /// with no legitimate role might.
 async fn deliver_signed(w: &World, to_seed: u8, sender_seed: u8, kind: &str, conv: [u8; 32], body: &cbor::Value, created_at: u64) {
@@ -1219,7 +1224,7 @@ async fn group_notices() {
     }
 
     // A new picture: the same notice, under the same ID, on every device.
-    w.with("a2", |c, env| c.set_group_avatar(env, &gid, Some(vec![0xff, 0xd8, 0xff]))).unwrap();
+    w.with("a2", |c, env| c.set_group_avatar(env, &gid, Some(group_avatar(3)))).unwrap();
     w.settle().await;
     let pic = notices(&w, "a2").last().cloned().unwrap();
     assert_eq!(pic.1, vec![GroupChange::Avatar(true)]);
@@ -1823,7 +1828,7 @@ async fn group_with_photo(w: &mut World, offline: Option<&'static str>) -> [u8; 
     }
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
-    w.with("a1", |c, env| c.set_group_avatar(env, &gid, Some(jpeg(7)))).unwrap();
+    w.with("a1", |c, env| c.set_group_avatar(env, &gid, Some(group_avatar(7)))).unwrap();
     w.settle().await;
     gid
 }
@@ -1988,7 +1993,7 @@ async fn group_state_and_group_join_refusals_are_group_kind() {
     w.with("b1", |c, env| c.set_blocked(env, &alice, true)).unwrap();
     w.settle().await;
     w.devices.get_mut("a1").unwrap().effects.clear();
-    w.with("a1", |c, env| c.set_group_avatar(env, &gid, Some(jpeg(1)))).unwrap();
+    w.with("a1", |c, env| c.set_group_avatar(env, &gid, Some(group_avatar(1)))).unwrap();
     w.settle().await;
     let kinds: Vec<_> = w.devices["a1"]
         .effects

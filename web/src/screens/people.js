@@ -138,7 +138,11 @@ export function add(app, invite = '') {
 function picker(app, current) {
   const m = app.model;
   // A removed contact is no peer any more and drops out of the next state.
-  const still = (k) => k === m.me || (m.peer(k) ? !m.peer(k).removed : false);
+  const still = (/** @type {string} */ k) => {
+    if (k === m.me) return true;
+    const p = m.peer(k);
+    return p !== null && !p.removed;
+  };
   const keys = new Set([
     ...m.state.peers.filter((p) => !p.pending && !p.blocked && !p.removed).map((p) => p.profile),
     ...current.filter(still),

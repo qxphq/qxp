@@ -1271,8 +1271,9 @@ impl Core {
         self.republish(env, st)
     }
 
-    /// Owner: set or remove the group's picture (§5.3).
-    pub fn set_group_avatar(&mut self, env: &mut Env, gid: &Id, avatar: Option<Vec<u8>>) -> Result<()> {
+    /// Owner: set or remove the group's picture (§5.3). The adapter seals
+    /// and uploads the picture's blob first, like a file's.
+    pub fn set_group_avatar(&mut self, env: &mut Env, gid: &Id, avatar: Option<GroupAvatar>) -> Result<()> {
         let mut st = self.owned_group(gid)?;
         st.avatar = avatar;
         self.republish(env, st)

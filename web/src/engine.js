@@ -27,12 +27,20 @@ import { fileKind } from './store.js';
  */
 
 /**
+ * @typedef {object} GroupAvatar
+ * @property {string} id Its sealed blob's ID and key, base64url.
+ * @property {string} key
+ * @property {string} url The relay origin holding it.
+ * @property {number} size Plaintext bytes.
+ */
+
+/**
  * @typedef {object} Group
  * @property {string} id
  * @property {string | null} name
  * @property {string} owner
  * @property {string[]} members
- * @property {string | null} avatar Its picture, base64url (§5.3).
+ * @property {GroupAvatar | null} avatar Its picture's blob descriptor (§5.3).
  * @property {'pending' | 'joined' | 'left'} status
  * @property {boolean} listed Its current state lists this profile, so it may join.
  */
@@ -249,6 +257,7 @@ export class Engine {
     this.opts = opts;
     /** @type {State} */
     this.state = JSON.parse(client.state());
+    this.#loadAvatars();
   }
 
   /** The stored profile, or null if there is none. @param {Store} store @param {Options} [opts] */
@@ -393,9 +402,30 @@ export class Engine {
     return this.#act((c) => c.send_request(card.profile, card.origin, card.mailbox, card.name ?? undefined));
   }
 
-  /** Owner: sets or removes a group's picture (§5.3). @param {string} id @param {Uint8Array | null} avatar */
-  setGroupAvatar(id, avatar) {
-    return this.#act((c) => c.set_group_avatar(id, avatar ?? undefined));
+  /**
+   * Owner: sets or removes a group's picture (§5.3). The picture is sealed
+   * and uploaded to this profile's relay first, and kept on this device.
+   * @param {string} id @param {Uint8Array | null} avatar
+   */
+  async setGroupAvatar(id, avatar) {
+    if (!avatar) return this.#act((c) => c.set_group_avatar(id, undefined));
+    if (avatar.length > bounds().avatar) throw new Error('TooLarge("avatar")');
+    const sealed = await sealBlob(new Uint8Array(avatar));
+    /** @type {{ method: string, url: string, authorization: string, origin: string }} */
+    const up = JSON.parse(this.client.blob_upload(sealed.id));
+    const res = await fetch(this.#url(up.url), {
+      method: up.method,
+      headers: { authorization: up.authorization, 'content-type': 'application/octet-stream' },
+      body: /** @type {Uint8Array<ArrayBuffer>} */ (sealed.ciphertext),
+    }).catch(() => null);
+    if (!res?.ok) throw new Error(res ? `The relay refused the photo (${res.status}).` : "Couldn't reach the relay.");
+    const type = photoType(avatar);
+    if (!type) throw new Error('That picture is not a JPEG or WebP image.');
+    const data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (avatar)], { type });
+    await this.store.putFile(sealed.id, data);
+    this.#showFile({ id: sealed.id }, data);
+    const ref = { url: up.origin, id: sealed.id, key: sealed.key, size: avatar.length };
+    return this.#act((c) => c.set_group_avatar(id, JSON.stringify(ref)));
   }
 
   /** Asks a fellow group member to become a contact (§3.4). @param {string} profile */
@@ -640,6 +670,60 @@ export class Engine {
     return this.#fileUrls.get(file.id) ?? null;
   }
 
+  /** An object URL for a group's picture, or null. @param {GroupAvatar} avatar */
+  groupAvatarUrl(avatar) {
+    return this.#fileUrls.get(avatar.id) ?? null;
+  }
+
+  /** Fetches group pictures this device does not have yet (§5.3). */
+  #loadAvatars() {
+    for (const g of this.state.groups ?? []) if (g.avatar && !this.#fileUrls.has(g.avatar.id)) this.loadAvatar(g.avatar).catch(() => {});
+  }
+
+  /**
+   * Fetches a group's picture from its relay, keeps it, and returns its
+   * object URL (§5.3). A `file` event follows when it arrives or fails.
+   * @param {GroupAvatar} avatar @returns {Promise<string>}
+   */
+  loadAvatar(avatar) {
+    const known = this.#fileUrls.get(avatar.id);
+    if (known) return Promise.resolve(known);
+    let load = this.#fileLoads.get(avatar.id);
+    if (load) return load;
+    this.#fileErrors.delete(avatar.id);
+    load = this.#withFileSlot(async () => {
+      const kept = await this.store.getFile(avatar.id);
+      if (kept) return this.#showFile({ id: avatar.id }, kept);
+      const res = await fetch(this.#url(blob_url(avatar.url, avatar.id))).catch(() => null);
+      if (!res) throw new Error("Couldn't reach the relay.");
+      if (res.status === 404) throw new Error(GONE);
+      if (!res.ok) throw new Error(`The relay refused the picture (${res.status}).`);
+      const sealed = await readBounded(res, avatar.size + 16).catch(() => null);
+      if (!sealed) throw new Error("Couldn't reach the relay.");
+      const plain = await openBlob(new Uint8Array(sealed), avatar.key, avatar.size).catch(() => {
+        throw new Error(DAMAGED);
+      });
+      // §3.2: the picture is a JPEG or WebP image.
+      const type = photoType(plain);
+      if (!type) throw new Error(DAMAGED);
+      const data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (plain)], { type });
+      await this.store.putFile(avatar.id, data);
+      return this.#showFile({ id: avatar.id }, data);
+    });
+    this.#fileLoads.set(avatar.id, load);
+    load
+      .catch((/** @type {unknown} */ e) => {
+        const why = e instanceof Error ? e.message : String(e);
+        this.#fileErrors.set(avatar.id, why);
+        this.opts.log?.(`picture failed: ${why}`);
+      })
+      .finally(() => {
+        this.#fileLoads.delete(avatar.id);
+        this.#emit({ type: 'file', id: avatar.id });
+      });
+    return load;
+  }
+
   /** Why fetching a file failed, or null. @param {FileRef} file */
   fileError(file) {
     return this.#fileErrors.get(file.id) ?? null;
@@ -716,7 +800,7 @@ export class Engine {
     return this.#showFile(file, typed);
   }
 
-  /** @param {FileRef} file @param {Blob} data */
+  /** @param {{ id: string }} file @param {Blob} data */
   #showFile(file, data) {
     let url = this.#fileUrls.get(file.id);
     if (!url) {
@@ -898,6 +982,7 @@ export class Engine {
     );
     const saved = this.store.commit(this.client.save(), messages, changed);
     this.state = JSON.parse(this.client.state());
+    this.#loadAvatars();
     if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
     return saved.then(() => {
       if (this.#failed) throw this.#failed;
@@ -1410,6 +1495,14 @@ export function fitName(name, max) {
  * else a download, so a received file never opens as a page (§7).
  * @param {FileRef} file
  */
+/** JPEG or WebP media type of picture bytes, or null (§3.2). @param {Uint8Array} b */
+function photoType(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+
+/** @param {FileRef} file */
 function safeType(file) {
   return fileKind(file) === 'file' ? 'application/octet-stream' : file.type.split(';')[0].trim().toLowerCase();
 }

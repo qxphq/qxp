@@ -1163,7 +1163,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // not as a code.
     await alice.type('.main textarea', 'ä'.repeat(256));
     await alice.click('.main button', 'Save');
-    await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent === 'That is too long.')`);
+    await alice.until(`[...document.querySelectorAll('.toast')].some((t) => t.textContent === 'That bio is too long.')`);
     await alice.type('.main textarea', '');
     // A sheet keeps the focus: the app behind it is inert until it closes.
     await alice.eval(`void import('./src/ui.js').then((u) => u.ask('Sure?', 'Go'))`);

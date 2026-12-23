@@ -519,7 +519,7 @@ export class Model {
       title: group ? group.name || 'Group' : this.name(/** @type {Peer} */ (peer).profile),
       peer,
       group,
-      photo: (group ? group.avatar : peer?.avatar) ?? null,
+      photo: (group ? (group.avatar ? this.engine?.groupAvatarUrl(group.avatar) : null) : peer?.avatar) ?? null,
       last: messages.at(-1) ?? null,
       unread: messages.filter((m) => m.sender !== this.me && !m.notice && m.received_at > lastRead).length,
       meta,
