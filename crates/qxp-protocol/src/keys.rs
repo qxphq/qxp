@@ -44,11 +44,11 @@ impl ProfileKeys {
     }
 }
 
-/// Parses a 12-word recovery phrase back to the seed. Words must be lowercase
-/// English BIP-39 words separated by single spaces; callers may normalize what
-/// a user typed first.
+/// Parses a 12-word recovery phrase back to the seed. English BIP-39 words in
+/// any case, separated by any whitespace, are accepted.
 pub fn parse_recovery_phrase(phrase: &str) -> Result<ProfileSeed> {
-    let m = bip39::Mnemonic::parse_in_normalized(bip39::Language::English, phrase).map_err(|_| Error::Invalid("recovery phrase"))?;
+    let normalized = phrase.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ");
+    let m = bip39::Mnemonic::parse_in_normalized(bip39::Language::English, &normalized).map_err(|_| Error::Invalid("recovery phrase"))?;
     let (bytes, len) = m.to_entropy_array();
     bytes[..len].try_into().map_err(|_| Error::Invalid("recovery phrase length"))
 }
@@ -86,6 +86,8 @@ mod tests {
         let phrase = k.recovery_phrase();
         assert_eq!(phrase.split(' ').count(), 12);
         assert_eq!(parse_recovery_phrase(&phrase).unwrap(), [9; 16]);
+        let messy = format!("  {}  ", phrase.to_uppercase().replace(' ', "   "));
+        assert_eq!(parse_recovery_phrase(&messy).unwrap(), [9; 16], "case and spaces");
         assert!(parse_recovery_phrase("abandon abandon").is_err());
         // 24 words (256-bit entropy) is not a qxp phrase.
         let long = bip39::Mnemonic::from_entropy(&[1; 32]).unwrap().to_string();
