@@ -15,9 +15,9 @@ put() {
     if [ -f "$2" ] && cmp -s "$1" "$2"; then
         return 1
     fi
-    mkdir -p "$(dirname "$2")"
-    install -m "$3" "$1" "$2.new"
-    mv -f "$2.new" "$2"
+    mkdir -p "$(dirname "$2")" || { echo "   cannot create $(dirname "$2")" >&2; exit 2; }
+    install -m "$3" "$1" "$2.new" || { echo "   cannot install $2" >&2; exit 2; }
+    mv -f "$2.new" "$2" || { echo "   cannot move $2 into place" >&2; exit 2; }
     echo "   updated $2"
     CHANGED=1
 }
@@ -26,9 +26,12 @@ put() {
 off() {
     systemctl cat "$1" >/dev/null 2>&1 || return 0
     if [ "$(systemctl is-enabled "$1" 2>/dev/null)" = enabled ] || systemctl is-active -q "$1"; then
-        systemctl disable -q --now "$1" 2>/dev/null || true
-        echo "   disabled $1"
-        CHANGED=1
+        if systemctl disable -q --now "$1" 2>/dev/null; then
+            echo "   disabled $1"
+            CHANGED=1
+        else
+            echo "   could not disable $1" >&2
+        fi
     fi
 }
 
@@ -54,7 +57,7 @@ echo "== ssh"
 # Only $ADMIN may log in, with a key: refuse if that would lock everyone out.
 [ "$ADMIN" != root ] || { echo "deploy as a sudo user, not root" >&2; exit 1; }
 home=$(getent passwd "$ADMIN" | cut -d: -f6)
-grep -Eq '(ssh-ed25519|ssh-rsa|ecdsa-sha2|sk-)' "$home/.ssh/authorized_keys" 2>/dev/null || {
+grep -Eq '^[[:space:]]*(ssh-ed25519|ssh-rsa|ecdsa-sha2|sk-)' "$home/.ssh/authorized_keys" 2>/dev/null || {
     echo "$ADMIN has no key in $home/.ssh/authorized_keys; not restricting ssh" >&2
     exit 1
 }
@@ -89,7 +92,7 @@ if ! ufw status | grep -q 'Status: active'; then
     CHANGED=1
 fi
 # Rules someone added by hand stay; say so.
-other=$(ufw status | sed -n '/^--/,$p' | sed 1d | grep -Ev '^(22|80|443)/tcp( \(v6\))? ' | grep . || :)
+other=$(ufw status | sed -n '/^--/,$p' | sed 1d | grep -Ev '^(22/tcp( \(v6\))? +LIMIT IN|(80|443)/tcp( \(v6\))? +ALLOW IN) ' | grep . || :)
 [ -z "$other" ] || printf '   other firewall rules (not removed):\n%s\n' "$other" >&2
 
 echo "== system"
@@ -136,7 +139,7 @@ fi
 # --- qxp -------------------------------------------------------------------
 
 if ! id qxp-relay >/dev/null 2>&1; then
-    useradd --system --home-dir /var/lib/qxp-relay --no-create-home --shell /usr/sbin/nologin qxp-relay
+    useradd --system --user-group --home-dir /var/lib/qxp-relay --no-create-home --shell /usr/sbin/nologin qxp-relay
     echo "   created user qxp-relay"
     CHANGED=1
 fi
@@ -153,6 +156,9 @@ put qxp-relay.env /etc/qxp-relay.env 0644 && RESTART_RELAY=1
 put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644 && RESTART_CADDY=1
 systemctl daemon-reload
 systemctl enable -q qxp-relay
+if [ $RESTART_RELAY = 1 ] && [ -f /usr/local/bin/qxp-relay.prev ]; then
+    echo "   rollback: cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && systemctl restart qxp-relay" >&2
+fi
 if [ $RESTART_RELAY = 1 ]; then
     systemctl restart qxp-relay
 else
@@ -218,6 +224,12 @@ if curl -fsS -o /dev/null --max-time 20 "https://$HOST/"; then
     echo "   https://$HOST/ serves the app"
 else
     echo "   https://$HOST/ not reachable yet (certificate pending, DNS, or a provider firewall?); see: journalctl -u caddy" >&2
+fi
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X OPTIONS "https://$HOST/v0/blobs/AA")
+if [ "$code" = 204 ]; then
+    echo "   https://$HOST/v0/ reaches the relay"
+else
+    echo "   https://$HOST/v0/ answered $code (expected 204); see: journalctl -u caddy" >&2
 fi
 
 install -m 0644 VERSION /usr/local/share/qxp-relay.version

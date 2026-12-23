@@ -62,6 +62,16 @@ ARCH=$(ssh $SSH_OPTS "$USER_AT" uname -m)
     echo "the server is $ARCH; this script builds for x86_64 only" >&2
     exit 1
 }
+[ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || {
+    echo "this script builds on Linux x86_64 only" >&2
+    exit 1
+}
+LOCAL_GLIBC=$(ldd --version 2>/dev/null | head -1 | awk '{print $NF}')
+SERVER_GLIBC=$(ssh $SSH_OPTS "$USER_AT" "ldd --version 2>/dev/null | head -1 | awk '{print \$NF}'" || true)
+if [ -n "$LOCAL_GLIBC" ] && [ -n "$SERVER_GLIBC" ] && [ "$LOCAL_GLIBC" != "$SERVER_GLIBC" ] && [ "$(printf '%s\n%s\n' "$SERVER_GLIBC" "$LOCAL_GLIBC" | sort -V | tail -1)" = "$LOCAL_GLIBC" ]; then
+    echo "the local glibc $LOCAL_GLIBC is newer than the server's $SERVER_GLIBC; build on a matching host" >&2
+    exit 1
+fi
 
 echo "== building"
 cargo build --locked --release -p qxp-relay
@@ -95,7 +105,7 @@ mkdir -p "$STAGE/web/v"
 mv "$APP" "$STAGE/web/v/$APP_HASH"
 # Compressed ahead of time, harder than Caddy would on the fly; Caddy
 # serves these when the browser accepts them.
-find "$STAGE/web/v" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \) -exec zstd -19 -q -k {} \; -exec gzip -9 -k {} \;
+find "$STAGE/web/v" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \) -exec zstd -19 -q -k {} \; -exec gzip -9 -n -k {} \;
 (cd web && cp -r icon.svg manifest.webmanifest icons "$STAGE/web/")
 sed -e "s#href=\"style.css\"#href=\"v/$APP_HASH/style.css\"#" -e "s#href=\"pkg/qxp_wasm_bg.wasm\"#href=\"v/$APP_HASH/pkg/qxp_wasm_bg.wasm\"#" -e "s#src=\"src/main.js\"#src=\"v/$APP_HASH/src/main.js\"#" web/index.html > "$STAGE/web/index.html"
 sed -e "s#from './pkg/#from './v/$APP_HASH/pkg/#" -e "s#from './src/#from './v/$APP_HASH/src/#" web/sw.js > "$STAGE/web/sw.js"
