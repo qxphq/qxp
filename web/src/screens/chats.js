@@ -15,15 +15,18 @@ const NOTICE_DISMISSED = 'qxp.storage-notice-dismissed';
 /** Set once the user turned notifications on from the list, or said not now. */
 const NOTIFY_ASKED = 'qxp.notify-asked';
 
+/** A media query, safe to import where there is no DOM (tests). */
+const query = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {}, removeEventListener() {} });
+
 /** Phones get a grid of chats, each with a mic for a quick voice message. */
-const PHONE = matchMedia('(pointer: coarse) and (max-width: 899px)');
+const PHONE = query('(pointer: coarse) and (max-width: 899px)');
 
 /** localStorage keys: the side pane's width in px, and whether it is folded to avatars. */
 const SIDE_WIDTH = 'qxp.side-width';
 const SIDE_FOLDED = 'qxp.side-folded';
 /** Two panes from 600px; the list folds to avatars below 900px, and by choice above. */
-const SPLIT = matchMedia('(min-width: 600px)');
-const WIDE = matchMedia('(min-width: 900px)');
+const SPLIT = query('(min-width: 600px)');
+const WIDE = query('(min-width: 900px)');
 /** Dragged narrower than this, the list folds; unfolded, it is at least MIN_WIDTH wide. */
 const FOLD_AT = 180;
 const MIN_WIDTH = 260;

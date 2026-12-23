@@ -736,7 +736,6 @@ export class Model {
     this.engine.typing(conversation).catch(() => {});
   }
 
-  /** Deletes the direct chats of removed contacts on this device, also when removed on another (§5.2). */
   /**
    * Deletes the messages of removed contacts, and of conversations that are
    * neither a contact's nor a group's (groups from before derived
