@@ -493,7 +493,12 @@ export function search(app) {
       input.value.trim() && !found.length && h('p', { class: 'empty' }, 'Nothing found.'),
     );
   }
-  input.addEventListener('input', update);
+  /** Runs 150 ms after the last keystroke: search reads every message. */
+  let timer = 0;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(update, 150);
+  });
   const el = h('div', { class: 'screen' }, header('Search', { back: '#/' }), h('div', { class: 'pad-x' }, input), h('main', { class: 'scroll' }, results));
   queueMicrotask(() => input.focus());
   return { el, update };

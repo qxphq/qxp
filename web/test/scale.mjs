@@ -2,8 +2,12 @@
 // Not a test: it prints how long loading, a change and search take, to
 // decide where large chats need work. The store's own read is not in it.
 
+import { readFileSync } from 'node:fs';
+import { initSync } from '../pkg/qxp_wasm.js';
 import { Model } from '../src/model.js';
 import { MemoryStore } from '../src/store.js';
+
+initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.url)) });
 
 const CHATS = 20;
 const peers = Array.from({ length: CHATS }, (_, i) => ({ profile: `peer${i}`, conversation: `chat${i}`, name: `Peer ${i}` }));

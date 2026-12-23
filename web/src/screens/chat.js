@@ -1470,6 +1470,8 @@ export function chat(app, id, focus) {
       // Leaving the chat: its pictures, videos, and GIFs leave memory.
       compose.dispose();
       mediaObserver?.disconnect();
+      players.clear();
+      waves.clear();
       app.engine.releaseMedia();
     },
   };

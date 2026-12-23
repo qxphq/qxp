@@ -234,6 +234,8 @@ export class Engine {
   #gifErrors = new Set();
   /** Whether the relay failed last, so the log notes changes only. */
   #down = false;
+  /** The core state last written to the store, to skip no-op saves. @type {Uint8Array | null} */
+  #saved = null;
 
   /** Whether the last relay answer failed in a way worth retrying. */
   get down() {
@@ -259,6 +261,7 @@ export class Engine {
     this.client = client;
     this.store = store;
     this.opts = opts;
+    this.#saved = client.save().slice();
     /** @type {State} */
     this.state = JSON.parse(client.state());
     this.#loadAvatars();
@@ -853,8 +856,10 @@ export class Engine {
    */
   releaseMedia() {
     for (const url of [...this.#fileUrls.values(), ...this.#gifUrls.values()]) URL.revokeObjectURL(url);
+    for (const thumb of this.#thumbs.values()) thumb.then((url) => URL.revokeObjectURL(url), () => {});
     this.#fileUrls.clear();
     this.#gifUrls.clear();
+    this.#thumbs.clear();
   }
 
   /** Forgets files no message uses any more, and their transcripts. @param {string[]} ids */
@@ -1014,9 +1019,13 @@ export class Engine {
     });
     const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
     const changes = events.flatMap((e) => (e.type === 'change' ? [e.change] : []));
+    const state = this.client.save();
+    // An idle read (the 25 s heartbeat) changes nothing: write nothing and
+    // redraw nothing.
     if (!this.applyChanges && changes.length) throw new Error('Engine.applyChanges is not set');
     const changed = this.applyChanges ? this.applyChanges(changes, messages) : [];
-    const saved = this.store.commit(this.client.save(), messages, changed);
+    this.#saved = state.slice();
+    const saved = this.store.commit(state, messages, changed);
     this.state = JSON.parse(this.client.state());
     this.#loadAvatars();
     if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();

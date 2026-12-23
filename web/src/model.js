@@ -135,6 +135,8 @@ export class Model {
 
   /** When progress last redrew the UI. */
   #drawnAt = 0;
+  /** A redraw is already queued for a burst of media. */
+  #soon = false;
 
   /** Redraws for progress at most every 250 ms. */
   #progressed() {
@@ -308,17 +310,28 @@ export class Model {
   /** Redraws the messages showing a file that arrived or failed. @param {string} id */
   #fileReady(id) {
     for (const list of this.#messages.values()) for (const m of list) if (m.file?.id === id) m.rev = (m.rev ?? 0) + 1;
-    this.#changed();
+    this.#changedSoon();
+  }
+
+  /** Redraws once after a burst of media arrives, not once per file. */
+  #changedSoon() {
+    if (this.#soon) return;
+    this.#soon = true;
+    queueMicrotask(() => {
+      this.#soon = false;
+      this.#changed();
+    });
   }
 
   /** Redraws the messages showing a GIF that arrived or failed. @param {string} id */
   #gifReady(id) {
     for (const list of this.#messages.values()) for (const m of list) if (m.gif?.id === id) m.rev = (m.rev ?? 0) + 1;
-    this.#changed();
+    this.#changedSoon();
   }
 
   /** Deletes the kept contents of files no message shows any more. @param {(string | undefined)[]} ids */
   #dropUnused(ids) {
+    if (!ids.some(Boolean)) return;
     const used = new Set([...this.#messages.values()].flat().flatMap((m) => (m.file ? [m.file.id] : [])));
     const gone = [...new Set(ids)].filter((id) => id && !used.has(id));
     if (gone.length) this.engine.dropFiles(/** @type {string[]} */ (gone)).catch(() => {});
@@ -797,7 +810,7 @@ export class Model {
     if (!q) return [];
     return [...this.#messages.values()]
       .flat()
-      .filter((m) => m.text.toLowerCase().includes(q))
+      .filter((m) => !m.deleted && !m.notice && m.text.toLowerCase().includes(q))
       .sort((a, b) => b.created_at - a.created_at);
   }
 }
