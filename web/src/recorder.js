@@ -89,6 +89,10 @@ export async function record(bar, done) {
     const duration = Date.now() - started;
     const kept = keep && duration >= SHORTEST;
     if (kept && !asText) sentSound();
+    if (kept && asText) {
+      elapsed.textContent = 'Transcribing…';
+      for (const b of bar.querySelectorAll('button')) b.disabled = true;
+    }
     rec.onstop = () => {
       for (const t of stream.getTracks()) t.stop();
       done(kept ? { blob: new Blob(chunks, { type: rec.mimeType }), type: rec.mimeType, duration, asText } : null);

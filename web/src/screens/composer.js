@@ -147,8 +147,6 @@ export function composer(app, id) {
   const el = h('footer', { class: 'composer' }, replyBar, status, tray, composeRow, recordBar, panel);
   /** Files being uploaded. */
   let uploading = 0;
-  /** Recordings being turned into text for the message box. */
-  let transcribing = 0;
   /** The tray's files, each with a preview URL for pictures. @type {{ file: File, url: string | null }[]} */
   let staged = [];
   /** Ends a recording in progress, sending it or not. @type {((keep: boolean) => void) | null} */
@@ -233,8 +231,8 @@ export function composer(app, id) {
 
   /** Shows how many files are on their way. */
   function showStatus() {
-    status.hidden = !uploading && !transcribing;
-    status.textContent = transcribing ? 'Transcribing…' : uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
+    status.hidden = !uploading;
+    status.textContent = uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
   }
 
   /** How tall the keyboard was last, for the panel to take its place. */
@@ -635,26 +633,25 @@ export function composer(app, id) {
     try {
       stopRecording = await record(recordBar, async (r) => {
         stopRecording = null;
-        recordBar.hidden = true;
-        composeRow.hidden = false;
-        if (!r) return;
+        const doneRecording = () => {
+          recordBar.hidden = true;
+          composeRow.hidden = false;
+        };
+        if (!r) return doneRecording();
         if (r.asText) {
-          transcribing++;
-          showStatus();
           try {
             const text = await toText(r);
+            doneRecording();
             input.value = input.value.trim() ? `${input.value.trimEnd()} ${text}` : text;
             input.dispatchEvent(new Event('input'));
             input.focus();
             return;
           } catch (e) {
+            doneRecording();
             if (!(await ask(`${explain(e)} Send it as a voice message instead?`, 'Send voice message'))) return;
             sentSound();
-          } finally {
-            transcribing--;
-            showStatus();
           }
-        }
+        } else doneRecording();
         const reply = takeReply();
         retrying(() => sendVoice(app, id, r, reply));
       });
