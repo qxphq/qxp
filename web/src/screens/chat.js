@@ -474,7 +474,7 @@ export function chat(app, id, focus) {
   const typingLine = h('span', { class: 'status' });
   let shown = '';
   const banner = h('div', { class: 'banner' });
-  const list = h('div', { class: 'messages' });
+  const list = h('div', { class: 'messages', role: 'log', 'aria-live': 'polite' });
   // Someone typing: a bubble of pulsing dots under the last message.
   const typingBubble = h('div', { class: 'typing-msg', hidden: true, 'aria-live': 'polite' });
   const scroller = h('main', { class: 'scroll chat' }, h('div', { class: 'thread' }, list, typingBubble));

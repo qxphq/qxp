@@ -238,7 +238,7 @@ async function quickVoice(app, c) {
 /** @param {App} app @param {boolean} archived @returns {Screen} */
 export function chats(app, archived = false) {
   const list = h('div', { class: 'list' });
-  const notice = h('p', { class: 'notice' });
+  const notice = h('p', { class: 'notice', role: 'status' });
   const fab = h(
     'button',
     {
