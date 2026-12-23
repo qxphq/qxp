@@ -4,7 +4,8 @@
 
 use qxp_protocol::types::ProvisioningRecord;
 use qxp_protocol::{b64, cbor, origin};
-use qxp_relay::{DEFAULT_LIMITS, PushJob, Relay, router, system_clock, vapid_header};
+use qxp_relay::push::{PushJob, vapid_header};
+use qxp_relay::{DEFAULT_LIMITS, Relay, router, system_clock};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;

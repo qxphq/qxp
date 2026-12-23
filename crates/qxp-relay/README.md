@@ -12,8 +12,9 @@ origins), rate limiting, and anything about profiles, contacts, or
 plaintext, which the relay never sees.
 
 `src/lib.rs` holds the schema (`SCHEMA`), the storage (`Relay`) and the
-routes (`router`, each with its §); `src/main.rs` the commands and the push
-sender.
+routes (`router`, each with its §); `src/push.rs` push (§6), its endpoints,
+the VAPID header and the `push` table's rules; `src/main.rs` the commands
+and the push sender.
 
 ```sh
 qxp-relay serve --db relay.db --listen 127.0.0.1:8080

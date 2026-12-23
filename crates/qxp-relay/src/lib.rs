@@ -12,8 +12,10 @@ use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+
+pub mod push;
 use axum::routing::{get, post, put};
-use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+use push::Push;
 use qxp_protocol::blob::{self, BlobId};
 use qxp_protocol::relay::{Capability, MailboxId, cap_hash};
 use qxp_protocol::types::*;
@@ -22,7 +24,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::Notify;
 
 /// Milliseconds since the Unix epoch.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -38,16 +40,9 @@ const READ_OVERHEAD: usize = 32;
 /// Upper bound on an item's encoding beyond its packet bytes.
 const ITEM_OVERHEAD: usize = 80;
 pub const MAX_WAIT_SECS: u64 = 25;
-/// A device with a read in progress, or that ended one within this long, is
-/// open (§6): its mailbox gets no pushes. Covers the moment between long polls.
-pub const PUSH_GRACE_MS: u64 = 5_000;
-/// At most one push per device this often.
-pub const PUSH_EVERY_MS: u64 = 30_000;
-/// Push services the relay sends to (§6); others are refused.
-const PUSH_HOSTS: [&str; 4] = ["fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
-
 /// Failure statuses of §2. No body. 405 is outside `Fail`: the router
-/// answers a wrong method.
+/// answers a wrong method; 429 is too, since the relay does no rate
+/// limiting (README: out of scope) and never sends it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fail {
     BadRequest,
@@ -110,13 +105,14 @@ CREATE TABLE IF NOT EXISTS gone (
   deleted_at INTEGER NOT NULL,
   owner_hash BLOB
 );
+-- The mailbox log (§2.3): every accepted packet at its position.
 CREATE TABLE IF NOT EXISTS packets (
   mailbox     BLOB NOT NULL,
-  position    INTEGER NOT NULL,
+  position    INTEGER NOT NULL,            -- 1, 2, ... per mailbox
   packet      BLOB NOT NULL,
   accepted_at INTEGER NOT NULL,
   expires_at  INTEGER NOT NULL,
-  request     INTEGER NOT NULL DEFAULT 0, -- 1: in the request inbox (§3.4)
+  request     INTEGER NOT NULL DEFAULT 0,  -- 1: in the request inbox (§3.4)
   PRIMARY KEY (mailbox, position)
 );
 CREATE INDEX IF NOT EXISTS packets_expiry ON packets (expires_at);
@@ -133,7 +129,8 @@ CREATE TABLE IF NOT EXISTS invites_issued (
   hash   BLOB PRIMARY KEY,
   issuer BLOB NOT NULL
 );
--- Push (§6): each device's push endpoint, and when it was last pushed.
+-- Push (§6): each device's push endpoint, and when it was last pushed
+-- (`push.rs`).
 CREATE TABLE IF NOT EXISTS push (
   mailbox   BLOB NOT NULL,
   device_id BLOB NOT NULL,
@@ -146,10 +143,12 @@ CREATE TABLE IF NOT EXISTS settings (
   name  TEXT PRIMARY KEY,
   value BLOB NOT NULL
 );
+-- Who joined by invitation and when (§2.1), for the operator (`mailboxes`,
+-- `ban`).
 CREATE TABLE IF NOT EXISTS members (
-  mailbox   BLOB PRIMARY KEY,
-  joined_at INTEGER,
-  banned    INTEGER NOT NULL DEFAULT 0
+  mailbox   BLOB PRIMARY KEY,             -- the mailbox that joined
+  joined_at INTEGER,                      -- NULL for older rows
+  banned    INTEGER NOT NULL DEFAULT 0    -- 1: removed for good (`ban`)
 );
 ";
 
@@ -220,40 +219,6 @@ impl Drop for ReadGuard<'_> {
     }
 }
 
-/// A push to send: the device, and its endpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PushJob {
-    pub mailbox: MailboxId,
-    pub device_id: [u8; 32],
-    pub endpoint: String,
-}
-
-struct Push {
-    key: SigningKey,
-    jobs: mpsc::UnboundedSender<PushJob>,
-}
-
-/// Whether the relay sends pushes to `endpoint`: https at a known push
-/// service, so the relay cannot be made to call anything else.
-pub fn is_push_endpoint(endpoint: &str) -> bool {
-    let Some(rest) = endpoint.strip_prefix("https://") else { return false };
-    let host = rest.split('/').next().expect("split yields one");
-    endpoint.len() <= 1024 && !host.contains(['@', ':']) && PUSH_HOSTS.iter().any(|h| if h.starts_with('.') { host.ends_with(h) } else { host == *h })
-}
-
-/// The `Authorization` header of a Web Push (RFC 8292): a JWT for the
-/// endpoint's origin, valid 12 hours, signed with the relay's key.
-pub fn vapid_header(key: &SigningKey, subject: &str, endpoint: &str, now_ms: u64) -> String {
-    let rest = endpoint.strip_prefix("https://").expect("push endpoints are https");
-    let aud = format!("https://{}", rest.split('/').next().expect("split yields one"));
-    let header = b64::encode(br#"{"typ":"JWT","alg":"ES256"}"#);
-    let claims = b64::encode(format!(r#"{{"aud":"{aud}","exp":{},"sub":"{subject}"}}"#, now_ms / 1000 + 12 * 3600).as_bytes());
-    let unsigned = format!("{header}.{claims}");
-    let sig: Signature = key.sign(unsigned.as_bytes());
-    let public = key.verifying_key().to_encoded_point(false);
-    format!("vapid t={unsigned}.{}, k={}", b64::encode(&sig.to_bytes()), b64::encode(public.as_bytes()))
-}
-
 impl Relay {
     /// `limits.max_packet` must be at least 66560 (§2.1) and small enough
     /// that one item always fits in a read response.
@@ -266,78 +231,6 @@ impl Relay {
         Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default(), waits: Default::default() })
     }
 
-    /// Turns on pushes (§6), with the VAPID key kept in the database (made
-    /// from `random` the first time). The caller sends the returned jobs.
-    pub fn enable_push(&mut self, random: [u8; 32]) -> rusqlite::Result<mpsc::UnboundedReceiver<PushJob>> {
-        let db = self.db.get_mut().unwrap_or_else(|e| e.into_inner());
-        db.execute("INSERT OR IGNORE INTO settings (name, value) VALUES ('vapid_key', ?1)", [&random[..]])?;
-        let secret: Vec<u8> = db.query_row("SELECT value FROM settings WHERE name = 'vapid_key'", [], |r| r.get(0))?;
-        let key = SigningKey::from_slice(&secret).expect("a valid P-256 key");
-        let (jobs, rx) = mpsc::unbounded_channel();
-        self.push = Some(Push { key, jobs });
-        Ok(rx)
-    }
-
-    /// The VAPID signing key, if pushes are on.
-    pub fn push_signing_key(&self) -> Option<&SigningKey> {
-        self.push.as_ref().map(|p| &p.key)
-    }
-
-    /// `GET /v0/push-key` (§6).
-    pub fn push_key(&self) -> R<PushKey> {
-        let p = self.push.as_ref().ok_or(Fail::NotFound)?;
-        Ok(PushKey { key: p.key.verifying_key().to_encoded_point(false).as_bytes().to_vec() })
-    }
-
-    /// `PUT .../push` (§6).
-    pub fn set_push(&self, mailbox: &MailboxId, owner_cap: &Capability, reg: &PushRegistration) -> R<()> {
-        if self.push.is_none() {
-            return Err(Fail::NotFound);
-        }
-        let db = self.db();
-        self.check_owner(&db, mailbox, owner_cap)?;
-        match (&reg.provider, &reg.token) {
-            (None, None) => {
-                db.execute("DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2", params![mailbox, reg.device_id])?;
-            }
-            (Some(p), Some(endpoint)) if p == "webpush" && is_push_endpoint(endpoint) => {
-                db.execute(
-                    "INSERT INTO push (mailbox, device_id, endpoint) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (mailbox, device_id) DO UPDATE SET endpoint = ?3",
-                    params![mailbox, reg.device_id, endpoint],
-                )?;
-            }
-            _ => return Err(Fail::BadRequest),
-        }
-        Ok(())
-    }
-
-    /// Forgets a device whose push service said it is gone.
-    pub fn drop_push(&self, job: &PushJob) -> R<()> {
-        self.db().execute("DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2 AND endpoint = ?3", params![job.mailbox, job.device_id, job.endpoint])?;
-        Ok(())
-    }
-
-    /// Queues a push to each registered device of `mailbox` that was not
-    /// pushed recently, unless one of its devices is open.
-    fn push_mailbox(&self, db: &Connection, mailbox: &MailboxId) -> R<()> {
-        let Some(push) = &self.push else { return Ok(()) };
-        let now = (self.clock)();
-        if self.is_open(mailbox, now) {
-            return Ok(());
-        }
-        let due: Vec<(Vec<u8>, String)> = db
-            .prepare_cached("SELECT device_id, endpoint FROM push WHERE mailbox = ?1 AND last_push <= ?2")?
-            .query_map(params![mailbox, now.saturating_sub(PUSH_EVERY_MS)], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        for (id, endpoint) in due {
-            let device_id: [u8; 32] = id.try_into().expect("push device IDs are 32 bytes");
-            db.prepare_cached("UPDATE push SET last_push = ?3 WHERE mailbox = ?1 AND device_id = ?2")?.execute(params![mailbox, device_id, now])?;
-            let _ = push.jobs.send(PushJob { mailbox: *mailbox, device_id, endpoint });
-        }
-        Ok(())
-    }
-
     /// How many reads are in progress now (§2.3, §6).
     pub fn open_reads(&self) -> usize {
         self.reading.lock().unwrap().values().map(|r| r.open as usize).sum()
@@ -347,14 +240,6 @@ impl Relay {
     /// device ID. For tests of long polling.
     pub fn waits(&self) -> usize {
         self.waits.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// Whether a device of `mailbox` is open: a read in progress, or one
-    /// just ended (§6). Forgets devices of any mailbox that are not.
-    fn is_open(&self, mailbox: &MailboxId, now: u64) -> bool {
-        let mut reading = self.reading.lock().unwrap();
-        reading.retain(|_, r| r.open > 0 || now.saturating_sub(r.ended) < PUSH_GRACE_MS);
-        reading.keys().any(|(m, _)| m == mailbox)
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -791,7 +676,7 @@ pub fn router(relay: Arc<Relay>) -> Router {
         // §2.4: the owner capability uploads; fetching needs none.
         .route("/v0/mailboxes/{id}/blobs/{blob}", put(put_blob))
         .route("/v0/blobs/{blob}", get(get_blob))
-        .fallback(|| async { StatusCode::NOT_FOUND })
+        .fallback(|| async { Fail::NotFound })
         .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
         .layer(middleware::from_fn(cors))
         .with_state(relay)

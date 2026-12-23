@@ -1,5 +1,7 @@
-//! The relay's API: every status code, idempotent retries, positions and
-//! `last`, `ttl` clamping, size bounds, and expiry (SPEC.md §2).
+//! The relay's API: every status code (§2's table, 429 excepted: the relay
+//! does not rate-limit), idempotent retries, positions and `last`, `ttl`
+//! clamping, size bounds, and expiry. Open-read push suppression (§6) is
+//! tested in `push`.
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -7,7 +9,8 @@ use http_body_util::BodyExt;
 use qxp_protocol::relay::cap_hash;
 use qxp_protocol::types::*;
 use qxp_protocol::{b64, bounds, cbor};
-use qxp_relay::{DEFAULT_LIMITS, PUSH_EVERY_MS, PUSH_GRACE_MS, PushJob, Relay, is_push_endpoint, router, vapid_header};
+use qxp_relay::push::{PUSH_EVERY_MS, PUSH_GRACE_MS, PushJob, is_push_endpoint, vapid_header};
+use qxp_relay::{DEFAULT_LIMITS, Relay, router};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
