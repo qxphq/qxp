@@ -234,8 +234,6 @@ export class Engine {
   #gifErrors = new Set();
   /** Whether the relay failed last, so the log notes changes only. */
   #down = false;
-  /** The core state last written to the store, to skip no-op saves. @type {Uint8Array | null} */
-  #saved = null;
 
   /** Whether the last relay answer failed in a way worth retrying. */
   get down() {
@@ -261,7 +259,6 @@ export class Engine {
     this.client = client;
     this.store = store;
     this.opts = opts;
-    this.#saved = client.save().slice();
     /** @type {State} */
     this.state = JSON.parse(client.state());
     this.#loadAvatars();
@@ -323,8 +320,10 @@ export class Engine {
    * @returns {Promise<T>}
    */
   async #act(f) {
+    // Same bytes before and after, with no effects: nothing to save or redraw.
+    const before = this.client.save().slice();
     const out = f(this.client);
-    await this.#persist();
+    await this.#persist(before);
     this.#pump();
     return out;
   }
@@ -998,8 +997,12 @@ export class Engine {
 
   // --- storage --------------------------------------------------------------
 
-  /** Stores the state with the new messages; then tells the UI. */
-  #persist() {
+  /**
+   * Stores the state with the new messages; then tells the UI. With `before`,
+   * the state bytes before the call, an unchanged state with no effects is
+   * skipped: no write, no redraw. @param {Uint8Array | null} [before]
+   */
+  #persist(before = null) {
     // Removed: the store is gone; work still in flight has nothing to save.
     if (this.#removed) return Promise.resolve();
     // The core in memory is past the failed save: saving it now would skip
@@ -1020,14 +1023,9 @@ export class Engine {
     const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
     const changes = events.flatMap((e) => (e.type === 'change' ? [e.change] : []));
     const state = this.client.save();
-    // An idle read (the 25 s heartbeat) changes nothing: write nothing and
-    // redraw nothing.
-    if (!events.length && this.#saved && this.#saved.length === state.length && this.#saved.every((b, i) => b === state[i])) {
-      return Promise.resolve();
-    }
+    if (before && !events.length && before.length === state.length && before.every((b, i) => b === state[i])) return Promise.resolve();
     if (!this.applyChanges && changes.length) throw new Error('Engine.applyChanges is not set');
     const changed = this.applyChanges ? this.applyChanges(changes, messages) : [];
-    this.#saved = state.slice();
     const saved = this.store.commit(state, messages, changed);
     this.state = JSON.parse(this.client.state());
     this.#loadAvatars();
