@@ -1050,7 +1050,9 @@ Device records are optional. A device that sends them picks a random
 its user renames it; `seen_at` is when it last ran. Any device
 may mark another `removed`, for one that is lost; a device that receives a
 newer record marking itself removed while it still runs sends its record
-again with `removed` false. A `name` obeys the `name` bound (§0.2).
+again with `removed` false, dated one millisecond past the received
+`updated_at` when that is later than its own clock. A device's own record
+about itself wins a tie against another device's record about that device. A `name` obeys the `name` bound (§0.2).
 
 Records of an unknown `type`, and malformed records, are ignored; the
 other records still apply. Send tokens are derived (§2.2), so

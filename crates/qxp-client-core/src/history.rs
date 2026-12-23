@@ -125,13 +125,17 @@ impl Core {
         let known = self.state.devices.contains_key(&r.id);
         let d = self.state.devices.entry(r.id).or_default();
         let at = r.updated_at.min(now);
-        if !known || at > d.updated_at {
+        let own = self.state.device == Some(r.id);
+        // A device's own record about itself wins a tie (§5.2).
+        if !known || at > d.updated_at || (own && at == d.updated_at && !r.removed) {
             (d.name, d.removed, d.updated_at) = (r.name, r.removed, at);
         }
         d.seen_at = d.seen_at.max(r.seen_at.min(now));
-        // Removed while it still runs: it is not lost.
-        if self.state.device == Some(r.id) && d.removed {
-            (d.removed, d.updated_at) = (false, now);
+        // Removed while it still runs: it is not lost. The reply is dated past
+        // the removal, even if that is ahead of this device's clock.
+        if own && d.removed {
+            d.removed = false;
+            d.updated_at = d.updated_at.max(r.updated_at.saturating_add(1)).max(now);
             let record = self.device_record(&r.id).expect("known");
             let _ = self.sync_now(env, vec![record]);
         }
