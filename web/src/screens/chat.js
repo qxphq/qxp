@@ -1519,12 +1519,17 @@ export function info(app, id) {
     }
   });
 
+  let lastInfo = '';
   function update() {
     const c = m.conversation(id);
     if (!c) {
       goBack('#/');
       return;
     }
+    // Rebuilding under focus (a Tab key or a screen reader) loses the place.
+    const key = JSON.stringify([c.meta, c.peer, c.group, m.state.settings, m.state.relay, m.asked]);
+    if (key === lastInfo) return;
+    lastInfo = key;
     const switches = section(
       null,
       switchRow('Pin', m.isPinned(id), (on) => m.setPinned(id, on)),
