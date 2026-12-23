@@ -211,7 +211,7 @@ pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64, d
 pub enum Outcome {
     /// 2xx with its body.
     Ok(Vec<u8>),
-    /// 429, 5xx, or a network failure: send again later.
+    /// 5xx, or a network failure: send again later.
     Retry,
     /// Any other status: dropped, with its follow-ups.
     Rejected(u16, Vec<u8>),
@@ -221,7 +221,7 @@ impl Outcome {
     pub fn from_status(status: u16, body: Vec<u8>) -> Self {
         match status {
             200..=299 => Outcome::Ok(body),
-            429 | 500..=599 => Outcome::Retry,
+            500..=599 => Outcome::Retry,
             s => Outcome::Rejected(s, body),
         }
     }

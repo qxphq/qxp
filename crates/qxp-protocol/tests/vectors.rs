@@ -418,7 +418,6 @@ fn device_sync() {
             bio: None,
             name: Some("Alice".into()),
             r#type: SelfRecord::TYPE.into(),
-            relay: Some(c.a_relay.destination()),
             avatar: None,
             settings: Some(h(&d["self_settings"])),
             updated_at: created_at,

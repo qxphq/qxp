@@ -1,6 +1,6 @@
-//! Device records (§5.2) and message history (§5.5). The core keeps the
-//! records and the requests waiting for the user; the adapter packs,
-//! uploads, fetches, and merges the history itself.
+//! Message history (§5.5): the requests waiting for the user, the parts an
+//! adapter packs and unpacks, and the merge rule. The adapter uploads,
+//! fetches, and re-uploads the files; `sync.rs` owns the §5.2 records.
 
 use crate::state::{HistoryAsk, Id};
 use crate::{ActionError, Core, Effect, Env, Result};

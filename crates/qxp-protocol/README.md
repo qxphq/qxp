@@ -12,7 +12,7 @@ The qxp v0 wire format and cryptography (`SPEC.md` §0–§6), as pure functions
 - `packet.rs` — HPKE packets, sealing and opening.
 - `relay.rs` — capabilities and their hashes, credential derivation.
 - `types.rs` — every CBOR object with its validation rules.
-- `lib.rs` — errors, bounds (`§0.2`), the §0.1 KDF and constant-time compare.
+- `lib.rs` — errors, bounds (`§0.1–§0.2`), the §0.1 KDF and `§3.1` constant-time compare.
 
 Normative vectors: `../../test-vectors.json` (§8).
 

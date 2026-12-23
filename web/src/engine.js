@@ -1,6 +1,7 @@
 // The web adapter: runs the qxp client core (qxp-wasm), sends its requests,
 // long-polls the mailbox, and stores every change through a Store.
-// The WASM module must be initialized before an Engine is created.
+// The WASM module must be initialized before an Engine is created, and a
+// Model must set `applyChanges` before any change arrives.
 
 import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, fit_file_name, gif_url, history_pack, history_unpack, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
 import { SETTING_SW_LOG, fileKind } from './store.js';
@@ -37,7 +38,7 @@ import { SETTING_SW_LOG, fileKind } from './store.js';
 
 /**
  * @typedef {object} Group
- * @property {string} id
+ * @property {string} id The derived conversation's ID (not a state `group_id`).
  * @property {string | null} name
  * @property {string} owner
  * @property {string[]} members
@@ -147,7 +148,7 @@ import { SETTING_SW_LOG, fileKind } from './store.js';
  * @property {number} [height]
  * @property {number} [duration] Milliseconds.
  * @property {boolean} [voice]
- * @property {Uint8Array} [thumb] JPEG or WebP, at most 49152 bytes (§0.2).
+ * @property {Uint8Array} [thumb] JPEG or WebP, at most 16384 bytes (§0.2).
  */
 
 /** How long a blob stays on its relay (§2.4). */
@@ -234,6 +235,8 @@ export class Engine {
   #gifErrors = new Set();
   /** Whether the relay failed last, so the log notes changes only. */
   #down = false;
+  /** The core state last written to the store, to skip no-op saves. @type {Uint8Array | null} */
+  #saved = null;
 
   /** Whether the last relay answer failed in a way worth retrying. */
   get down() {
@@ -241,12 +244,6 @@ export class Engine {
   }
   /** GIFs' still first frames, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
   #thumbs = new Map();
-  /**
-   * Applies reactions, edits, and deletes to the stored messages and returns
-   * those it changed, so they are saved with the state that read them (§4).
-   * The batch's new messages come with them: a change may target one of
-   * them. Set by the model. @type {(changes: Change[], messages?: Message[]) => Message[]}
-   */
   /**
    * Set by `Model` before any change arrives: how a batch's changes apply to
    * its messages (§5.4), after loading any conversations a change or receipt
@@ -260,6 +257,7 @@ export class Engine {
     this.client = client;
     this.store = store;
     this.opts = opts;
+    this.#saved = client.save().slice();
     /** @type {State} */
     this.state = JSON.parse(client.state());
     this.#loadAvatars();
@@ -321,10 +319,8 @@ export class Engine {
    * @returns {Promise<T>}
    */
   async #act(f) {
-    // Same bytes before and after, with no effects: nothing to save or redraw.
-    const before = this.client.save().slice();
     const out = f(this.client);
-    await this.#persist(before);
+    await this.#persist();
     this.#pump();
     return out;
   }
@@ -935,7 +931,10 @@ export class Engine {
     const base = this.opts.plainHttp ? origin.replace(/^https:/, 'http:') : origin;
     const res = await fetch(`${base}/v0/push-key`);
     if (!res.ok) throw new Error("Your relay can't send notifications yet.");
-    const key = /** @type {Uint8Array<ArrayBuffer>} */ (b64_decode(push_key(new Uint8Array(await res.arrayBuffer()))));
+    const body = await readBounded(res, 65536).catch(() => {
+      throw new Error("Your relay can't send notifications yet.");
+    });
+    const key = /** @type {Uint8Array<ArrayBuffer>} */ (b64_decode(push_key(body)));
     let sub = await reg.pushManager.getSubscription();
     const old = sub?.options.applicationServerKey;
     if (sub && (!old || !equal(new Uint8Array(old), key))) {
@@ -1001,12 +1000,8 @@ export class Engine {
   /** Commits run one after another, in call order. @type {Promise<unknown>} */
   #persisting = Promise.resolve();
 
-  /**
-   * Stores the state with the new messages; then tells the UI. With `before`,
-   * the state bytes before the call, an unchanged state with no effects is
-   * skipped: no write, no redraw. @param {Uint8Array | null} [before]
-   */
-  #persist(before = null) {
+  /** Stores the state with the new messages; then tells the UI. */
+  #persist() {
     // Removed: the store is gone; work still in flight has nothing to save.
     if (this.#removed) return Promise.resolve();
     // The core in memory is past the failed save: saving it now would skip
@@ -1028,8 +1023,12 @@ export class Engine {
     const changes = events.flatMap((e) => (e.type === 'change' ? [e.change] : []));
     const receipts = events.flatMap((e) => (e.type === 'receipt' ? [e.conversation] : []));
     const state = this.client.save();
+    // An idle read (the 25 s heartbeat) changes nothing: write nothing and
+    // redraw nothing.
+    if (!events.length && this.#saved && this.#saved.length === state.length && this.#saved.every((b, i) => b === state[i])) {
+      return Promise.resolve();
+    }
     const parsedState = JSON.parse(this.client.state());
-    if (before && !events.length && before.length === state.length && before.every((b, i) => b === state[i])) return this.#persisting.then(() => undefined);
     if (!this.applyChanges && changes.length) throw new Error('Engine.applyChanges is not set');
     const apply = this.applyChanges;
     const run = async () => {
@@ -1039,6 +1038,7 @@ export class Engine {
       if (this.#removed) return;
       if (this.#failed) throw this.#failed;
       const saved = this.store.commit(state, messages, changed);
+      this.#saved = state.slice();
       this.state = parsedState;
       this.#loadAvatars();
       if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
@@ -1558,6 +1558,9 @@ function safeType(file) {
   return fileKind(file) === 'file' ? 'application/octet-stream' : file.type.split(';')[0].trim().toLowerCase();
 }
 
+/** Local-storage fallback for {@link holdLock} where Web Locks are missing (§6). */
+const TAB_LOCK_PREFIX = 'qxp.tab.';
+
 /**
  * Makes this tab the only one running the profile. Resolves false if
  * another tab holds it. The lock lasts as long as the page.
@@ -1566,7 +1569,7 @@ function safeType(file) {
  */
 export function holdLock(name = 'qxp') {
   if (!navigator.locks) {
-    const key = `qxp.tab.${name}`;
+    const key = TAB_LOCK_PREFIX + name;
     if (localStorage.getItem(key)) return Promise.resolve(false);
     localStorage.setItem(key, String(Date.now()));
     addEventListener('pagehide', () => localStorage.removeItem(key));

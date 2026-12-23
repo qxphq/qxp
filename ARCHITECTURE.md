@@ -98,6 +98,7 @@ Shared settings (`SPEC.md` §5.2 `settings`, read only by clients;
 
 | Key | Value |
 |---|---|
+| `v` | the map version: `1` (plain integer); absent is read as `1` |
 | `pinned`, `archived` | conversation IDs (base64url), separated by spaces |
 | `muted` | the same; an ID may end with `:` and the end of the mute in Unix ms |
 | `presence` | `off`: do not share when the user is online |

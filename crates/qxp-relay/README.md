@@ -27,7 +27,8 @@ qxp-relay ban --db relay.db <mailbox-id>
 `provision` prints a one-time provisioning record: the operator needs it only
 for the first member, because every invitation a member makes also lets one
 new person join. `mailboxes` lists who joined when and through whose
-invitation; `ban` removes a mailbox for good.
+invitation; `ban` removes a mailbox for good (its blobs stay fetchable until
+their own TTL, §2.4).
 
 `scripts/deploy-relay.sh <host> <user>` installs or upgrades the relay and
 the web app on an Ubuntu server, behind Caddy at `https://<host>`, and

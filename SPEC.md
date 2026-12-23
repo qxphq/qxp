@@ -339,13 +339,12 @@ the phrase does not contain and the user supplies again, the client re-derives
 the mailbox already exists. The device registers `self_token` (§2.2), reads
 the mailbox from the start (§2.3), and sends a `device-sync-request` (§5.2).
 The registration is also the proof: if the relay answers 401, no mailbox is
-there — the origin is wrong, or the mailbox was never created. If it answers
-410, the mailbox was deleted for inactivity (§2.5); the device MUST NOT read or
-send, and its user may re-create the mailbox at the same relay from the seed
-(§2.1) without an invitation, or provision one at another relay from an
-invitation or a provisioning record. If it answers 409, the operator removed
-the mailbox (§2.1); it cannot be created again at that relay, so the user must
-provision one at another relay.
+there — the origin is wrong, or the mailbox was never created or has since
+been removed — and the device MUST NOT read or send until its user provisions
+one again from an invitation or a provisioning record (§2.1). If it answers
+410, the mailbox was deleted for inactivity (§2.5); the device MUST NOT read
+or send, and its user provisions a mailbox elsewhere (§2.1) from an invitation
+or a provisioning record.
 
 Reading from the start returns every packet the relay still holds, so a new
 device sees recent history up to the relay's `max_ttl` (§2.1); older
@@ -383,7 +382,7 @@ shown. Failures have no defined body and use these statuses:
 | 404 | Unknown path, blob not held (§2.4), or no pushes at this relay (§6). | Do not retry unchanged. |
 | 405 | Known path, wrong method. | Do not retry unchanged. |
 | 409 | Idempotency conflict, capability hash already in use, request inbox full (§3.4), or the mailbox was removed by the operator (§2.1). | Do not retry unchanged; a full inbox MAY be retried later. |
-| 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry until the owner re-creates the mailbox from the seed. |
+| 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry; the mailbox is gone for good. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
 | 5xx | Transient relay failure. | MAY retry. |
 
@@ -511,11 +510,8 @@ consumed; an invite is consumed only after successful creation. With any
 other invite it is rejected (409): a mailbox ID cannot be created again under
 another invite; recovering there (§1.2) still works.
 
-A mailbox deleted for inactivity (§2.5) leaves a tombstone holding its
-`owner_cap_hash`. `POST /v0/mailboxes` with `Authorization: qxp <owner_cap>`
-whose hash matches that tombstone and `owner_cap_hash` re-creates the same
-`mailbox_id` with no invitation, inserts the owner capability, and removes the
-tombstone. With any other capability the relay answers 410.
+A mailbox deleted for inactivity (§2.5) is not made again: its ID answers 410
+to every request, including one creating it again.
 
 An operator MAY remove a mailbox. Afterwards its `owner_cap` and send tokens
 fail with 401, invites it registered and nobody used yet are withdrawn (401),
@@ -725,9 +721,9 @@ days (31536000000), else 400; it is 180 days (15552000000) until the owner
 sets it. `active_at` is when the owner last used the mailbox. A mailbox
 whose `active_at` plus `inactive_after` has passed is deleted with its
 packets, send tokens, and push registrations, leaving a tombstone (§2.1);
-blobs expire by their own TTL (§2.4). While the tombstone stands, every request
-naming the mailbox gets 410, except the owner's re-creation (§2.1). Clients
-show the choice as 1, 3, 6, or 12 months.
+blobs expire by their own TTL (§2.4). From then on, every request naming it,
+including one creating it again, gets 410. Clients show the choice as 1, 3, 6,
+or 12 months.
 
 ## 3. Peer trust
 
@@ -983,7 +979,7 @@ it, using `self_token`. `device-sync` content carries records:
 Each record is a snapshot of one item:
 
 ```js
-{ "type": "self", "relay": relay_destination?, "name": text?, "bio": text?,
+{ "type": "self", "name": text?, "bio": text?,
   "avatar": bytes?, "updated_at": uint, "settings": bytes?, "settings_at": uint? }
 
 { "type": "peer", "profile": h'profile_key', "relay": relay_destination?,
@@ -1028,10 +1024,11 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
 `settings` holds the clients' preferences for the user's own devices, such
 as a color; it is never sent to peers and the protocol does not read it. It
 is one CBOR map with text keys, encoded as in §0.1; the newest `settings_at`
-replaces it whole. Clients write a version key `"v"` with value `1`. A client
-changing it MUST keep the keys it does not know and ignores a value it cannot
-read. A client that cannot read the map, or whose version value is not 1,
-ignores it and MUST NOT overwrite it with its own.
+replaces it whole. Clients write a version key `"v"` with value `1`; a map
+without `"v"` is read as version 1. A client changing it MUST keep the keys it
+does not know and ignores a value it cannot read. A client that cannot read the
+map, or whose version value is not 1, ignores it and MUST NOT overwrite it with
+its own.
 
 Removing a peer revokes the send token issued to it, as blocking does
 (§2.2), and every device then treats it as no peer: it shows it nowhere
@@ -1466,9 +1463,9 @@ anyone who names it (§2.5), so whoever knows its ID, normally only its
 owner's contacts, learns that it is gone.
 
 **Inactivity loses messages.** A profile unused on all its devices for its
-chosen period loses its mailbox with its messages and files; its contacts mark
-it gone (§5.2). The recovery phrase restores its keys; it may re-create an
-empty mailbox at the same relay, but not its contacts or old messages.
+chosen period loses its mailbox with its messages and files for good; its
+contacts mark it gone (§5.2). The recovery phrase restores its keys, not its
+contacts or old messages.
 
 **Silent loss.** Packets expire after their TTL whether or not a device read
 them, so a device offline longer than the TTL misses events without notice. It
@@ -1532,14 +1529,14 @@ reproducibility; production MUST generate them randomly.
 | `direct_message` | event, signature, and delivery packets for two recipients (§4), and its body with `"reply_to": null`, read as without (§0.1) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
-| `contact_request` | request and release paths and bodies, a read item marked `request`, a `peer-hello` without `secret`, and a `text` body with a `contact` (§2.3, §3.4, §5.4) |
+| `contact_request` | request and release paths and bodies, a read item marked `request` and a bare one, a `peer-hello` without `secret`, and a `text` body with a `contact` (§2.3, §3.4, §5.4) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
 | `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, one with a `location`, and one with a `gif` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, group status, a removed peer, a device record, and a malformed record that is skipped (§5.2, §5.3) |
 | `history` | `history-request`, `history-answer` (accepted and declined), and `history` bodies, and a part's plaintext and blob with a file moved to another relay, an edit, a reaction, and a delete (§5.5) |
-| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), a `peer-hello` with the wrong secret (§3.1), invalid event bodies by kind (§0.1, §0.2, §3.2, §5.3, §5.4), and invalid base64url (§2) |
+| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), a `peer-hello` with the wrong secret (§3.1), invalid bodies by kind, event and relay request alike, a map key twice in one map among them (§0.1, §0.2, §3.2, §5.3, §5.4), and invalid base64url (§2) |
 
 The file also has a top-level `description` note; the table above lists its
 vector groups.

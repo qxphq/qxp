@@ -107,7 +107,6 @@ self.addEventListener('push', (event) => {
         await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
         return;
       }
-      const at = (/** @type {Preview[]} */ ps) => ps.map((p) => p.position).join(',') || '-';
       // The latest text per chat.
       const latest = new Map(shown.map((p) => [p.conversation, p]));
       for (const p of latest.values()) {
@@ -119,7 +118,9 @@ self.addEventListener('push', (event) => {
           data: p.request ? {} : { conversation: p.conversation },
         });
       }
-      await log(`showed ${at([...latest.values()])}`);
+      // A push that found nothing fresh re-showed what an earlier run already
+      // did: rare, so it goes in the worker's log, without text or names.
+      if (!found.fresh.length) await log('nothing fresh; re-showed');
     })(),
   );
 });

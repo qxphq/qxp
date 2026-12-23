@@ -136,7 +136,8 @@ export function composer(app, id) {
     if (big) app.toast(`That photo is larger than ${sizeLimit}.`);
     else sendFiles(photos);
   });
-  // `camera` has no CSS rule: the browser test selects it (test hook).
+  // The button is found by its aria-label; `camera` is a test hook with no
+  // CSS rule of its own.
   const cameraButton = h('button', { class: 'icon camera', 'aria-label': 'Take a photo', onclick: () => shot.click() }, icon('camera'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });

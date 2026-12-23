@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the relay and the WASM bindings, type-checks web/src, then runs the
-# web tests under Node (needs Node and tsc). Writes web/pkg/ and target/.
+# web tests under Node. Needs what scripts/build-wasm.sh names (the wasm32
+# target, wasm-bindgen-cli) plus Node and tsc. Writes web/pkg/ and target/.
 # The browser test needs Chromium (QXP_CHROME or a Playwright cache); without
 # it, it is skipped and the run fails.
 # QXP_SHOTS=<dir> saves screenshots.

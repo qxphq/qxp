@@ -131,16 +131,35 @@ function voicePlayer(file, url, read, note, transcript = null) {
   /** @type {number[]} */
   let peaks = Array(BARS).fill(0.15);
   const failed = h('span', { class: 'muted small', hidden: true }, 'Cannot play here — save the file to open it elsewhere.');
+  /** The file, saved to open it elsewhere: added beside the note on failure. */
+  const saveButton = () =>
+    h(
+      'button',
+      {
+        class: 'text-button voice-save',
+        onclick: async (/** @type {Event} */ e) => {
+          stop(e);
+          const blob = await read().catch(() => undefined);
+          if (blob) h('a', { href: URL.createObjectURL(blob), download: file.name || (file.voice ? 'voice message' : 'file') }).click();
+        },
+      },
+      'Save',
+    );
+  /** @type {HTMLElement | null} */
+  let rowEl = null;
+  /** The sound cannot play here: say so, offer the file, drop the controls. */
+  const cannotPlay = (/** @type {string} */ why) => {
+    logAudio(why);
+    failed.hidden = false;
+    button.disabled = true;
+    if (rowEl && !rowEl.querySelector('.voice-save')) rowEl.append(saveButton());
+  };
   let audio = url ? players.get(file.id) : undefined;
   if (url && !audio) {
     audio = new Audio(url);
     audio.preload = 'metadata';
     audio.preservesPitch = true;
-    audio.addEventListener('error', () => {
-      logAudio(`voice message failed to play: ${audio?.error?.code} ${file.type}`);
-      failed.hidden = false;
-      button.disabled = true;
-    });
+    audio.addEventListener('error', () => cannotPlay(`voice message failed to play: ${audio?.error?.code} ${file.type}`));
     players.set(file.id, audio);
   } else if (url && audio && audio.getAttribute('src') !== url) {
     audio.src = url;
@@ -202,7 +221,7 @@ function voicePlayer(file, url, read, note, transcript = null) {
           // iOS can play silently until a seek: nudge past the current time.
           // Seeking to the same value is a no-op in WebKit, so add a tick.
           .then(() => (a.currentTime += 0.001))
-          .catch((/** @type {unknown} */ e) => logAudio(`voice play refused: ${e instanceof Error ? e.name : e} ${file.type}`));
+          .catch((/** @type {unknown} */ e) => cannotPlay(`voice play refused: ${e instanceof Error ? e.name : e} ${file.type}`));
       } else a.pause();
     });
     a.playbackRate = speed();
@@ -226,7 +245,8 @@ function voicePlayer(file, url, read, note, transcript = null) {
     }
   }
   queueMicrotask(audio ? show : draw);
-  const player = h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note, failed, transcript?.[0])), rate);
+  rowEl = h('div', { class: 'voice-row' }, time, note, failed, transcript?.[0]);
+  const player = h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, rowEl), rate);
   return transcript ? h('div', null, player, transcript[1]) : player;
 }
 
@@ -1005,7 +1025,8 @@ export function chat(app, id, focus) {
       { class: `msg ${mine ? 'mine' : 'theirs'}${accent ? ' colored' : ''}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
       children,
     );
-    // Their bubbles take the accent variables, scoped to their messages.
+    // The colored bubble takes its accent variables, scoped to that message;
+    // `colored` itself is a test hook, with no CSS rule.
     if (accent) {
       el.style.setProperty('--accent', accent[0]);
       el.style.setProperty('--on-accent', accent[1]);
@@ -1160,6 +1181,7 @@ export function chat(app, id, focus) {
           // As wide as the reactions over this row: the time goes up a
           // line only when the two would meet (style.css .room).
           reactions.length > 0 && h('span', { class: 'room', 'aria-hidden': 'true' }, reactions.map((r) => h('span', null, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`)))),
+          // `when` has no CSS rule: the browser test selects it (test hook).
           h('span', { class: 'when' }, stampEl(msg.created_at, msg.edited_at && !msg.deleted ? 'edited · ' : ''), mine && !msg.deleted && ticks(msg)),
         ),
       )

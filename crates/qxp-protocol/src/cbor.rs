@@ -81,6 +81,15 @@ mod tests {
         assert!(!is_deterministic(&[0xa1, 0x01, 0x01]));
         // Negative integer.
         assert!(!is_deterministic(&[0x20]));
+        // A key twice in one map (§0.1); the typed decode rejects it too
+        // (tests/vectors.rs).
+        assert!(!is_deterministic(&[0xa2, 0x61, b'a', 0x01, 0x61, b'a', 0x02]));
+        // A float (half precision 0.0) and a tag: neither is qxp's CBOR.
+        assert!(!is_deterministic(&[0xf9, 0x00, 0x00]));
+        assert!(!is_deterministic(&[0xc0, 0x61, b'a']));
+        // Nested past the depth bound.
+        let deep: Vec<u8> = std::iter::repeat_n(0x81, crate::bounds::DEPTH + 1).chain([0x00]).collect();
+        assert!(!is_deterministic(&deep));
         assert!(is_deterministic(&to_vec(&("a", 1))));
     }
 

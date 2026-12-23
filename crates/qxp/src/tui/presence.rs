@@ -73,7 +73,8 @@ impl App {
     /// as the web client's typing bubble; none when nobody is typing.
     pub(super) fn typing_line(&self, conv: Id, group: bool) -> Option<String> {
         let p = self.p();
-        let mut names: Vec<String> = self.typing.iter().filter(|((c, _), at)| *c == conv && at.elapsed() < TYPING).map(|((_, k), _)| p.peer_name(k)).collect();
+        let mut names: Vec<String> =
+            self.typing.iter().filter(|((c, _), at)| *c == conv && at.elapsed() < TYPING).map(|((_, k), _)| qxp_cli::escape(&p.peer_name(k))).collect();
         names.sort();
         Some(match names.len() {
             0 => return None,

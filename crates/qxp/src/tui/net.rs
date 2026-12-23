@@ -140,11 +140,10 @@ impl Net {
     pub fn picture(&self, file: FileRef) {
         let (http, tx) = (self.http.clone(), self.tx.clone());
         thread::spawn(move || {
-            let img = if file.r#type.starts_with("image/") {
-                http.download(&file).ok().and_then(|b| crate::tui::images::decode_picture(&b))
-            } else {
-                file.thumb.as_deref().and_then(crate::tui::images::decode_picture)
-            };
+            // An image that cannot be fetched or decoded falls back to its
+            // thumb, as anything else with one is shown from its thumb.
+            let img = if file.r#type.starts_with("image/") { http.download(&file).ok().and_then(|b| crate::tui::images::decode_picture(&b)) } else { None }
+                .or_else(|| file.thumb.as_deref().and_then(crate::tui::images::decode_picture));
             let _ = tx.send(Done::Picture(file, img));
         });
     }

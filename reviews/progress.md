@@ -19,7 +19,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
   remove the old-group cleanup. In `crates/qxp-client-core/src/lib.rs`
   `Core::load`, the `groups.retain` line and its test
   `groups_from_before_derived_conversation_ids_are_dropped`
-  (`crates/qxp-client-core/tests/sim.rs:1670`); in
+  (`crates/qxp-client-core/tests/sim.rs:1689`); in
   `web/src/model.js` `#dropRemoved`, the rule for conversations that are
   neither a contact's nor a group's, and its step in
   `web/test/browser.test.mjs`.

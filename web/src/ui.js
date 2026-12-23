@@ -4,7 +4,7 @@
 import { h, icon } from './dom.js';
 import { viewer } from './viewer.js';
 import { bounds } from './engine.js';
-import { IdbStore, logLine, summary } from './store.js';
+import { logLine, summary } from './store.js';
 
 /** @typedef {import('./model.js').Model} Model */
 /** @typedef {import('./engine.js').Engine} Engine */

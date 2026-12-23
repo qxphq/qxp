@@ -40,6 +40,8 @@ pub(crate) struct Push {
 pub fn is_push_endpoint(endpoint: &str) -> bool {
     let Some(rest) = endpoint.strip_prefix("https://") else { return false };
     let host = rest.split('/').next().expect("split yields one");
+    // The 1024-byte cap keeps the stored endpoint, and the JWT it is sent
+    // in, small; `@` and `:` could smuggle in a user part or another port.
     endpoint.len() <= 1024 && !host.contains(['@', ':']) && PUSH_HOSTS.iter().any(|h| if h.starts_with('.') { host.ends_with(h) } else { host == *h })
 }
 
@@ -88,6 +90,7 @@ impl Relay {
         let db = self.db();
         self.check_owner(&db, mailbox, owner_cap)?;
         match (&reg.provider, &reg.token) {
+            // Both fields absent unregisters this device's subscription (§6).
             (None, None) => {
                 db.execute("DELETE FROM push WHERE mailbox = ?1 AND device_id = ?2", params![mailbox, reg.device_id])?;
             }

@@ -343,7 +343,7 @@ impl Core {
 
     /// Applies the relay's answer to request `id`, the id `pending()` gave
     /// with it (§2.3). `Ok` runs its follow-ups (and a refused one is never
-    /// retried, §2); `Retry` (429, 5xx, no answer) leaves it at the head of
+    /// retried, §2); `Retry` (5xx, no answer) leaves it at the head of
     /// its lane for the next `pending()`; `Rejected` drops it and its
     /// follow-ups and emits `RequestFailed`.
     pub fn on_response(&mut self, env: &mut Env, id: u64, outcome: Outcome) {
@@ -362,10 +362,13 @@ impl Core {
             Outcome::Ok(body) => body,
         };
         let req = self.state.outbox.remove(i);
-        if let Op::GetExpiry = req.op
-            && let Ok(res) = cbor::from_slice(&body, bounds::OBJECT)
-        {
-            self.state.expiry = Some(res);
+        if let Op::GetExpiry = req.op {
+            match cbor::from_slice(&body, bounds::OBJECT) {
+                Ok(res) => self.state.expiry = Some(res),
+                // Keep the expiry last known; a 2xx that does not decode is
+                // reported, not swallowed.
+                Err(_) => self.effects.push(Effect::RequestFailed { kind: req.kind, request: req.clone(), status: 200, body: body.clone() }),
+            }
         }
         // A 2xx for this profile's own mailbox proves the mailbox exists
         // (§2.1: an unknown mailbox answers 401).
@@ -504,7 +507,7 @@ impl Core {
         let body = match outcome {
             Outcome::Ok(body) => body,
             Outcome::Rejected(status, body) => {
-                if self.state.relay.as_ref().is_some_and(|r| r.origin == origin) && status != 408 && status != 429 && status < 500 {
+                if self.state.relay.as_ref().is_some_and(|r| r.origin == origin) && status != 408 && status < 500 {
                     self.effects.push(Effect::ReadFailed { status, body });
                 }
                 return;
@@ -1084,7 +1087,7 @@ impl Core {
         p.blocked = blocked;
         p.blocked_at = env.now;
         let token = creds.peer_token(peer);
-        // A removed peer's token stays revoked, blocked or not (§5.1).
+        // A removed peer's token stays revoked, blocked or not (§5.2).
         let mut register = Request::new(creds.destination(), if blocked || removed { Op::Revoke { token } } else { Op::Register { token } });
         // While blocked it heard no profile-update, so send the current
         // profile, after the token that signs it.

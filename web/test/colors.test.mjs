@@ -61,9 +61,11 @@ test('every sender hue stays at 4.5:1 on the bubble in the light theme', () => {
   }
 });
 
-test('the muted badge text stays at 4.5:1 on its dark fill', () => {
-  const color = darkCss.match(/\.badge\.muted\s*\{[^}]*color:\s*(#[0-9a-f]{6})/i)?.[1];
-  assert.ok(color, 'no dark .badge.muted color');
-  const ratio = contrast(color, darkVars['fill-2']);
-  assert.ok(ratio >= 4.5, `badge.muted is ${ratio.toFixed(2)}:1`);
+test('the muted badge text stays at 4.5:1 on its fill in both themes', () => {
+  for (const [theme, vars] of [['light', lightVars], ['dark', darkVars]]) {
+    const color = vars['badge-muted'];
+    assert.match(color ?? '', /^#[0-9a-f]{6}$/i, `no ${theme} --badge-muted color`);
+    const ratio = contrast(color, vars['fill-2']);
+    assert.ok(ratio >= 4.5, `${theme} badge.muted is ${ratio.toFixed(2)}:1`);
+  }
 });

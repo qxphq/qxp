@@ -16,11 +16,14 @@
 //! JSON field names stay `snake_case` on both sides. The views have JSDoc
 //! twins that `tsc` cannot check against them, as JSON arrives untyped:
 //! `StateView` and its parts in `web/src/engine.js` (`State`, `Peer`,
-//! `Group`, `ContactRequest`), `FileView` and other body views in
-//! `web/src/store.js` (`FileRef`, `Gif`, `Card`), `EngineEvent` and `Change`
-//! in `engine.js`, `Message` and `GroupChange` in `store.js`, `Preview` in
-//! `web/sw.js`; other exports are called from `model.js`, `store.js`,
-//! `main.js`, `blob-worker.js` and `sw.js`. Change both sides together.
+//! `Group`, `ContactRequest`); the body views in `web/src/store.js`:
+//! `HistoryView` is a stored `Message`, `FileView` a `FileRef`, `GifView` a
+//! `Gif`, and `ContactView` a `Card` (note `qxp_protocol::types::FileRef`
+//! and the JS `FileRef` are different types that share a name);
+//! `EngineEvent` and `Change` in `engine.js`, `GroupChange` in `store.js`,
+//! `Preview` in `web/sw.js`; other exports are called from `model.js`,
+//! `store.js`, `main.js`, `blob-worker.js` and `sw.js`. Change both sides
+//! together.
 
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
@@ -320,6 +323,7 @@ struct PeerView {
 
 #[derive(Serialize)]
 struct GroupView {
+    /// The group's derived conversation's ID (not the state's random `group_id`).
     id: String,
     name: Option<String>,
     owner: String,
@@ -479,6 +483,8 @@ impl Client {
                 },
                 Effect::InviteReady(inv) => EffectView::InviteReady { invite: b64::encode(&inv) },
                 Effect::GroupInvite(g) => EffectView::GroupInvite { group: b64::encode(&g) },
+                // Relay bodies reach the UI as a short line, not a page: the
+                // core hands over the whole body, the wrapper trims it.
                 Effect::ReadFailed { status, body } => {
                     let body: String = String::from_utf8_lossy(&body).trim().chars().take(200).collect();
                     EffectView::ReadFailed { status, body }
@@ -1287,8 +1293,8 @@ mod tests {
     }
 
     #[test]
-    fn retryable_matches_429_and_5xx() {
-        for s in [429, 500, 503, 599] {
+    fn retryable_matches_5xx() {
+        for s in [500, 503, 599] {
             assert!(retryable(s), "{s}");
         }
         for s in [200, 400, 404, 410] {

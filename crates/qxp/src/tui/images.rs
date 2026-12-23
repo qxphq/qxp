@@ -3,10 +3,11 @@
 //! protocol (kitty, sixel, iTerm2) or half blocks, as `../taggr-tui` does.
 //!
 //! Invariants: no terminal query (a terminal that does not answer would
-//! swallow the first key); the protocol comes from `picture_protocol` or is
-//! guessed; half blocks inside tmux. Pictures are fetched once and decoded
-//! off the UI thread with size limits; the cache keeps the newest `KEEP`
-//! entries, evicting the oldest.
+//! swallow the first key); the protocol comes from `picture_protocol`, or
+//! from the terminal the environment names, when it is not supported; half
+//! blocks inside tmux. Pictures are decoded off the UI thread with size
+//! limits; the cache keeps the newest `KEEP`, and a picture evicted is
+//! fetched again when seen again.
 
 use crate::config::Config;
 use image::DynamicImage;

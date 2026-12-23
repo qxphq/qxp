@@ -31,8 +31,8 @@ impl App {
             return;
         }
         let title = match chat.kind {
-            store::Kind::Group(_) => format!("{} · {}", self.p().peer_name(sender), chat.name),
-            store::Kind::Direct(_) => chat.name.clone(),
+            store::Kind::Group(_) => format!("{} · {}", qxp_cli::escape(&self.p().peer_name(sender)), qxp_cli::escape(&chat.name)),
+            store::Kind::Direct(_) => qxp_cli::escape(&chat.name),
         };
         self.notify(&title, text);
     }

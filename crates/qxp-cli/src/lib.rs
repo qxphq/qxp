@@ -92,6 +92,25 @@ pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// An action's error as the user should see it: the bare core errors name
+/// the remedy.
+pub fn aerr(e: qxp_client_core::ActionError) -> String {
+    use qxp_client_core::ActionError;
+    match e {
+        ActionError::NoRelay => NOT_REGISTERED.into(),
+        ActionError::Unsynced => "this device has no profile data yet — run `sync` while another device is online, or set it with `profile --name`".into(),
+        ActionError::AlreadyProvisioned => "this profile already has a mailbox on that relay".into(),
+        ActionError::UnknownPeer => "no such contact — add them with an invitation (`requests`, `accept-request`)".into(),
+        ActionError::UnknownGroup => "no such group — see `groups`".into(),
+        ActionError::Unreachable => "cannot reach them yet: they have no relay or token, the handshake is unfinished, or they are blocked".into(),
+        ActionError::NotOwner => "only the group's owner can change its members".into(),
+        ActionError::IsOwner => "the owner cannot leave — hand the group to another member first".into(),
+        ActionError::NotMember => "you are not a member of that group".into(),
+        ActionError::Invalid(what) => format!("not allowed: {what}"),
+        ActionError::Protocol(e) => err(e),
+    }
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).expect("clock after 1970").as_millis() as u64
 }
@@ -297,13 +316,12 @@ impl Http {
 
     /// Uploads a sealed blob with the request `Core::blob_upload` made.
     pub fn put_blob(&self, req: &HttpRequest, sealed: &[u8]) -> Res<()> {
-        let res = self
-            .agent
-            .put(&self.url(&req.url))
-            .header("authorization", req.authorization.as_deref().unwrap_or(""))
-            .header("content-type", "application/octet-stream")
-            .send(sealed)
-            .map_err(err)?;
+        let r = self.agent.put(&self.url(&req.url)).header("content-type", "application/octet-stream");
+        let r = match &req.authorization {
+            Some(a) => r.header("authorization", a),
+            None => r,
+        };
+        let res = r.send(sealed).map_err(err)?;
         if !res.status().is_success() {
             return Err(format!("relay refused the upload ({})", res.status().as_u16()));
         }
@@ -442,7 +460,7 @@ impl App {
     pub fn seal(&mut self, data: &[u8], r#type: String, name: Option<String>, voice: bool) -> Res<Sealed> {
         let key = self.step(|_, env| (env.random)())?;
         let (id, sealed) = blob::seal(data, &key).map_err(|_| "file larger than 64 MiB")?;
-        let (origin, req) = self.core.blob_upload(&id).map_err(|e| format!("{e:?}"))?;
+        let (origin, req) = self.core.blob_upload(&id).map_err(aerr)?;
         let file = FileRef { id, key, url: origin, name, size: data.len() as u64, r#type, thumb: None, voice, width: None, height: None, duration: None };
         file.validate().map_err(err)?;
         Ok(Sealed { file, req, sealed })
@@ -657,8 +675,6 @@ pub fn short(id: &[u8; 32]) -> String {
     b64::encode(id)[..SHORT].to_string()
 }
 
-/// One line per item: backslashes, newlines, and C0/C1 control characters
-/// are rendered as visible escapes (peers can put them in text and names).
 /// What a refused request means for the user: a remedy when it is this
 /// profile's own mailbox or an invitation, else the relay, its status, and
 /// any body.
@@ -690,12 +706,15 @@ pub fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
     std::iter::once(dir.join(name)).chain((1..).map(|n| dir.join(format!("{stem} ({n}){ext}")))).find(|p| !p.exists()).expect("a free name")
 }
 
+/// One line of text safe for the terminal: backslashes and C0/C1 control
+/// characters (newline included) are rendered as visible escapes (peers can
+/// put them in text and names).
 pub fn escape(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         match c {
             '\\' => out.push_str("\\\\"),
-            '\r' => {}
+            '\r' => out.push_str("\\r"),
             '\n' => out.push_str("\\n"),
             c if c.is_control() => {
                 let n = c as u32;
@@ -834,14 +853,28 @@ mod tests {
         let mut db = db("kept", None, false);
         let tx = db.transaction().unwrap();
         let target = [9; 32];
-        let c = Change { conversation: CONV, sender: OTHER, target, created_at: 20, kind: ChangeKind::React("👍".into()) };
-        apply_change_db(&tx, &c).unwrap();
-        let c = Change { target, ..c };
-        apply_change_db(&tx, &c).unwrap();
+        // The author's own edit and delete too: they would apply to a message
+        // that existed.
+        for kind in [ChangeKind::React("👍".into()), ChangeKind::Edit("changed".into()), ChangeKind::Delete] {
+            apply_change_db(&tx, &Change { conversation: CONV, sender: AUTHOR, target, created_at: 20, kind }).unwrap();
+        }
         tx.commit().unwrap();
         let n: i64 = db.query_row("SELECT count(*) FROM reactions", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0, "nothing is stored for an unknown message");
         let text: String = db.query_row("SELECT text FROM messages WHERE message_id = ?1", [ID], |r| r.get(0)).unwrap();
         assert_eq!(text, "kept");
+    }
+
+    #[test]
+    fn a_delete_removes_the_reactions_on_the_message() {
+        let mut db = db("to delete", None, false);
+        db.execute("INSERT INTO reactions VALUES (?1, ?2, ?3, 10)", params![ID, OTHER, "👍"]).unwrap();
+        let tx = db.transaction().unwrap();
+        apply_change_db(&tx, &change(AUTHOR, 20, ChangeKind::Delete)).unwrap();
+        tx.commit().unwrap();
+        let n: i64 = db.query_row("SELECT count(*) FROM reactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "a deleted message keeps no reactions");
+        let deleted: i64 = db.query_row("SELECT deleted FROM messages WHERE message_id = ?1", [ID], |r| r.get(0)).unwrap();
+        assert_eq!(deleted, 1);
     }
 }

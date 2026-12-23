@@ -1,6 +1,6 @@
 // Settings, in cards ordered by how often they are needed: profile,
-// appearance, notifications, privacy, chat list, device, transcription,
-// storage, account, this device.
+// appearance, notifications and sounds, privacy, chats and storage, devices,
+// transcription, account, this device.
 
 import { SETTING_NOTIFY_TEXT } from '../store.js';
 import { h, fill } from '../dom.js';
@@ -524,13 +524,13 @@ export function settings(app) {
           }),
       );
     }
-    const relayKey = JSON.stringify([s.relay?.origin, s.relay?.mailbox, s.relay?.ready, s.queued]);
+    const relayKey = JSON.stringify([s.relay?.origin, s.relay?.mailbox, s.relay?.ready, s.queued, app.engine.down]);
     if (relayKey !== lastRelay) {
       lastRelay = relayKey;
       fill(
         relay,
         h('div', { class: 'grow' }, h('code', { class: 'key' }, s.relay?.origin ?? 'none'), s.relay && h('div', { class: 'muted small' }, h('code', null, `Mailbox ${s.relay.mailbox}`))),
-        h('span', { class: 'muted small' }, !s.relay?.ready ? 'Setting up…' : s.queued ? `${s.queued} waiting` : 'Connected'),
+        h('span', { class: 'muted small' }, !s.relay?.ready ? 'Setting up…' : app.engine.down ? 'Not connected' : s.queued ? `${s.queued} waiting` : 'Connected'),
       );
     }
   }

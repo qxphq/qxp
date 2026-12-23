@@ -796,7 +796,7 @@ async fn handshake_race_other_devices_keep_first_messages() {
 
     // The invitation token was revoked after Bob's first ordinary event.
     let inv = w.devices["a1"].core.state().invites.values().next().unwrap().clone();
-    assert!(inv.consumed && inv.consumed_by.is_none());
+    assert!(inv.consumed && inv.consumed_by.is_some());
     let mb = w.devices["a1"].core.state().invites.values().next().unwrap().invite.relay.mailbox_id;
     let r = &w.relays[R1].relay;
     let res = r.submit(&mb, &inv.invite.send_token, &qxp_protocol::types::SubmitPacket { ttl: 1, quiet: false, packet: vec![1] });
@@ -2064,7 +2064,9 @@ async fn provisioning_over_a_recover_keeps_its_register() {
 }
 
 /// §0.4: a record stamped in the future by a fast clock is read as the
-/// reader's clock at receipt, so a slow device's newer edit still wins.
+/// reader's clock at receipt, so the fast device's edit does not jump ahead of
+/// the slow device's later ones on the slow device. The fast device keeps its
+/// own stamp, so its own view stays until its clock is right.
 #[tokio::test]
 async fn skewed_clocks_cap_records_at_the_readers_clock() {
     let mut w = alice_and_bob().await;
@@ -2081,6 +2083,9 @@ async fn skewed_clocks_cap_records_at_the_readers_clock() {
     w.with("a1", |c, env| c.set_profile(env, Some("Alice Slow".into()), None, None)).unwrap();
     w.settle().await;
     assert_eq!(w.devices["a1"].core.state().me.name.as_deref(), Some("Alice Slow"));
+    // a2's own record is still stamped an hour ahead: §0.4 caps at the
+    // reader, so a2 keeps its value until its clock is right or it edits again.
+    assert_eq!(w.devices["a2"].core.state().me.name.as_deref(), Some("Alice Fast"));
 }
 
 /// §0.4: a message stamped in the future by a fast device is stored with the
@@ -2099,7 +2104,7 @@ async fn a_future_created_at_is_stored_as_the_readers_clock() {
     }
 }
 
-/// §2.3: a 429, 5xx or dropped connection keeps the request at its lane's
+/// §2.3: a 5xx or dropped connection keeps the request at its lane's
 /// head, with no follow-up sent, and the same request goes out next round.
 #[tokio::test]
 async fn a_retry_keeps_the_same_request_at_the_head() {
@@ -2185,4 +2190,101 @@ async fn an_unknown_kind_or_foreign_packet_does_not_stop_a_read() {
     w.send("a1", conv, "and again");
     w.settle().await;
     assert_eq!(w.texts("b1"), ["still delivered", "and again"]);
+}
+
+/// §5.2: an invite record that omits `consumed_by` does not unlearn who
+/// consumed the invitation.
+#[tokio::test]
+async fn an_invite_record_without_consumed_by_does_not_unlearn_it() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.recover("a2", 1, R1).await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.handshake("a1", "b1").await;
+    w.settle().await;
+    let bob = w.key("b1");
+    for d in ["a1", "a2"] {
+        let inv = w.devices[d].core.state().invites.values().next().expect("invite");
+        assert_eq!(inv.consumed_by, Some(bob), "{d} knows who consumed it");
+    }
+    // a1 synced before the hello: its record says consumed, but not by whom.
+    let mut st = w.devices["a1"].core.state().clone();
+    for inv in st.invites.values_mut() {
+        inv.consumed_by = None;
+    }
+    w.devices.get_mut("a1").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
+    // a2 asks again, and a1 answers with its records.
+    let mut st = w.devices["a2"].core.state().clone();
+    st.needs_sync_request = true;
+    w.devices.get_mut("a2").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
+    w.settle().await;
+    let inv = w.devices["a2"].core.state().invites.values().next().expect("invite");
+    assert_eq!(inv.consumed_by, Some(bob), "a2 keeps who consumed it");
+}
+
+/// §1.2: only a `self` record ends the state of not knowing the profile's own
+/// data; a device record (or an invite, a peer, a group) does not.
+#[tokio::test]
+async fn only_a_profile_record_ends_the_unknown_profile_state() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.recover("a2", 1, R1).await;
+    w.settle().await;
+    // a2 as after a partial sync that carried no self record.
+    let mut st = w.devices["a2"].core.state().clone();
+    st.me.profile_unknown = true;
+    w.devices.get_mut("a2").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
+    w.with("a1", |c, env| c.start_device(env, "laptop"));
+    let id = w.devices["a1"].core.state().device.expect("device id");
+    w.with("a1", |c, env| c.rename_device(env, &id, "laptop")).unwrap();
+    w.settle().await;
+    assert!(w.devices["a2"].core.state().me.profile_unknown, "a device record is not profile data");
+    w.with("a1", |c, env| c.set_profile(env, Some("Alice2".into()), None, None)).unwrap();
+    w.settle().await;
+    assert!(!w.devices["a2"].core.state().me.profile_unknown, "a self record is");
+}
+
+/// §5.3: blocking a peer hides its messages, not the peer; an owner may still
+/// list it in a group state.
+#[tokio::test]
+async fn a_blocked_peer_can_still_be_a_group_member() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.settle().await;
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();
+    w.settle().await;
+    assert!(w.devices["a2"].core.state().groups[&gid].state.member(&bob).is_some(), "listed while blocked");
+    // Removed from the group and put back while still blocked.
+    w.with("a1", |c, env| c.set_group_members(env, &gid, &[])).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.set_group_members(env, &gid, &[bob])).unwrap();
+    w.settle().await;
+    assert!(w.devices["a2"].core.state().groups[&gid].state.member(&bob).is_some(), "listed again while blocked");
+}
+
+/// §5.3: a member that leaves and is listed again rejoins with a working group
+/// token, so the group's messages reach it again.
+#[tokio::test]
+async fn rejoining_a_group_makes_its_messages_arrive_again() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let gid = w.with("a1", |c, env| c.create_group(env, None, &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    // The owner blocks Bob and drops him; Bob leaves.
+    w.with("a1", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.with("a1", |c, env| c.set_group_members(env, &gid, &[])).unwrap();
+    w.with("b1", |c, env| c.leave_group(env, &gid)).unwrap();
+    w.settle().await;
+    // Unblocked and listed again: Bob rejoins and hears the group again.
+    w.with("a1", |c, env| c.set_blocked(env, &bob, false)).unwrap();
+    w.with("a1", |c, env| c.set_group_members(env, &gid, &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    w.send("a1", gid, "welcome back");
+    w.settle().await;
+    assert!(w.texts("b1").contains(&"welcome back".to_string()), "b1 hears the group again");
 }

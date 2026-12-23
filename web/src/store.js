@@ -26,7 +26,7 @@ export const SETTING_NOTIFIED = 'notified:';
  * @property {number} received_at This device's clock, for unread and the list.
  * @property {string} text Empty once deleted.
  * @property {string | null} reply_to
- * @property {boolean} [forwarded] Passed on from another chat (§5.4).
+ * @property {boolean} forwarded False, or passed on from another chat (§5.4).
  * @property {FileRef} [file] An attached file (§2.4); `text` is its caption.
  * @property {{ lat: number, lon: number, accuracy?: number }} [location] A
  *   place, in degrees and meters (§5.4); `text` is its caption.
@@ -58,7 +58,7 @@ export const SETTING_NOTIFIED = 'notified:';
  * @property {number} [width]
  * @property {number} [height]
  * @property {number} [duration] Milliseconds.
- * @property {boolean} [voice] A recorded voice message.
+ * @property {boolean} voice True for a recorded voice message.
  * @property {string} [thumb] A small JPEG or WebP preview.
  */
 
@@ -476,11 +476,6 @@ export class IdbStore {
       db.close();
       if (typeof window !== 'undefined') globalThis.location.reload();
     };
-  }
-
-  /** Closes this connection. */
-  close() {
-    this.db.close();
   }
 
   /** Closes the database and deletes it. */

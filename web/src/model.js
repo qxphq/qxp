@@ -202,8 +202,8 @@ export class Model {
 
   /** When progress last redrew the UI. */
   #drawnAt = 0;
-  /** A redraw is already queued for a burst of media. */
-  #soon = false;
+  /** The redraw queued for a burst of media, once one is. @type {ReturnType<typeof setTimeout> | null} */
+  #soon = null;
 
   /** Redraws for progress at most every 250 ms. */
   #progressed() {
@@ -450,11 +450,13 @@ export class Model {
   /** Redraws once after a burst of media arrives, not once per file. */
   #changedSoon() {
     if (this.#soon) return;
-    this.#soon = true;
-    queueMicrotask(() => {
-      this.#soon = false;
+    // Each file comes back in its own task (a fetch or a decrypt), so a
+    // microtask would split a burst into one render per file; a short timer
+    // collects it. A single file waits this long, which nobody sees.
+    this.#soon = setTimeout(() => {
+      this.#soon = null;
       this.#changed(true);
-    });
+    }, 50);
   }
 
   /** Redraws the messages showing a GIF that arrived or failed. @param {string} id */

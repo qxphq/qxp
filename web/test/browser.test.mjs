@@ -1144,7 +1144,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // adds one (iOS can run two at once).
     const runs = `new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => {
       const g = r.result.transaction('core').objectStore('core').get('setting:sw-log');
-      g.onsuccess = () => (r.result.close(), ok((g.result ?? '').split(' showed ').length - 1)); }; })`;
+      g.onsuccess = () => (r.result.close(), ok((g.result ?? '').split('nothing fresh').length - 1)); }; })`;
     const ranBefore = await bob.eval(runs);
     await bob.push();
     await bob.until(`${runs}.then((n) => n > ${ranBefore})`, 15000);

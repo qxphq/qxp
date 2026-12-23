@@ -220,3 +220,20 @@ test('a message arriving while a chat loads is kept', async () => {
   send({ type: 'message', message: msg('b', 20) });
   assert.deepEqual((await reading).map((x) => x.text), ['a', 'b']);
 });
+
+test('a burst of media redraws once, not once per file', async () => {
+  const store = new MemoryStore();
+  /** @param {string} id */
+  const file = (id) => ({ id, key: 'k', url: 'https://relay.one', size: 1, type: 'image/jpeg' });
+  await store.putMessages([msg('a', 10, { file: file('f1') }), msg('b', 10, { file: file('f2') })]);
+  const { m, send } = await setup({ store });
+  await m.ensure('chat');
+  let redraws = 0;
+  m.onChange(() => redraws++);
+  // The two files come back in separate tasks, as two fetches would.
+  send({ type: 'file', id: 'f1' });
+  send({ type: 'file', id: 'f2' });
+  assert.equal(redraws, 0, 'nothing is drawn before the burst settles');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(redraws, 1, 'one redraw for the burst');
+});

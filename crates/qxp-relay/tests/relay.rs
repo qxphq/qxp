@@ -1,5 +1,5 @@
-//! The relay's API: every status code (§2's table, 429 excepted: the relay
-//! does not rate-limit), idempotent retries, positions and `last`, `ttl`
+//! The relay's API: every status code of §2's table, idempotent retries,
+//! positions and `last`, `ttl`
 //! clamping, size bounds, and expiry. Open-read push suppression (§6) is
 //! tested in `push`.
 
@@ -382,6 +382,8 @@ async fn contact_requests() {
 
     // Releasing needs the owner, and a body that decodes.
     assert_eq!(h.call("POST", &format!("{path}/release"), Some(&t), cbor::to_vec(&ReleaseRequest { position: 1 })).await.0, StatusCode::UNAUTHORIZED);
+    // A stranger is refused before its body is parsed.
+    assert_eq!(h.call("POST", &release_path, Some(&[9; 32]), vec![0xff]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(h.call("POST", &release_path, Some(&a.owner), vec![0xff]).await.0, StatusCode::BAD_REQUEST);
 
     // A removed mailbox takes none.
@@ -482,7 +484,7 @@ async fn cors() {
         let resp = send(method, path).await.unwrap();
         assert_eq!(resp.status(), status);
         assert_eq!(resp.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
-        assert!(resp.headers().get(header::ACCESS_CONTROL_EXPOSE_HEADERS).is_none(), "no Retry-After");
+        assert!(resp.headers().get(header::ACCESS_CONTROL_EXPOSE_HEADERS).is_none(), "no extra header");
     }
 }
 
@@ -726,15 +728,13 @@ async fn unused_mailboxes_are_deleted() {
     assert_eq!(h.submit(&mb, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::GONE));
     assert_eq!(h.read(&mb, "").await.err(), Some(StatusCode::GONE));
     assert_eq!(h.call("GET", &path, Some(&mb.owner), vec![]).await.0, StatusCode::GONE);
-    // Another capability cannot re-create it; its owner can, without an invite.
+    // A tombstone is forever: no capability creates that ID again (§2.5).
     let inv = h.invite(9);
     assert_eq!(h.create(&inv, mb.id, mb.owner).await, StatusCode::GONE);
     let body = cbor::to_vec(&CreateMailbox { mailbox_id: mb.id, owner_cap_hash: cap_hash(&mb.owner) });
     assert_eq!(h.call("POST", "/v0/mailboxes", Some(&[7; 32]), body.clone()).await.0, StatusCode::GONE);
-    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&mb.owner), body).await.0, StatusCode::OK);
-    assert!(h.read(&mb, "").await.is_ok());
-    // A re-created mailbox's old tokens stay dead.
-    assert_eq!(h.submit(&mb, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
+    assert_eq!(h.call("POST", "/v0/mailboxes", Some(&mb.owner), body).await.0, StatusCode::GONE);
+    // Its tokens are dead everywhere.
     let other = h.mailbox(20).await;
     assert_eq!(h.submit(&other, &token, b"hi".to_vec(), DAY).await.err(), Some(StatusCode::UNAUTHORIZED));
 }

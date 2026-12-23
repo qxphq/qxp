@@ -601,3 +601,41 @@ fn group_notice_is_a_chat_line_never_unread_or_history() {
     let s = screen(&mut f.app, 110, 30);
     assert!(s.contains("You added Alice") && s.contains("Bob is no longer in the group"), "{s}");
 }
+
+#[test]
+fn a_message_shows_its_local_time() {
+    let mut f = fixture();
+    actions::chat::open_chat(&mut f.app, f.conv);
+    let s = screen(&mut f.app, 110, 26);
+    use chrono::TimeZone;
+    let want = chrono::Local.timestamp_millis_opt(1_700_000_002_000).single().unwrap().format("%H:%M").to_string();
+    assert!(s.contains(&want), "the newest message carries its time {want}: {s}");
+}
+
+#[test]
+fn dragging_a_wrapped_message_copies_it_joined() {
+    let mut f = fixture();
+    // Long enough to wrap in a narrow pane.
+    let text = "this message is long enough to wrap over rows in a narrow chat pane";
+    let body = TextBody { text: text.into(), file: None, reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+    f.app
+        .p()
+        .db
+        .execute(
+            "INSERT INTO messages (sender, message_id, conversation, created_at, text, body, reported) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)",
+            params![f.alice, [9u8; 32], f.conv, 1_700_000_003_000i64, text, cbor::to_vec(&body)],
+        )
+        .unwrap();
+    actions::chat::open_chat(&mut f.app, f.conv);
+    let s = screen(&mut f.app, 40, 30);
+    let y = row_of(&s, "this message is long");
+    let next = s.lines().nth(y as usize + 1).unwrap();
+    assert!(next.contains("over rows"), "it wraps: {s}");
+    let line = s.lines().nth(y as usize).unwrap();
+    let x = line[..line.find("this").unwrap()].chars().count() as u16;
+    click(&mut f.app, MouseEventKind::Down(MouseButton::Left), x, y);
+    click(&mut f.app, MouseEventKind::Drag(MouseButton::Left), x + 20, y + 1);
+    screen(&mut f.app, 40, 30);
+    let got = &f.app.selected_text;
+    assert!(got.contains(' ') && !got.contains('\n'), "rows of one message join with a space: {got:?}");
+}

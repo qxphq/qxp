@@ -21,7 +21,7 @@ pub struct SelfProfile {
     /// JPEG or WebP, at most 49152 bytes (§0.2, §3.2).
     #[serde(default, with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
-    /// When the user last changed name, bio, avatar, or relay.
+    /// When the user last changed name, bio, or avatar.
     pub updated_at: u64,
     /// A recovered device that has not learned the profile's own data yet
     /// (§1.2): its snapshots would clear what peers store.
@@ -113,8 +113,8 @@ pub struct Invite {
     pub invite: PeerInvite,
     /// A hello used it: an invitation is a one-time secret (§3.1).
     pub consumed: bool,
-    /// The initiator, if this device saw the hello that consumed it; cleared
-    /// once the invitation token is revoked after its first ordinary event.
+    /// The initiator that consumed the invitation, once a device knows it
+    /// (§5.2); stays after the token is revoked.
     pub consumed_by: Option<ProfileKey>,
 }
 

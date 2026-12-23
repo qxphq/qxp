@@ -83,7 +83,7 @@ impl Core {
             return;
         }
         if ev.sender != me && !is_bootstrap(&ev.kind) {
-            self.retire_invites(env, &ev.sender);
+            self.retire_invites(&ev.sender);
         }
         if self_conv {
             if ev.sender == me {
@@ -182,22 +182,13 @@ impl Core {
     }
 
     /// §3.1: the initiator moved past bootstrap, so its invitation token goes.
-    fn retire_invites(&mut self, env: &mut Env, sender: &ProfileKey) {
+    fn retire_invites(&mut self, sender: &ProfileKey) {
         let Ok(creds) = self.creds() else { return };
-        let mut tokens = vec![];
-        let mut records = vec![];
-        for inv in self.state.invites.values_mut() {
-            if inv.consumed_by.as_ref() == Some(sender) {
-                inv.consumed_by = None;
-                tokens.push(inv.invite.send_token);
-                records.push(Self::invite_record(inv));
-            }
-        }
+        // `consumed_by` stays: it is the initiator that consumed the
+        // invitation, and a record that omits it does not unlearn it (§5.2).
+        let tokens: Vec<_> = self.state.invites.values().filter(|inv| inv.consumed_by.as_ref() == Some(sender)).map(|inv| inv.invite.send_token).collect();
         for token in tokens {
             self.enqueue(Request::new(creds.destination(), Op::Revoke { token }));
-        }
-        for record in records {
-            let _ = self.sync_now(env, vec![record]);
         }
     }
 

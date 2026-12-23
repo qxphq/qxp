@@ -1,5 +1,5 @@
 // The picture surface over the whole window, for one picture or a gallery's;
-// called from chats and chat screens.
+// opened from the chat screen and, through `bigAvatar`, from ui.js.
 
 import { h, icon } from './dom.js';
 

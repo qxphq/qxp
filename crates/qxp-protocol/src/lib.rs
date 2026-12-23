@@ -21,7 +21,7 @@ pub mod bounds {
     pub const SUBMIT_BODY: usize = 67_584;
     /// §2.3.
     pub const READ_BODY: usize = 1_048_576;
-    /// §0.1.
+    /// §0.2.
     pub const OBJECT: usize = 65_536;
     /// §5.4.
     pub const TEXT: usize = 8_192;

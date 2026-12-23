@@ -21,6 +21,7 @@
   --avatar-l: 90%;
   --avatar-text-l: 32%;
   --sender-l: 26%;
+  --badge-muted: #636368;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text);
   background: var(--bg);
@@ -58,8 +59,8 @@ input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -web
     --avatar-l: 24%;
     --avatar-text-l: 78%;
     --sender-l: 70%;
+    --badge-muted: #b8b8bd;
   }
-  .badge.muted { color: #b8b8bd; }
 }
 
 * { box-sizing: border-box; }
@@ -251,7 +252,7 @@ a.row[aria-current] { background: var(--fill); }
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
   background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 700;
 }
-.badge.muted { background: var(--fill-2); color: var(--muted); }
+.badge.muted { background: var(--fill-2); color: var(--badge-muted); }
 /* The back arrow with the other chats' unread count (chat.js). */
 .bar .icon:has(> .badge:not([hidden])) { grid-auto-flow: column; gap: 2px; width: auto; padding-right: var(--s2); border-radius: 20px; }
 .row.subtle { justify-content: center; min-height: 48px; color: var(--muted); font-size: 0.9375rem; }

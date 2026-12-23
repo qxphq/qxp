@@ -41,8 +41,7 @@ const READ_OVERHEAD: usize = 32;
 const ITEM_OVERHEAD: usize = 80;
 pub const MAX_WAIT_SECS: u64 = 25;
 /// Failure statuses of §2. No body. 405 is outside `Fail`: the router
-/// answers a wrong method; 429 is too, since the relay does no rate
-/// limiting (README: out of scope) and never sends it.
+/// answers a wrong method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fail {
     BadRequest,
@@ -98,12 +97,10 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   active_at      INTEGER NOT NULL DEFAULT 0,
   inactive_after INTEGER
 );
--- Mailboxes deleted for inactivity: their IDs answer 410 until the owner
--- re-creates them with the same owner capability (§2.5).
+-- Mailboxes deleted for inactivity: their IDs answer 410 from then on.
 CREATE TABLE IF NOT EXISTS gone (
   id         BLOB PRIMARY KEY,
-  deleted_at INTEGER NOT NULL,
-  owner_hash BLOB
+  deleted_at INTEGER NOT NULL
 );
 -- The mailbox log (§2.3): every accepted packet at its position.
 CREATE TABLE IF NOT EXISTS packets (
@@ -157,8 +154,8 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let columns =
         |table: &str| -> rusqlite::Result<Vec<String>> { conn.prepare(&format!("PRAGMA table_info({table})"))?.query_map([], |r| r.get(1))?.collect() };
     let gone = columns("gone")?;
-    if !gone.iter().any(|c| c == "owner_hash") {
-        conn.execute("ALTER TABLE gone ADD COLUMN owner_hash BLOB", [])?;
+    if gone.iter().any(|c| c == "owner_hash") {
+        conn.execute("ALTER TABLE gone DROP COLUMN owner_hash", [])?;
     }
     let members = columns("members")?;
     if members.iter().any(|c| c == "invited_by") {
@@ -272,35 +269,17 @@ impl Relay {
     }
 
     /// `POST /v0/mailboxes` (§2.1).
-    pub fn create_mailbox(&self, cap: &Capability, req: &CreateMailbox) -> R<CreateMailboxResponse> {
-        let invite = cap_hash(cap);
+    pub fn create_mailbox(&self, invite_cap: &Capability, req: &CreateMailbox) -> R<CreateMailboxResponse> {
+        let invite = cap_hash(invite_cap);
         let mut db = self.db();
         let tx = db.transaction()?;
         // A mailbox the operator removed is not made again (§2.1).
         if tx.query_row("SELECT 1 FROM members WHERE mailbox = ?1 AND banned = 1", [&req.mailbox_id], |_| Ok(())).optional()?.is_some() {
             return Err(Fail::Conflict);
         }
-        // A mailbox deleted for inactivity is re-created by its owner's
-        // capability (§2.5); any other capability gets 410.
-        let tomb: Option<Option<Vec<u8>>> = tx.query_row("SELECT owner_hash FROM gone WHERE id = ?1", [&req.mailbox_id], |r| r.get(0)).optional()?;
-        if let Some(hash) = tomb {
-            let matches = hash.as_deref() == Some(&cap_hash(cap)[..]) && hash.as_deref() == Some(&req.owner_cap_hash[..]);
-            if !matches {
-                return Err(Fail::Gone);
-            }
-            let hash_used = tx.query_row("SELECT 1 FROM caps WHERE hash = ?1", [&req.owner_cap_hash], |_| Ok(())).optional()?.is_some();
-            if hash_used {
-                return Err(Fail::Conflict);
-            }
-            tx.execute(
-                "INSERT INTO mailboxes (id, owner_hash, last, active_at) VALUES (?1, ?2, 0, ?3)",
-                params![req.mailbox_id, req.owner_cap_hash, (self.clock)()],
-            )?;
-            tx.execute("INSERT INTO caps (hash, kind, mailbox, active) VALUES (?1, 'owner', ?2, 1)", params![req.owner_cap_hash, req.mailbox_id])?;
-            tx.execute("INSERT OR REPLACE INTO members (mailbox, joined_at, banned) VALUES (?1, ?2, 0)", params![req.mailbox_id, (self.clock)()])?;
-            tx.execute("DELETE FROM gone WHERE id = ?1", [&req.mailbox_id])?;
-            tx.commit()?;
-            return Ok(CreateMailboxResponse { limits: self.limits });
+        // A mailbox deleted for inactivity is not made again (§2.5).
+        if let Fail::Gone = Self::refused(&tx, &req.mailbox_id) {
+            return Err(Fail::Gone);
         }
         let row: Option<(Option<Vec<u8>>, bool)> =
             tx.query_row("SELECT mailbox, active FROM caps WHERE hash = ?1 AND kind = 'invite'", [&invite], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
@@ -456,6 +435,7 @@ impl Relay {
 
     /// `POST .../packets` (§2.3).
     pub fn submit(&self, mailbox: &MailboxId, send_token: &Capability, req: &SubmitPacket) -> R<SubmitResponse> {
+        // A packet with no life to it would be dropped by the next read (§2.3).
         if req.ttl == 0 {
             return Err(Fail::BadRequest);
         }
@@ -483,6 +463,8 @@ impl Relay {
         if !req.quiet {
             self.push_mailbox(&db, mailbox)?;
         }
+        // After the commit, and with the lock released: a waiter woken early
+        // would read nothing and wait again, and a held lock would stall it.
         drop(db);
         self.appended.notify_waiters();
         Ok(out)
@@ -507,6 +489,8 @@ impl Relay {
         let accepted_at = (self.clock)();
         let held: u64 =
             tx.query_row("SELECT count(*) FROM packets WHERE mailbox = ?1 AND request = 1 AND expires_at > ?2", params![mailbox, accepted_at], |r| r.get(0))?;
+        // At most 7 held at once (§3.4, §0.2): the ceiling that keeps an
+        // unauthenticated path cheap.
         if held >= bounds::REQUESTS as u64 {
             return Err(Fail::Conflict);
         }
@@ -517,9 +501,17 @@ impl Relay {
         tx.execute("UPDATE mailboxes SET last = ?2 WHERE id = ?1", params![mailbox, last + 1])?;
         tx.commit()?;
         self.push_mailbox(&db, mailbox)?;
+        // After the commit, with the lock released: see `submit`.
         drop(db);
         self.appended.notify_waiters();
         Ok(())
+    }
+
+    /// Whether `owner_cap` owns `mailbox` (§2.1), for a handler that answers
+    /// before reading the body.
+    pub fn owner_only(&self, mailbox: &MailboxId, owner_cap: &Capability) -> R<()> {
+        let db = self.db();
+        self.check_owner(&db, mailbox, owner_cap)
     }
 
     /// `POST .../requests/release` (§3.4): deletes a request, freeing its place.
@@ -588,6 +580,8 @@ impl Relay {
         loop {
             let notified = self.appended.notified();
             tokio::pin!(notified);
+            // Enabled before the read, so a packet committed between the two
+            // still wakes it instead of leaving the reader waiting (§2.3).
             notified.as_mut().enable();
             let res = self.read(mailbox, owner_cap, after)?;
             if !res.items.is_empty() || tokio::time::timeout_at(deadline, notified).await.is_err() {
@@ -631,22 +625,22 @@ impl Relay {
         let mut db = self.db();
         let now = (self.clock)();
         let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])? + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
-        let unused: Vec<(Vec<u8>, Vec<u8>)> = db
+        let unused: Vec<Vec<u8>> = db
             // A removed mailbox stays removed (401, 409), not gone (410).
             .prepare(
-                "SELECT id, owner_hash FROM mailboxes WHERE active_at + COALESCE(inactive_after, ?2) <= ?1
+                "SELECT id FROM mailboxes WHERE active_at + COALESCE(inactive_after, ?2) <= ?1
                  AND id NOT IN (SELECT mailbox FROM members WHERE banned = 1)",
             )?
-            .query_map(params![now, INACTIVE_DEFAULT], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .query_map(params![now, INACTIVE_DEFAULT], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
-        for (id, owner_hash) in &unused {
+        for id in &unused {
             let tx = db.transaction()?;
             for table in ["packets", "push"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE mailbox = ?1"), [id])?;
             }
             tx.execute("DELETE FROM caps WHERE mailbox = ?1 AND kind IN ('owner', 'send')", [id])?;
             tx.execute("DELETE FROM mailboxes WHERE id = ?1", [id])?;
-            tx.execute("INSERT OR REPLACE INTO gone (id, deleted_at, owner_hash) VALUES (?1, ?2, ?3)", params![id, now, owner_hash])?;
+            tx.execute("INSERT OR REPLACE INTO gone (id, deleted_at) VALUES (?1, ?2)", params![id, now])?;
             tx.commit()?;
         }
         Ok(n + unused.len())
@@ -796,6 +790,8 @@ async fn submit_request(State(relay): State<Arc<Relay>>, Path(id): Path<String>,
 
 async fn release_request(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
+    // A stranger is refused before the body is parsed (§2.1).
+    relay.owner_only(&mb, &cap)?;
     let req: ReleaseRequest = body(&b, bounds::OBJECT)?;
     relay.release_request(&mb, &cap, &req)?;
     Ok(ok(&Empty {}))

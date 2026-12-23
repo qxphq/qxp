@@ -1,13 +1,14 @@
 //! Device sync (§5.2): this profile's own profile data, peers, invites, groups
-//! and devices as `SyncRecord`s, sent between its devices in `device-sync`
-//! events and applied from them. `lib.rs` records the §5.2 state; `recv.rs`
-//! routes `DEVICE_SYNC` and `DEVICE_SYNC_REQUEST` here; `history.rs` keeps
-//! §5.5 (message history). Invariant: the newer record wins, capped at the
-//! reader's clock (§0.4); a device's own record about itself wins a tie.
+//! and devices as `SyncRecord`s — built here, sent between its devices in
+//! `device-sync` events, and applied here (`on_sync`). `recv.rs` routes
+//! `DEVICE_SYNC` and `DEVICE_SYNC_REQUEST` here; `lib.rs` holds the fields the
+//! records copy; `history.rs` keeps §5.5 (message history). Invariant: the
+//! newer record wins, capped at the reader's clock (§0.4); a device's own
+//! record about itself wins a tie.
 
 use crate::history::{REQUEST_LIFE, truncate};
 use crate::net::Request;
-use crate::state::{Group, Id, Invite, RelayState};
+use crate::state::{Group, Id, Invite};
 use crate::{ActionError, Core, Env, Result, SYNC_CHUNK};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::ProfileKey;
@@ -22,7 +23,6 @@ impl Core {
             bio: self.state.me.bio.clone(),
             name: self.state.me.name.clone(),
             r#type: SelfRecord::TYPE.into(),
-            relay: self.creds().ok().map(|c| c.destination()),
             avatar: self.state.me.avatar.clone(),
             settings: self.state.me.settings.clone(),
             updated_at: self.state.me.updated_at,
@@ -128,11 +128,12 @@ impl Core {
 
     pub(crate) fn on_sync(&mut self, env: &mut Env, ev: &Event) {
         let Ok(records) = ev.body_as::<DeviceSync>().and_then(|s| s.records()) else { return };
-        let had = !records.is_empty();
+        let mut has_profile = false;
         let now = env.now;
         for r in records {
             match r {
                 SyncRecord::Profile(r) => {
+                    has_profile = true;
                     let at = r.settings_at.min(now);
                     if at > self.state.me.settings_at {
                         self.state.me.settings = r.settings;
@@ -142,12 +143,6 @@ impl Core {
                     if at > self.state.me.updated_at {
                         let me = &mut self.state.me;
                         (me.name, me.bio, me.avatar, me.updated_at) = (r.name, r.bio, r.avatar, at);
-                        let moved = r.relay.filter(|d| self.state.relay.as_ref().is_none_or(|c| c.origin != d.url));
-                        if let Some(d) = moved {
-                            self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true, max_ttl: 0 });
-                            self.state.mailbox_gone = false;
-                            self.state.expiry = None;
-                        }
                     }
                 }
                 SyncRecord::Peer(r) => {
@@ -178,7 +173,9 @@ impl Core {
                     }
                     let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None });
                     inv.consumed |= r.consumed;
-                    if r.consumed_by.is_some() || inv.consumed_by.is_some() {
+                    // Monotone like `consumed`: once a device knows who consumed
+                    // the invitation, a record that omits it does not unlearn it.
+                    if r.consumed_by.is_some() {
                         inv.consumed_by = r.consumed_by;
                     }
                 }
@@ -199,7 +196,7 @@ impl Core {
                 }
             }
         }
-        if had && self.state.me.profile_unknown {
+        if has_profile && self.state.me.profile_unknown {
             self.state.me.profile_unknown = false;
             self.state.reread = true;
         }

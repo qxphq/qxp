@@ -88,7 +88,7 @@ fn people(app: &App) -> Vec<Entry> {
         out.push(Entry::Blank);
         out.push(Entry::Header("Contact requests".into()));
         for (k, r) in &s.requests {
-            out.push(item(r.hello.name.clone().unwrap_or_else(|| "Someone".into()), qxp_cli::short(k), "asks to be a contact", Target::Request(*k)));
+            out.push(item(qxp_cli::escape(r.hello.name.as_deref().unwrap_or("Someone")), qxp_cli::short(k), "asks to be a contact", Target::Request(*k)));
         }
     }
     let pending: Vec<_> = s.groups.iter().filter(|(_, g)| g.status == GroupStatus::Pending).collect();
@@ -96,8 +96,8 @@ fn people(app: &App) -> Vec<Entry> {
         out.push(Entry::Blank);
         out.push(Entry::Header("Group invitations".into()));
         for (id, g) in pending {
-            let from = p.peer_name(&g.state.owner);
-            out.push(item(g.state.name.clone().unwrap_or_else(|| "Group".into()), format!("from {from}"), "", Target::GroupInvite(*id)));
+            let from = qxp_cli::escape(&p.peer_name(&g.state.owner));
+            out.push(item(qxp_cli::escape(g.state.name.as_deref().unwrap_or("Group")), format!("from {from}"), "", Target::GroupInvite(*id)));
         }
     }
     out.push(Entry::Blank);
@@ -122,9 +122,9 @@ fn people(app: &App) -> Vec<Entry> {
             (n, _) => n.to_string(),
         };
         if let Some(bio) = &peer.bio {
-            note = [note, bio.replace('\n', " ")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            note = [note, qxp_cli::escape(&bio.replace('\n', " "))].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         }
-        out.push(item(p.peer_name(k), qxp_cli::short(k), note, Target::Contact(*k)));
+        out.push(item(qxp_cli::escape(&p.peer_name(k)), qxp_cli::short(k), note, Target::Contact(*k)));
     }
     out
 }
@@ -150,8 +150,8 @@ fn settings(app: &App) -> Vec<Entry> {
     let stt_key = pref(super::prefs::PREF_STT_KEY).map(|k| "•".repeat(k.chars().count().min(12)));
     let mut out = vec![
         Entry::Header("Profile".into()),
-        item("Name", s.me.name.clone().unwrap_or_else(none), "", Target::Name),
-        item("Bio", s.me.bio.clone().map(|b| b.replace('\n', " ")).unwrap_or_else(none), "", Target::Bio),
+        item("Name", s.me.name.as_deref().map(qxp_cli::escape).unwrap_or_else(none), "", Target::Name),
+        item("Bio", s.me.bio.as_deref().map(|b| qxp_cli::escape(&b.replace('\n', " "))).unwrap_or_else(none), "", Target::Bio),
         item("Photo", if s.me.avatar.is_some() { "set" } else { "-" }, "a picture file; contacts see it", Target::Photo),
         item("Profile key", qxp_protocol::b64::encode(&p.core.profile_key()), "Enter: copy", Target::Key),
         Entry::Blank,
@@ -193,7 +193,7 @@ fn settings(app: &App) -> Vec<Entry> {
     out.push(Entry::Header("Devices".into()));
     for (id, d) in s.devices.iter().filter(|(_, d)| !d.removed) {
         let this = s.device == Some(*id);
-        let name = d.name.clone().unwrap_or_else(|| "Unnamed device".into());
+        let name = qxp_cli::escape(d.name.as_deref().unwrap_or("Unnamed device"));
         let note = if this {
             "this device".into()
         } else if d.seen_at > 0 {
@@ -207,7 +207,7 @@ fn settings(app: &App) -> Vec<Entry> {
         out.push(Entry::Blank);
         out.push(Entry::Header("Requests for this device's messages".into()));
         for (id, a) in &s.history_requests {
-            let from = s.devices.get(&a.from).and_then(|d| d.name.clone()).unwrap_or_else(|| "A device".into());
+            let from = qxp_cli::escape(s.devices.get(&a.from).and_then(|d| d.name.as_deref()).unwrap_or("A device"));
             out.push(item(
                 from,
                 if a.since == 0 { "all messages".into() } else { format!("since {}", super::text::when(a.since)) },

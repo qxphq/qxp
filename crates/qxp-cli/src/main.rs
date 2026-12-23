@@ -9,7 +9,7 @@
 
 use qxp_cli::*;
 use qxp_client_core::state::Id;
-use qxp_client_core::{ActionError, Core, Effect};
+use qxp_client_core::{Core, Effect};
 use qxp_protocol::b64;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
@@ -17,8 +17,8 @@ use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use std::io::Read;
 
 const USAGE: &str = "usage: qxp-cli [--dir DIR] COMMAND    (agents: run `qxp-cli skill` first)
-DIR: the profile (--dir may appear anywhere); default $QXP_DIR, else $XDG_DATA_HOME/qxp-cli
-     (or ~/.local/share/qxp-cli).
+DIR: the profile (--dir may appear anywhere; -h or --help anywhere prints this);
+     default $QXP_DIR, else $XDG_DATA_HOME/qxp-cli (or ~/.local/share/qxp-cli).
 CHAT, PEER, GROUP: a name, or a key or ID prefix (at least 4 characters) from `peers` or `groups`.
 ID: a message's ID as listed (its first 8 characters). TEXT: words, or - for stdin.
 Setup order: create (or recover), then provision RECORD, then sync.
@@ -140,8 +140,8 @@ trait Cli {
 }
 
 impl Cli for App {
-    /// Prints messages and marks them read: shown once by `unread`, and
-    /// read receipts to their senders (§5.4).
+    /// Prints messages and marks them read: both `unread` and `messages`
+    /// call it, and a read receipt goes to each sender (§5.4).
     fn show(&mut self, rows: &[Row]) -> Res<()> {
         for r in rows {
             println!("{}", self.line(r)?);
@@ -242,24 +242,6 @@ impl Cli for App {
             }
             self.sync()?;
         }
-    }
-}
-
-/// An action's error as the user should see it: the bare core errors name
-/// the remedy.
-fn aerr(e: ActionError) -> String {
-    match e {
-        ActionError::NoRelay => NOT_REGISTERED.into(),
-        ActionError::Unsynced => "this device has no profile data yet — run `sync` while another device is online, or set it with `profile --name`".into(),
-        ActionError::AlreadyProvisioned => "this profile already has a mailbox on that relay".into(),
-        ActionError::UnknownPeer => "no such contact — add them with an invitation (`requests`, `accept-request`)".into(),
-        ActionError::UnknownGroup => "no such group — see `groups`".into(),
-        ActionError::Unreachable => "cannot reach them yet: they have no relay or token, the handshake is unfinished, or they are blocked".into(),
-        ActionError::NotOwner => "only the group's owner can change its members".into(),
-        ActionError::IsOwner => "the owner cannot leave — hand the group to another member first".into(),
-        ActionError::NotMember => "you are not a member of that group".into(),
-        ActionError::Invalid(what) => format!("not allowed: {what}"),
-        ActionError::Protocol(e) => err(e),
     }
 }
 
@@ -372,13 +354,21 @@ fn report(app: &mut App) {
 
 fn run() -> Res<()> {
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
-    // Help and `skill` need no profile and create nothing, wherever --dir is.
+    // `-h`/`--help` anywhere prints the usage. Help and `skill` need no
+    // profile and create nothing, wherever `--dir` is.
+    if raw.iter().any(|a| a == "-h" || a == "--help") {
+        println!("{USAGE}");
+        return Ok(());
+    }
     let mut peek = raw.clone();
     if let Some(i) = peek.iter().position(|a| a == "--dir") {
-        peek.drain(i..(i + 2).min(peek.len()));
+        if i + 1 == peek.len() {
+            return Err(USAGE.into());
+        }
+        peek.drain(i..i + 2);
     }
     match peek.first().map(String::as_str) {
-        None | Some("-h" | "--help" | "help") => {
+        None | Some("help") => {
             println!("{USAGE}");
             return Ok(());
         }

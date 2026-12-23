@@ -590,10 +590,11 @@ def main():
     state_sig = ed25519_sign(alice["sign_seed"], state_transcript)
     assert ed25519_verify(A, state_sig, state_transcript)
     signed_state = cbor({"v": 0, "event": state_event, "signature": state_sig})
-    # Settings are opaque to the protocol; clients keep a map of their own.
-    settings = cbor({"accent": "blue"})
+    # Settings are opaque to the protocol; clients keep a map of their own,
+    # with a version key "v" (§5.2).
+    settings = cbor({"v": 1, "accent": "blue"})
     records = [
-        {"type": "self", "relay": alice_dest, "name": "Alice", "settings": settings,
+        {"type": "self", "name": "Alice", "settings": settings,
          "updated_at": created_at, "settings_at": created_at},
         {"type": "peer", "profile": B, "relay": bob_dest, "send_token": bob_to_alice_token,
          "name": "Bob", "updated_at": created_at, "blocked": False, "blocked_at": 0},

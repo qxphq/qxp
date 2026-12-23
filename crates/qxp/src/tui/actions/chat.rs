@@ -118,8 +118,9 @@ pub(super) fn chat_info(app: &mut App, id: Id) {
         }
         Kind::Group(_) => {
             let g = &p.core.state().groups[&id];
-            let members: Vec<String> = g.state.members.iter().map(|m| if m.profile == app.me() { "You".into() } else { p.peer_name(&m.profile) }).collect();
-            let owner = if g.state.owner == app.me() { "You".into() } else { p.peer_name(&g.state.owner) };
+            let members: Vec<String> =
+                g.state.members.iter().map(|m| if m.profile == app.me() { "You".into() } else { qxp_cli::escape(&p.peer_name(&m.profile)) }).collect();
+            let owner = if g.state.owner == app.me() { "You".into() } else { qxp_cli::escape(&p.peer_name(&g.state.owner)) };
             (format!("Owner: {owner}\n\nMembers: {}", members.join(", ")), None)
         }
     };

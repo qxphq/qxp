@@ -27,7 +27,6 @@ fn check_text(s: &Option<String>, max: usize, bound: &'static str) -> Result<()>
     }
 }
 
-/// §3.2: at most `bounds::AVATAR` bytes of JPEG or WebP.
 /// A file name cut to the `name` bound (§0.2) on a character boundary,
 /// keeping a short extension.
 pub fn fit_file_name(name: &str) -> String {
@@ -48,10 +47,12 @@ pub fn fit_file_name(name: &str) -> String {
     format!("{}…{ext}", out.iter().collect::<String>())
 }
 
+/// Whether the first bytes say JPEG or WebP (§3.2).
 fn is_picture(b: &[u8]) -> bool {
     b.starts_with(&[0xff, 0xd8, 0xff]) || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP")
 }
 
+/// JPEG or WebP, at most `bounds::THUMB` bytes (§0.2, §5.4).
 pub fn check_thumb(a: &Option<Vec<u8>>) -> Result<()> {
     match a {
         None => Ok(()),
@@ -61,6 +62,7 @@ pub fn check_thumb(a: &Option<Vec<u8>>) -> Result<()> {
     }
 }
 
+/// JPEG or WebP, at most `bounds::AVATAR` bytes (§0.2, §3.2).
 pub fn check_avatar(a: &Option<Vec<u8>>) -> Result<()> {
     match a {
         None => Ok(()),
@@ -767,8 +769,6 @@ pub struct SelfRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub r#type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub relay: Option<Destination>,
     /// A small square picture, JPEG or WebP (§3.2).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
@@ -882,7 +882,6 @@ impl SyncRecord {
         let ty = map.iter().find(|(k, _)| k.as_text() == Some("type"))?.1.as_text()?;
         Some(match ty {
             "self" => cbor::from_value::<SelfRecord>(v).and_then(|r| {
-                check_dest(&r.relay)?;
                 check_text(&r.name, bounds::NAME, "name")?;
                 check_text(&r.bio, bounds::BIO, "bio")?;
                 if r.settings.as_ref().is_some_and(|s| s.len() > bounds::SETTINGS) {

@@ -88,7 +88,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         let new_head = prev.is_none_or(|p| p.sender != r.sender || r.created_at.saturating_sub(p.created_at) > GAP || local(p.created_at).date_naive() != day);
         if new_head {
             lines.push((Line::raw(""), None));
-            let name = if r.sender == me { "You".to_string() } else { p.peer_name(&r.sender) };
+            let name = if r.sender == me { "You".to_string() } else { qxp_cli::escape(&p.peer_name(&r.sender)) };
             let style = if r.sender == me {
                 accent()
             } else if matches!(chat.kind, Kind::Group(_)) {
@@ -103,7 +103,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         if let Some(rid) = b.reply_to {
             let quoted = c.rows.iter().find(|x| x.message_id == rid);
             let q = quoted.map_or("earlier message".to_string(), |x| {
-                format!("{}: {}", if x.sender == me { "You".into() } else { p.peer_name(&x.sender) }, crate::tui::text::summary(&x.body))
+                format!("{}: {}", if x.sender == me { "You".into() } else { qxp_cli::escape(&p.peer_name(&x.sender)) }, crate::tui::text::summary(&x.body))
             });
             body.push(Line::styled(cut(&format!("{} {q}", ic.reply), mw), dim()));
         }
@@ -193,7 +193,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
                 .into_iter()
                 .flat_map(|(e, n, mine)| {
                     let st = if mine { Style::default().fg(ACCENT) } else { Style::default() };
-                    let mut spans = vec![Span::styled(e, st)];
+                    let mut spans = vec![Span::styled(qxp_cli::escape(&e), st)];
                     if n > 1 {
                         spans.push(Span::styled(format!(" {n}"), if mine { st } else { dim() }));
                     }
@@ -316,7 +316,11 @@ fn draw_composer(f: &mut Frame, app: &App, chat: &crate::store::Chat, content: R
         let label = if draft.edit.is_some() {
             "Editing".to_string()
         } else {
-            format!("{} Replying to {}", ic.reply, who.map_or("?".into(), |r| if r.sender == me { "yourself".into() } else { p.peer_name(&r.sender) }))
+            format!(
+                "{} Replying to {}",
+                ic.reply,
+                who.map_or("?".into(), |r| if r.sender == me { "yourself".into() } else { qxp_cli::escape(&p.peer_name(&r.sender)) })
+            )
         };
         banner = Some(Line::from(vec![Span::styled(format!("{label}: "), accent()), Span::styled(cut(&what, w.saturating_sub(width(&label) + 2)), dim())]));
     }

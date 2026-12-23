@@ -36,7 +36,7 @@ cargo build -p qxp
 | `src/tui/sidebar.rs` | the sidebar, switching items, loading the open chat, marking read |
 | `src/tui/prefs.rs` | this device's settings, deleting old messages |
 | `src/tui/presence.rs` | online status and typing (§5.4) |
-| `src/tui/notify.rs` | desktop notifications, grouped |
+| `src/tui/notify.rs` | desktop notifications, grouped; rings the terminal bell too |
 | `src/tui/transcribe.rs` | the transcription queue |
 | `src/tui/text.rs` | one-line summaries, times, the clipboard (OSC 52) |
 | `src/tui/net.rs` | HTTP off the UI thread: sends, the long-poll read, files, history, backups |
@@ -66,9 +66,11 @@ hand back outcomes, which `App::step` applies.
 `cargo test -p qxp` runs the TUI's own behaviour (`src/tui/tests.rs`):
 a profile in a temporary folder, drawn into an in-memory terminal, with
 the screens, keys, composer and mouse checked on the text drawn. Helper
-tests (paths, avatar resizing, free names) live beside their code in
-`actions/`. Rules of the core and the adapter are tested in their crates,
-not here.
+tests live beside their code: `stt.rs` (the server's replies), `tui/text.rs`
+(the clipboard encoding), `tui/notify.rs`, `tui/presence.rs`, the key list
+(`tui/keys/help.rs`) and line editing (`tui/keys/line.rs`), the colours and
+the chat drawing (`tui/draw/`), and free file names (`tui/actions/files.rs`).
+Rules of the core and the adapter are tested in their crates, not here.
 
 ## Manual testing
 
@@ -80,7 +82,7 @@ cargo build -p qxp-cli -p qxp-relay
 S=$(mktemp -d)
 cargo run -p qxp-relay -- serve --db $S/relay.db --listen 127.0.0.1:18080 &
 export QXP_PLAIN_HTTP=1
-cargo build -p qxp-cli >/dev/null
+./target/debug/qxp-cli --dir $S/alice create
 ./target/debug/qxp-cli --dir $S/alice provision \
   "$(cargo run -q -p qxp-relay -- provision --db $S/relay.db --origin https://127.0.0.1:18080)"
 ./target/debug/qxp-cli --dir $S/alice invite > $S/inv      # paste into "New profile"

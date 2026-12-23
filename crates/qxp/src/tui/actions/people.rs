@@ -46,7 +46,7 @@ pub(super) fn toggle_block(app: &mut App, k: ProfileKey) -> Res<()> {
 }
 
 pub(super) fn remove_contact(app: &mut App, k: ProfileKey) {
-    let name = app.p().peer_name(&k);
+    let name = qxp_cli::escape(&app.p().peer_name(&k));
     confirm(app, &format!("Remove {name}? Their chat goes too, on all your devices."), move |app| app.step(|c, env| c.remove_peer(env, &k))?.map_err(err));
 }
 
@@ -68,7 +68,7 @@ pub(super) fn remove_device(app: &mut App, id: Id) -> Res<()> {
     if app.p().core.state().device == Some(id) {
         return Err("That is this device.".into());
     }
-    let name = app.p().core.state().devices.get(&id).and_then(|d| d.name.clone()).unwrap_or_else(|| "this device".into());
+    let name = qxp_cli::escape(app.p().core.state().devices.get(&id).and_then(|d| d.name.as_deref()).unwrap_or("this device"));
     confirm(app, &format!("Remove {name} from the list? Only for a device you no longer have."), move |app| {
         app.step(|c, env| c.remove_device(env, &id))?.map_err(err)
     });
@@ -90,7 +90,7 @@ pub(super) fn pick_people(
             keys.push(*k);
         }
     }
-    let mut items: Vec<_> = keys.into_iter().map(|k| (k, p.peer_name(&k), chosen.contains(&k))).collect();
+    let mut items: Vec<_> = keys.into_iter().map(|k| (k, qxp_cli::escape(&p.peer_name(&k)), chosen.contains(&k))).collect();
     items.sort_by_key(|(_, n, _)| n.to_lowercase());
     if items.is_empty() {
         return Err("Add contacts first.".into());

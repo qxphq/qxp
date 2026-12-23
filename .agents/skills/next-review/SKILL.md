@@ -9,7 +9,7 @@ Paths below are relative to the repository root, not to this skill's
 directory.
 
 `reviews/` holds one concern-scoped brief per review plus `progress.md`, the
-queue. The common review contract lives here; briefs define only their scope
+queue; each review's report is written to `reviews/result/<brief>.md`. The common review contract lives here; briefs define only their scope
 and checks, so do not reintroduce it into a brief. The review is read-only;
 fixes happen only after the user triages the report.
 

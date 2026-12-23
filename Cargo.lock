@@ -3997,6 +3997,7 @@ name = "qxp-app"
 version = "0.0.0"
 dependencies = [
  "gtk",
+ "qxp-cli",
  "secret-service",
  "tauri",
  "tauri-build",
