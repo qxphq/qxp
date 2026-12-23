@@ -187,6 +187,10 @@ export class Engine {
   #listeners = new Set();
   /** Sends in flight, by request ID. */
   #inflight = new Set();
+  /** Blob fetches running, and those waiting for a slot (at most 2). */
+  #fileActive = 0;
+  /** @type {(() => void)[]} */
+  #fileWait = [];
   /** @type {Set<Promise<void>>} */
   #tasks = new Set();
   /** @type {Map<number, { delay: number, at: number }>} */
@@ -636,6 +640,22 @@ export class Engine {
   }
 
   /**
+   * Runs `fn` with at most two blob fetches in flight.
+   * @param {() => Promise<string>} fn
+   * @returns {Promise<string>}
+   */
+  async #withFileSlot(fn) {
+    if (this.#fileActive >= 2) await new Promise((r) => this.#fileWait.push(() => r(undefined)));
+    this.#fileActive++;
+    try {
+      return await fn();
+    } finally {
+      this.#fileActive--;
+      this.#fileWait.shift()?.();
+    }
+  }
+
+  /**
    * An object URL for a file: from this device, else fetched from the
    * relay, decrypted, and kept (§2.4). A `file` event follows when it
    * becomes available or fails.
@@ -648,7 +668,7 @@ export class Engine {
     let load = this.#fileLoads.get(file.id);
     if (load) return load;
     this.#fileErrors.delete(file.id);
-    load = (async () => {
+    load = this.#withFileSlot(async () => {
       const kept = await this.store.getFile(file.id);
       if (kept) return this.#showFile(file, kept);
       const res = await fetch(this.#url(blob_url(file.url, file.id))).catch(() => null);
@@ -668,7 +688,7 @@ export class Engine {
         throw new Error(DAMAGED);
       }
       return this.#keepFile(file, data);
-    })();
+    });
     this.#fileLoads.set(file.id, load);
     load
       .catch((/** @type {unknown} */ e) => {

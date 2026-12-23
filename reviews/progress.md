@@ -60,7 +60,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 - [ ] [Web performance and snappiness](web-performance-and-snappiness.md)
 - [ ] [Web UX and UI](web-ux-ui.md)
 - [x] [Web storage, offline, and push worker](web-storage-and-offline.md)
-- [ ] [Media and blobs](media-and-blobs.md)
+- [x] [Media and blobs](media-and-blobs.md)
 
 ## Terminal client
 

@@ -130,12 +130,17 @@ function voicePlayer(file, url, read, note, transcript = null) {
   label(rate, speed());
   /** @type {number[]} */
   let peaks = Array(BARS).fill(0.15);
+  const failed = h('span', { class: 'muted small', hidden: true }, 'Cannot play here — save the file to open it elsewhere.');
   let audio = url ? players.get(file.id) : undefined;
   if (url && !audio) {
     audio = new Audio(url);
     audio.preload = 'metadata';
     audio.preservesPitch = true;
-    audio.addEventListener('error', () => logAudio(`voice message failed to play: ${audio?.error?.code} ${file.type}`));
+    audio.addEventListener('error', () => {
+      logAudio(`voice message failed to play: ${audio?.error?.code} ${file.type}`);
+      failed.hidden = false;
+      button.disabled = true;
+    });
     players.set(file.id, audio);
   } else if (url && audio && audio.getAttribute('src') !== url) {
     audio.src = url;
@@ -221,7 +226,7 @@ function voicePlayer(file, url, read, note, transcript = null) {
     }
   }
   queueMicrotask(audio ? show : draw);
-  const player = h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note, transcript?.[0])), rate);
+  const player = h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note, failed, transcript?.[0])), rate);
   return transcript ? h('div', null, player, transcript[1]) : player;
 }
 
