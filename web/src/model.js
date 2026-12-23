@@ -90,7 +90,8 @@ export class Model {
         this.#typing.get(e.message.conversation)?.delete(e.message.sender);
         this.#add(e.message);
         if (e.message.sender !== this.me) this.#confirmSoon(e.message.conversation);
-      } else if (e.type === 'change') this.#dropUnused([e.change.dropped]);
+      } else if (e.type === 'down') this.#changed();
+      else if (e.type === 'change') this.#dropUnused([e.change.dropped]);
       else if (e.type === 'receipt') this.#receipt(e);
       else if (e.type === 'file') this.#fileReady(e.id);
       else if (e.type === 'gif') this.#gifReady(e.id);

@@ -328,6 +328,8 @@ export function chats(app, archived = false) {
       notice,
       relay?.gone
         ? h('span', { class: 'grow' }, 'Your account was deleted after going unused, with its messages. Your contacts can no longer reach it. Create a new profile to use qxp again.')
+        : app.engine.down
+        ? h('span', { class: 'grow' }, 'Not connected — messages will send when it is back')
         : !relay?.ready
         ? h('span', { class: 'grow' }, 'Connecting to your relay…')
         : history

@@ -226,6 +226,11 @@ export class Engine {
   #gifErrors = new Set();
   /** Whether the relay failed last, so the log notes changes only. */
   #down = false;
+
+  /** Whether the last relay answer failed in a way worth retrying. */
+  get down() {
+    return this.#down;
+  }
   /** GIFs' still first frames, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
   #thumbs = new Map();
   /**
@@ -946,6 +951,7 @@ export class Engine {
     const down = retryable(status);
     if (down === this.#down) return;
     this.#down = down;
+    this.#emit({ type: 'down', down });
     this.opts.log?.(down ? `relay down: ${status || 'no answer'} on /${new URL(url).pathname.split('/')[1]}` : 'relay back');
   }
 
