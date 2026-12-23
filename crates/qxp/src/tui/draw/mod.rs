@@ -84,6 +84,7 @@ fn draw_side(f: &mut Frame, app: &mut App, area: Rect) {
             let line = match *row {
                 SideRow::Blank => Line::raw(""),
                 SideRow::Header(t) => Line::styled(t, header()),
+                SideRow::Note(t) => Line::styled(t, dim()),
                 SideRow::People => count_line(format!("{}People", prefix(ic.people)), requests + invites, w, false),
                 SideRow::Settings => count_line(format!("{}Settings", prefix(ic.settings)), asks, w, false),
                 SideRow::Chat(id) => {

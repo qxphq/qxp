@@ -76,6 +76,7 @@ pub enum SideRow {
     People,
     Settings,
     Header(&'static str),
+    Note(&'static str),
     Blank,
     Chat(Id),
 }

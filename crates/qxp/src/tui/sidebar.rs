@@ -24,6 +24,9 @@ impl App {
         }
         let mut side = vec![SideRow::People, SideRow::Settings, SideRow::Blank, SideRow::Header("Chats")];
         side.extend(self.chats.iter().filter(|c| !c.archived).map(|c| SideRow::Chat(c.id)));
+        if self.chats.iter().all(|c| c.archived) {
+            side.push(SideRow::Note("None yet."));
+        }
         let archived: Vec<SideRow> = self.chats.iter().filter(|c| c.archived).map(|c| SideRow::Chat(c.id)).collect();
         if self.show_archived && !archived.is_empty() {
             side.push(SideRow::Blank);
