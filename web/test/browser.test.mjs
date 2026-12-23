@@ -6,11 +6,28 @@
 // screenshots.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { findChrome, launch, serveWeb, startRelay, sleep } from './cdp.mjs';
 import { inviteLink } from '../src/qr.js';
+import { Client, initSync } from '../pkg/qxp_wasm.js';
 
+initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.url)) });
 const chrome = findChrome();
+
+/** Waits until `p`'s outbox is empty: what it sent reached the relay. */
+async function sent(p) {
+  const state = `new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => {
+    const g = r.result.transaction('core').objectStore('core').get('state');
+    g.onsuccess = () => (r.result.close(), ok(Array.from(g.result))); }; })`;
+  const end = Date.now() + 15000;
+  while (Date.now() < end) {
+    const json = Client.load(new Uint8Array(await p.eval(state))).state();
+    if (JSON.parse(json).queued === 0) return;
+    await sleep(50);
+  }
+  throw new Error(`${p.name}: the outbox never emptied`);
+}
 
 /** Pairs of visible neighbors in a .flow container closer than 8px, as text. */
 const CRAMPED = `[...document.querySelectorAll('.flow')].flatMap((f) => {
@@ -1118,7 +1135,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.type('.main .composer textarea', 'Are you there?');
     await alice.click('button.send');
     await alice.until(`document.querySelector('.main .composer textarea').value === ''`);
-    await sleep(1000);
+    await sent(alice);
     await bob.push();
     const shown = `navigator.serviceWorker.getRegistration().then((r) => r.getNotifications()).then((ns) => ns.map((n) => n.title + ': ' + n.body))`;
     await bob.until(`${shown}.then((t) => t.length > 0)`, 15000);
@@ -1146,7 +1163,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.type('.main .composer textarea', 'Muted?');
     await alice.click('button.send');
     await alice.until(`document.querySelector('.main .composer textarea').value === ''`);
-    await sleep(1000);
+    await sent(alice);
     await bob.push();
     await bob.until(`${shown}.then((t) => t.length > 0)`, 15000);
     assert.deepEqual(await bob.eval(shown), ['qxp: New message']);

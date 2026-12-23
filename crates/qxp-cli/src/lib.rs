@@ -769,3 +769,78 @@ pub fn guess_type(path: &str) -> &'static str {
         _ => "application/octet-stream",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONV: Id = [1; 32];
+    const ID: Id = [2; 32];
+    const AUTHOR: ProfileKey = [3; 32];
+    const OTHER: ProfileKey = [4; 32];
+
+    /// An in-memory store with the schema and one message.
+    fn db(text: &str, edited_at: Option<u64>, deleted: bool) -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        for (column, sql) in MIGRATIONS {
+            let has: bool = db.query_row("SELECT count(*) FROM pragma_table_info('messages') WHERE name = ?1", [column], |r| r.get(0)).unwrap();
+            if !has {
+                db.execute_batch(sql).unwrap();
+            }
+        }
+        let body = TextBody { text: text.into(), file: None, reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+        db.execute(
+            "INSERT INTO messages (sender, message_id, conversation, created_at, text, body, edited_at, deleted, reported) VALUES (?1, ?2, ?3, 10, ?4, ?5, ?6, ?7, 1)",
+            params![AUTHOR, ID, CONV, text, cbor::to_vec(&body), edited_at.map(|t| t as i64), deleted],
+        )
+        .unwrap();
+        db
+    }
+
+    fn change(sender: ProfileKey, created_at: u64, kind: ChangeKind) -> Change {
+        Change { conversation: CONV, sender, target: ID, created_at, kind }
+    }
+
+    #[test]
+    fn a_reaction_or_edit_on_a_deleted_message_is_ignored() {
+        let mut db = db("", None, true);
+        let tx = db.transaction().unwrap();
+        apply_change_db(&tx, &change(OTHER, 20, ChangeKind::React("👍".into()))).unwrap();
+        apply_change_db(&tx, &change(AUTHOR, 20, ChangeKind::Edit("back".into()))).unwrap();
+        tx.commit().unwrap();
+        let n: i64 = db.query_row("SELECT count(*) FROM reactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "no reaction is kept on a deleted message");
+        let text: String = db.query_row("SELECT text FROM messages WHERE message_id = ?1", [ID], |r| r.get(0)).unwrap();
+        assert_eq!(text, "", "nor an edit");
+        let deleted: i64 = db.query_row("SELECT deleted FROM messages WHERE message_id = ?1", [ID], |r| r.get(0)).unwrap();
+        assert_eq!(deleted, 1);
+    }
+
+    #[test]
+    fn an_older_edit_does_not_replace_a_newer_one() {
+        let mut db = db("second", Some(20), false);
+        let tx = db.transaction().unwrap();
+        apply_change_db(&tx, &change(AUTHOR, 10, ChangeKind::Edit("first".into()))).unwrap();
+        tx.commit().unwrap();
+        let (text, edited_at): (String, i64) =
+            db.query_row("SELECT text, edited_at FROM messages WHERE message_id = ?1", [ID], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((text.as_str(), edited_at), ("second", 20));
+    }
+
+    #[test]
+    fn a_change_to_an_unknown_message_does_nothing() {
+        let mut db = db("kept", None, false);
+        let tx = db.transaction().unwrap();
+        let target = [9; 32];
+        let c = Change { conversation: CONV, sender: OTHER, target, created_at: 20, kind: ChangeKind::React("👍".into()) };
+        apply_change_db(&tx, &c).unwrap();
+        let c = Change { target, ..c };
+        apply_change_db(&tx, &c).unwrap();
+        tx.commit().unwrap();
+        let n: i64 = db.query_row("SELECT count(*) FROM reactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "nothing is stored for an unknown message");
+        let text: String = db.query_row("SELECT text FROM messages WHERE message_id = ?1", [ID], |r| r.get(0)).unwrap();
+        assert_eq!(text, "kept");
+    }
+}

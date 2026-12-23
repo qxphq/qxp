@@ -171,6 +171,9 @@ async fn member_invites() {
     // Only the owner may add one; then it creates exactly one mailbox.
     assert_eq!(h.call("POST", &path, None, add(invite)).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(h.call("POST", &path, Some(&[99; 32]), add(invite)).await.0, StatusCode::UNAUTHORIZED);
+    // An unknown mailbox is refused too, with any capability.
+    let unknown = format!("/v0/mailboxes/{}/invites", b64::encode(&[9; 32]));
+    assert_eq!(h.call("POST", &unknown, Some(&alice.owner), add(invite)).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(h.call("POST", &path, Some(&alice.owner), add(invite)).await.0, StatusCode::OK);
     assert_eq!(h.call("POST", &path, Some(&alice.owner), add(invite)).await.0, StatusCode::OK);
     assert_eq!(h.create(&invite, [21; 32], [22; 32]).await, StatusCode::OK);
@@ -374,8 +377,9 @@ async fn contact_requests() {
     h.advance(REQUEST_TTL);
     assert_eq!(h.call("POST", &path, None, request(5)).await.0, StatusCode::OK);
 
-    // Releasing needs the owner.
+    // Releasing needs the owner, and a body that decodes.
     assert_eq!(h.call("POST", &format!("{path}/release"), Some(&t), cbor::to_vec(&ReleaseRequest { position: 1 })).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(h.call("POST", &release_path, Some(&a.owner), vec![0xff]).await.0, StatusCode::BAD_REQUEST);
 
     // A removed mailbox takes none.
     assert!(h.relay.ban(&a.id).unwrap());
@@ -601,6 +605,31 @@ async fn push() {
     vk.verify(unsigned.as_bytes(), &Signature::from_slice(&b64::decode(sig).unwrap()).unwrap()).unwrap();
 }
 
+/// §6: two devices of one mailbox both register, and a push goes to each.
+#[tokio::test]
+async fn two_push_registrations_on_one_mailbox() {
+    const FCM: &str = "https://fcm.googleapis.com/fcm/send/abc";
+    let (h, jobs) = Harness::build(true);
+    let mut jobs = jobs.unwrap();
+    let mb = h.mailbox(1).await;
+    let path = format!("/v0/mailboxes/{}/push", b64::encode(&mb.id));
+    let reg = |device: [u8; 32]| cbor::to_vec(&PushRegistration { token: Some(FCM.into()), provider: Some("webpush".into()), device_id: device });
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg([9; 32])).await.0, StatusCode::OK);
+    assert_eq!(h.call("PUT", &path, Some(&mb.owner), reg([8; 32])).await.0, StatusCode::OK);
+    let token = [50; 32];
+    assert_eq!(h.token_op(&mb, "", &mb.owner, &token).await, StatusCode::OK);
+    let notify = cbor::to_vec(&SubmitPacket { ttl: DAY, quiet: false, packet: vec![1] });
+    assert_eq!(h.submit_raw(&mb, &token, notify).await.0, StatusCode::OK);
+    let mut got = vec![jobs.try_recv().unwrap(), jobs.try_recv().unwrap()];
+    got.sort_by_key(|j| j.device_id);
+    assert_eq!(
+        got,
+        vec![PushJob { mailbox: mb.id, device_id: [8; 32], endpoint: FCM.into() }, PushJob { mailbox: mb.id, device_id: [9; 32], endpoint: FCM.into() },],
+        "one push per registered device"
+    );
+    assert!(jobs.try_recv().is_err());
+}
+
 /// §2.4: upload with the owner capability, fetch without one, expiry,
 /// bounds, and removal with the mailbox.
 #[tokio::test]
@@ -669,6 +698,7 @@ async fn unused_mailboxes_are_deleted() {
         cbor::from_slice::<ExpiryResponse>(&b, bounds::OBJECT).unwrap()
     };
     // Six months unless the owner picks another period, within bounds.
+    assert_eq!(h.call("GET", &path, None, vec![]).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(get().await, ExpiryResponse { active_at: T0, inactive_after: INACTIVE_DEFAULT });
     let set = |ms: u64| cbor::to_vec(&ExpiryRequest { inactive_after: ms });
     assert_eq!(h.call("PUT", &path, Some(&mb.owner), set(INACTIVE_MIN - 1)).await.0, StatusCode::BAD_REQUEST);

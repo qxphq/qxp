@@ -1105,7 +1105,13 @@ pub fn backup_read(json_text: &str) -> Result<String, JsError> {
 /// Where a file goes in a backup's tar.
 #[wasm_bindgen]
 pub fn backup_file_path(id: &str, name: Option<String>) -> Result<String, JsError> {
-    Ok(qxp_client_core::backup::file_path(&decode32(id)?, name.as_deref()))
+    backup_file_path_plain(id, name.as_deref()).map_err(|e| JsError::new(&e))
+}
+
+/// `backup_file_path`, as plain Rust for the native tests.
+fn backup_file_path_plain(id: &str, name: Option<&str>) -> Result<String, String> {
+    let id = b64::decode32(id).ok_or_else(|| "not a base64url 32-byte value".to_string())?;
+    Ok(qxp_client_core::backup::file_path(&id, name))
 }
 
 /// The blob ID (base64url) of a file in a backup's tar, from its path.
@@ -1124,8 +1130,13 @@ pub fn tar_header(name: &str, size: f64, mtime_secs: f64) -> Vec<u8> {
 /// if it is not valid.
 #[wasm_bindgen]
 pub fn tar_read(header: &[u8]) -> Result<Option<String>, JsError> {
+    tar_read_plain(header).map_err(|e| JsError::new(&e))
+}
+
+/// `tar_read`, as plain Rust for the native tests.
+fn tar_read_plain(header: &[u8]) -> Result<Option<String>, String> {
     use qxp_client_core::backup::TarItem;
-    Ok(match qxp_client_core::backup::tar_read(header).map_err(err)? {
+    Ok(match qxp_client_core::backup::tar_read(header).map_err(|e| format!("{e:?}"))? {
         TarItem::End => None,
         TarItem::Entry { name, size, file } => Some(json(&serde_json::json!({ "name": name, "size": size, "file": file }))),
     })
@@ -1144,24 +1155,35 @@ pub fn history_unpack(plaintext: &[u8]) -> Result<String, JsError> {
 /// only; nothing sent uses it.
 #[wasm_bindgen]
 pub fn seal_state(key: &[u8], state: &[u8]) -> Result<Vec<u8>, JsError> {
-    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
-    let key: [u8; 32] = key.try_into().map_err(|_| JsError::new("not a 32-byte key"))?;
-    let mut nonce = [0u8; 12];
-    getrandom::getrandom(&mut nonce).expect("crypto.getRandomValues");
-    let ct = chacha20poly1305::ChaCha20Poly1305::new(&key.into()).encrypt(&nonce.into(), Payload { msg: state, aad: STATE_AAD }).map_err(err)?;
-    Ok([&nonce[..], &ct].concat())
+    seal_state_plain(key, state).map_err(|e| JsError::new(&e))
 }
 
 /// Decrypts what `seal_state` made; fails under another key or if altered.
 #[wasm_bindgen]
 pub fn open_state(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, JsError> {
+    open_state_plain(key, sealed).map_err(|e| JsError::new(&e))
+}
+
+/// `seal_state`, as plain Rust for the native tests.
+fn seal_state_plain(key: &[u8], state: &[u8]) -> Result<Vec<u8>, String> {
     use chacha20poly1305::aead::{Aead, KeyInit, Payload};
-    let key: [u8; 32] = key.try_into().map_err(|_| JsError::new("not a 32-byte key"))?;
-    let (nonce, ct) = sealed.split_at_checked(12).ok_or_else(|| JsError::new("sealed state too short"))?;
+    let key: [u8; 32] = key.try_into().map_err(|_| "not a 32-byte key".to_string())?;
+    let mut nonce = [0u8; 12];
+    getrandom::getrandom(&mut nonce).expect("crypto.getRandomValues");
+    let ct =
+        chacha20poly1305::ChaCha20Poly1305::new(&key.into()).encrypt(&nonce.into(), Payload { msg: state, aad: STATE_AAD }).map_err(|e| format!("{e:?}"))?;
+    Ok([&nonce[..], &ct].concat())
+}
+
+/// `open_state`, as plain Rust for the native tests.
+fn open_state_plain(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, String> {
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    let key: [u8; 32] = key.try_into().map_err(|_| "not a 32-byte key".to_string())?;
+    let (nonce, ct) = sealed.split_at_checked(12).ok_or_else(|| "sealed state too short".to_string())?;
     let nonce: [u8; 12] = nonce.try_into().expect("12 bytes");
     chacha20poly1305::ChaCha20Poly1305::new(&key.into())
         .decrypt(&nonce.into(), Payload { msg: ct, aad: STATE_AAD })
-        .map_err(|_| JsError::new("the saved state does not open with this key"))
+        .map_err(|_| "the saved state does not open with this key".to_string())
 }
 
 /// Binds a sealed state to its use.
@@ -1228,4 +1250,49 @@ pub fn b64_encode(bytes: &[u8]) -> String {
 #[wasm_bindgen]
 pub fn retryable(status: u16) -> bool {
     outcome(status, &[]) == Outcome::Retry
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_round_trips_only_with_its_key() {
+        let key = [7u8; 32];
+        let state = b"the saved state";
+        let sealed = seal_state_plain(&key, state).unwrap();
+        assert_ne!(sealed.as_slice(), state);
+        assert_eq!(open_state_plain(&key, &sealed).unwrap(), state);
+        // Another key, one altered byte, a short buffer: none opens.
+        assert!(open_state_plain(&[8u8; 32], &sealed).is_err());
+        let mut bent = sealed.clone();
+        bent[12] ^= 1;
+        assert!(open_state_plain(&key, &bent).is_err());
+        assert!(open_state_plain(&key, &sealed[..5]).is_err());
+        assert!(seal_state_plain(&[7u8; 31], state).is_err());
+    }
+
+    #[test]
+    fn tar_headers_and_backup_paths_round_trip() {
+        let header = tar_header("messages.json", 12.0, 1_700_000_000.0);
+        let read: serde_json::Value = serde_json::from_str(&tar_read_plain(&header).unwrap().unwrap()).unwrap();
+        assert_eq!(read["name"], "messages.json");
+        assert_eq!(read["size"], 12);
+        assert_eq!(tar_read_plain(&[0u8; 512]).unwrap(), None, "the end of the archive");
+        assert!(tar_read_plain(&[1u8; 512]).is_err(), "not a header");
+        let id = b64::encode(&[9u8; 32]);
+        let path = backup_file_path_plain(&id, Some("photo.jpg")).unwrap();
+        assert_eq!(backup_file_id(&path).as_deref(), Some(id.as_str()));
+        assert_eq!(backup_file_id("messages.json"), None);
+    }
+
+    #[test]
+    fn retryable_matches_429_and_5xx() {
+        for s in [429, 500, 503, 599] {
+            assert!(retryable(s), "{s}");
+        }
+        for s in [200, 400, 404, 410] {
+            assert!(!retryable(s), "{s}");
+        }
+    }
 }

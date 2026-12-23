@@ -131,6 +131,50 @@ test('a change in an unloaded chat loads it before applying', async () => {
   assert.equal(m.messages(chat).length, 1);
 });
 
+test('stale edits and reactions, unknown ids and deleted messages are ignored', async () => {
+  const chat = b64_encode(new Uint8Array(32).fill(6));
+  const live = b64_encode(new Uint8Array(32).fill(7));
+  const gone = b64_encode(new Uint8Array(32).fill(8));
+  const store = new MemoryStore();
+  const at = (/** @type {string} */ id, /** @type {any} */ extra) => ({ ...msg('a', 10), conversation: chat, message_id: id, ...extra });
+  // The core's rule (§5.4): one copy in qxp_client_core::messages.
+  await store.putMessages([
+    at(live, { text: 'second', edited_at: 20, reactions: { [ME]: { emoji: '👍', at: 20 } } }),
+    at(gone, { text: '', deleted: true, reactions: {} }),
+  ]);
+  const { engine } = engineFor({
+    store,
+    state: { profile: ME, peers: [{ profile: PEER, conversation: chat, name: 'Peer', can_send: true }], groups: [], requests: [] },
+  });
+  const m = await Model.load(engine);
+  await m.ensure(chat);
+  const change = (/** @type {string} */ kind, /** @type {string} */ target, /** @type {number} */ created_at, /** @type {any} */ extra) => ({
+    kind,
+    conversation: chat,
+    sender: kind === 'reaction' ? ME : PEER,
+    target,
+    created_at,
+    ...extra,
+  });
+  // Older than what the message holds: ignored, and nothing is redrawn.
+  assert.deepEqual(await engine.applyChanges([change('edit', live, 10, { text: 'first' })]), []);
+  assert.deepEqual(await engine.applyChanges([change('reaction', live, 10, { emoji: '👎' })]), []);
+  const kept = m.messages(chat).find((x) => x.message_id === live);
+  assert.equal(kept.text, 'second');
+  assert.equal(kept.edited_at, 20);
+  assert.deepEqual(kept.reactions, { [ME]: { emoji: '👍', at: 20 } });
+  // A message that is not here changes nothing.
+  assert.deepEqual(await engine.applyChanges([change('reaction', 'missing', 30, { emoji: '👍' })]), []);
+  assert.deepEqual(await engine.applyChanges([change('edit', 'missing', 30, { text: 'x' })]), []);
+  // A deleted message takes no edit or reaction.
+  assert.deepEqual(await engine.applyChanges([change('edit', gone, 30, { text: 'back' })]), []);
+  assert.deepEqual(await engine.applyChanges([change('reaction', gone, 30, { emoji: '👍' })]), []);
+  const dead = m.messages(chat).find((x) => x.message_id === gone);
+  assert.equal(dead.deleted, true);
+  assert.equal(dead.text, '');
+  assert.equal(dead.reactions[ME], undefined);
+});
+
 test('a receipt for an unloaded chat loads it too', async () => {
   const store = new MemoryStore();
   await store.putMessages([msg('a', 10, { sender: ME, received_at: 10 })]);

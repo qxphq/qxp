@@ -61,6 +61,8 @@ struct SimRelay {
 struct Device {
     core: Core,
     online: bool,
+    /// How far this device's clock runs ahead of the world's (§0.4).
+    skew: i64,
     messages: Vec<Message>,
     effects: Vec<Effect>,
 }
@@ -111,8 +113,8 @@ impl World {
     fn with<T>(&mut self, dev: &'static str, f: impl FnOnce(&mut Core, &mut Env) -> T) -> T {
         // Every call takes a millisecond, so dated values always move forward.
         self.advance(1);
-        let now = self.now.load(Ordering::SeqCst);
         let mut d = self.devices.remove(dev).unwrap();
+        let now = (self.now.load(Ordering::SeqCst) as i64 + d.skew) as u64;
         let mut seeds: Vec<[u8; 32]> = (0..256).map(|_| self.random()).collect();
         let mut random = move || seeds.pop().expect("enough randomness per call");
         let mut env = Env { now, random: &mut random };
@@ -130,7 +132,12 @@ impl World {
     }
 
     fn add_device(&mut self, name: &'static str, core: Core) {
-        self.devices.insert(name, Device { core, online: true, messages: vec![], effects: vec![] });
+        self.devices.insert(name, Device { core, online: true, skew: 0, messages: vec![], effects: vec![] });
+    }
+
+    /// Makes `dev`'s clock run `ms` ahead of the world's (§0.4).
+    fn skew(&mut self, dev: &'static str, ms: i64) {
+        self.devices.get_mut(dev).unwrap().skew = ms;
     }
 
     fn provision_record(&self, origin: &str) -> Vec<u8> {
@@ -2045,4 +2052,128 @@ async fn provisioning_over_a_recover_keeps_its_register() {
     w.settle().await;
     assert!(w.devices["a2"].core.state().relay.as_ref().unwrap().ready);
     assert!(w.failed("a2").contains(&409));
+}
+
+/// §0.4: a record stamped in the future by a fast clock is read as the
+/// reader's clock at receipt, so a slow device's newer edit still wins.
+#[tokio::test]
+async fn skewed_clocks_cap_records_at_the_readers_clock() {
+    let mut w = alice_and_bob().await;
+    w.skew("a2", 3_600_000);
+    let t = w.now.load(Ordering::SeqCst);
+    // a2 renames the profile first, stamped an hour ahead.
+    w.with("a2", |c, env| c.set_profile(env, Some("Alice Fast".into()), None, None)).unwrap();
+    w.settle().await;
+    let a1 = w.devices["a1"].core.state().me.clone();
+    assert_eq!(a1.name.as_deref(), Some("Alice Fast"));
+    assert!(a1.updated_at <= t + 60_000, "capped at receipt, not an hour ahead: {}", a1.updated_at);
+    // A minute on, a1 makes the newer edit; it wins on a1.
+    w.advance(60_000);
+    w.with("a1", |c, env| c.set_profile(env, Some("Alice Slow".into()), None, None)).unwrap();
+    w.settle().await;
+    assert_eq!(w.devices["a1"].core.state().me.name.as_deref(), Some("Alice Slow"));
+}
+
+/// §0.4: a message stamped in the future by a fast device is stored with the
+/// reader's clock at receipt.
+#[tokio::test]
+async fn a_future_created_at_is_stored_as_the_readers_clock() {
+    let mut w = alice_and_bob().await;
+    w.skew("a1", 3_600_000);
+    let conv = w.dm("a1", "b1");
+    let t = w.now.load(Ordering::SeqCst);
+    w.send("a1", conv, "from the future");
+    w.settle().await;
+    for d in ["b1", "b2"] {
+        let m = w.devices[d].messages.iter().find(|m| m.text.text == "from the future").unwrap_or_else(|| panic!("{d}: delivered"));
+        assert!(m.created_at >= t && m.created_at < t + 60_000, "{d}: capped to the reader's clock: {}", m.created_at);
+    }
+}
+
+/// §2.3: a 429, 5xx or dropped connection keeps the request at its lane's
+/// head, with no follow-up sent, and the same request goes out next round.
+#[tokio::test]
+async fn a_retry_keeps_the_same_request_at_the_head() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    w.devices.get_mut("a1").unwrap().online = false;
+    w.send("a1", conv, "after retry");
+    let ids: Vec<u64> = w.devices["a1"].core.pending().into_iter().map(|(id, _)| id).collect();
+    assert!(!ids.is_empty());
+    let queued = w.devices["a1"].core.state().outbox.len();
+    let effects = w.devices["a1"].effects.len();
+    // Each lane's head: a retry leaves every request where it was.
+    w.with("a1", |c, env| {
+        for id in &ids {
+            c.on_response(env, *id, Outcome::Retry);
+        }
+    });
+    let after: Vec<u64> = w.devices["a1"].core.pending().into_iter().map(|(id, _)| id).collect();
+    assert_eq!(after, ids, "the same request ids are sent again");
+    assert_eq!(w.devices["a1"].core.state().outbox.len(), queued, "nothing dropped or followed up");
+    assert_eq!(w.devices["a1"].effects.len(), effects, "a retry has no effect");
+    // A retried read leaves the cursor where it was.
+    let cursor = w.devices["a1"].core.state().relay.as_ref().unwrap().cursor;
+    w.with("a1", |c, env| c.on_read(env, R1, Outcome::Retry));
+    assert_eq!(w.devices["a1"].core.state().relay.as_ref().unwrap().cursor, cursor);
+    assert_eq!(w.devices["a1"].effects.len(), effects);
+    // Online again: the request goes out and arrives.
+    w.devices.get_mut("a1").unwrap().online = true;
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["after retry"]);
+}
+
+/// §5.3: a group state older than the one held is not accepted again, so a
+/// removed member is not resurrected by a re-read old packet.
+#[tokio::test]
+async fn a_superseded_group_state_is_ignored() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("club".into()), &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    let old = w.devices["b1"].core.state().groups[&gid].state.clone();
+    let old_at = w.devices["b1"].core.state().groups[&gid].created_at;
+    // The owner removes Bob: state N+1.
+    w.with("a1", |c, env| c.set_group_members(env, &gid, &[])).unwrap();
+    w.settle().await;
+    let now = w.devices["b1"].core.state().groups[&gid].clone();
+    assert!(now.state.member(&bob).is_none());
+    // State N arrives again, as an old packet re-read would bring it.
+    deliver_signed(&w, 2, 1, qxp_protocol::event::kind::GROUP_STATE, qxp_protocol::event::group_conversation_id(&gid), &cbor::to_value(&old), old_at).await;
+    w.settle().await;
+    let after = &w.devices["b1"].core.state().groups[&gid];
+    assert_eq!(after.state, now.state, "the old state is not accepted again");
+    assert_eq!(after.created_at, now.created_at);
+    assert_eq!(after.status, now.status);
+}
+
+/// §5.4: an event of an unknown kind, or a packet sealed for another
+/// profile, does not stop the rest of the read.
+#[tokio::test]
+async fn an_unknown_kind_or_foreign_packet_does_not_stop_a_read() {
+    let mut w = alice_and_bob().await;
+    let conv = w.dm("a1", "b1");
+    let t = w.now.load(Ordering::SeqCst);
+    let body = cbor::to_value(&TextBody { text: "unknown".into(), file: None, reply_to: None, forwarded: false, location: None, gif: None, contact: None });
+    // A kind the core does not know.
+    deliver_signed(&w, 2, 1, "future-kind", conv, &body, t).await;
+    // A packet sealed for someone else, in Bob's mailbox.
+    let sender = qxp_protocol::keys::ProfileKeys::from_seed([1; 16]);
+    let other = qxp_protocol::keys::ProfileKeys::from_seed([3; 16]).profile_key;
+    let ev = qxp_protocol::event::Event::new(sender.profile_key, conv, [7; 32], t, qxp_protocol::event::kind::TEXT, &body);
+    let signed = qxp_protocol::event::sign(&sender, &ev).unwrap();
+    let packet = qxp_protocol::packet::seal(&signed, &other, [9; 32]).unwrap();
+    let creds = qxp_protocol::relay::RelayCredentials::derive(&[2; 16], R1).unwrap();
+    let req = qxp_protocol::types::SubmitPacket { ttl: 7 * qxp_protocol::types::DAY_MS, quiet: true, packet };
+    w.relays[R1].relay.submit(&creds.mailbox_id, &creds.self_token(), &req).unwrap();
+    // A real message behind them still arrives, and later reads work.
+    w.send("a1", conv, "still delivered");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["still delivered"]);
+    assert_eq!(w.texts("b2"), ["still delivered"]);
+    w.send("a1", conv, "and again");
+    w.settle().await;
+    assert_eq!(w.texts("b1"), ["still delivered", "and again"]);
 }
