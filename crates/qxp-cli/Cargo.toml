@@ -9,6 +9,7 @@ name = "qxp-cli"
 path = "src/main.rs"
 
 [dependencies]
+qxp-fs = { path = "../qxp-fs" }
 qxp-protocol = { path = "../qxp-protocol" }
 qxp-client-core = { path = "../qxp-client-core" }
 rusqlite = { version = "0.40", features = ["bundled"] }

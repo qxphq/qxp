@@ -3997,7 +3997,7 @@ name = "qxp-app"
 version = "0.0.0"
 dependencies = [
  "gtk",
- "qxp-cli",
+ "qxp-fs",
  "secret-service",
  "tauri",
  "tauri-build",
@@ -4011,6 +4011,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "qxp-client-core",
+ "qxp-fs",
  "qxp-protocol",
  "qxp-relay",
  "rusqlite",
@@ -4034,6 +4035,10 @@ dependencies = [
  "tokio",
  "tower",
 ]
+
+[[package]]
+name = "qxp-fs"
+version = "0.0.0"
 
 [[package]]
 name = "qxp-protocol"

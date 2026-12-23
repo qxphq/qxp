@@ -26,6 +26,7 @@ crates/
   qxp-protocol/     pure primitives, no I/O
   qxp-relay/        relay server
   qxp-client-core/  client state machine, no I/O
+  qxp-fs/           shared file rule (`free_path`), no dependencies
   qxp-cli/          command line client, for people and agents; its library
                     is the adapter qxp shares
   qxp/              terminal client

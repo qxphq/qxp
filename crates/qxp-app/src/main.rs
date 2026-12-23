@@ -88,7 +88,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             match event {
                 DownloadEvent::Requested { destination, .. } => {
                     let name = destination.file_name().map(PathBuf::from).unwrap_or_else(|| "download".into());
-                    *destination = qxp_cli::free_path(&downloads(&webview.app_handle().path().download_dir().ok()), &name.to_string_lossy());
+                    *destination = qxp_fs::free_path(&downloads(&webview.app_handle().path().download_dir().ok()), &name.to_string_lossy());
                 }
                 DownloadEvent::Finished { path, success, .. } => match (success, path.as_deref().and_then(Path::parent)) {
                     (true, Some(dir)) => open_folder(dir),

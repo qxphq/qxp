@@ -699,12 +699,7 @@ pub fn refused_text(own_mailbox: bool, dest: &Destination, status: u16, body: &[
     format!("relay refused a request to {} ({status}{detail})", dest.url)
 }
 
-/// `dir/name`, or `dir/stem (n).ext` if that exists: a file's name never
-/// replaces one of the user's files.
-pub fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
-    let (stem, ext) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
-    std::iter::once(dir.join(name)).chain((1..).map(|n| dir.join(format!("{stem} ({n}){ext}")))).find(|p| !p.exists()).expect("a free name")
-}
+pub use qxp_fs::free_path;
 
 /// One line of text safe for the terminal: backslashes and C0/C1 control
 /// characters (newline included) are rendered as visible escapes (peers can
