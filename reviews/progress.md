@@ -24,6 +24,15 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
   neither a contact's nor a group's, and its step in
   `web/test/browser.test.mjs`.
 - Later: encrypted export and import of the local state.
+- Later, once a release or two has passed with no save from before
+  2026-12-23 in use: remove the legacy `group_avatar` reader that loads old
+  inline group-picture bytes as an absent picture. In
+  `crates/qxp-protocol/src/types.rs`, `group_avatar` (line 26), its
+  `deserialize_with` on `GroupState.avatar` (line 468) and the byte-string
+  case in the `group` test (`crates/qxp-protocol/tests/vectors.rs`); in
+  `crates/qxp-client-core/tests/sim.rs`, the test
+  `a_state_saved_with_an_inline_group_avatar_loads` (line 1710). The `null`
+  as absent case (§0.1) stays.
 
 ## Spec
 

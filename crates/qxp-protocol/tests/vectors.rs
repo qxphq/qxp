@@ -209,6 +209,24 @@ fn group() {
     };
     state1.validate().unwrap();
     same(&state1, &g["successor_state"]);
+    // A save from before group pictures were blobs held the picture's bytes
+    // inline: it still reads, with the picture absent.
+    let mut old = cbor::to_value(&state1);
+    if let cbor::Value::Map(m) = &mut old {
+        m.push((cbor::Value::Text("avatar".into()), cbor::Value::Bytes(vec![0xff, 0xd8, 0xff, 0xd9])));
+    }
+    let decoded: GroupState = cbor::from_slice(&cbor::to_vec(&old), usize::MAX).unwrap();
+    assert_eq!(decoded, state1);
+    // §0.1: a `null` picture is absent.
+    if let cbor::Value::Map(m) = &mut old {
+        for (k, v) in m.iter_mut() {
+            if k.as_text() == Some("avatar") {
+                *v = cbor::Value::Null;
+            }
+        }
+    }
+    let decoded: GroupState = cbor::from_slice(&cbor::to_vec(&old), usize::MAX).unwrap();
+    assert_eq!(decoded, state1);
     let state2 = GroupState { avatar: Some(GroupAvatar { id: [0x77; 32], key: [0x78; 32], url: c.a_relay.origin.clone(), size: 24 }), ..state1 };
     state2.validate().unwrap();
     same(&state2, &g["state_with_avatar"]);

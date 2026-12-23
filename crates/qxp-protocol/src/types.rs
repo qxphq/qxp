@@ -20,6 +20,38 @@ fn or_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(d
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
+/// A group's picture (§5.3). A `null` is absent (§0.1), and so are the
+/// inline bytes saves before group pictures were blobs held: they name no
+/// blob to fetch.
+fn group_avatar<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<GroupAvatar>, D::Error> {
+    struct Avatar;
+    impl<'de> serde::de::Visitor<'de> for Avatar {
+        type Value = Option<GroupAvatar>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a group picture, its old inline bytes, or null")
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_none<E: serde::de::Error>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D: serde::Deserializer<'de>>(self, d: D) -> std::result::Result<Self::Value, D::Error> {
+            d.deserialize_any(self)
+        }
+        fn visit_bytes<E: serde::de::Error>(self, _: &[u8]) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_byte_buf<E: serde::de::Error>(self, _: Vec<u8>) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> std::result::Result<Self::Value, A::Error> {
+            GroupAvatar::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(Some)
+        }
+    }
+    d.deserialize_option(Avatar)
+}
+
 fn check_text(s: &Option<String>, max: usize, bound: &'static str) -> Result<()> {
     match s {
         Some(s) if s.len() > max => Err(Error::TooLarge(bound)),
@@ -433,7 +465,7 @@ pub struct GroupState {
     #[serde(with = "serde_bytes")]
     pub owner: ProfileKey,
     /// The group's picture, set by the owner: a blob like a file's (§2.4).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "group_avatar", skip_serializing_if = "Option::is_none")]
     pub avatar: Option<GroupAvatar>,
     pub members: Vec<Member>,
     #[serde(with = "serde_bytes")]

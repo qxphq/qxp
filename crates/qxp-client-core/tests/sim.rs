@@ -1706,6 +1706,27 @@ async fn groups_from_before_derived_conversation_ids_are_dropped() {
     assert!(Core::load(&w.devices["a1"].core.save()).unwrap().state().groups.contains_key(&conv));
 }
 
+#[tokio::test]
+async fn a_state_saved_with_an_inline_group_avatar_loads() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let conv = w.with("a1", |c, env| c.create_group(env, Some("Party".into()), &[bob])).unwrap();
+    w.settle().await;
+    let mut st = w.devices["a1"].core.state().clone();
+    st.groups.get_mut(&conv).unwrap().state.avatar = Some(group_avatar(1));
+    // A save an older build made: the picture's bytes inline, not a blob.
+    let mut v = cbor::to_value(&st);
+    let cbor::Value::Map(m) = &mut v else { panic!() };
+    let (_, cbor::Value::Map(groups)) = m.iter_mut().find(|(k, _)| k.as_text() == Some("groups")).unwrap() else { panic!() };
+    let (_, cbor::Value::Map(fields)) = groups.first_mut().unwrap() else { panic!() };
+    let (_, cbor::Value::Map(state)) = fields.iter_mut().find(|(k, _)| k.as_text() == Some("state")).unwrap() else { panic!() };
+    let (_, avatar) = state.iter_mut().find(|(k, _)| k.as_text() == Some("avatar")).unwrap();
+    *avatar = cbor::Value::Bytes(vec![0xff, 0xd8, 0xff, 0xd9]);
+    let loaded = Core::load(&cbor::to_vec(&v)).unwrap();
+    let g = loaded.state().groups.get(&conv).unwrap();
+    assert_eq!(g.state.avatar, None);
+}
+
 /// Each device's ID, after `start_device` with `name`.
 async fn start_devices(w: &mut World, names: &[(&'static str, &'static str)]) -> BTreeMap<&'static str, [u8; 32]> {
     for (dev, name) in names {
