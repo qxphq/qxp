@@ -1,7 +1,7 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { NOTIFY, actionButton, avatar, blockedReason, chatActions, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, sentSound, setNotifications, sheet, size, when } from '../ui.js';
+import { NOTIFY, actionButton, avatar, blockedReason, chatActions, chatPath, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, parseRoute, progressLine, sentSound, setNotifications, sheet, size, when } from '../ui.js';
 import { summary } from '../store.js';
 import { bounds } from '../engine.js';
 import { msgKey } from '../model.js';
@@ -22,6 +22,29 @@ const query = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { match
 
 /** Phones get a grid of chats, each with a mic for a quick voice message. */
 const PHONE = query('(pointer: coarse) and (max-width: 899px)');
+
+/**
+ * Puts `children` into `el` keeping the nodes already there, so a tap on
+ * one in flight is not lost: nodes unchanged in place are left alone.
+ * @param {HTMLElement} el @param {...any} children
+ */
+function place(el, ...children) {
+  /** @type {Node[]} */
+  const flat = [];
+  /** @param {any} c */
+  const add = (c) => {
+    if (Array.isArray(c)) c.forEach(add);
+    else if (c !== null && c !== undefined && c !== false) flat.push(c);
+  };
+  children.forEach(add);
+  const cur = [...el.childNodes];
+  if (cur.length === flat.length && cur.every((n, i) => n === flat[i])) return el;
+  for (const n of cur) if (!flat.includes(n)) n.remove();
+  flat.forEach((node, i) => {
+    if (el.childNodes[i] !== node) el.insertBefore(node, el.childNodes[i] ?? null);
+  });
+  return el;
+}
 
 /** localStorage keys: the side pane's width in px, and whether it is folded to avatars. */
 const SIDE_WIDTH = 'qxp.side-width';
@@ -49,7 +72,7 @@ function applySide(layout) {
 
 /** The conversation id the main pane shows, if any. */
 function current() {
-  const [page, id] = location.hash.replace(/^#\/?/, '').split('/');
+  const [page, id] = parseRoute(location.hash);
   return page === 'chat' || page === 'info' ? id : null;
 }
 
@@ -129,19 +152,38 @@ function flags(app, c) {
 
 /** @param {App} app @param {Conversation} c @param {string | null} open @param {boolean} folded */
 function row(app, c, open, folded) {
+  const m = app.model;
+  const name = h('span', { class: 'name' }, c.title);
+  const time = h('span', { class: 'time' }, c.last ? when(c.last.received_at) : '');
+  let previewEl = preview(app, c);
+  let flagsEl = flags(app, c);
+  let avatarEl = avatar(c.title, c.peer?.profile ?? c.id, c.photo);
   const el = h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page', title: folded && c.title },
-    avatar(c.title, c.peer?.profile ?? c.id, c.photo),
-    c.unread > 0 && h('span', { class: app.model.isMuted(c.id) ? 'badge muted rail-badge' : 'badge rail-badge' }, c.unread),
-    h(
-      'div',
-      { class: 'grow' },
-      h('div', { class: 'line' }, h('span', { class: 'name' }, c.title), c.last && h('span', { class: 'time' }, when(c.last.received_at))),
-      h('div', { class: 'line' }, preview(app, c), flags(app, c)),
-    ),
+    avatarEl,
+    h('div', { class: 'grow' }, h('div', { class: 'line' }, name, time), h('div', { class: 'line' }, previewEl, flagsEl)),
   );
   onHold(el, () => chatMenu(app, c, el));
+  /**
+   * Updates the row in place, so a tap in flight is not lost.
+   * @param {Conversation} c @param {string | null} open @param {boolean} folded
+   */
+  /** @type {any} */ (el).update = (/** @type {Conversation} */ c, /** @type {string | null} */ open, /** @type {boolean} */ folded) => {
+    name.textContent = c.title;
+    time.textContent = c.last ? when(c.last.received_at) : '';
+    el.setAttribute('aria-current', String(c.id === open ? 'page' : 'false'));
+    el.title = folded ? c.title : '';
+    const nextPreview = preview(app, c);
+    if (previewEl.className !== nextPreview.className || previewEl.textContent !== nextPreview.textContent) previewEl.replaceWith((previewEl = nextPreview));
+    const nextFlags = flags(app, c);
+    if (flagsEl.textContent !== nextFlags.textContent || flagsEl.innerHTML !== nextFlags.innerHTML) flagsEl.replaceWith((flagsEl = nextFlags));
+    if ((el.dataset.photo ?? '') !== (c.photo ?? '')) {
+      el.dataset.photo = c.photo ?? '';
+      avatarEl.replaceWith((avatarEl = avatar(c.title, c.peer?.profile ?? c.id, c.photo)));
+    }
+  };
+  el.dataset.photo = c.photo ?? '';
   return el;
 }
 
@@ -368,7 +410,18 @@ export function chats(app, archived = false) {
     const archivedCount = all.filter((c) => m.isArchived(c.id)).length;
     const invitations = archived ? [] : m.invitations();
     const requests = archived ? [] : m.requests();
-    fill(
+    // Rows keep their nodes across updates, so a tap in flight is not lost.
+    /** @type {Map<string, HTMLElement & { update?: (c: Conversation, open: string | null, folded: boolean) => void }>} */
+    const kept = new Map();
+    /** @param {Conversation} c */
+    const chatRow = (c) => {
+      const old = kept.get(c.id);
+      const node = old ?? row(app, c, open, folded);
+      kept.set(c.id, node);
+      if (old?.update) old.update(c, open, folded);
+      return node;
+    };
+    place(
       list,
       requests.map((r) =>
         h(
@@ -395,7 +448,7 @@ export function chats(app, archived = false) {
           actionButton(app, 'Decline', () => app.engine.leaveGroup(g.id), { class: 'button small' }),
         ),
       ),
-      PHONE.matches && !folded ? shown.length > 0 && h('div', { class: 'chat-grid' }, shown.map((c) => tile(app, c))) : shown.map((c) => row(app, c, open, folded)),
+      PHONE.matches && !folded ? shown.length > 0 && h('div', { class: 'chat-grid' }, shown.map((c) => tile(app, c))) : shown.map(chatRow),
       !shown.length &&
         !invitations.length &&
         !requests.length &&
@@ -428,7 +481,7 @@ export function search(app) {
         const c = m.conversation(msg.conversation);
         return h(
           'a',
-          { class: 'row', href: `#/chat/${msg.conversation}/${msgKey(msg)}` },
+          { class: 'row', href: chatPath(msg.conversation, msgKey(msg)) },
           h(
             'div',
             { class: 'grow' },
@@ -447,13 +500,6 @@ export function search(app) {
 }
 
 
-/** A transfer's progress in one line. @param {string} what @param {import('../engine.js').Progress | null | undefined} p */
-export function progressLine(what, p) {
-  if (!p?.total) return `${what}…`;
-  const pct = Math.floor((100 * p.done) / p.total);
-  const files = p.files ? ` · file ${Math.min(p.file + 1, p.files)} of ${p.files}` : '';
-  return `${what}… ${pct}% · ${size(p.done)} of ${size(p.total)}${files}`;
-}
 
 /**
  * The notice bar's history line (§5.5), most urgent first: this device

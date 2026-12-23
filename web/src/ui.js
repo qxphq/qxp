@@ -2,6 +2,7 @@
 // log, accent colors, notifications/push text, and text size.
 
 import { h, icon } from './dom.js';
+import { viewer } from './viewer.js';
 import { bounds } from './engine.js';
 import { IdbStore, logLine, summary } from './store.js';
 
@@ -28,7 +29,7 @@ import { IdbStore, logLine, summary } from './store.js';
 // which made back and forth go in circles. Each entry's state holds its
 // depth in qxp (main.js show); at depth 0 nothing in qxp is behind it.
 let backing = false;
-addEventListener('popstate', () => (backing = false));
+if (typeof addEventListener === 'function') addEventListener('popstate', () => (backing = false));
 
 /** Shows `target` in place of the current screen, adding no history entry. @param {string} target */
 export function replaceRoute(target) {
@@ -127,7 +128,7 @@ export function setTextSize(factor) {
     if (factor === 1) localStorage.removeItem(TEXT_SIZE);
     else localStorage.setItem(TEXT_SIZE, String(factor));
   }
-  document.documentElement.style.fontSize = `${textSize() * 100}%`;
+  if (typeof document !== 'undefined') document.documentElement.style.fontSize = `${textSize() * 100}%`;
 }
 
 /** localStorage key: '0' when notifications while closed hide the text. */
@@ -427,6 +428,23 @@ export function when(ms) {
   return new Date(ms).toDateString() === new Date().toDateString() ? time(ms) : dateFmt.format(ms);
 }
 
+/** A profile's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
+export const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer([{ url: photoUrl(photo), fill: true }])), el);
+
+/** A transfer's progress in one line. @param {string} what @param {import('./engine.js').Progress | null | undefined} p */
+export function progressLine(what, p) {
+  if (!p?.total) return `${what}…`;
+  const pct = Math.floor((100 * p.done) / p.total);
+  const files = p.files ? ` · file ${Math.min(p.file + 1, p.files)} of ${p.files}` : '';
+  return `${what}… ${pct}% · ${size(p.done)} of ${size(p.total)}${files}`;
+}
+
+/** The route parts of a hash like `#/chat/<id>/<focus>`. @param {string} hash */
+export const parseRoute = (hash) => hash.replace(/^#\/?/, '').split('/');
+
+/** The hash of a chat, with an optional focused message key. @param {string} id @param {string} [focus] */
+export const chatPath = (id, focus) => (focus ? `#/chat/${id}/${focus}` : `#/chat/${id}`);
+
 /** One of eight color classes, fixed per key. @param {string} seed */
 export function hue(seed) {
   let n = 0;
@@ -463,7 +481,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>':
  * @param {Model} m
  * @param {{ title: string, messages: import('./store.js').Message[] }[]} chats
  */
-function historyHtml(m, chats) {
+export function historyHtml(m, chats) {
   const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   // With the year: an export can span several.
   const dayFull = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
@@ -851,20 +869,14 @@ export function debugLog(what) {
 }
 /**
  * The log, with the service worker's (sw.js) merged in by time, under a
- * line on this app and device. Times are UTC.
+ * line on this app and device. Times are UTC. @param {App} app
  */
-export async function debugLogs() {
+export async function debugLogs(app) {
   // @ts-ignore Safari's Audio Session API
   const session = navigator.audioSession?.type ?? '-';
-  const app = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'browser';
-  const head = `qxp ${(await fetchVersion()) ?? 'development'}, ${app}, audio ${audio?.state ?? 'none'}/${session}, ${navigator.userAgent}`;
-  const sw = await IdbStore.open()
-    .then(async (s) => {
-      const log = await s.setting('sw-log');
-      s.close();
-      return log;
-    })
-    .catch(() => '');
+  const mode = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'browser';
+  const head = `qxp ${(await fetchVersion()) ?? 'development'}, ${mode}, audio ${audio?.state ?? 'none'}/${session}, ${navigator.userAgent}`;
+  const sw = await app.engine.swLog().catch(() => '');
   /** @param {unknown} t */
   const lines = (t) => (typeof t === 'string' ? t.split('\n').filter(Boolean) : []);
   // Stable: lines of the same millisecond keep their order.
@@ -921,12 +933,14 @@ function context() {
 // iOS can leave a context "running" but silent after qxp was in the
 // background or the audio route changed: back in view, a fresh one is made
 // on the next sound.
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || !audio) return;
-  const a = audio;
-  audio = null;
-  a.close().catch(() => {});
-});
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !audio) return;
+    const a = audio;
+    audio = null;
+    a.close().catch(() => {});
+  });
+}
 
 /**
  * A short falling tone, made on the spot: no sound file. iOS plays sound

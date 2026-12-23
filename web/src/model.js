@@ -255,7 +255,7 @@ export class Model {
       m.rev = (m.rev ?? 0) + 1;
       changed.push(m);
     }
-    await this.store.putMessages([...added, ...changed]);
+    await this.engine.putMessages([...added, ...changed]);
     // History is not new: nothing it adds is unread.
     for (const [conversation, at] of newest) {
       if ((this.meta(conversation).last_read ?? 0) < at) await this.setMeta(conversation, { last_read: at });
@@ -617,7 +617,7 @@ export class Model {
   async setMeta(conversation, patch) {
     const meta = { ...this.meta(conversation), ...patch };
     this.#meta.set(conversation, meta);
-    await this.store.setMeta(conversation, meta);
+    await this.engine.saveMeta(conversation, meta);
     this.#changed();
   }
 
@@ -653,7 +653,7 @@ export class Model {
     const gone = new Set(messages);
     for (const m of messages) this.#keys.delete(key(m));
     this.#messages.set(conversation, this.messages(conversation).filter((m) => !gone.has(m)));
-    await this.store.deleteMessages(messages);
+    await this.engine.deleteMessages(messages);
     this.#dropUnused(messages.map((m) => m.file?.id));
     this.#changed();
   }

@@ -8,7 +8,7 @@ import { Engine, holdLock, persistStorage } from './engine.js';
 import { IdbStore, summary } from './store.js';
 import { Model } from './model.js';
 import { h, fill } from './dom.js';
-import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, goBack, messageSound, reactionSound, refreshStamps, setTextSize, sheet } from './ui.js';
+import { NOTIFY, NOTIFY_TEXT, PUSH, applyAccent, debugLog, sharesPresence, closeSheet, fetchVersion, goBack, messageSound, reactionSound, refreshStamps, setTextSize, sheet, parseRoute } from './ui.js';
 import { onboarding, provision } from './screens/onboarding.js';
 import { inviteInHash } from './qr.js';
 import { chats, search } from './screens/chats.js';
@@ -275,7 +275,7 @@ async function run(engine, persisted) {
     closeSheet();
     screen?.dispose?.();
     try {
-      screen = route(app, location.hash.replace(/^#\/?/, '').split('/'));
+      screen = route(app, parseRoute(location.hash));
     } catch (e) {
       screen = null;
       report(e);
@@ -304,7 +304,7 @@ async function run(engine, persisted) {
     favicon(unread > 0);
     if ('setAppBadge' in navigator) navigator.setAppBadge(unread).catch(() => {});
     // For the service worker, which adds what arrives while qxp is closed.
-    if (unread !== savedUnread) engine.store.setSetting?.('unread', (savedUnread = unread));
+    if (unread !== savedUnread) engine.setDeviceSetting('unread', (savedUnread = unread)).catch(() => {});
   }
   // The accent the user picked on any of its devices (§5.2).
   // No accent set means the default, not the one remembered here.

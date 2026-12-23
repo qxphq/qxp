@@ -247,8 +247,12 @@ export class Engine {
    * The batch's new messages come with them: a change may target one of
    * them. Set by the model. @type {(changes: Change[], messages?: Message[]) => Message[]}
    */
-  /** Set by `Model`. @type {(changes: any[], messages?: any[]) => any} */
-  applyChanges = () => [];
+  /**
+   * Set by `Model` before any change arrives: how a batch's changes apply to
+   * its messages (§5.4). Required; `#persist` throws without it.
+   * @type {((changes: any[], messages?: any[]) => any) | null}
+   */
+  applyChanges = null;
 
   /** @param {Client} client @param {Store} store @param {Options} opts */
   constructor(client, store, opts) {
@@ -670,6 +674,39 @@ export class Engine {
     return this.#fileUrls.get(file.id) ?? null;
   }
 
+  /** A file's kept contents (a waveform, say), or none. @param {FileRef} file */
+  fileData(file) {
+    return this.store.getFile(file.id);
+  }
+
+  /** Saves new or changed messages to this device's store. @param {Message[]} messages */
+  async putMessages(messages) {
+    if (this.#failed) throw this.#failed;
+    await this.store.putMessages(messages);
+  }
+
+  /** Deletes messages from this device's store. @param {Message[]} messages */
+  async deleteMessages(messages) {
+    if (this.#failed) throw this.#failed;
+    await this.store.deleteMessages(messages);
+  }
+
+  /** Saves a conversation's local settings. @param {string} conversation @param {import('./store.js').Meta} meta */
+  async saveMeta(conversation, meta) {
+    if (this.#failed) throw this.#failed;
+    await this.store.setMeta(conversation, meta);
+  }
+
+  /** The service worker's log lines, oldest first. */
+  async swLog() {
+    return (await this.store.setting('sw-log')) ?? '';
+  }
+
+  /** A device setting the service worker reads too. @param {string} name @param {unknown} value */
+  async setDeviceSetting(name, value) {
+    await this.store.setSetting?.(name, value);
+  }
+
   /** An object URL for a group's picture, or null. @param {GroupAvatar} avatar */
   groupAvatarUrl(avatar) {
     return this.#fileUrls.get(avatar.id) ?? null;
@@ -976,10 +1013,9 @@ export class Engine {
       return e;
     });
     const messages = events.flatMap((e) => (e.type === 'message' ? [e.message] : []));
-    const changed = this.applyChanges(
-      events.flatMap((e) => (e.type === 'change' ? [e.change] : [])),
-      messages,
-    );
+    const changes = events.flatMap((e) => (e.type === 'change' ? [e.change] : []));
+    if (!this.applyChanges && changes.length) throw new Error('Engine.applyChanges is not set');
+    const changed = this.applyChanges ? this.applyChanges(changes, messages) : [];
     const saved = this.store.commit(this.client.save(), messages, changed);
     this.state = JSON.parse(this.client.state());
     this.#loadAvatars();

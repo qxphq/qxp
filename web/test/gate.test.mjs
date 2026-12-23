@@ -42,6 +42,8 @@ class Device {
 
   attach(engine) {
     this.engine = engine;
+    // No model here: changes are applied by the tests that load one.
+    engine.applyChanges = () => [];
     engine.on((e) => {
       if (e.type === 'invite_ready') this.invite = e.invite;
       else if (e.type === 'request_failed') {

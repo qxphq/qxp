@@ -5,9 +5,7 @@
 import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
-import { bigAvatar } from './chat.js';
-import { progressLine } from './chats.js';
-import { ACCENTS, avatarFrom, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize, when } from '../ui.js';
+import { ACCENTS, avatarFrom, bigAvatar, progressLine, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize, when } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -258,7 +256,7 @@ export function settings(app) {
       ),
       card(
         'This device',
-        h('button', { class: 'button', onclick: async () => copy(app, await debugLogs()) }, 'Copy logs'),
+        h('button', { class: 'button', onclick: async () => copy(app, await debugLogs(app)) }, 'Copy logs'),
         h('p', { class: 'muted small' }, `Removes your profile, contacts, and chats from this ${here}. Your other devices keep them. To use the profile here again, you need your recovery phrase.`),
         actionButton(
           app,
@@ -289,7 +287,7 @@ export function settings(app) {
           // Mirrored for the service worker, which has no localStorage.
           if (want) localStorage.removeItem(NOTIFY_TEXT);
           else localStorage.setItem(NOTIFY_TEXT, '0');
-          await app.engine.store.setSetting?.('notify-text', want);
+          await app.engine.setDeviceSetting('notify-text', want);
         }),
     );
   }

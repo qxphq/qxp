@@ -19,7 +19,7 @@ import { clock } from '../recorder.js';
 import { viewer } from '../viewer.js';
 import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
-import { ACCENTS, actionButton, allEmoji, avatarFrom, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { ACCENTS, actionButton, allEmoji, avatarFrom, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -289,9 +289,6 @@ function transcriptView(app, file) {
   start();
   return [label, text];
 }
-
-/** A profile's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
-export const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer([{ url: photoUrl(photo), fill: true }])), el);
 
 /**
  * A contact card in a message (§5.4): who it is, and adding them with a
@@ -951,7 +948,7 @@ export function chat(app, id, focus) {
       return voicePlayer(
         file,
         url,
-        () => app.engine.store.getFile(file.id),
+        () => app.engine.fileData(file),
         error ? [error, ' ', retry] : file.voice ? null : file.name,
         url && file.voice && sttConfig() ? transcriptView(app, file) : null,
       );
