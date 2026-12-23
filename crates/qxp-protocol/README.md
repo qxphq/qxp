@@ -1,6 +1,20 @@
 # qxp-protocol
 
-The qxp v0 wire format and cryptography (`SPEC.md` §0–§5), as pure functions.
+The qxp v0 wire format and cryptography (`SPEC.md` §0–§6), as pure functions.
+
+**Layout** (`src/`):
+- `b64.rs` — unpadded base64url.
+- `blob.rs` — blob seal/open, the plaintext bound.
+- `cbor.rs` — canonical CBOR with bounds and duplicate-key rejection.
+- `event.rs` — event kinds, conversation IDs, signing and verification.
+- `keys.rs` — profile keys, recovery phrases, validation.
+- `origin.rs` — relay origin validation.
+- `packet.rs` — HPKE packets, sealing and opening.
+- `relay.rs` — capabilities and their hashes, credential derivation.
+- `types.rs` — every CBOR object with its validation rules.
+- `lib.rs` — errors, bounds (`§0.2`), the §0.1 KDF and constant-time compare.
+
+Normative vectors: `../../test-vectors.json` (§8).
 
 **In scope:** deterministic CBOR with bounds, base64url, origin validation,
 profile keys and recovery phrases, relay capabilities and send tokens,

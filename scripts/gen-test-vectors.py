@@ -238,7 +238,7 @@ def ed_mul(k, pt):
     return acc
 
 
-def valid_profile_key(b):
+def validate_profile_key(b):
     """§0.3: canonical encoding of a point of prime order L."""
     pt = ed_decode(b)
     if pt is None or pt == (0, 1):
@@ -247,7 +247,7 @@ def valid_profile_key(b):
 
 
 def encrypt_key(b):
-    assert valid_profile_key(b)
+    assert validate_profile_key(b)
     _, y = ed_decode(b)
     return ((1 + y) * pow(1 - y, P - 2, P) % P).to_bytes(32, "little")
 
@@ -291,7 +291,7 @@ def cap_hash(cap):
     return sha256(b"qxp-relay-cap-v0" + cap)
 
 
-def relay_credentials(profile_seed, origin):
+def relay_credentials_for(profile_seed, origin):
     relay_root = hkdf(sha256(b"qxp-relay-origin-v0" + origin.encode()), profile_seed, b"qxp-relay-root-v0", 32)
     mailbox_id = sha256(b"qxp-relay-mailbox-v0" + relay_root)
     owner_cap = hkdf(b"", relay_root, b"qxp-relay-owner-v0", 32)
@@ -323,7 +323,7 @@ LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 ORIGIN_RE = re.compile(rf"https://({LABEL}(?:\.{LABEL})*)(?::([1-9][0-9]{{0,4}}))?")
 
 
-def valid_origin(s):
+def is_valid_origin(s):
     """§2.1: exact spelling only, no normalization."""
     m = ORIGIN_RE.fullmatch(s)
     if not m or len(m.group(1)) > 253 or len(s.encode()) > 512:
@@ -334,7 +334,7 @@ def valid_origin(s):
 # --- JSON emission -----------------------------------------------------------
 
 
-def b64url_decode32(s):
+def decode32(s):
     """Strict unpadded base64url of exactly 32 bytes (§2), else None."""
     if not re.fullmatch(r"[A-Za-z0-9_-]*", s) or len(s) % 4 == 1:
         return None
@@ -395,7 +395,7 @@ def main():
     }
 
     # Relay origins (§2.1)
-    v["origins"] = [{"origin": o, "valid": valid_origin(o)} for o in ORIGINS]
+    v["origins"] = [{"origin": o, "valid": is_valid_origin(o)} for o in ORIGINS]
 
     # Profile keys (§1.1)
     alice = profile_keys(bytes(range(0x00, 0x10)))
@@ -414,9 +414,9 @@ def main():
 
     # Relay credentials and send tokens (§2.1, §2.2)
     origin = "https://relay.example"
-    assert valid_origin(origin)
-    alice_root, alice_mb, alice_cap = relay_credentials(alice["seed"], origin)
-    bob_root, bob_mb, bob_cap = relay_credentials(bob["seed"], origin)
+    assert is_valid_origin(origin)
+    alice_root, alice_mb, alice_cap = relay_credentials_for(alice["seed"], origin)
+    bob_root, bob_mb, bob_cap = relay_credentials_for(bob["seed"], origin)
     alice_dest, bob_dest = destination(origin, alice_mb), destination(origin, bob_mb)
     group_id = bytes(range(0x20, 0x40))
     group_conv = sha256(b"qxp-group-v0" + group_id)
@@ -752,8 +752,8 @@ def main():
         ("9599999999999999999999999999999999999999999999999999999999999999", "base point plus a point of order 2 (not of order L)"),
     ]
     for k, _ in bad_keys:
-        assert not valid_profile_key(bytes.fromhex(k))
-    assert valid_profile_key(A) and valid_profile_key(B)
+        assert not validate_profile_key(bytes.fromhex(k))
+    assert validate_profile_key(A) and validate_profile_key(B)
 
     wrong_hello = dict(hello, secret=bytes(range(0x80, 0xA0)))
 
@@ -823,9 +823,9 @@ def main():
         (b64url(alice_mb[:31]), "31 bytes"),
         (b64url(alice_mb + b"\x00"), "33 bytes"),
     ]
-    assert b64url_decode32(good) == alice_mb
+    assert decode32(good) == alice_mb
     for b, _ in bad_b64:
-        assert b64url_decode32(b) is None, b
+        assert decode32(b) is None, b
 
 
     v["must_reject"] = {

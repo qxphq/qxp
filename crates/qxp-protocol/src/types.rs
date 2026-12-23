@@ -1,10 +1,15 @@
-//! qxp CBOR objects. Field order in every struct is deterministic key order
-//! (§0.1): shorter keys first, then bytewise. Do not reorder fields.
+//! qxp CBOR objects, by section: §0.1 (CBOR, field order), §2–§2.5 (mailbox,
+//! packets, blobs), §3.1–§3.2, §3.4 (invitations, contacts, requests),
+//! §5.1–§5.5 (events, groups, history), §6 (push). Field order in every
+//! struct is deterministic key order (§0.1): shorter keys first, then
+//! bytewise. Do not reorder fields.
 
+use crate::blob::BlobId;
 use crate::bounds;
 use crate::cbor::{self, Value};
 use crate::keys::{ProfileKey, validate_profile_key};
 use crate::origin::is_valid_origin;
+use crate::relay::{Capability, MailboxId};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -82,7 +87,7 @@ pub struct Destination {
     pub v: u64,
     pub url: String,
     #[serde(with = "serde_bytes")]
-    pub mailbox_id: B32,
+    pub mailbox_id: MailboxId,
 }
 
 impl Destination {
@@ -104,13 +109,13 @@ pub struct ProvisioningRecord {
     pub r#type: String,
     pub origin: String,
     #[serde(with = "serde_bytes")]
-    pub invite_cap: B32,
+    pub invite_cap: Capability,
 }
 
 impl ProvisioningRecord {
     pub const TYPE: &str = "relay-provisioning";
 
-    pub fn new(origin: String, invite_cap: B32) -> Self {
+    pub fn new(origin: String, invite_cap: Capability) -> Self {
         ProvisioningRecord { v: 0, r#type: Self::TYPE.into(), origin, invite_cap }
     }
 
@@ -131,7 +136,7 @@ impl ProvisioningRecord {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CreateMailbox {
     #[serde(with = "serde_bytes")]
-    pub mailbox_id: B32,
+    pub mailbox_id: MailboxId,
     #[serde(with = "serde_bytes")]
     pub owner_cap_hash: B32,
 }
@@ -158,7 +163,7 @@ pub struct InviteBody {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SendTokenBody {
     #[serde(with = "serde_bytes")]
-    pub send_token: B32,
+    pub send_token: Capability,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -278,11 +283,11 @@ pub struct PeerInvite {
     pub r#type: String,
     pub relay: Destination,
     #[serde(with = "serde_bytes")]
-    pub secret: B32,
+    pub secret: Capability,
     #[serde(with = "serde_bytes")]
     pub profile: ProfileKey,
     #[serde(with = "serde_bytes")]
-    pub send_token: B32,
+    pub send_token: Capability,
 }
 
 impl PeerInvite {
@@ -317,9 +322,9 @@ pub struct PeerHello {
     pub avatar: Option<Vec<u8>>,
     /// The invitation's secret; absent in a contact request (§3.4).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
-    pub secret: Option<B32>,
+    pub secret: Option<Capability>,
     #[serde(with = "serde_bytes")]
-    pub send_token: B32,
+    pub send_token: Capability,
 }
 
 impl PeerHello {
@@ -349,7 +354,7 @@ pub struct PeerAccept {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
     #[serde(with = "serde_bytes")]
-    pub send_token: B32,
+    pub send_token: Capability,
 }
 
 impl PeerAccept {
@@ -389,7 +394,7 @@ pub struct Member {
     #[serde(with = "serde_bytes")]
     pub profile: ProfileKey,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
-    pub send_token: Option<B32>,
+    pub send_token: Option<Capability>,
 }
 
 /// A group's picture (§5.3): a sealed blob holding a JPEG or WebP image of
@@ -472,7 +477,7 @@ pub struct GroupJoin {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relay: Option<Destination>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
-    pub send_token: Option<B32>,
+    pub send_token: Option<Capability>,
 }
 
 impl GroupJoin {
@@ -518,7 +523,7 @@ pub struct Contact {
     pub name: Option<String>,
     pub relay: Destination,
     #[serde(with = "serde_bytes")]
-    pub profile: B32,
+    pub profile: ProfileKey,
 }
 
 impl Contact {
@@ -614,8 +619,9 @@ impl TextBody {
 /// (§2.4, §5.4).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct FileRef {
+    /// The blob's ID (§2.4).
     #[serde(with = "serde_bytes")]
-    pub id: B32,
+    pub id: BlobId,
     #[serde(with = "serde_bytes")]
     pub key: B32,
     /// The relay origin holding the blob.
@@ -970,8 +976,9 @@ impl HistoryBody {
 /// A blob (§2.4) holding a `HistoryFile`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct HistoryPart {
+    /// The blob's ID (§5.5).
     #[serde(with = "serde_bytes")]
-    pub id: B32,
+    pub id: BlobId,
     #[serde(with = "serde_bytes")]
     pub key: B32,
     pub url: String,

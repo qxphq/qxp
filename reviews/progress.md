@@ -75,7 +75,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 ## LLM ergonomics
 
 - [x] [Repository](llm-ergonomics-repo.md)
-- [ ] [qxp-protocol](llm-ergonomics-protocol.md)
+- [x] [qxp-protocol](llm-ergonomics-protocol.md)
 - [ ] [qxp-relay](llm-ergonomics-relay.md)
 - [ ] [qxp-client-core](llm-ergonomics-client-core.md)
 - [ ] [qxp-cli](llm-ergonomics-cli.md)

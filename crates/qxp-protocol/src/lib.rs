@@ -1,5 +1,5 @@
-//! Pure qxp v0 protocol primitives (`SPEC.md`). No I/O, no randomness source:
-//! callers pass random bytes in.
+//! Pure qxp v0 protocol primitives (`SPEC.md` §0.1–§0.2 bounds; §0.1 KDF and
+//! `ct_eq` §3.1). No I/O, no randomness source: callers pass random bytes in.
 
 pub mod b64;
 pub mod blob;
@@ -13,29 +13,49 @@ pub mod types;
 
 use std::fmt;
 
-/// §0.2 bounds.
+/// §0.1–§0.2 bounds, each with the § that owns it.
 pub mod bounds {
+    /// §4.
     pub const PACKET: usize = 66_560;
+    /// §2.3, §3.4.
     pub const SUBMIT_BODY: usize = 67_584;
+    /// §2.3.
     pub const READ_BODY: usize = 1_048_576;
+    /// §0.1.
     pub const OBJECT: usize = 65_536;
+    /// §5.4.
     pub const TEXT: usize = 8_192;
+    /// §5.4.
     pub const EMOJI: usize = 64;
+    /// §3.2.
     pub const NAME: usize = 256;
+    /// §3.2.
     pub const BIO: usize = 256;
+    /// §5.2.
     pub const SETTINGS: usize = 4096;
+    /// §3.2.
     pub const AVATAR: usize = 49_152;
+    /// §5.4.
     pub const THUMB: usize = 16_384;
+    /// §5.4.
     pub const FILE_TYPE: usize = 256;
+    /// §5.4.
     pub const FILE_NAME: usize = 256;
+    /// §2.4.
     pub const BLOB: usize = 67_108_864;
+    /// §2.1.
     pub const ORIGIN: usize = 512;
+    /// §5.3.
     pub const GROUP_MEMBERS: usize = 128;
+    /// §2.3.
     pub const READ_ITEMS: usize = 256;
+    /// §5.2.
     pub const SYNC_RECORDS: usize = 256;
+    /// §5.5.
     pub const HISTORY_PARTS: usize = 256;
     /// Contact requests a request inbox holds at once (§3.4).
     pub const REQUESTS: usize = 7;
+    /// §0.1: nesting depth of a CBOR value.
     pub const DEPTH: usize = 16;
 }
 

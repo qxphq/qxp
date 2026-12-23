@@ -27,6 +27,9 @@ pub struct RelayCredentials {
 }
 
 impl RelayCredentials {
+    /// Derives the §2.1 credentials for `origin` (validated here;
+    /// `InvalidOrigin` if not): `relay_root`, `mailbox_id`, `owner_cap`. The
+    /// seed is the profile seed from `ProfileKeys`.
     pub fn derive(seed: &ProfileSeed, origin: &str) -> Result<Self> {
         if !origin::is_valid_origin(origin) {
             return Err(Error::InvalidOrigin);
