@@ -529,7 +529,7 @@ export class Model {
   /** Chats for the list: pinned first, then by latest activity. */
   conversations() {
     const ids = [
-      ...this.state.peers.filter((p) => !p.removed && (!p.pending || this.messages(p.conversation).length)).map((p) => p.conversation),
+      ...this.state.peers.filter((p) => !p.removed && (p.can_send || this.messages(p.conversation).length)).map((p) => p.conversation),
       ...this.state.groups.filter((g) => g.status === 'joined' || this.messages(g.id).length).map((g) => g.id),
     ];
     const list = /** @type {Conversation[]} */ (ids.map((id) => this.conversation(id)).filter(Boolean));

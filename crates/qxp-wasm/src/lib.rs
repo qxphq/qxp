@@ -28,7 +28,6 @@ use qxp_client_core::views::{AvatarView, ContactView, FileView, GifView, History
 use qxp_client_core::{ChangeKind, Core, Effect, Env, GroupChange};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::types::{Gif, GroupStatus, HistoryFile, HistoryPart, Location, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
@@ -68,7 +67,7 @@ struct Request<'a> {
 
 impl<'a> Request<'a> {
     fn new(id: u64, r: &'a HttpRequest) -> Self {
-        Request { id, method: r.method, url: &r.url, authorization: &r.authorization, body: r.body.as_deref().map(b64::encode) }
+        Request { id, method: r.method, url: &r.url, authorization: r.authorization.as_deref().unwrap_or(""), body: r.body.as_deref().map(b64::encode) }
     }
 }
 
@@ -310,7 +309,10 @@ struct PeerView {
     /// Its mailbox was deleted for inactivity (§2.5): a deleted account.
     gone: bool,
     /// The handshake has not finished; messages cannot be sent yet.
-    pending: bool,
+    /// Whether a direct event can be sent now (§5.1).
+    can_send: bool,
+    /// Whether this profile may list them in a group state (§5.3).
+    can_add: bool,
     /// Where the peer receives: relay origin and mailbox ID (base64url).
     relay: Option<String>,
     mailbox: Option<String>,
@@ -361,6 +363,11 @@ impl Client {
         self.core.recovery_phrase()
     }
 
+    /// Whether this profile has no confirmed mailbox here (§1.2).
+    pub fn unregistered(&self) -> bool {
+        self.core.unregistered()
+    }
+
     /// The current state as JSON (`StateView`).
     pub fn state(&self) -> String {
         let s = self.core.state();
@@ -374,7 +381,7 @@ impl Client {
             settings: self.core.settings().into_iter().filter_map(|(k, v)| Some((k.into_text().ok()?, v.into_text().ok()?))).collect(),
             relay: s.relay.as_ref().map(|r| RelayView {
                 origin: r.origin.clone(),
-                mailbox: key(&RelayCredentials::derive(&s.seed, &r.origin).expect("stored origins are valid").mailbox_id),
+                mailbox: self.core.own_destination().map(|d| key(&d.mailbox_id)).unwrap_or_default(),
                 ready: r.ready,
                 gone: s.mailbox_gone,
                 inactive_after: s.expiry.as_ref().map(|e| e.inactive_after),
@@ -392,7 +399,8 @@ impl Client {
                     blocked: p.blocked,
                     removed: p.removed,
                     gone: p.gone,
-                    pending: p.send_token.is_none(),
+                    can_send: self.core.can_send(k),
+                    can_add: self.core.can_add(k),
                     relay: p.relay.as_ref().map(|d| d.url.clone()),
                     mailbox: p.relay.as_ref().map(|d| key(&d.mailbox_id)),
                 })
@@ -712,7 +720,7 @@ impl Client {
             origin: &'a str,
         }
         let (origin, r) = self.core.blob_upload(&decode32(id)?).map_err(err)?;
-        Ok(json(&Upload { method: r.method, url: &r.url, authorization: &r.authorization, origin: &origin }))
+        Ok(json(&Upload { method: r.method, url: &r.url, authorization: r.authorization.as_deref().unwrap_or(""), origin: &origin }))
     }
 
     /// Sends an uploaded file, `file` as JSON like a message effect's
@@ -940,16 +948,25 @@ pub fn open_blob(ciphertext: &[u8], key: &str, size: f64) -> Result<Vec<u8>, JsE
 }
 
 /// History part plaintexts (§5.5) for stored messages (a JSON array of
-/// `HistoryView`), each at most `max` bytes. Fails on an invalid message.
+/// `HistoryView`), with the IDs of files uploaded again and this profile's
+/// relay origin. Fails on an invalid message.
 #[wasm_bindgen]
-pub fn history_pack(messages: &str, max: usize) -> Result<js_sys::Array, JsError> {
+pub fn history_pack(messages: &str, uploaded: Vec<String>, origin: &str) -> Result<js_sys::Array, JsError> {
     let views: Vec<HistoryView> = serde_json::from_str(messages).map_err(err)?;
     let entries = views.into_iter().map(HistoryView::into_entry).collect::<Result<Vec<_>, _>>().map_err(err)?;
+    let uploaded: std::collections::HashSet<[u8; 32]> = uploaded.iter().map(|id| decode32(id)).collect::<Result<_, _>>()?;
     let out = js_sys::Array::new();
-    for part in qxp_client_core::pack_history(entries, max).map_err(err)? {
+    for part in qxp_client_core::pack_history(entries, &uploaded, origin, qxp_client_core::HISTORY_PART).map_err(err)? {
         out.push(&js_sys::Uint8Array::from(&part[..]));
     }
     Ok(out)
+}
+
+/// A file name cut to the `name` bound (§0.2) on a character boundary,
+/// keeping a short extension.
+#[wasm_bindgen]
+pub fn fit_file_name(name: &str) -> String {
+    qxp_protocol::types::fit_file_name(name)
 }
 
 /// Whether conversation `id` is in a per-chat setting's list `text` and in

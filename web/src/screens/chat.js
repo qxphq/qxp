@@ -306,7 +306,7 @@ function cardView(app, card) {
   const action =
     card.profile === m.me || p?.blocked
       ? null
-      : known && !p.pending
+      : known && p.can_send
         ? linkButton(`#/chat/${p.conversation}`, 'Message', 'button small')
         : actionButton(
             app,
@@ -322,7 +322,7 @@ function cardView(app, card) {
     // Its buttons are not a tap on the message.
     { class: 'contact-card', onclick: (/** @type {Event} */ e) => e.target instanceof Element && e.target.closest('button, a') && e.stopPropagation() },
     avatar(name, card.profile, m.photo(card.profile)),
-    h('div', { class: 'grow' }, h('div', { class: 'name' }, name), h('div', { class: 'small' }, known && p.pending ? 'Waiting for them to accept' : 'Contact')),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, name), h('div', { class: 'small' }, known && !p.can_send ? 'Waiting for them to accept' : 'Contact')),
     action,
   );
 }
@@ -414,7 +414,7 @@ export function chat(app, id, focus) {
     const p = msg.contact && m.peer(msg.contact.profile);
     // The user's own bubble color here is in it: a change redraws the rows.
     const color = msg.sender === m.me ? m.color(id) ?? '' : '';
-    return `${msg.rev ?? 0}${p ? `:${p.pending}:${p.blocked}:${p.removed}` : ''}:${color}`;
+    return `${msg.rev ?? 0}${p ? `:${p.can_send}:${p.blocked}:${p.removed}` : ''}:${color}`;
   };
   /** The chat's rows now, split at the pictures hidden on this device. @param {Message[]} all */
   const allRows = (all) => {
@@ -734,7 +734,7 @@ export function chat(app, id, focus) {
           'div',
           { class: 'group' },
           canSend && item('Reply', 'reply', () => compose.startReply(msg)),
-          live && peer && !peer.pending && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
+          live && peer && peer.can_send && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
           live && item('Forward', 'forward', () => forward([msg], anchor)),
           live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
           live && veilable(msg) &&
@@ -1561,7 +1561,7 @@ export function info(app, id) {
           p.bio && h('p', { class: 'muted' }, p.bio),
           sharesPresence(m.state) && c.meta.presence && h('p', { class: 'muted small' }, lastSeen(c.meta.presence)),
         ),
-        p.pending && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
+        !p.can_send && h('p', { class: 'notice' }, 'Waiting for them to accept your invitation.'),
         switches,
         colorSection(app, m, id),
         exports,
@@ -1579,7 +1579,7 @@ export function info(app, id) {
               h('button', { class: 'text-button', onclick: () => copy(app, p.mailbox ?? '') }, 'Copy'),
             ),
           ),
-        !p.pending &&
+        p.can_send &&
           !p.blocked &&
           p.relay &&
           p.mailbox &&
@@ -1635,7 +1635,7 @@ export function info(app, id) {
               const p = m.peer(k);
               const known = p && !p.removed;
               const add =
-                k === m.me || p?.blocked || (known && !p.pending)
+                k === m.me || p?.blocked || (known && p.can_send)
                   ? null
                   : known
                     ? h('span', { class: 'muted small' }, 'Asked')

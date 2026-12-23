@@ -111,8 +111,8 @@ impl Request {
 pub struct HttpRequest {
     pub method: &'static str,
     pub url: String,
-    /// Full `Authorization` header value; empty for none.
-    pub authorization: String,
+    /// Full `Authorization` header value, when one is sent.
+    pub authorization: Option<String>,
     /// `application/cbor` body, if any.
     pub body: Option<Vec<u8>>,
 }
@@ -132,54 +132,54 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
         Op::CreateMailbox { invite_cap } => HttpRequest {
             method: "POST",
             url: format!("{}/v0/mailboxes", req.dest.url),
-            authorization: auth(invite_cap),
+            authorization: Some(auth(invite_cap)),
             body: Some(cbor::to_vec(&CreateMailbox { mailbox_id: req.dest.mailbox_id, owner_cap_hash: cap_hash(&owner()) })),
         },
         Op::Register { token } => {
-            HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens"), authorization: auth(&owner()), body: token_body(token) }
+            HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens"), authorization: Some(auth(&owner())), body: token_body(token) }
         }
         Op::Revoke { token } => {
-            HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens/revoke"), authorization: auth(&owner()), body: token_body(token) }
+            HttpRequest { method: "POST", url: mailbox_url(&req.dest, "/send-tokens/revoke"), authorization: Some(auth(&owner())), body: token_body(token) }
         }
         Op::AddInvite { cap_hash } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/invites"),
-            authorization: auth(&owner()),
+            authorization: Some(auth(&owner())),
             body: Some(cbor::to_vec(&InviteBody { invite_cap_hash: *cap_hash })),
         },
         Op::Submit { token, packet, quiet, ttl } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/packets"),
-            authorization: auth(token),
+            authorization: Some(auth(token)),
             body: Some(cbor::to_vec(&SubmitPacket { ttl: ttl.unwrap_or(PACKET_TTL), quiet: *quiet, packet: packet.clone() })),
         },
         Op::SubmitRequest { packet } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/requests"),
-            authorization: String::new(),
+            authorization: None,
             body: Some(cbor::to_vec(&SubmitRequest { packet: packet.clone() })),
         },
         Op::ReleaseRequest { position } => HttpRequest {
             method: "POST",
             url: mailbox_url(&req.dest, "/requests/release"),
-            authorization: auth(&owner()),
+            authorization: Some(auth(&owner())),
             body: Some(cbor::to_vec(&ReleaseRequest { position: *position })),
         },
         Op::SetPush { device_id, endpoint } => HttpRequest {
             method: "PUT",
             url: mailbox_url(&req.dest, "/push"),
-            authorization: auth(&owner()),
+            authorization: Some(auth(&owner())),
             body: Some(cbor::to_vec(&PushRegistration {
                 token: endpoint.clone(),
                 provider: endpoint.as_ref().map(|_| "webpush".into()),
                 device_id: *device_id,
             })),
         },
-        Op::GetExpiry => HttpRequest { method: "GET", url: mailbox_url(&req.dest, "/expiry"), authorization: auth(&owner()), body: None },
+        Op::GetExpiry => HttpRequest { method: "GET", url: mailbox_url(&req.dest, "/expiry"), authorization: Some(auth(&owner())), body: None },
         Op::SetExpiry { inactive_after } => HttpRequest {
             method: "PUT",
             url: mailbox_url(&req.dest, "/expiry"),
-            authorization: auth(&owner()),
+            authorization: Some(auth(&owner())),
             body: Some(cbor::to_vec(&ExpiryRequest { inactive_after: *inactive_after })),
         },
     }
@@ -189,7 +189,7 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
 /// ciphertext as the body, as `application/octet-stream`.
 pub(crate) fn blob_put(seed: &[u8; 16], dest: &Destination, id: &[u8; 32]) -> HttpRequest {
     let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
-    HttpRequest { method: "PUT", url: mailbox_url(dest, &format!("/blobs/{}", b64::encode(id))), authorization: auth(&owner), body: None }
+    HttpRequest { method: "PUT", url: mailbox_url(dest, &format!("/blobs/{}", b64::encode(id))), authorization: Some(auth(&owner)), body: None }
 }
 
 /// Where to fetch a file's blob (§2.4); no capability.
@@ -202,7 +202,7 @@ pub fn blob_url(file: &qxp_protocol::types::FileRef) -> String {
 pub(crate) fn read(seed: &[u8; 16], dest: &Destination, after: u64, wait: u64, device: Option<&[u8; 32]>) -> HttpRequest {
     let owner = RelayCredentials::derive(seed, &dest.url).expect("valid origin").owner_cap;
     let device = device.map(|d| format!("&device={}", b64::encode(d))).unwrap_or_default();
-    HttpRequest { method: "GET", url: mailbox_url(dest, &format!("/packets?after={after}&wait={wait}{device}")), authorization: auth(&owner), body: None }
+    HttpRequest { method: "GET", url: mailbox_url(dest, &format!("/packets?after={after}&wait={wait}{device}")), authorization: Some(auth(&owner)), body: None }
 }
 
 /// How the adapter's attempt ended.

@@ -163,7 +163,10 @@ impl World {
 
     async fn http(&self, req: &HttpRequest) -> (u16, Vec<u8>) {
         let (origin, r) = self.relays.iter().find(|(o, _)| req.url.starts_with(o.as_str())).expect("known relay");
-        let mut b = HttpReq::builder().method(req.method).uri(&req.url[origin.len()..]).header("authorization", &req.authorization);
+        let mut b = HttpReq::builder().method(req.method).uri(&req.url[origin.len()..]);
+        if let Some(a) = &req.authorization {
+            b = b.header("authorization", a);
+        }
         if req.body.is_some() {
             b = b.header("content-type", "application/cbor");
         }
@@ -1500,13 +1503,13 @@ async fn files_travel_as_blobs() {
         let m = w.devices[d].messages.iter().find(|m| m.message_id == mid).unwrap_or_else(|| panic!("{d} misses it"));
         let f = m.text.file.as_ref().unwrap();
         assert_eq!(f, &file);
-        let get = HttpRequest { method: "GET", url: qxp_client_core::net::blob_url(f), authorization: String::new(), body: None };
+        let get = HttpRequest { method: "GET", url: qxp_client_core::net::blob_url(f), authorization: None, body: None };
         let (status, got) = w.http(&get).await;
         assert_eq!(status, 200);
         assert_eq!(blob::open(&got, &f.key, f.size).unwrap(), photo);
     }
     // A blob for a file of another size, or under another key, is refused.
-    let get = HttpRequest { method: "GET", url: qxp_client_core::net::blob_url(&file), authorization: String::new(), body: None };
+    let get = HttpRequest { method: "GET", url: qxp_client_core::net::blob_url(&file), authorization: None, body: None };
     let got = w.http(&get).await.1;
     assert!(blob::open(&got, &file.key, file.size + 1).is_err());
     assert!(blob::open(&got, &[0; 32], file.size).is_err());

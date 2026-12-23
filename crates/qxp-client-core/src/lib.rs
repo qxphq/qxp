@@ -623,6 +623,27 @@ impl Core {
     }
 
     /// A peer we may send to: known, not blocked, with relay and token.
+    /// Whether a direct event could be sent to `peer` now: a peer with a
+    /// relay and a send token, not gone (§5.1).
+    pub fn can_send(&self, peer: &ProfileKey) -> bool {
+        self.peer_recipient(peer).is_some()
+    }
+
+    /// Whether `peer` may be listed in a group state: a peer, not removed
+    /// (§5.3).
+    pub fn can_add(&self, peer: &ProfileKey) -> bool {
+        self.state.peers.get(peer).is_some_and(|p| !p.removed)
+    }
+
+    /// Whether this profile has no confirmed mailbox and nothing in flight
+    /// to confirm one (§1.2).
+    pub fn unregistered(&self) -> bool {
+        match &self.state.relay {
+            None => true,
+            Some(r) => !r.ready && !self.state.outbox.iter().any(|q| self.is_own_mailbox(&q.dest)),
+        }
+    }
+
     fn peer_recipient(&self, key: &ProfileKey) -> Option<Recipient> {
         let p = self.state.peers.get(key).filter(|p| p.is_active() && !p.gone)?;
         Some((*key, p.relay.clone()?, p.send_token?))

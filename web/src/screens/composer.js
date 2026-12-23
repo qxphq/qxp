@@ -452,8 +452,8 @@ export function composer(app, id) {
     const people = [];
     if (st.relay) people.push({ title: `${st.name || 'Me'} (you)`, card: { profile: st.profile, origin: st.relay.origin, mailbox: st.relay.mailbox, name: st.name ?? undefined }, photo: st.avatar });
     for (const p of st.peers) {
-      if (p.removed || p.blocked || p.pending || !p.relay || !p.mailbox || p.profile === here) continue;
-      people.push({ title: p.name || 'Someone', card: { profile: p.profile, origin: p.relay, mailbox: p.mailbox, name: p.name ?? undefined }, photo: p.avatar });
+      if (p.removed || p.blocked || !p.can_send || p.profile === here) continue;
+      people.push({ title: p.name || 'Someone', card: { profile: p.profile, origin: /** @type {string} */ (p.relay), mailbox: /** @type {string} */ (p.mailbox), name: p.name ?? undefined }, photo: p.avatar });
     }
     people.sort((a, b) => (a.card.profile === st.profile ? -1 : b.card.profile === st.profile ? 1 : a.title.localeCompare(b.title)));
     sheet((close) => [

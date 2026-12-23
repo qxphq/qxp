@@ -174,27 +174,42 @@ impl Http {
         let res = match (req.method, &req.body) {
             ("GET", _) => {
                 let r = self.agent.get(&url);
-                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                let r = match &req.authorization {
+                    Some(a) => r.header("authorization", a),
+                    None => r,
+                };
                 r.call()
             }
             ("PUT", Some(body)) => {
                 let r = self.agent.put(&url).header("content-type", "application/cbor");
-                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                let r = match &req.authorization {
+                    Some(a) => r.header("authorization", a),
+                    None => r,
+                };
                 r.send(&body[..])
             }
             (_, Some(body)) => {
                 let r = self.agent.post(&url).header("content-type", "application/cbor");
-                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                let r = match &req.authorization {
+                    Some(a) => r.header("authorization", a),
+                    None => r,
+                };
                 r.send(&body[..])
             }
             ("PUT", None) => {
                 let r = self.agent.put(&url);
-                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                let r = match &req.authorization {
+                    Some(a) => r.header("authorization", a),
+                    None => r,
+                };
                 r.send_empty()
             }
             (_, None) => {
                 let r = self.agent.post(&url);
-                let r = if req.authorization.is_empty() { r } else { r.header("authorization", &req.authorization) };
+                let r = match &req.authorization {
+                    Some(a) => r.header("authorization", a),
+                    None => r,
+                };
                 r.send_empty()
             }
         };
@@ -211,7 +226,7 @@ impl Http {
         let res = self
             .agent
             .put(&self.url(&req.url))
-            .header("authorization", &req.authorization)
+            .header("authorization", req.authorization.as_deref().unwrap_or(""))
             .header("content-type", "application/octet-stream")
             .send(sealed)
             .map_err(err)?;
@@ -439,10 +454,7 @@ impl App {
     /// Whether this profile has no confirmed mailbox and nothing in flight
     /// to confirm one.
     pub fn unregistered(&self) -> bool {
-        match &self.core.state().relay {
-            None => true,
-            Some(r) => !r.ready && !self.core.state().outbox.iter().any(|q| self.core.is_own_mailbox(&q.dest)),
-        }
+        self.core.unregistered()
     }
 
     // --- messages ------------------------------------------------------------

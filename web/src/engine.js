@@ -2,7 +2,7 @@
 // long-polls the mailbox, and stores every change through a Store.
 // The WASM module must be initialized before an Engine is created.
 
-import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, gif_url, history_pack, history_unpack, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
+import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, fit_file_name, gif_url, history_pack, history_unpack, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
 import { fileKind } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
@@ -20,7 +20,8 @@ import { fileKind } from './store.js';
  * @property {boolean} blocked
  * @property {boolean} removed Removed by the user (§5.2): shown nowhere.
  * @property {boolean} gone Its mailbox was deleted for inactivity (§2.5).
- * @property {boolean} pending The handshake has not finished.
+ * @property {boolean} can_send A direct event can be sent now (§5.1).
+ * @property {boolean} can_add This profile may list them in a group (§5.3).
  * @property {string | null} avatar Their picture: JPEG or WebP, base64url.
  * @property {string | null} relay Where they receive: the relay origin
  * @property {string | null} mailbox and their mailbox ID there.
@@ -178,7 +179,6 @@ export const bounds = () => (known ??= JSON.parse(coreBounds()));
  */
 
 /** The largest history part's plaintext (§5.5): small, for steady progress. */
-const HISTORY_PART = 8 * 1024 * 1024;
 
 /** Long-poll wait, in seconds. */
 const WAIT = 25;
@@ -284,7 +284,7 @@ export class Engine {
     if (first) {
       const res = await e.#http(first);
       e.client.on_response(first.id, res.status, res.body);
-      if (res.status === 401) {
+      if (e.client.unregistered()) {
         throw new Error('No profile found for this phrase at this relay. Check the words and the relay address.');
       }
     }
@@ -448,7 +448,7 @@ export class Engine {
   async sendFile(conversation, data, info, caption = '', replyTo = null, forwarded = false) {
     if (data.size > bounds().file) throw new Error(`Files can be at most ${bounds().file / (1 << 20)} MiB.`);
     // Cut before the upload: the core refuses a longer name only after it.
-    if (info.name) info = { ...info, name: fitName(info.name, bounds().file_name) };
+    if (info.name) info = { ...info, name: fit_file_name(info.name) };
     const sealed = await sealBlob(new Uint8Array(await data.arrayBuffer()));
     const id = sealed.id;
     /** @type {{ method: string, url: string, authorization: string, origin: string }} */
@@ -1170,8 +1170,7 @@ export class Engine {
       const data = await this.store.getFile(m.file.id);
       if (data) files.set(m.file.id, { file: m.file, data });
     }
-    const entries = messages.map((m) => (m.file && files.has(m.file.id) ? { ...m, file: { ...m.file, url: origin } } : m));
-    const parts = /** @type {Uint8Array[]} */ (history_pack(JSON.stringify(entries), HISTORY_PART));
+    const parts = /** @type {Uint8Array[]} */ (history_pack(JSON.stringify(messages), [...files.keys()], origin));
     const sizes = [...files.values()].map((f) => f.file.size + 16);
     const total = parts.reduce((n, p) => n + p.length + 16, 0) + sizes.reduce((n, s) => n + s, 0);
     await this.#act((c) => c.answer_history(request, true, total, files.size));
@@ -1476,19 +1475,6 @@ export function deviceName() {
   return os ? `${app} · ${os}` : app;
 }
 
-/**
- * A file name cut to `max` UTF-8 bytes on a character boundary, keeping a
- * short extension. @param {string} name @param {number} max
- */
-export function fitName(name, max) {
-  const size = (/** @type {string} */ s) => new TextEncoder().encode(s).length;
-  if (size(name) <= max) return name;
-  const dot = name.lastIndexOf('.');
-  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
-  const stem = [...name.slice(0, name.length - ext.length)];
-  while (stem.length && size(`${stem.join('')}…${ext}`) > max) stem.pop();
-  return `${stem.join('')}…${ext}`;
-}
 
 /**
  * The type a file is kept and shown under: its own for inline media,

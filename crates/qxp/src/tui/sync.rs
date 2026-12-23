@@ -239,14 +239,9 @@ impl App {
         let p = self.p_mut();
         let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
         let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
-        let (mut entries, _) = store::history_entries(p, since)?;
-        for e in entries.iter_mut() {
-            if let Some(f) = e.body.file.as_mut().filter(|f| uploaded.contains(&f.id)) {
-                f.url = origin.clone();
-            }
-        }
+        let (entries, _) = store::history_entries(p, since)?;
         let mut parts = vec![];
-        for plain in qxp_client_core::pack_history(entries, qxp_client_core::HISTORY_PART).map_err(err)? {
+        for plain in qxp_client_core::pack_history(entries, &uploaded, &origin, qxp_client_core::HISTORY_PART).map_err(err)? {
             let key = p.step(|_, env| (env.random)())?;
             let (id, ct) = qxp_protocol::blob::seal(&plain, &key).map_err(err)?;
             let (url, req) = p.core.blob_upload(&id).map_err(err)?;

@@ -171,9 +171,15 @@ impl Core {
 pub const HISTORY_PART: usize = 8 * 1024 * 1024;
 
 /// History part plaintexts (§5.5) holding `entries` in order, each at most
-/// `max` bytes (and below a blob's limit). Fails on an entry too large for
-/// a part, or too many parts for one `history` event.
-pub fn pack_history(entries: Vec<HistoryEntry>, max: usize) -> Result<Vec<Vec<u8>>> {
+/// `max` bytes (and below a blob's limit); files in `uploaded` are pointed
+/// at `origin`, the sender's relay they were uploaded to again. Fails on an
+/// entry too large for a part, or too many parts for one `history` event.
+pub fn pack_history(mut entries: Vec<HistoryEntry>, uploaded: &std::collections::HashSet<Id>, origin: &str, max: usize) -> Result<Vec<Vec<u8>>> {
+    for e in entries.iter_mut() {
+        if let Some(f) = e.body.file.as_mut().filter(|f| uploaded.contains(&f.id)) {
+            f.url = origin.to_string();
+        }
+    }
     let max = max.min(qxp_protocol::blob::MAX_PLAINTEXT) - 16;
     let mut parts = vec![];
     let mut part: Vec<HistoryEntry> = vec![];
@@ -220,9 +226,9 @@ mod tests {
         let hex = &vectors[at..at + vectors[at..].find('"').unwrap()];
         let plain: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
         let entries = HistoryFile::decode(&plain).unwrap().messages;
-        assert_eq!(pack_history(entries.clone(), HISTORY_PART).unwrap(), vec![plain]);
+        assert_eq!(pack_history(entries.clone(), &Default::default(), "https://relay.example", HISTORY_PART).unwrap(), vec![plain]);
         // A small part size splits them, one entry per part.
         let one = qxp_protocol::cbor::to_vec(&entries[0]).len();
-        assert_eq!(pack_history(entries, one + 16).unwrap().len(), 2);
+        assert_eq!(pack_history(entries, &Default::default(), "https://relay.example", one + 16).unwrap().len(), 2);
     }
 }

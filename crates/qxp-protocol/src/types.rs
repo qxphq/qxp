@@ -23,6 +23,26 @@ fn check_text(s: &Option<String>, max: usize, bound: &'static str) -> Result<()>
 }
 
 /// §3.2: at most `bounds::AVATAR` bytes of JPEG or WebP.
+/// A file name cut to the `name` bound (§0.2) on a character boundary,
+/// keeping a short extension.
+pub fn fit_file_name(name: &str) -> String {
+    let max = bounds::FILE_NAME;
+    if name.len() <= max {
+        return name.to_string();
+    }
+    let dot = name.rfind('.');
+    let ext = match dot {
+        Some(i) if i > 0 && name.len() - i <= 16 => &name[i..],
+        _ => "",
+    };
+    let stem = &name[..name.len() - ext.len()];
+    let mut out: Vec<char> = stem.chars().collect();
+    while !out.is_empty() && format!("{}…{ext}", out.iter().collect::<String>()).len() > max {
+        out.pop();
+    }
+    format!("{}…{ext}", out.iter().collect::<String>())
+}
+
 fn is_picture(b: &[u8]) -> bool {
     b.starts_with(&[0xff, 0xd8, 0xff]) || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP")
 }

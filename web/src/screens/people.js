@@ -26,7 +26,7 @@ export function contacts(app) {
             'div',
             { class: 'grow' },
             h('div', { class: 'name' }, m.name(p.profile)),
-            h('div', { class: 'preview' }, p.blocked ? 'Blocked' : p.pending ? 'Waiting for them to accept' : (p.bio ?? '')),
+            h('div', { class: 'preview' }, p.blocked ? 'Blocked' : !p.can_send ? 'Waiting for them to accept' : (p.bio ?? '')),
           ),
         ),
       ),
@@ -118,7 +118,7 @@ export function add(app, invite = '') {
             const key = await app.engine.acceptInvite(token(input.value));
             const had = before.get(key);
             const name = app.model.name(key);
-            app.toast(had && !had.removed && !had.pending ? `You're already connected to ${name}.` : `Invitation accepted. Waiting for ${name}.`);
+            app.toast(had && !had.removed && had.can_send ? `You're already connected to ${name}.` : `Invitation accepted. Waiting for ${name}.`);
             replaceRoute('#/contacts');
           },
           { class: 'button primary wide' },
@@ -144,7 +144,7 @@ function picker(app, current) {
     return p !== null && !p.removed;
   };
   const keys = new Set([
-    ...m.state.peers.filter((p) => !p.pending && !p.blocked && !p.removed).map((p) => p.profile),
+    ...m.state.peers.filter((p) => p.can_add).map((p) => p.profile),
     ...current.filter(still),
   ]);
   const max = bounds().group_members;

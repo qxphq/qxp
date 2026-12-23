@@ -191,8 +191,8 @@ test('two profiles with two devices each', async () => {
   await b2.sync();
   const bob = b1.state.profile;
   assert.equal(alice, a1.state.profile);
-  assert.deepEqual(a1.state.peers.map((p) => [p.profile, p.name, p.pending]), [[bob, 'bob', false]]);
-  assert.deepEqual(b2.state.peers.map((p) => [p.profile, p.name, p.pending]), [[alice, 'alice', false]]);
+  assert.deepEqual(a1.state.peers.map((p) => [p.profile, p.name, p.can_send]), [[bob, 'bob', true]]);
+  assert.deepEqual(b2.state.peers.map((p) => [p.profile, p.name, p.can_send]), [[alice, 'alice', true]]);
 
   // Direct messages, seen on every device of both sides.
   const dmB = b1.state.peers[0].conversation;
@@ -363,7 +363,7 @@ test('rescanning a used invitation is an invitation refusal', async () => {
   await a.sync();
   assert.deepEqual(b.failures, [401]);
   assert.deepEqual(b.failureKinds, ['invitation']);
-  assert.equal(b.state.peers.find((p) => p.profile === a.state.profile)?.pending, false);
+  assert.equal(b.state.peers.find((p) => p.profile === a.state.profile)?.can_send, true);
 });
 
 test('background loops deliver without explicit syncs', async () => {
@@ -378,7 +378,7 @@ test('background loops deliver without explicit syncs', async () => {
   await a.engine.createInvite();
   await until(() => a.invite);
   await b.engine.acceptInvite(a.invite);
-  await until(() => a.state.peers[0]?.pending === false && b.state.peers[0]?.pending === false);
+  await until(() => a.state.peers[0]?.can_send === true && b.state.peers[0]?.can_send === true);
   const conv = a.state.peers[0].conversation;
   // Bob is waiting in a long poll; the message wakes it at once.
   const sent = Date.now();

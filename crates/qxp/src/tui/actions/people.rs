@@ -84,7 +84,7 @@ pub(super) fn pick_people(
     then: impl FnOnce(&mut App, Vec<ProfileKey>) -> Res<()> + 'static,
 ) -> Res<()> {
     let p = app.p();
-    let mut keys: Vec<ProfileKey> = p.core.state().peers.iter().filter(|(_, x)| x.is_active() && x.send_token.is_some()).map(|(k, _)| *k).collect();
+    let mut keys: Vec<ProfileKey> = p.core.state().peers.keys().filter(|k| p.core.can_add(k)).copied().collect();
     for k in &chosen {
         if !keys.contains(k) {
             keys.push(*k);

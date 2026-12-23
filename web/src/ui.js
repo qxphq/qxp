@@ -796,7 +796,7 @@ export function blockedReason(c) {
   }
   if (c.peer?.blocked) return 'You blocked this contact.';
   if (c.peer?.gone) return 'This account was deleted.';
-  if (c.peer?.pending) return 'Waiting for them to accept your invitation.';
+  if (c.peer && !c.peer.can_send) return 'Waiting for them to accept your invitation.';
   return null;
 }
 
