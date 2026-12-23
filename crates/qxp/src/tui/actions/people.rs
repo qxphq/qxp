@@ -83,8 +83,13 @@ pub(super) fn pick_people(
     then: impl FnOnce(&mut App, Vec<ProfileKey>) -> Res<()> + 'static,
 ) -> Res<()> {
     let p = app.p();
-    let mut items: Vec<_> =
-        p.core.state().peers.iter().filter(|(_, x)| x.is_active() && x.send_token.is_some()).map(|(k, _)| (*k, p.peer_name(k), chosen.contains(k))).collect();
+    let mut keys: Vec<ProfileKey> = p.core.state().peers.iter().filter(|(_, x)| x.is_active() && x.send_token.is_some()).map(|(k, _)| *k).collect();
+    for k in &chosen {
+        if !keys.contains(k) {
+            keys.push(*k);
+        }
+    }
+    let mut items: Vec<_> = keys.into_iter().map(|k| (k, p.peer_name(&k), chosen.contains(&k))).collect();
     items.sort_by_key(|(_, n, _)| n.to_lowercase());
     if items.is_empty() {
         return Err("Add contacts first.".into());
