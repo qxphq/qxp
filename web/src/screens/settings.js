@@ -453,10 +453,29 @@ export function settings(app) {
     }
   }
 
+  let last = '';
   function update() {
+    const s = app.model.state;
+    const key = JSON.stringify([
+      s.settings,
+      s.name,
+      s.bio,
+      s.avatar,
+      s.relay?.origin,
+      s.relay?.mailbox,
+      s.relay?.ready,
+      s.relay?.inactive_after,
+      s.relay?.active_at,
+      s.queued,
+      renaming,
+      s.devices.map((d) => [d.id, d.name, d.removed, d.seen_at]),
+      app.model.asked?.status,
+    ]);
+    // Rebuilding under focus (a Tab key or a screen reader) loses the place.
+    if (key === last) return;
+    last = key;
     drawAway();
     if (!renaming) drawDevices();
-    const s = app.model.state;
     // Synced to the user's other devices (§5.2).
     const current = s.settings?.accent && s.settings.accent in ACCENTS ? s.settings.accent : 'mint';
     fill(
