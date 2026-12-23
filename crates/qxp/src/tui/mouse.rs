@@ -135,6 +135,7 @@ pub fn paint_selection(buf: &mut Buffer, app: &mut App) {
     let Some(s) = app.selection.as_ref().filter(|s| s.dragged) else { return };
     let (a, b) = if (s.from.y, s.from.x) <= (s.to.y, s.to.x) { (s.from, s.to) } else { (s.to, s.from) };
     let mut text = String::new();
+    let mut prev_msg: Option<usize> = None;
     for y in a.y..=b.y {
         let x0 = if y == a.y { a.x } else { s.area.x };
         let x1 = if y == b.y { b.x } else { s.area.right() - 1 };
@@ -147,9 +148,16 @@ pub fn paint_selection(buf: &mut Buffer, app: &mut App) {
             row.push_str(cell.symbol());
             cell.modifier.insert(Modifier::REVERSED);
         }
+        let msg =
+            app.hits.chat.contains(Position::new(s.area.x, y)).then(|| app.hits.chat_rows.get((y - app.hits.chat.y) as usize).copied().flatten()).flatten();
         if y > a.y {
-            text.push('\n');
+            if msg.is_some() && msg == prev_msg {
+                text.push(' ');
+            } else {
+                text.push('\n');
+            }
         }
+        prev_msg = msg;
         text.push_str(row.trim_end());
     }
     app.selected_text = text;
