@@ -37,7 +37,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 ## Interop
 
 - [x] [Encoding and test vectors](encoding-and-vectors.md)
-- [ ] [Spec conformance](spec-conformance.md)
+- [x] [Spec conformance](spec-conformance.md)
 
 ## Security
 
