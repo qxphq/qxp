@@ -5,6 +5,19 @@
 import { chat_listed, chat_value } from '../pkg/qxp_wasm.js';
 
 /**
+ * Device settings kept in IndexedDB so the service worker reads them too
+ * (§6), named once here with what each is.
+ */
+/** The unread count when the app was last open: the icon badge's base. */
+export const SETTING_UNREAD = 'unread';
+/** `false` when notifications carry no message text. */
+export const SETTING_NOTIFY_TEXT = 'notify-text';
+/** The worker's rare-event log, merged into the app's (`ui.js debugLogs`). */
+export const SETTING_SW_LOG = 'sw-log';
+/** Prefix of the last notified position per relay origin: `notified:<origin>`. */
+export const SETTING_NOTIFIED = 'notified:';
+
+/**
  * @typedef {object} Message
  * @property {string} conversation
  * @property {string} sender
@@ -172,8 +185,8 @@ export function summary(m) {
  *   land in call order. Once one fails, those after it must not land: each
  *   holds the state of the one before, without its messages.
  * @property {() => Promise<void>} [destroy] Deletes everything stored.
- * @property {(name: string, value: unknown) => Promise<void>} [setSetting]
- *   Keeps a device setting where the service worker can read it.
+ * @property {(name: string, value: unknown) => Promise<void>} [setDeviceSetting]
+ *   Keeps a device setting in the store where the service worker can read it.
  * @property {(conversation: string) => Promise<Message[]>} messages
  *   A conversation's messages, oldest first.
  * @property {() => Promise<Message[]>} allMessages
@@ -250,7 +263,7 @@ export class MemoryStore {
   }
 
   /** @param {string} name @param {unknown} value */
-  async setSetting(name, value) {
+  async setDeviceSetting(name, value) {
     this.settings.set(name, value);
   }
 
@@ -695,7 +708,7 @@ export class IdbStore {
   }
 
   /** @param {string} name @param {unknown} value */
-  setSetting(name, value) {
+  setDeviceSetting(name, value) {
     const tx = this.db.transaction('core', 'readwrite');
     tx.objectStore('core').put(value, `setting:${name}`);
     return complete(tx);

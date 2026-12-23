@@ -154,6 +154,7 @@ function picker(app, current) {
   const sync = () => boxes.forEach((b) => (b.disabled = !b.checked && checked() >= max));
   const el = h(
     'section',
+    // `picker` has no CSS rule: the browser test selects it (test hook).
     { class: 'group picker' },
     [...keys]
       .sort((a, b) => m.name(a).localeCompare(m.name(b)))

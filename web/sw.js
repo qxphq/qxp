@@ -13,7 +13,7 @@
 // while the app is visible and in use (main.js).
 
 import init, { Client } from './pkg/qxp_wasm.js';
-import { IdbStore, LOCKED, isMuted, logLine, summary } from './src/store.js';
+import { IdbStore, LOCKED, SETTING_NOTIFIED, SETTING_NOTIFY_TEXT, SETTING_SW_LOG, SETTING_UNREAD, isMuted, logLine, summary } from './src/store.js';
 
 /**
  * A line in the service worker's log, which Settings' Copy logs merges into
@@ -24,7 +24,7 @@ import { IdbStore, LOCKED, isMuted, logLine, summary } from './src/store.js';
 async function log(what) {
   const line = logLine(what, 'sw');
   await IdbStore.open()
-    .then((s) => s.appendLine('sw-log', line, 2000))
+    .then((s) => s.appendLine(SETTING_SW_LOG, line, 2000))
     .catch(() => {});
 }
 
@@ -70,7 +70,7 @@ async function previews() {
   const { settings } = JSON.parse(client.state());
   const all = found.filter((p) => !isMuted(settings, p.conversation));
   // Positions count per mailbox, so the mark is kept per relay.
-  const mark = `notified:${JSON.parse(client.state()).relay?.origin}`;
+  const mark = `${SETTING_NOTIFIED}${JSON.parse(client.state()).relay?.origin}`;
   const done = await store.raiseSetting(mark, Math.max(0, ...found.map((p) => p.position)));
   return { all, fresh: all.filter((p) => p.position > done) };
 }
@@ -95,14 +95,14 @@ self.addEventListener('push', (event) => {
       // The app icon's count: what was unread when qxp was last open, plus
       // what waits now (main.js saves the first).
       const store = await IdbStore.open().catch(() => null);
-      const unread = Number((await store?.setting('unread')) ?? 0);
+      const unread = Number((await store?.setting(SETTING_UNREAD)) ?? 0);
       await self.navigator.setAppBadge?.(unread + found.all.length).catch(() => {});
       // Nothing fresh but texts waiting: another run claimed them. Show the
       // newest again under its tag, which replaces rather than adds.
       const shown = found.fresh.length ? found.fresh : found.all.slice(-1);
       /** @param {Preview} p */
       const tag = (p) => `${p.conversation}:${p.position}`;
-      if (!shown.length || (await store?.setting('notify-text')) === false) {
+      if (!shown.length || (await store?.setting(SETTING_NOTIFY_TEXT)) === false) {
         const p = shown.at(-1);
         await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
         return;

@@ -2,6 +2,7 @@
 // appearance, notifications, privacy, chat list, device, transcription,
 // storage, account, this device.
 
+import { SETTING_NOTIFY_TEXT } from '../store.js';
 import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
@@ -287,7 +288,7 @@ export function settings(app) {
           // Mirrored for the service worker, which has no localStorage.
           if (want) localStorage.removeItem(NOTIFY_TEXT);
           else localStorage.setItem(NOTIFY_TEXT, '0');
-          await app.engine.setDeviceSetting('notify-text', want);
+          await app.engine.setDeviceSetting(SETTING_NOTIFY_TEXT, want);
         }),
     );
   }

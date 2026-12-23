@@ -1,6 +1,8 @@
 /* Neutral surfaces, one accent, system font. No images, no web fonts, no
    gradients; the only motion is the switch and the toast fade. */
 
+/* The defaults below mirror ACCENTS.mint (ui.js); the user's accent replaces
+   them at boot (main.js applyAccent). */
 :root {
   --accent: #0b8466;
   --on-accent: #ffffff;

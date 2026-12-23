@@ -3,7 +3,7 @@
 // The WASM module must be initialized before an Engine is created.
 
 import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, fit_file_name, gif_url, history_pack, history_unpack, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
-import { fileKind } from './store.js';
+import { SETTING_SW_LOG, fileKind } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
 /** @typedef {import('./store.js').Message} Message */
@@ -702,12 +702,12 @@ export class Engine {
 
   /** The service worker's log lines, oldest first. */
   async swLog() {
-    return (await this.store.setting('sw-log')) ?? '';
+    return (await this.store.setting(SETTING_SW_LOG)) ?? '';
   }
 
   /** A device setting the service worker reads too. @param {string} name @param {unknown} value */
   async setDeviceSetting(name, value) {
-    await this.store.setSetting?.(name, value);
+    await this.store.setDeviceSetting?.(name, value);
   }
 
   /** An object URL for a group's picture, or null. @param {GroupAvatar} avatar */

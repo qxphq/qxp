@@ -1082,6 +1082,7 @@ export function chat(app, id, focus) {
           { class: `bubble has-media media-only gallery g${Math.min(msgs.length, 5)}` },
           c.group && !mine && h('div', { class: `sender ${hue(first.sender)}` }, m.name(first.sender)),
           h('div', { class: 'shots' }, msgs.map(tile)),
+          // `when` has no CSS rule: the browser test selects it (test hook).
           h('div', { class: 'meta' }, h('span', { class: 'when' }, stampEl(first.created_at), mine && ticks(first))),
         ),
       ),

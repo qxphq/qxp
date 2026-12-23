@@ -429,6 +429,7 @@ export function chats(app, archived = false) {
     };
     place(
       list,
+      // `invitation` has no CSS rule: the browser test selects it (test hook).
       requests.map((r) =>
         h(
           'div',
