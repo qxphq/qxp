@@ -65,7 +65,9 @@ KEYS
     +              react, or remove your reaction
     y              copy the text (OSC 52: needs a terminal that allows it)
     f              forward
-    o s            open (xdg-open) or save the file, into download_dir
+    o s            open (xdg-open: your desktop's handler for the file's
+                   extension, which the sender chooses) or save the file,
+                   into download_dir
     c              add the contact on a contact card
     t              transcribe a voice message again (after a failure)
     F              send a file; Tab completes the path

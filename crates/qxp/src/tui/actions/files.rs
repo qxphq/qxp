@@ -59,12 +59,18 @@ pub(super) fn restore_backup(app: &mut App, path: std::path::PathBuf) -> Res<()>
         tar.seek(SeekFrom::Start(at)).map_err(err)?;
     }
     let mut entries = backup::read_messages(&doc.ok_or("This is not a qxp backup.")?).map_err(|_| "This is not a qxp backup.")?;
+    for e in &entries {
+        e.validate().map_err(|_| "This is not a qxp backup.")?;
+    }
     let p = app.p_mut();
     let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
     let mut jobs = vec![];
     for e in entries.iter_mut() {
         let Some(f) = e.body.file.as_mut() else { continue };
-        let Some(&(offset, _)) = files.get(&f.id).filter(|(_, size)| *size == f.size) else { continue };
+        let Some(&(offset, size)) = files.get(&f.id).filter(|(_, size)| *size == f.size) else { continue };
+        if size > qxp_protocol::blob::MAX_PLAINTEXT as u64 {
+            return Err("This is not a qxp backup.".into());
+        }
         if !jobs.iter().any(|(x, _, _): &(qxp_protocol::types::FileRef, u64, _)| x.id == f.id) {
             let (_, req) = p.core.blob_upload(&f.id).map_err(err)?;
             jobs.push((f.clone(), offset, req));

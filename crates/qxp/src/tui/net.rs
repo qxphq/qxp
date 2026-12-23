@@ -140,7 +140,11 @@ impl Net {
     pub fn picture(&self, file: FileRef) {
         let (http, tx) = (self.http.clone(), self.tx.clone());
         thread::spawn(move || {
-            let img = if file.r#type.starts_with("image/") { http.download(&file).ok().and_then(|b| image::load_from_memory(&b).ok()) } else { None };
+            let img = if file.r#type.starts_with("image/") {
+                http.download(&file).ok().and_then(|b| crate::tui::images::decode_picture(&b))
+            } else {
+                file.thumb.as_deref().and_then(crate::tui::images::decode_picture)
+            };
             let _ = tx.send(Done::Picture(file, img));
         });
     }

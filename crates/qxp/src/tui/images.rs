@@ -38,7 +38,19 @@ pub struct Images {
 
 /// Whether a file is shown as a picture: an image, or anything with a thumbnail.
 pub fn is_picture(f: &FileRef) -> bool {
-    !f.voice && (f.thumb.is_some() || (f.r#type.starts_with("image/") && f.size <= MAX_FETCH && !f.r#type.contains("heic") && !f.r#type.contains("heif")))
+    !f.voice && f.size <= MAX_FETCH && (f.thumb.is_some() || (f.r#type.starts_with("image/") && !f.r#type.contains("heic") && !f.r#type.contains("heif")))
+}
+
+/// Decodes a picture with small resource limits: documents from peers are not
+/// trusted to be small.
+pub(super) fn decode_picture(bytes: &[u8]) -> Option<DynamicImage> {
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(64 << 20);
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    reader.limits(limits);
+    reader.decode().ok()
 }
 
 impl Images {
@@ -100,7 +112,6 @@ impl Images {
 
     pub fn insert(&mut self, f: &FileRef, img: Option<DynamicImage>) {
         self.pending.remove(&f.id);
-        let img = img.or_else(|| f.thumb.as_ref().and_then(|t| image::load_from_memory(t).ok()));
         match (img, &self.picker) {
             (Some(img), Some(p)) => {
                 self.dims.insert(f.id, (img.width(), img.height()));
