@@ -740,7 +740,8 @@ div.media.gif { position: relative; aspect-ratio: 16 / 9; }
   padding: var(--s2); color: #fff; pointer-events: none;
 }
 .chat-tile .caption .line { align-self: stretch; }
-.chat-tile .label, .chat-tile .preview { padding: 1px var(--s2); border-radius: 8px; background: rgba(0, 0, 0, 0.5); }
+.chat-tile .label, .chat-tile .preview, .chat-tile .time { padding: 1px var(--s2); border-radius: 8px; background: rgba(0, 0, 0, 0.5); }
+.chat-tile .time { color: inherit; font-size: 0.8125rem; }
 .chat-tile .label { display: flex; align-items: center; gap: var(--s1); min-width: 0; margin-right: auto; }
 .chat-tile .line { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .chat-tile .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.375rem; font-weight: 700; }
