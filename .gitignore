@@ -5,5 +5,4 @@ node_modules/
 .qxp/
 /web/config.json
 /result
-reviews/result/
 crates/qxp-app/gen/
