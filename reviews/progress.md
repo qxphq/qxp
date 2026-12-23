@@ -66,7 +66,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 - [ ] [Terminal client architecture](tui-architecture.md)
 - [x] [Terminal client trust and secrets](tui-trust.md)
-- [ ] [Terminal client UX and UI](tui-ux.md)
+- [x] [Terminal client UX and UI](tui-ux.md)
 
 ## Tests
 
