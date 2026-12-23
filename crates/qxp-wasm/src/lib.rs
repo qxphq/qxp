@@ -6,15 +6,21 @@
 //! adapter stores `save()` and the effects from `take_effects()` in one
 //! transaction after every call that changes state.
 //!
-//! Exceptions, each for size: the saved state, response and read bodies,
-//! blobs and avatars cross as raw bytes (`Uint8Array`); request IDs and file
-//! sizes as `f64`, JS's number.
+//! Exceptions, each for size: the saved state and its seal, response and
+//! read bodies, blobs, avatars, history parts, tar headers and push keys
+//! cross as raw bytes (`Uint8Array`); request IDs and file sizes as `f64`;
+//! large integers (`set_expiry`'s durations) as BigInt; small counts and
+//! statuses as numbers; coordinates as `f64`. The saved state's local format
+//! and its ChaCha20Poly1305 dependency live here.
 //!
 //! JSON field names stay `snake_case` on both sides. The views have JSDoc
 //! twins that `tsc` cannot check against them, as JSON arrives untyped:
 //! `StateView` and its parts in `web/src/engine.js` (`State`, `Peer`,
-//! `Group`, `ContactRequest`), `FileView` and the other body views in
-//! `web/src/store.js` (`FileRef`, `Gif`, `Card`). Change both sides together.
+//! `Group`, `ContactRequest`), `FileView` and other body views in
+//! `web/src/store.js` (`FileRef`, `Gif`, `Card`), `EngineEvent` and `Change`
+//! in `engine.js`, `Message` and `GroupChange` in `store.js`, `Preview` in
+//! `web/sw.js`; other exports are called from `model.js`, `store.js`,
+//! `main.js`, `blob-worker.js` and `sw.js`. Change both sides together.
 
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
@@ -1059,7 +1065,20 @@ const STATE_AAD: &[u8] = b"qxp saved state v1";
 /// Where to fetch a file's blob: `{url}/v0/blobs/{id}`, no capability.
 #[wasm_bindgen]
 pub fn blob_url(origin: &str, id: &str) -> String {
-    format!("{origin}/v0/blobs/{id}")
+    let file = qxp_protocol::types::FileRef {
+        url: origin.into(),
+        id: b64::decode32(id).unwrap_or([0; 32]),
+        key: [0; 32],
+        name: None,
+        size: 0,
+        r#type: String::new(),
+        thumb: None,
+        voice: false,
+        width: None,
+        height: None,
+        duration: None,
+    };
+    qxp_client_core::net::blob_url(&file)
 }
 
 /// Where to fetch a GIPHY animation by its ID (§5.4); an error for an ID

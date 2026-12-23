@@ -40,7 +40,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/** @typedef {{ position: number, conversation: string, sender: string, from: string | null, group?: string, text: string, file?: import('./src/store.js').FileRef, location?: object, request?: boolean }} Preview */
+/** @typedef {{ position: number, conversation: string, sender: string, from: string | null, group?: string, text: string, file?: import('./src/store.js').FileRef, gif?: import('./src/store.js').Gif, location?: { lat: number, lon: number, accuracy?: number }, request?: boolean }} Preview */
 
 /**
  * The texts waiting for this device from unmuted chats (`all`), and those
