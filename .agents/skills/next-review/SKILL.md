@@ -50,9 +50,10 @@ severity sections, checks, Summary, verdict line — is fixed and wins over any
 brief. Defaults for every review:
 
 - You have the whole repo. `SPEC.md` (and `test-vectors.json`) is the
-  normative contract, `ARCHITECTURE.md` the layer contract, `AGENTS.md` the
-  working rules, and each crate's or the web client's `README.md` its local
-  map. Treat them as the map, but verify the code; a doc/code mismatch is
+  normative contract, `ARCHITECTURE.md` the layer contract,
+  `CLIENT-CONVENTIONS.md` what clients share on top of the protocol,
+  `AGENTS.md` the working rules, and each crate's or the web client's
+  `README.md` its local map. Treat them as the map, but verify the code; a doc/code mismatch is
   itself a finding, so say which side is wrong.
 - Do not modify any file. Read, and run only commands that change nothing in
   the tree; a run that writes only under the system temp dir may run (a
@@ -152,8 +153,9 @@ Only after the user asks.
      `cargo test --locked`.
    - Vectors: `python3 -I scripts/gen-test-vectors.py | diff - test-vectors.json`.
    - Web: `scripts/test-web.sh`.
-4. Keep `SPEC.md` §8, `ARCHITECTURE.md`, and the touched READMEs in step with
-   the change, and every `§n.n` cross-reference correct.
+4. Keep `SPEC.md` §8, `ARCHITECTURE.md`, `CLIENT-CONVENTIONS.md`, and the
+   touched READMEs in step with the change, and every `§n.n` cross-reference
+   correct.
 5. Tick the review's `[x]` entry in `reviews/progress.md` only after the fixes
    and checks pass.
 6. Commit with the subject `Close <title> review findings`, `<title>` being

@@ -44,9 +44,11 @@ Verify with depth — walk the spec in order, do not skim:
 - Style: plain words, short sentences, rationale as one short clause. Flag a
   paragraph an implementer must read twice, a rationale that runs a
   paragraph, and jargon a non-cryptographer cannot look up in the glossary.
-- Non-normative docs: `ARCHITECTURE.md` must not restate a normative rule
-  differently, name a removed field or section, or describe as future work
-  what already exists.
+- Non-normative docs: `ARCHITECTURE.md` and `CLIENT-CONVENTIONS.md` must
+  not restate a normative rule differently, name a removed field or
+  section, or describe as future work what already exists; `SPEC.md` must
+  stay protocol only (client behavior, UX, and outside services belong in
+  `CLIENT-CONVENTIONS.md`).
 
 Per finding, also: the rule or term involved, and what an implementer would
 get wrong.

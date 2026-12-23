@@ -38,6 +38,7 @@ deploy/             server configuration, used by scripts/deploy-relay.sh
 scripts/            build, test, vector and deploy scripts
 reviews/            review briefs, their queue, and `result/` reports
 flake.nix, flake.lock  Nix flake
+CLIENT-CONVENTIONS.md  what qxp clients share over the protocol (non-normative)
 NATIVE_APP_PLAN.md  desktop and mobile app plan (non-normative, like ARCHITECTURE.md)
 ```
 
@@ -45,7 +46,11 @@ The crates, `web/` and `assets/` each have a `README.md` with scope and
 commands; `deploy/`, `scripts/` and `reviews/` are described here and in
 `scripts/deploy-relay.sh` and `reviews/progress.md`.
 
-- `SPEC.md` is normative. `ARCHITECTURE.md` and `NATIVE_APP_PLAN.md` are
+- `SPEC.md` is normative and protocol only: what has to be on the wire for
+  two independent clients to interoperate, nothing about how a client looks,
+  schedules, or integrates with outside services. That lives in
+  `CLIENT-CONVENTIONS.md`, which `SPEC.md` only points to.
+- `ARCHITECTURE.md`, `CLIENT-CONVENTIONS.md` and `NATIVE_APP_PLAN.md` are
   non-normative; keep ARCHITECTURE.md consistent with the spec.
 - `test-vectors.json` is normative (`SPEC.md` §8) and generated. Never edit
   it by hand. Change `scripts/gen-test-vectors.py`, then run

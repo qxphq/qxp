@@ -4,10 +4,10 @@ qxp review prompt — one concern: **every file, picture, voice message, GIF
 and location a user sends arrives intact or fails visibly, within the
 bounds, without exhausting the device, and keeps working after reloads.**
 
-Read first: `SPEC.md` §2.4, the `text` body and `file`/`location`/`gif`
-fields in §5.4, §0.2 bounds (blob 64 MiB, `thumb` 16 KiB, `type`/`name`
-256 bytes), §7 "Blobs" and "GIFs"; `ARCHITECTURE.md` (blobs stay out of
-core state). Then `crates/qxp-protocol/src/blob.rs`, `crates/qxp-client-core/
+Read first: `SPEC.md` §2.4, the `text` body in §5.4, §0.2 bounds (blob
+64 MiB, `type`/`name` 256 bytes), §7 "Blobs"; `CLIENT-CONVENTIONS.md`
+("Wire: extra keys in a `text` body", "Pictures", "Outside services") and
+its `thumb` 16 KiB bound; `ARCHITECTURE.md` (blobs stay out of core state). Then `crates/qxp-protocol/src/blob.rs`, `crates/qxp-client-core/
 src/lib.rs` (`blob_upload`, `send_text` with a file), `crates/qxp-client-core/
 src/net.rs` (`blob_url`), `web/src/engine.js` (`bounds().file`, `sendFile`,
 `forwardFile`, `#sendRef`, `fetchMissingFiles`, `fileUrl`, `fileError`,
@@ -44,7 +44,8 @@ Verify with depth — one file through every state:
 - Pictures: orientation (EXIF), dimensions for layout (`shape`), the
   viewer (`viewer`: zoom, swipe, close, save/share), and forwarded pictures
   reusing the blob (`forwardFile`) while it still exists.
-- GIFs: GIPHY search (§7 privacy), `gif` body, cache cap and eviction, a GIF
+- GIFs: GIPHY search (`CLIENT-CONVENTIONS.md` "Outside services"), `gif`
+  body, cache cap and eviction, a GIF
   that GIPHY removed, offline display from cache, `gifFailed` path.
 - Location: the body fields, `mapView`/`osmUrl` (what is sent to OSM and
   when), and a location with no network.

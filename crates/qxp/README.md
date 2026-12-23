@@ -9,7 +9,7 @@ the user's profile.
 **In scope:** restoring or creating a profile, chats with replies,
 reactions, edits, deletes, forwards, files, contact cards, read receipts
 and typing; contacts, contact requests, invitations, groups; pinned, muted
-and archived chats (synced, §5.2); profile and photo,
+and archived chats (synced, `CLIENT-CONVENTIONS.md`); profile and photo,
 presence, devices, and history to and from another device (§5.5);
 backups (`qxp_client_core::backup`), export, keeping messages for a while;
 transcribing voice messages; pictures drawn in the terminal; the mouse;

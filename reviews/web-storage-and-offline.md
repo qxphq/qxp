@@ -6,8 +6,9 @@ behaves sanely without a network; and the push worker shows new texts
 without changing anything stored.**
 
 Read first: `ARCHITECTURE.md` "Client-core boundary" (state and effects in
-one transaction) and the message-retention paragraph; `SPEC.md` §6 and §7
-"Inactivity loses everything"; `web/README.md`. Then `web/src/store.js` in full
+one transaction); `CLIENT-CONVENTIONS.md` ("Group notices and local
+cleanup", "History UI", "Settings"); `SPEC.md` §6 and §7 "Inactivity
+loses everything"; `web/README.md`. Then `web/src/store.js` in full
 (`IdbStore`, `MemoryStore`, `commit`, `result`, `complete`, `gifsToDrop`,
 `appendLine`, `destroy`), `web/src/engine.js` (`#persist`, `holdLock`,
 `persistStorage`, `remove`, `start`, `pushOn`/`pushOff`, `#http`,

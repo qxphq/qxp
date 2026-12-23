@@ -2,7 +2,8 @@
 
 This document is non-normative implementation guidance. `SPEC.md` defines
 interoperable protocol behavior; this document defines how qxp clients should
-share that behavior without coupling platform code to the core.
+share that behavior without coupling platform code to the core, and
+`CLIENT-CONVENTIONS.md` holds what the clients share on top of the protocol.
 
 ## Crate boundaries
 
@@ -50,30 +51,10 @@ with the request the core builds, then passes the resulting `file` to the
 core's send call. Fetching, decrypting, and keeping received files is
 adapter work too.
 
-Group notices ("Bob joined", "Alice changed the group photo") are not sent.
-When a member's core accepts a new `group-state` (`SPEC.md` §5.3), it compares
-it with the previous one and emits the changes as a notice keyed by that
-state's `message_id`, so every device stores the same one once. Only members
-that have joined get them; a device that missed some states shows the net
-change.
-
-Each device can delete its messages after a period (Settings: 1 day to 3
-months), counted from when they first reached one of the profile's devices
-(`received_at`, kept by history transfer). It is local storage cleanup,
-not a protocol feature: other devices and contacts keep their copies.
-
-History transfer (`SPEC.md` §5.5) in the web client: Settings lists the
-profile's devices; "Sync messages" next to one asks it for everything this
-device would keep (`since` from the period above). The device asked shows
-the request in the chat list's notice bar, and as a notification, with
-Decline and Send. Sending counts the bytes first (history parts plus the
-files it still holds), answers with them, then uploads with a progress bar
-in the same place; the asking device shows the same counts while waiting,
-then its download progress. The core keeps device records and requests
-waiting for an answer; the clients pack (the core's `pack_history`),
-upload, fetch, and merge. The terminal client answers the same way from
-its Settings page, and fetches each file again to put it on its relay,
-since it keeps no files.
+History transfer (`SPEC.md` §5.5): the core keeps device records and
+requests waiting for an answer; the clients pack it (the core's
+`pack_history`), upload, fetch, and merge. Their UX is in
+`CLIENT-CONVENTIONS.md`.
 
 ## Clients
 
@@ -85,7 +66,7 @@ another reads.
 
 - **One copy of every shared format.** What one device writes and another
   reads lives in `qxp-client-core`, never in a client: the protocol's
-  objects, the shared settings below, history parts (`pack_history`),
+  objects, the shared settings, history parts (`pack_history`),
   messages as JSON (`views`), and backups (`backup`: a plain tar of
   `messages.json` and the files, which any client restores).
   The web client reaches them through `qxp-wasm`. Each is pinned by a
@@ -93,17 +74,9 @@ another reads.
 - **What is left to each client** is how it shows things: unread counts,
   receipts per message, notifications, local cleanup.
 
-Shared settings (`SPEC.md` §5.2 `settings`, read only by clients;
-`qxp_client_core::settings`):
-
-| Key | Value |
-|---|---|
-| `v` | the map version: `1` (plain integer); absent is read as `1` |
-| `pinned`, `archived` | conversation IDs (base64url), separated by spaces |
-| `muted` | the same; an ID may end with `:` and the end of the mute in Unix ms |
-| `presence` | `off`: do not share when the user is online |
-| `accent` | the web client's color name |
-| `colors` | conversation IDs, like `pinned`, each with an `accent` name: the user's own bubble color there, picked on the contact's profile |
+What clients otherwise share — extra body keys, pictures, settings keys,
+notices, cleanup, push display, outside services — is in
+`CLIENT-CONVENTIONS.md`.
 
 Features by client (`-`: left out on purpose):
 
@@ -135,6 +108,18 @@ Features by client (`-`: left out on purpose):
 | Transcribing voice messages (own server) | yes | yes | - |
 
 A change to what a client does updates this table.
+
+## Implementation order and libraries
+
+Implement profile creation and recovery first. Then implement relay
+provisioning and delivery, then the peer handshake, then direct messages, and
+then device sync. Groups and optional push build on those parts.
+
+For `SPEC.md` §0.3 and §1.1: libsodium's
+`crypto_sign_ed25519_pk_to_curve25519` performs the key check while
+converting, and fails otherwise, and `crypto_sign_ed25519_sk_to_curve25519`
+converts the private key; libsodium's `crypto_sign_verify_detached` and
+ed25519-dalek's `verify_strict` apply the signature rules.
 
 ## Interoperability and bindings
 

@@ -10,7 +10,7 @@ what the page needs from the webview: notifications that stay allowed
 across starts, the microphone for voice messages, and other sites opened in
 the browser, downloads saved to the Downloads folder (backups and exported
 chats), a key from the system keyring, and `window.qxpApp`, so the page
-names this device "qxp app" in the device list (`SPEC.md` §5.2) and offers
+names this device "qxp app" in the device list (`CLIENT-CONVENTIONS.md`) and offers
 backups in Settings. The
 page runs as in a browser, with no bridge to native code beyond those.
 

@@ -497,43 +497,16 @@ fn blobs() {
         name: Some("photo.jpg".into()),
         size: plain.len() as u64,
         r#type: "image/jpeg".into(),
-        thumb: Some(h(&v["profile_update"]["avatar"])),
+        thumb: None,
         voice: false,
-        width: Some(1600),
-        height: Some(1200),
+        width: None,
+        height: None,
         duration: None,
     };
     let photo = TextBody { file: Some(file.clone()), text: "the view".into(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
     photo.validate().unwrap();
     same(&photo, &b["text_photo_body"]);
-    let forwarded = TextBody { forwarded: true, ..photo.clone() };
-    same(&forwarded, &b["text_forwarded_photo_body"]);
-    // London: 51.5074 N, 0.1278 W.
-    let place = Location { lat: 141_507_400, lon: 179_872_200, accuracy: Some(12) };
-    assert_eq!(Location::from_degrees(51.5074, -0.1278, Some(12)), place);
-    let (lat, lon) = place.degrees();
-    assert!((lat - 51.5074).abs() < 1e-9 && (lon + 0.1278).abs() < 1e-9);
-    let here = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: Some(place.clone()), gif: None, contact: None };
-    here.validate().unwrap();
-    same(&here, &b["text_location_body"]);
-    let far = TextBody { location: Some(Location { lat: 180_000_001, ..place.clone() }), ..here.clone() };
-    assert!(far.validate().is_err());
-    assert!(TextBody { file: Some(file.clone()), ..here.clone() }.validate().is_err());
-    let gif = Gif { id: "qxpTestGif0".into(), width: Some(356), height: Some(200) };
-    let moving = TextBody { location: None, gif: Some(gif.clone()), ..here.clone() };
-    moving.validate().unwrap();
-    same(&moving, &b["text_gif_body"]);
-    assert_eq!(gif.url(), "https://media.giphy.com/media/qxpTestGif0/200.mp4");
-    for id in ["", "a/b", "a.mp4", &"x".repeat(65)] {
-        assert!(TextBody { gif: Some(Gif { id: id.into(), ..gif.clone() }), ..moving.clone() }.validate().is_err(), "{id:?}");
-    }
-    assert!(TextBody { location: Some(place.clone()), ..moving.clone() }.validate().is_err());
-    assert!(TextBody { file: Some(file.clone()), ..moving }.validate().is_err());
-    let voice = FileRef { name: None, r#type: "audio/webm".into(), thumb: None, voice: true, width: None, height: None, duration: Some(4200), ..file.clone() };
-    let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
-    voice.validate().unwrap();
-    same(&voice, &b["text_voice_body"]);
-    // Bounds and formats (§0.2, §5.4).
+    // Bounds (§0.2, §5.4).
     let bad = |f: FileRef| {
         TextBody { file: Some(f), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None }.validate().is_err()
     };
@@ -541,6 +514,28 @@ fn blobs() {
     assert!(bad(FileRef { size: blob::MAX_PLAINTEXT as u64 + 1, ..file.clone() }));
     assert!(bad(FileRef { r#type: "x".repeat(257), ..file.clone() }));
     assert!(bad(FileRef { name: Some("x".repeat(257)), ..file.clone() }));
+    // Client conventions (CLIENT-CONVENTIONS.md), not vectors.
+    let place = Location { lat: 141_507_400, lon: 179_872_200, accuracy: Some(12) };
+    assert_eq!(Location::from_degrees(51.5074, -0.1278, Some(12)), place);
+    let (lat, lon) = place.degrees();
+    assert!((lat - 51.5074).abs() < 1e-9 && (lon + 0.1278).abs() < 1e-9);
+    let here = TextBody { file: None, text: String::new(), reply_to: None, forwarded: false, location: Some(place.clone()), gif: None, contact: None };
+    here.validate().unwrap();
+    let far = TextBody { location: Some(Location { lat: 180_000_001, ..place.clone() }), ..here.clone() };
+    assert!(far.validate().is_err());
+    assert!(TextBody { file: Some(file.clone()), ..here.clone() }.validate().is_err());
+    let gif = Gif { id: "qxpTestGif0".into(), width: Some(356), height: Some(200) };
+    let moving = TextBody { location: None, gif: Some(gif.clone()), ..here.clone() };
+    moving.validate().unwrap();
+    assert_eq!(gif.url(), "https://media.giphy.com/media/qxpTestGif0/200.mp4");
+    for id in ["", "a/b", "a.mp4", &"x".repeat(65)] {
+        assert!(TextBody { gif: Some(Gif { id: id.into(), ..gif.clone() }), ..moving.clone() }.validate().is_err(), "{id:?}");
+    }
+    assert!(TextBody { location: Some(place.clone()), ..moving.clone() }.validate().is_err());
+    assert!(TextBody { file: Some(file.clone()), ..moving }.validate().is_err());
+    let voice = FileRef { name: None, r#type: "audio/webm".into(), voice: true, duration: Some(4200), ..file.clone() };
+    let voice = TextBody { file: Some(voice), text: String::new(), reply_to: None, forwarded: false, location: None, gif: None, contact: None };
+    voice.validate().unwrap();
     assert!(bad(FileRef { thumb: Some(b"GIF89a".to_vec()), ..file }));
 }
 
@@ -560,10 +555,10 @@ fn history() {
     // §5.2: device records.
     let device = DeviceRecord {
         id: asker,
-        name: Some("Firefox · Linux".into()),
+        name: None,
         r#type: DeviceRecord::TYPE.into(),
         removed: false,
-        seen_at: created_at,
+        seen_at: 0,
         updated_at: created_at,
     };
     same(&device, &s["device_record"]);
@@ -574,9 +569,12 @@ fn history() {
     // §5.5: request and answers.
     same(&HistoryRequest { to: asked, from: asker, since: created_at }, &d["history_request_body"]);
     let part_ct = h(&d["part_ciphertext"]);
-    let photo_ct = h(&v["blob"]["ciphertext"]);
-    same(&HistoryAnswer { bytes: (part_ct.len() + photo_ct.len()) as u64, files: 1, request, accepted: true }, &d["history_answer_body"]);
+    same(&HistoryAnswer { bytes: 0, files: 0, request, accepted: true }, &d["history_answer_body"]);
     same(&HistoryAnswer { bytes: 0, files: 0, request, accepted: false }, &d["history_declined_body"]);
+    // Client-convention progress hint still round-trips.
+    let hinted = HistoryAnswer { bytes: 12, files: 1, request, accepted: true };
+    let back: HistoryAnswer = cbor::from_slice(&cbor::to_vec(&hinted), usize::MAX).unwrap();
+    assert_eq!(back, hinted);
 
     // The part: a blob (§2.4) whose plaintext decodes and re-encodes exactly.
     let part_key = h32(&d["part_key"]);

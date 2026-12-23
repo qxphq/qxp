@@ -2,10 +2,12 @@
 
 qxp review prompt — one concern: **secrets stay on the device that needs
 them, text from other people can never run code or reach a place it should
-not, and the client leaks to third parties only what §7 admits.**
+not, and the client leaks to third parties only what `SPEC.md` §7 and
+`CLIENT-CONVENTIONS.md` admit.**
 
 Read first: `SPEC.md` "Security in brief" and §7 (especially "Profile
-compromise", "GIFs", "Blobs", "What a relay sees"); `AGENTS.md` (`.env` and
+compromise", "Blobs", "What a relay sees"); `CLIENT-CONVENTIONS.md`
+("Outside services"); `AGENTS.md` (`.env` and
 `.qxp/` are never printed or committed). Then `web/index.html` (CSP),
 `web/src/dom.js`, `web/src/markdown.js` (`isSafeUrl`, `autolinkAt`), `web/src/md-dom.js`, `web/src/ui.js` (`explain`, `token`),
 `web/src/store.js`, `web/src/engine.js`, `web/src/main.js` (`report`,
@@ -35,7 +37,8 @@ Verify with depth — follow every secret and every foreign string:
   needs: `wasm-unsafe-eval` only), and limits `connect-src`/`img-src`/
   `media-src` to what the app uses. Any `unsafe-inline` or wildcard is a
   finding unless needed and justified.
-- Third parties: GIPHY sees search text and the IP (§7); check nothing else
+- Third parties: GIPHY sees search text and the IP
+  (`CLIENT-CONVENTIONS.md` "Outside services"); check nothing else
   goes there (no profile key, no contact names), that the API key is not a
   secret anyone relies on, and that OSM map links or tiles (`osmUrl`,
   `mapView`) leak only what the user chose to share. No other third-party

@@ -883,7 +883,9 @@ pub struct DeviceRecord {
     /// Removed by the user; absent means false.
     #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_false")]
     pub removed: bool,
-    /// When the device last ran; only moves forward.
+    /// When the device last ran; only moves forward. A client convention
+    /// (CLIENT-CONVENTIONS.md); absent means 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub seen_at: u64,
     /// When the user last changed `name` or `removed`.
     pub updated_at: u64,
@@ -977,10 +979,14 @@ pub struct HistoryRequest {
     pub since: u64,
 }
 
-/// `history-answer`: the user's answer to `request`, and what will come.
+/// `history-answer`: the user's answer to `request`. `bytes` and `files` are
+/// an optional client-convention progress hint (CLIENT-CONVENTIONS.md): absent
+/// means 0, not known.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct HistoryAnswer {
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub bytes: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub files: u64,
     #[serde(with = "serde_bytes")]
     pub request: B32,

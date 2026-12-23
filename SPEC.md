@@ -173,20 +173,6 @@ briefly see a different order or a different value. The next change makes
 them the same again. qxp only protects against loss or corruption that
 lasts.
 
-If a relay is lost, packets waiting there may be lost too. Peers then cannot
-reach the user until the user sets up a new relay and invites them again
-(§3.3). Losing every device and the recovery phrase (§1.1) loses the
-identity. Losing every device but keeping the phrase keeps the identity and
-the mailbox, but loses the contacts (§1.2).
-
-### Normal implementation order
-
-Implement profile creation and recovery first. Then implement relay
-provisioning and delivery, then the peer handshake, then direct messages, and
-then device sync. Groups and optional push build on those parts.
-`ARCHITECTURE.md` (non-normative) describes how to put the shared protocol
-logic in a Rust core without putting platform code in it.
-
 ## 0. Conventions
 
 The terms MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are interpreted as in
@@ -220,7 +206,8 @@ Receivers need not check this form: a signature always covers bytes as
 received (§4), never a re-encoding, so an ordinary CBOR decoder suffices.
 Receivers MUST reject a map in which a key they read appears twice, so that
 two decoders never read different values from the same bytes. Unknown map
-keys MUST be ignored.
+keys MUST be ignored; an optional key not defined here is thus an extension
+point, and a client MAY add its own optional keys to the bodies it sends.
 
 Values written as `["qxp-...", ...]` are deterministic CBOR arrays of the
 listed values; the quoted string is that rule's domain string. Throughout this
@@ -253,7 +240,6 @@ reject oversized input before parsing, decrypting, or allocating for it.
 | `reaction` emoji | 64 bytes |
 | `name`, `bio` | 256 bytes each |
 | `avatar` | 49152 bytes |
-| File `thumb` | 16384 bytes |
 | `self` record `settings` (§5.2) | 4096 bytes |
 | File `type`, file `name` | 256 bytes each |
 | Blob (§2.4) | 67108864 bytes (64 MiB) |
@@ -270,15 +256,12 @@ bound; a count limit is a ceiling, not a target.
 A profile key (§1.1) MUST be rejected unless it is the canonical encoding of a
 point on the Ed25519 curve of prime order `L`: not the identity, and
 multiplying it by `L` gives the identity (so it has no small-order part). Keys
-made as in §1.1 always pass. libsodium's
-`crypto_sign_ed25519_pk_to_curve25519` performs this check while converting,
-and fails otherwise.
+made as in §1.1 always pass.
 
 Ed25519 signatures are verified as in RFC 8032 §5.1.7, and MUST be rejected
 if `S` is not less than the group order `L`, if the encoding of `R` is
-non-canonical, or if `R` is of small order. (libsodium's
-`crypto_sign_verify_detached` and ed25519-dalek's `verify_strict` apply these
-rules.) Signing is RFC 8032 Ed25519, which is deterministic. HPKE
+non-canonical, or if `R` is of small order. Signing is RFC 8032 Ed25519,
+which is deterministic. HPKE
 implementations MUST abort when a Diffie-Hellman output is all zero
 (RFC 9180 §7.1.4).
 
@@ -292,9 +275,8 @@ own clock at receipt as equal to its clock at receipt, and stores that value.
 ### 0.5 Sharing and vectors
 
 Peer invitations and relay-provisioning records are deterministic-CBOR objects.
-How they are shared is out of scope. QR, links, NFC, or copied files are
-optional encodings and MUST keep secrets out of HTTP paths and query strings.
-The test vectors (§8) pin these byte-exact rules down.
+How they are shared is out of scope. The test vectors (§8) pin these
+byte-exact rules down.
 
 ## 1. Profile
 
@@ -326,8 +308,7 @@ decrypt_key = first 32 bytes of SHA-512(sign_seed), clamped for X25519
               ; byte 0 &= 248; byte 31 &= 127; byte 31 |= 64
 ```
 
-libsodium provides these as `crypto_sign_ed25519_pk_to_curve25519` and
-`crypto_sign_ed25519_sk_to_curve25519`. Anyone who knows `profile_key` can
+Anyone who knows `profile_key` can
 compute `encrypt_key`; only the profile's devices know `decrypt_key`. Every
 device for a profile has these same keys, and a profile never changes them.
 
@@ -415,7 +396,7 @@ normalize it. An origin is valid only if it is:
 - optionally `:` and a port from 1 to 65535 in decimal without leading zeros,
   other than 443.
 
-Clients MAY lowercase what a user typed before checking, and MUST reject
+Clients MUST reject
 anything else: uppercase, paths (even `/`), queries, fragments, user
 information, IPv6 literals, and Unicode host names. An internationalized
 domain is written in its `xn--` form.
@@ -722,8 +703,7 @@ sets it. `active_at` is when the owner last used the mailbox. A mailbox
 whose `active_at` plus `inactive_after` has passed is deleted with its
 packets, send tokens, and push registrations, leaving a tombstone (§2.1);
 blobs expire by their own TTL (§2.4). From then on, every request naming it,
-including one creating it again, gets 410. Clients show the choice as 1, 3, 6,
-or 12 months.
+including one creating it again, gets 410.
 
 ## 3. Peer trust
 
@@ -812,10 +792,8 @@ initiator. An invalid `peer-hello` is discarded.
 { "name": text?, "bio": text?, "avatar": bytes? }
 ```
 
-`avatar` is the profile's picture: a square JPEG
-or WebP image, recognized by its first bytes (`ff d8 ff`, or `RIFF` and
-`WEBP` at offset 8); clients SHOULD send 512×512 pixels. A body whose avatar
-is neither is invalid. Each update is a full snapshot: an absent
+`avatar` is the profile's picture, bytes within the `avatar` bound (§0.2);
+its format is a client convention. Each update is a full snapshot: an absent
 optional field clears the stored value. A profile-update is sent to each
 peer and never as a self-copy; the profile's own devices learn the change from
 a `self` sync record (§5.2). A device that
@@ -993,8 +971,7 @@ Each record is a snapshot of one item:
   "status_at": uint,
   "event": h'the owner's signed group-state event, as received' }
 
-{ "type": "device", "id": h'32 bytes', "name": text?, "removed": bool?,
-  "seen_at": uint, "updated_at": uint }
+{ "type": "device", "id": h'32 bytes', "removed": bool?, "updated_at": uint }
 ```
 
 Each value carries its own date, and a record changes a stored value only if
@@ -1016,19 +993,13 @@ that date is newer (§0.4); the date of the sync event itself does not matter:
   as if it had arrived from the owner (§5.3), except for relay work
   (registering or revoking tokens, sending `group-join`): the device that
   sent the record did it. `status` (§5.3) is dated by `status_at`.
-- `device`, keyed by `id`: one of the profile's devices, so the user can
-  see them and pick one (§5.5). `name` and `removed` are dated by
-  `updated_at`, when the user last changed them; `seen_at`, when the device
-  last ran, only moves forward.
+- `device`, keyed by `id`: one of the profile's devices. `removed` is dated
+  by `updated_at`, when the user last changed it.
 
-`settings` holds the clients' preferences for the user's own devices, such
-as a color; it is never sent to peers and the protocol does not read it. It
-is one CBOR map with text keys, encoded as in §0.1; the newest `settings_at`
-replaces it whole. Clients write a version key `"v"` with value `1`; a map
-without `"v"` is read as version 1. A client changing it MUST keep the keys it
-does not know and ignores a value it cannot read. A client that cannot read the
-map, or whose version value is not 1, ignores it and MUST NOT overwrite it with
-its own.
+`settings` holds the clients' preferences for the user's own devices; it is
+never sent to peers and the protocol does not read it. It is one CBOR map
+with text keys, encoded as in §0.1, within the `settings` bound (§0.2); the
+newest `settings_at` replaces it whole. Its keys are a client convention.
 
 Removing a peer revokes the send token issued to it, as blocking does
 (§2.2), and every device then treats it as no peer: it shows it nowhere
@@ -1042,14 +1013,7 @@ more. Each device learns this from its own 410; it is not synced. A
 `peer-hello`, `peer-accept`, or `profile-update` from the peer dated after
 that (§3.1, §3.2) means it lives on elsewhere and clears the mark.
 
-Device records are optional. A device that sends them picks a random
-32-byte `id` once, sends its record when it first reads its mailbox and when
-its user renames it; `seen_at` is when it last ran. Any device
-may mark another `removed`, for one that is lost; a device that receives a
-newer record marking itself removed while it still runs sends its record
-again with `removed` false, dated one millisecond past the received
-`updated_at` when that is later than its own clock. A device's own record
-about itself wins a tie against another device's record about that device. A `name` obeys the `name` bound (§0.2).
+Device records are optional.
 
 Records of an unknown `type`, and malformed records, are ignored; the
 other records still apply. Send tokens are derived (§2.2), so
@@ -1085,9 +1049,8 @@ group_avatar = { "id": h'32 bytes', "key": h'32 bytes', "url": origin,
                  "size": uint }
 ```
 
-`avatar` is the group's picture: a sealed blob (§2.4) holding a JPEG or WebP
-image of at most the `avatar` bound (§0.2, §3.2); only the owner sets it,
-like `name`. The owner uploads the blob to its own relay before publishing the
+`avatar` is the group's picture: a sealed blob (§2.4) holding at most the
+`avatar` bound (§0.2, §3.2); only the owner sets it, like `name`. The owner uploads the blob to its own relay before publishing the
 state. Any device that holds the picture MAY upload it again to its own relay
 to make it fetchable for another `max_ttl` (§2.4), and a receiver SHOULD fetch
 it soon after the state arrives and keep it on the device.
@@ -1169,19 +1132,16 @@ All of these kinds are required except `typing`, `presence`, and the
 history kinds (§5.5). The `text` body is:
 
 ```js
-{ "text": text, "reply_to": h'message_id'?, "file": file?, "forwarded": bool?,
-  "location": location?, "gif": gif?, "contact": contact? }
+{ "text": text, "file": file?, "contact": contact? }
 
 file = { "url": text, "id": h'blob_id', "key": h'blob_key', "size": uint,
-         "type": text, "name": text?, "width": uint?, "height": uint?,
-         "duration": uint?, "voice": bool?, "thumb": bytes? }
-
-location = { "lat": uint, "lon": uint, "accuracy": uint? }
-
-gif = { "id": text, "width": uint?, "height": uint? }
+         "type": text, "name": text? }
 
 contact = { "profile": h'profile_key', "relay": relay_destination, "name": text? }
 ```
+
+A client MAY add its own optional keys to a `text` body (§0.1);
+`CLIENT-CONVENTIONS.md` lists the ones qxp clients share.
 
 `file` attaches one blob (§2.4); `text` is then its caption and may be
 empty. Several files are sent as several messages.
@@ -1191,39 +1151,14 @@ empty. Several files are sent as several messages.
 - `size` is the plaintext's length in bytes.
 - `type` is the file's media type, such as `image/jpeg`, `video/mp4`, or
   `audio/webm`. It says how to show the file, but is not trusted (§7).
-- `name` is the file's name; `width` and `height` are pixels and `duration`
-  is milliseconds: hints for laying the file out before it is fetched.
-- `voice: true` marks a recorded voice message; absent means false.
-- `thumb` is a small preview, JPEG or WebP like `avatar` (§3.2).
+- `name` is the file's name.
 
 A body whose `file` breaks these rules or the bounds of §0.2 is invalid.
-An `edit` replaces only the caption.
-
-`location` shares a place; `text` is then its caption and may be empty.
-`lat` is the latitude plus 90 and `lon` the longitude plus 180 (WGS 84),
-in millionths of a degree, so neither is negative (§0.1): at most 180000000
-and 360000000. `accuracy` is how far off it may be, in meters, at most
-20000000. A body with both `file` and `location`, or a value out of range,
-is invalid.
-
-`gif` shares an animation from GIPHY; `text` is then its caption and may be
-empty. `id` is GIPHY's ID for it, 1 to 64 characters from `A`–`Z`, `a`–`z`,
-and `0`–`9`; `width` and `height` are pixels, hints for laying it out. The
-receiver fetches it from exactly
-`https://media.giphy.com/media/{id}/200.mp4`, and a still picture of its
-first frame, if wanted, from exactly
-`https://media.giphy.com/media/{id}/100_s.gif`; never from an address the
-sender chose (§7). A body with `gif` and `file` or `location`, or a bad `id`,
-is invalid.
 
 `contact` shares a profile, a **contact card**, so that the recipients can
 add it with a contact request (§3.4); `text` is then its caption and may be
-empty. A body with `contact` and `file`, `location`, or `gif`, or an invalid
-`profile` (§0.3), is invalid.
-
-`forwarded: true` marks a message passed on from another chat; absent means
-false. It says nothing of where it came from or who wrote it. Forwarding a
-file MAY reuse its `file` value, which works until the blob expires.
+empty. A body with `contact` and `file`, or an invalid `profile` (§0.3), is
+invalid.
 
 `reaction`, `edit`, and `delete` change an earlier message of the same
 conversation, named by its `message_id`:
@@ -1253,17 +1188,12 @@ It covers every message of that author in the conversation up to the named
 one (by `created_at`), and says they are read when `read` is true, else only
 delivered. A receiver keeps, per sender, the latest message covered as
 delivered and as read; a receipt never moves either back. A receipt from the
-receiver's own profile means it read them on another device. Sending
-receipts is optional, and one receipt may cover many messages. Receipts
-never cause a notification (see §6).
+receiver's own profile means it read them on another device.
 
 `typing` says the sender is typing in the conversation now. Its body is an
-empty map, `{}`. It is sent at most every few seconds while typing, `quiet`
-with a `ttl` of 30 seconds (30000). A receiver shows it for a few seconds or
-until the sender's next `text`, and never stores it. It ignores one whose
-`created_at` is more than 30 seconds before its own clock, and need not
-remove repeats (§4): they do no harm. Sending it is optional; a client that
-hides read receipts should not send it either.
+empty map, `{}`; it is sent `quiet` with a `ttl` of 30 seconds (30000). A
+receiver ignores one whose `created_at` is more than 30 seconds before its
+own clock, and need not remove repeats (§4): they do no harm.
 
 `presence` says the sender came to the foreground or left it:
 
@@ -1271,16 +1201,10 @@ hides read receipts should not send it either.
 { "online": bool }
 ```
 
-A device sends `online: true` to every peer when it comes to the
-foreground and every 30 seconds while it stays there, `quiet` with a `ttl`
-of one minute (60000), and `online: false` when it leaves, `quiet` with a
-`ttl` of one day (86400000), so last seen outlives the heartbeats. A receiver
+A device sends `online: true` `quiet` with a `ttl` of one minute (60000),
+and `online: false` `quiet` with a `ttl` of one day (86400000). A receiver
 keeps, per peer, the newest by `created_at` (§0.4), and need not remove
-repeats (§4). It shows the peer as online while the newest says `online` and is less than
-1 minute old, else as last seen at that time. Any other event from the
-peer moves that time forward to its `created_at` (§0.4), whatever its
-kind or conversation. Sending it is optional; a
-client that does not send it should not show others' either.
+repeats (§4).
 
 An event of a known kind in a conversation the table does not allow is
 discarded. Unknown kinds are retained as unsupported or ignored without
@@ -1290,8 +1214,7 @@ invalidating later events.
 
 A new device sees only what its relay still holds (§1.2). To get older
 messages, the user asks one of the profile's other devices, picked from the
-device records (§5.2), to send its history; that device's user confirms
-first. All of this is optional.
+device records (§5.2), to send its history. All of this is optional.
 
 The asking device sends to the self conversation:
 
@@ -1300,17 +1223,14 @@ The asking device sends to the self conversation:
 ```
 
 `to` is the device asked, `from` the asking one, and `since` the oldest
-`created_at` wanted (0 for all). Every other device ignores the request. The
-device asked keeps it, shows it to its user until answered, and drops it
-once it is 7 days old. Its user's answer:
+`created_at` wanted (0 for all). Every other device ignores the request. Its
+user's answer:
 
 ```js
-{ "bytes": uint, "files": uint, "request": h'message_id', "accepted": bool }
+{ "request": h'message_id', "accepted": bool }
 ```
 
-`request` is the `history-request` event's `message_id`. Accepted, `bytes`
-and `files` say how much will be uploaded and how many files that holds, so
-the asking device can show progress; declined, both are 0. An accepted
+`request` is the `history-request` event's `message_id`. An accepted
 device then uploads its history and sends:
 
 ```js
@@ -1346,9 +1266,8 @@ be gone.
 The asking device fetches the parts, rejects one whose plaintext is not
 valid, and merges each entry by `(sender, message_id)`: an unknown message
 is added with its `received_at` (capped at its own clock, §0.4); a known one
-takes a newer `edited_at`, a delete, and per profile the newer reaction.
-Entries are not new: they never notify and are not unread. It SHOULD fetch
-their files soon, as their blobs expire like any other (§2.4).
+takes a newer `edited_at`, a delete, and per profile the newer reaction. It
+SHOULD fetch their files soon, as their blobs expire like any other (§2.4).
 
 ## 6. Optional push and extensions
 
@@ -1396,25 +1315,17 @@ known push services (400), and forgets a device whose push service answers
 For each accepted packet that is not `quiet`, the relay sends each
 registered device an empty Web Push (RFC 8030) signed for that key, except:
 
-- a device pushed within the last 30 seconds;
+- a device pushed recently;
 - every device, while any device of the mailbox is open: the user is
   reading there. A device is open while it has a read with its `device_id`
-  in progress (§2.3), and for 5 seconds after one ends, the moment between
-  long polls; a read ends when it is answered or its connection closes.
+  in progress (§2.3), and for a short while after one ends, the moment
+  between long polls; a read ends when it is answered or its connection
+  closes.
 
-A device names itself in reads only while the user is at it: shown,
-focused, and used within the last 2 minutes. When the user leaves, it ends
-its read at once and reads on without `device`.
-
-A device that gets a push shows a notification: browsers require one per
-push. It MAY read its mailbox and show the new texts, decrypted on
-the device, without processing them (the app does that when it runs),
-leaving out those its own profile's receipts there mark as read (§5.4);
-else it shows one without content.
-
-QR/link formats, calls, backup, and device transfer are outside v0. An extension MAY
-add event kinds or relay endpoints, but MUST NOT change v0 identity,
-capabilities, event or packet formats, delivery, or authorization.
+QR/link formats, calls, backup, and device transfer are outside v0. An
+extension MAY add event kinds, optional body keys (§0.1), or relay
+endpoints, but MUST NOT change the meaning of v0 identity, capabilities,
+keys, event or packet formats, delivery, or authorization.
 
 ## 7. Security considerations
 
@@ -1485,21 +1396,6 @@ sender: a client shows a file inline only as an image, video, or audio type
 it decodes safely, and MUST NOT open a received file as a web page, script,
 or other active content in its own context.
 
-**GIFs.** Showing a `gif` (§5.4) fetches it from GIPHY, which sees the
-viewer's IP address and when it looked; searching sends GIPHY what the user
-types. Because the receiver builds the address from the ID alone, a sender
-cannot make it fetch anything else.
-
-**Maps.** Showing a `location` (§5.4) loads map tiles from OpenStreetMap,
-which sees the viewer's IP address, when it looked, and roughly where the
-place is.
-
-**Transcription.** A client MAY turn voice messages into text through a
-speech-to-text server the user sets up. The client sends the audio there in
-plaintext, so it is only as private as that server. Nothing about it goes on
-the wire: a transcript stays on the device, and a recording turned into
-text is sent as an ordinary text body.
-
 **Groups trust the owner.** The owner decides membership and sees every
 member's group token. A removed member still knows the other members' group
 tokens and can still add packets to their mailboxes; their clients discard
@@ -1526,23 +1422,18 @@ reproducibility; production MUST generate them randomly.
 | `origins` | which relay origins are valid (§2.1) |
 | `profiles` | profile keys from a seed (§1.1) |
 | `relay` | mailbox credentials, send tokens, a group's conversation ID, a provisioning record, and request and response bodies (§2.1–§2.5, §5.3, §6) |
-| `direct_message` | event, signature, and delivery packets for two recipients (§4), and its body with `"reply_to": null`, read as without (§0.1) |
+| `direct_message` | event, signature, and delivery packets for two recipients (§4), and its body with `"file": null`, read as without (§0.1) |
 | `group` | group-state, join, and leave (§5.3) |
 | `handshake` | invitation, its `invite_cap` and registration body, `peer-hello`, `peer-accept` (§2.1, §3.1) |
 | `contact_request` | request and release paths and bodies, a read item marked `request` and a bare one, a `peer-hello` without `secret`, and a `text` body with a `contact` (§2.3, §3.4, §5.4) |
 | `profile_update` | `profile-update` body, also with an avatar (§3.2) |
-| `blob` | blob encryption and ID, its upload path and response, `text` bodies with a `file`, one of them forwarded, one with a `location`, and one with a `gif` (§2.4, §5.4) |
+| `blob` | blob encryption and ID, its upload path and response, and `text` bodies with a `file` (§2.4, §5.4) |
 | `message_changes` | `reaction`, `edit`, `delete`, `receipt`, `typing`, and `presence` bodies (§5.4) |
 | `self_conversation` | self conversation ID (§5.2) |
 | `device_sync` | `device-sync` records of each type, group status, a removed peer, a device record, and a malformed record that is skipped (§5.2, §5.3) |
 | `history` | `history-request`, `history-answer` (accepted and declined), and `history` bodies, and a part's plaintext and blob with a file moved to another relay, an edit, a reaction, and a delete (§5.5) |
-| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), a `peer-hello` with the wrong secret (§3.1), invalid bodies by kind, event and relay request alike, a map key twice in one map among them (§0.1, §0.2, §3.2, §5.3, §5.4), and invalid base64url (§2) |
+| `must_reject` | invalid profile keys (§0.3), signed events (§0.1, §0.3, §4), a packet opened with the wrong HPKE info (§4), tampered and truncated blobs (§2.4), a `peer-hello` with the wrong secret (§3.1), invalid bodies by kind, event and relay request alike, a map key twice in one map among them (§0.1, §0.2, §5.3, §5.4), and invalid base64url (§2) |
 
 The file also has a top-level `description` note; the table above lists its
-vector groups.
-
-The file is generated by `scripts/gen-test-vectors.py`, which first checks its
-HPKE code against RFC 9180 §A.2.1, its Ed25519-to-X25519 conversion against
-the converted private key, and every value it emits by reopening packets,
-verifying signatures, and confirming that each `must_reject` input other
-than `bodies` fails.
+vector groups. `scripts/gen-test-vectors.py` generates it and checks its own
+output before printing.

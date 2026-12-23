@@ -25,10 +25,10 @@ src/
   dom.js               the only DOM builder: text only, never HTML
   ui.js                shared UI pieces, the debug log, accents, notifications, text size
   viewer.js            the picture viewer over the whole window
-  giphy.js             GIF search (§5.4), with the key from config.json
+  giphy.js             GIF search (CLIENT-CONVENTIONS.md), with the key from config.json
   recorder.js          voice recording
   stt.js               speech to text through a server the user sets up
-  qr.js                an invitation's link (§0.5) and its QR code
+  qr.js                an invitation's link (CLIENT-CONVENTIONS.md) and its QR code
   screens/             onboarding, chats, chat and its composer, people, settings
 tsconfig.json          type-check config for src/
 config.json            GIPHY key, written by the deploy (git-ignored)
@@ -75,7 +75,7 @@ Kept in `localStorage` under `qxp.*`, each a named constant next to its one
 user; `grep -rn "'qxp\." src` lists them. Those the service worker needs
 too (it has no `localStorage`) are kept in IndexedDB as `setting:<name>`
 (`store.js` `setDeviceSetting`; the worker reads it with `setting`). Settings shared by the user's devices are the
-core's (§5.2), not these.
+core's (`CLIENT-CONVENTIONS.md`), not these.
 
 ## Debugging
 

@@ -484,7 +484,7 @@ def main():
             "delivery_packet_sha256": hx(sha256(packet_b)),
         }
     v["direct_message"] = {
-        "note": "Alice sends Bob the text 'hello qxp' (no reply_to). "
+        "note": "Alice sends Bob the text 'hello qxp'. "
                 "hpke_ikm_e is the HPKE ephemeral key input (RFC 9180 DeriveKeyPair), "
                 "fixed only for reproducibility.",
         "conversation_id": hx(conv),
@@ -497,7 +497,7 @@ def main():
         "hpke_ikm_e": hx(ikm_e),
         "packets": packets,
         # §0.1: a receiver reads null as absent.
-        "null_optionals_body": hx(cbor({"text": "hello qxp", "reply_to": None, "forwarded": None})),
+        "null_optionals_body": hx(cbor({"text": "hello qxp", "file": None})),
     }
 
     # Group state and join (§5.3)
@@ -590,8 +590,8 @@ def main():
     state_sig = ed25519_sign(alice["sign_seed"], state_transcript)
     assert ed25519_verify(A, state_sig, state_transcript)
     signed_state = cbor({"v": 0, "event": state_event, "signature": state_sig})
-    # Settings are opaque to the protocol; clients keep a map of their own,
-    # with a version key "v" (§5.2).
+    # Settings are opaque to the protocol; clients keep a map of their own
+    # (CLIENT-CONVENTIONS.md).
     settings = cbor({"v": 1, "accent": "blue"})
     records = [
         {"type": "self", "name": "Alice", "settings": settings,
@@ -601,8 +601,7 @@ def main():
         {"type": "invite", "invite": invite, "consumed": True, "consumed_by": B},
         {"type": "group", "status": "joined", "status_at": created_at, "event": signed_state},
     ]
-    device_record = {"type": "device", "id": bytes(range(0x90, 0xB0)), "name": "Firefox · Linux",
-                     "seen_at": created_at, "updated_at": created_at}
+    device_record = {"type": "device", "id": bytes(range(0x90, 0xB0)), "updated_at": created_at}
     v["device_sync"] = {
         "note": "Alice's device-sync body with one record of each type; the group "
                 "record carries her signed group-state event for the successor state "
@@ -615,15 +614,14 @@ def main():
             for status in ("pending", "joined", "left")
         },
         "peer_removed_record": hx(cbor(dict(records[1], removed=True, removed_at=created_at + 1))),
-        # §5.2: one of Alice's devices, named, and one marked removed.
+        # §5.2: one of Alice's devices, and one marked removed.
         "device_record": hx(cbor(device_record)),
         "device_removed_record": hx(cbor(dict(device_record, removed=True, updated_at=created_at + 1))),
         # §5.2: the malformed peer record (name too long) is skipped, the self record kept.
         "skip_malformed_record_body": hx(cbor({"records": [dict(records[1], name="x" * 257), records[0]]})),
     }
 
-    # Profile update (§3.2) and self conversation (§5.2). The avatar is only
-    # the start of a JPEG: receivers check the format by its first bytes.
+    # Profile update (§3.2) and self conversation (§5.2).
     avatar = bytes.fromhex("ffd8ffe000104a46494600010100000100010000ffd9")
     v["profile_update"] = {
         "note": "Alice tells Bob her name.",
@@ -656,12 +654,10 @@ def main():
     assert ChaCha20Poly1305(blob_key).decrypt(bytes(12), blob_ct, b"qxp-blob-v0") == blob_plain
     blob_id = sha256(b"qxp-blob-id-v0" + blob_ct)
     photo = {"url": origin, "id": blob_id, "key": blob_key, "size": len(blob_plain),
-             "type": "image/jpeg", "name": "photo.jpg", "width": 1600, "height": 1200, "thumb": avatar}
-    voice = {"url": origin, "id": blob_id, "key": blob_key, "size": len(blob_plain),
-             "type": "audio/webm", "duration": 4200, "voice": True}
+             "type": "image/jpeg", "name": "photo.jpg"}
     v["blob"] = {
         "note": "Alice uploads a blob to her mailbox and sends it in direct_message's "
-                "conversation as a captioned photo, and as a voice message. Paths use "
+                "conversation as a captioned photo. Paths use "
                 "unpadded base64url; expires_at is created_at plus 7 days.",
         "plaintext": hx(blob_plain),
         "blob_key": hx(blob_key),
@@ -671,10 +667,6 @@ def main():
         "fetch_path": f"/v0/blobs/{b64url(blob_id)}",
         "upload_response_body": hx(cbor({"expires_at": created_at + 604800000})),
         "text_photo_body": hx(cbor({"text": "the view", "file": photo})),
-        "text_voice_body": hx(cbor({"text": "", "file": voice})),
-        "text_forwarded_photo_body": hx(cbor({"text": "the view", "file": photo, "forwarded": True})),
-        "text_location_body": hx(cbor({"text": "", "location": {"lat": 141507400, "lon": 179872200, "accuracy": 12}})),
-        "text_gif_body": hx(cbor({"text": "", "gif": {"id": "qxpTestGif0", "width": 356, "height": 200}})),
     }
     # Message history (§5.5): device 9091..af asks device a0a1..bf; the
     # history holds a photo moved to Alice's relay, with an edit and Bob's
@@ -700,9 +692,8 @@ def main():
                 "direct_message's photo (blob), moved to her new relay, edited and with "
                 "Bob's reaction, and a message Bob deleted.",
         "history_request_body": hx(cbor({"to": asked, "from": asker, "since": created_at})),
-        "history_answer_body": hx(cbor({"bytes": len(part_ct) + len(blob_ct), "files": 1,
-                                        "request": request_id, "accepted": True})),
-        "history_declined_body": hx(cbor({"bytes": 0, "files": 0, "request": request_id, "accepted": False})),
+        "history_answer_body": hx(cbor({"request": request_id, "accepted": True})),
+        "history_declined_body": hx(cbor({"request": request_id, "accepted": False})),
         "part_plaintext": hx(part_plain),
         "part_key": hx(part_key),
         "part_ciphertext": hx(part_ct),
@@ -759,9 +750,7 @@ def main():
     wrong_hello = dict(hello, secret=bytes(range(0x80, 0xA0)))
 
     # Event bodies that break one rule each (§0.2, §3.2, §5.3, §5.4).
-    gif = {"id": "qxpTestGif0"}
     contact = {"profile": A, "relay": alice_dest}
-    location = {"lat": 141507400, "lon": 179872200}
     up = {"name": "Alice"}
     dup_text = bytes([0xa2]) + cbor("text") + cbor("a") + cbor("text") + cbor("b")
     dup_mailbox = bytes([0xa2]) + cbor("mailbox_id") + cbor(bytes(32)) + cbor("mailbox_id") + cbor(bytes(32))
@@ -769,29 +758,18 @@ def main():
         ("text", dup_text, "text key repeated (duplicate key, §0.1)"),
         ("create_mailbox", dup_mailbox, "mailbox_id key repeated (duplicate key, §0.1)"),
         ("text", {"text": "x" * 8193}, "text over 8192 bytes"),
-        ("text", {"text": "", "location": dict(location, lat=180000001)}, "lat over 180000000"),
-        ("text", {"text": "", "location": dict(location, lon=360000001)}, "lon over 360000000"),
-        ("text", {"text": "", "location": dict(location, accuracy=20000001)}, "accuracy over 20000000"),
-        ("text", {"text": "", "location": location, "file": photo}, "location with file"),
-        ("text", {"text": "", "gif": gif, "file": photo}, "gif with file"),
-        ("text", {"text": "", "gif": gif, "location": location}, "gif with location"),
-        ("text", {"text": "", "gif": {"id": "qxp-gif"}}, "gif id not alphanumeric"),
-        ("text", {"text": "", "gif": {"id": "a" * 65}}, "gif id over 64 characters"),
-        ("text", {"text": "", "contact": contact, "gif": gif}, "contact with gif"),
+        ("text", {"text": "", "contact": contact, "file": photo}, "contact with file"),
         ("text", {"text": "", "contact": dict(contact, profile=bytes.fromhex(bad_keys[0][0]))},
          "contact with an invalid profile key"),
         ("text", {"text": "", "contact": dict(contact, name="x" * 257)}, "contact name over 256 bytes"),
         ("text", {"text": "", "file": dict(photo, type="x" * 257)}, "file type over 256 bytes"),
         ("text", {"text": "", "file": dict(photo, name="x" * 257)}, "file name over 256 bytes"),
         ("text", {"text": "", "file": dict(photo, size=67108864 - 15)}, "file size over the blob bound"),
-        ("text", {"text": "", "file": dict(photo, thumb=b"GIF89a")}, "thumb not JPEG or WebP"),
-        ("text", {"text": "", "file": dict(photo, thumb=bytes([0xff, 0xd8, 0xff]) + bytes(16384))}, "thumb over 16384 bytes"),
         ("text", {"text": "", "file": dict(photo, url="http://relay.example")}, "file url not a valid origin"),
         ("edit", {"message": message_id, "text": "x" * 8193}, "text over 8192 bytes"),
         ("reaction", {"message": message_id, "emoji": "x" * 65}, "emoji over 64 bytes"),
         ("profile-update", dict(up, name="x" * 257), "name over 256 bytes"),
         ("profile-update", dict(up, bio="x" * 257), "bio over 256 bytes"),
-        ("profile-update", dict(up, avatar=b"GIF89a"), "avatar not JPEG or WebP"),
         ("profile-update", dict(up, avatar=avatar[:3] + bytes(49150)), "avatar over 49152 bytes"),
         ("device-sync", {"records": [{} for _ in range(257)]}, "257 device-sync records"),
         ("history", {"parts": [part] * 257, "request": request_id}, "257 history parts"),
