@@ -201,8 +201,8 @@ code { font-family: var(--mono); font-size: 0.82em; }
 .text-button { border: 0; padding: var(--s1) 0; background: none; color: var(--accent-text); font-weight: 600; }
 /* Small buttons take taps 44px across (the platforms' minimum), drawn as
    before: a clear layer reaching past their edges. */
-.icon, .send, .voice .play, .swatch, .button.small, .text-button { position: relative; }
-:is(.icon, .send, .voice .play, .swatch, .button.small, .text-button)::after {
+.icon, .send, .voice .play, .swatch, .button.small, .text-button, .reactions, .emoji-tabs button { position: relative; }
+:is(.icon, .send, .voice .play, .swatch, .button.small, .text-button, .reactions, .emoji-tabs button)::after {
   content: ''; position: absolute;
   inset: min(0px, (100% - 44px) / 2) min(0px, (100% - 44px) / 2);
 }

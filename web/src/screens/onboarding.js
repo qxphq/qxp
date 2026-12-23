@@ -133,7 +133,13 @@ export function provision(root, engine, scanned = '') {
   return new Promise((resolve) => {
     const record = h('textarea', { rows: 5, placeholder: 'Paste the invitation', 'aria-label': 'Invitation', autocapitalize: 'none', spellcheck: 'false', value: scanned });
     const name = h('input', { type: 'text', placeholder: 'Your name', maxlength: 64 });
-    const status = h('p', { class: 'error', role: 'alert' });
+    const status = h('p', { class: 'status', role: 'status' });
+    /** Shows progress as a status, a refusal as an alert. */
+    const say = (text, error = false) => {
+      status.className = error ? 'error' : 'status';
+      status.setAttribute('role', error ? 'alert' : 'status');
+      status.textContent = text;
+    };
     const go = h('button', { class: 'button primary wide' }, 'Join');
     let waiting = false;
     /** The invitation to accept once the mailbox exists, and what was pasted to join. */
@@ -153,7 +159,7 @@ export function provision(root, engine, scanned = '') {
       } catch (e) {
         finishing = false;
         go.disabled = false;
-        status.textContent = explain(e);
+        say(explain(e), true);
       }
     }
 
@@ -161,11 +167,11 @@ export function provision(root, engine, scanned = '') {
       if (e.type === 'request_failed' && waiting) {
         waiting = false;
         go.disabled = false;
-        status.textContent = e.status === 409
+        say(e.status === 409
           ? 'This invitation was used already. Ask for a new one.'
           : e.kind === 'invitation'
             ? 'This invitation is no longer valid. Ask for a new one.'
-            : 'The server refused this invitation. Ask for a new one.';
+            : 'The server refused this invitation. Ask for a new one.', true);
       } else if (e.type === 'changed' && waiting && engine.state.relay?.ready) {
         waiting = false;
         off();
@@ -174,9 +180,9 @@ export function provision(root, engine, scanned = '') {
     });
 
     go.addEventListener('click', async () => {
-      status.textContent = '';
+      say('');
       go.disabled = true;
-      status.textContent = 'Joining…';
+      say('Joining…');
       const text = token(record.value);
       if (engine.state.relay?.ready) {
         // Retried after finish() failed: a newly pasted invitation replaces the old one.
@@ -193,7 +199,7 @@ export function provision(root, engine, scanned = '') {
       } catch (e) {
         waiting = false;
         go.disabled = false;
-        status.textContent = explain(e);
+        say(explain(e), true);
       }
     });
 

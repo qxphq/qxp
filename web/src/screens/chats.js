@@ -161,6 +161,7 @@ function tile(app, c) {
         canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': `Voice message to ${c.title}`, onclick: () => quickVoice(app, c) }, icon('mic')),
       ),
       preview(app, c),
+      c.last && h('span', { class: 'time' }, when(c.last.received_at)),
     ),
   );
   onHold(el, () => chatMenu(app, c, el));
