@@ -373,14 +373,18 @@ impl App {
         if self.online.take().is_some() {
             let _ = self.step(|c, env| c.presence(env, false));
         }
-        let Some(p) = self.p.as_mut() else { return };
+        let Some(p) = self.p.as_ref() else { return };
         let deadline = Instant::now() + Duration::from_secs(3);
-        for (id, req) in p.core.pending() {
-            if Instant::now() > deadline {
+        self.net.pump(&p.core);
+        while Instant::now() < deadline {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            let Ok(d) = self.rx.recv_timeout(wait) else { break };
+            let _ = self.done(d);
+            let Some(p) = self.p.as_ref() else { return };
+            if p.core.pending().is_empty() {
                 break;
             }
-            let out = p.http.send(&req);
-            let _ = p.step(|c, env| c.on_response(env, id, out));
+            self.net.pump(&p.core);
         }
     }
 
