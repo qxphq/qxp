@@ -521,7 +521,7 @@ export class Engine {
     // From `url`, which the core built from the ID alone.
     const res = await fetch(gif.url.replace(/\/200\.mp4$/, '/100_s.gif'));
     if (!res.ok) throw new Error(`GIPHY answered ${res.status}.`);
-    const still = new Blob([await res.arrayBuffer()], { type: 'image/gif' });
+    const still = new Blob([await readBounded(res, MAX_GIF)], { type: 'image/gif' });
     if (still.size > MAX_GIF) throw new Error('Still too large.');
     await this.store.putGifThumb(gif.id, still).catch(() => {});
     return still;
@@ -562,7 +562,7 @@ export class Engine {
         // `url` is built by the core from the ID alone, never the sender's.
         const res = await fetch(gif.url);
         if (!res.ok) throw new Error(`GIPHY answered ${res.status}.`);
-        data = new Blob([await res.arrayBuffer()], { type: 'video/mp4' });
+        data = new Blob([await readBounded(res, MAX_GIF)], { type: 'video/mp4' });
         if (data.size > MAX_GIF) throw new Error('GIF too large.');
         await this.store.putGif(gif.id, data);
         // Its still, for the + panel, which shows no videos.

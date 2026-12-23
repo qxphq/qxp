@@ -213,10 +213,12 @@ function voicePlayer(file, url, read, note, transcript = null) {
       if (total()) a.currentTime = Math.max(0, Math.min(1, at)) * total();
       show();
     });
-    wave(file.id, read).then((p) => {
-      peaks = p;
-      draw();
-    });
+    if (file.voice && file.size <= 1_000_000) {
+      wave(file.id, read).then((p) => {
+        peaks = p;
+        draw();
+      });
+    }
   }
   queueMicrotask(audio ? show : draw);
   const player = h('div', { class: 'voice' }, button, h('div', { class: 'grow' }, canvas, h('div', { class: 'voice-row' }, time, note, transcript?.[0])), rate);
