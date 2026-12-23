@@ -1,7 +1,10 @@
 //! Messages as JSON, the form qxp's clients share outside the protocol:
 //! the web client's views (through `qxp-wasm`) and backups (`backup`). IDs,
-//! keys, and bytes are base64url. Mirrored by JSDoc in `web/src/store.js`
-//! (`Message`, `FileRef`, `Gif`, `Card`); change both together.
+//! keys, and bytes are base64url. The JS side is these types by JSDoc in
+//! `web/src/store.js`: `HistoryView` ↔ `Message`, `FileView` ↔ `FileRef`,
+//! `GifView` ↔ `Gif`, `ContactView` ↔ `Card`; `qxp_protocol::types::FileRef`
+//! and `lib.rs`'s `Message` are different types with the same names. Change
+//! both sides together.
 
 use crate::{ActionError, Result};
 use qxp_protocol::b64;

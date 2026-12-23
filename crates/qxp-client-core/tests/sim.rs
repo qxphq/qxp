@@ -6,9 +6,13 @@
 //! `handshake`. Act with `send` or `with(dev, |core, env| ...)`, which saves
 //! and reloads the core after the call, as an adapter would. Deliver with
 //! `settle()` (every online device until nothing changes) or `step(dev)` (one
-//! round for one device); set `online = false` to hold a device back, and
-//! `advance(ms)` to move the clock. Check with `texts`, `peer`, `changes`,
-//! `receipts` and `failed`.
+//! round for one device); set `devices[dev].online = false` to hold a device
+//! back (or `w.offline(dev, true)`), `skew(dev, ms)` for a clock running
+//! ahead (§0.4), and `advance(ms)` to move the clock. Deliver a raw signed
+//! event of any kind with `deliver_signed`. Check with `texts`, `peer`,
+//! `changes`, `receipts`, `presence`, `typing`, `key`, `dm`, `peek`, and
+//! `failed`; `jpeg(n)` makes a tiny image. For faults, `relays[origin].admin`
+//! is a second connection to the relay's database.
 
 use axum::body::Body;
 use axum::http::Request as HttpReq;
@@ -138,6 +142,11 @@ impl World {
     /// Makes `dev`'s clock run `ms` ahead of the world's (§0.4).
     fn skew(&mut self, dev: &'static str, ms: i64) {
         self.devices.get_mut(dev).unwrap().skew = ms;
+    }
+
+    /// Holds `dev` back from the network (`false` lets it back on).
+    fn offline(&mut self, dev: &'static str, on: bool) {
+        self.devices.get_mut(dev).unwrap().online = !on;
     }
 
     fn provision_record(&self, origin: &str) -> Vec<u8> {
@@ -2096,7 +2105,7 @@ async fn a_future_created_at_is_stored_as_the_readers_clock() {
 async fn a_retry_keeps_the_same_request_at_the_head() {
     let mut w = alice_and_bob().await;
     let conv = w.dm("a1", "b1");
-    w.devices.get_mut("a1").unwrap().online = false;
+    w.offline("a1", true);
     w.send("a1", conv, "after retry");
     let ids: Vec<u64> = w.devices["a1"].core.pending().into_iter().map(|(id, _)| id).collect();
     assert!(!ids.is_empty());
@@ -2118,7 +2127,7 @@ async fn a_retry_keeps_the_same_request_at_the_head() {
     assert_eq!(w.devices["a1"].core.state().relay.as_ref().unwrap().cursor, cursor);
     assert_eq!(w.devices["a1"].effects.len(), effects);
     // Online again: the request goes out and arrives.
-    w.devices.get_mut("a1").unwrap().online = true;
+    w.offline("a1", false);
     w.settle().await;
     assert_eq!(w.texts("b1"), ["after retry"]);
 }

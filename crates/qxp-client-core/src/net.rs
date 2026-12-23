@@ -69,7 +69,8 @@ pub enum Op {
 pub enum Followup {
     /// Queue more requests (used when order across mailboxes matters).
     Enqueue(Vec<Request>),
-    /// The invitation is registered and synced; it may be shown.
+    /// The invitation's secret (the capability of §3.1): registered and
+    /// synced, so it may be shown.
     InviteReady([u8; 32]),
 }
 

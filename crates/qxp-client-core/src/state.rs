@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 pub type Id = [u8; 32];
 
+/// The user's own profile data (§3.2), synced between the profile's devices.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct SelfProfile {
     pub name: Option<String>,
@@ -30,12 +31,14 @@ pub struct SelfProfile {
     /// text keys (§5.2). Not sent to peers.
     #[serde(default, with = "serde_bytes")]
     pub settings: Option<Vec<u8>>,
+    /// `updated_at` of `settings`, for device sync (§5.2).
     #[serde(default)]
     pub settings_at: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RelayState {
+    /// This profile's relay origin (not a peer's `Destination`).
     pub origin: String,
     /// Highest log position processed (§2.3).
     pub cursor: u64,
@@ -49,16 +52,20 @@ pub struct RelayState {
 /// Peer record (§3).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Peer {
+    /// The peer's mailbox (a `Destination`), once the handshake gave it.
     pub relay: Option<Destination>,
     /// The token the peer issued to us.
     pub send_token: Option<[u8; 32]>,
+    /// The peer's name, as their profile-update said.
     pub name: Option<String>,
+    /// The peer's bio.
     pub bio: Option<String>,
     /// JPEG or WebP, at most 49152 bytes (§0.2, §3.2).
     #[serde(default, with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
     /// `created_at` of the profile data held (§3): newer replaces it.
     pub updated_at: u64,
+    /// Blocked by the user: nothing is sent, and theirs is not shown.
     pub blocked: bool,
     /// When blocking last changed, for device sync (§5.2).
     pub blocked_at: u64,
@@ -100,6 +107,7 @@ impl Peer {
     }
 }
 
+/// An invitation this profile made (§3.1), by its secret.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Invite {
     pub invite: PeerInvite,
@@ -118,16 +126,20 @@ pub struct PendingRequest {
     pub at: u64,
     /// Where the request is held, to release it (§3.4).
     pub mailbox: Destination,
+    /// Its position in that inbox, to release it (§3.4).
     pub position: u64,
 }
 
+/// A group this profile knows about, by conversation ID (§5.3).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     /// The owner's signed group-state event, as received.
     pub signed: Vec<u8>,
+    /// The latest accepted state: members, name, picture, owner.
     pub state: GroupState,
     /// `created_at` of that event (§0.4 capped).
     pub created_at: u64,
+    /// This profile's standing: invited, joined or left.
     pub status: GroupStatus,
     /// When `status` last changed, for device sync (§5.2).
     pub status_at: u64,
@@ -137,10 +149,15 @@ pub struct Group {
 pub struct State {
     /// The profile seed (§1.1): every key derives from it.
     pub seed: [u8; 16],
+    /// The user's own profile data.
     pub me: SelfProfile,
+    /// This profile's relay (origin, cursor, ready flag); none before setup.
     pub relay: Option<RelayState>,
+    /// Contacts, by profile key.
     pub peers: BTreeMap<ProfileKey, Peer>,
+    /// Invitations this profile made, by secret.
     pub invites: BTreeMap<Id, Invite>,
+    /// Groups, by conversation ID.
     pub groups: BTreeMap<Id, Group>,
     /// `(sender, message_id)` of processed events, with when they were seen.
     pub seen: BTreeMap<(ProfileKey, Id), u64>,

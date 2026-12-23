@@ -6,47 +6,13 @@ use crate::state::{HistoryAsk, Id};
 use crate::{ActionError, Core, Effect, Env, Result};
 use qxp_protocol::bounds;
 use qxp_protocol::event::{Event, kind};
-use qxp_protocol::types::{DAY_MS, DeviceRecord, HistoryAnswer, HistoryBody, HistoryEntry, HistoryFile, HistoryPart, HistoryRequest, SyncRecord};
+use qxp_protocol::types::{DAY_MS, HistoryAnswer, HistoryBody, HistoryEntry, HistoryFile, HistoryPart, HistoryRequest};
 
 const DAY: u64 = DAY_MS;
 /// A history request waits this long for the user (§5.5).
-const REQUEST_LIFE: u64 = 7 * DAY;
+pub(crate) const REQUEST_LIFE: u64 = 7 * DAY;
 
 impl Core {
-    /// Gives this device its ID, once, and a name if it has none yet
-    /// (`name`, such as "Firefox · Linux"). Its record goes out with the
-    /// next mailbox read. Call on every start.
-    pub fn start_device(&mut self, env: &mut Env, name: &str) {
-        let id = *self.state.device.get_or_insert_with(|| (env.random)());
-        let d = self.state.devices.entry(id).or_default();
-        if d.name.is_none() && !name.is_empty() {
-            d.name = Some(truncate(name, bounds::NAME));
-        }
-    }
-
-    /// Renames one of the profile's devices.
-    pub fn rename_device(&mut self, env: &mut Env, id: &Id, name: &str) -> Result<()> {
-        self.ready_creds()?;
-        let d = self.state.devices.get_mut(id).ok_or(ActionError::Invalid("unknown device"))?;
-        d.name = Some(truncate(name, bounds::NAME));
-        d.updated_at = env.now;
-        let record = self.device_record(id).expect("known");
-        self.sync_now(env, vec![record])
-    }
-
-    /// Removes a lost device from the list; not this one.
-    pub fn remove_device(&mut self, env: &mut Env, id: &Id) -> Result<()> {
-        self.ready_creds()?;
-        if self.state.device == Some(*id) {
-            return Err(ActionError::Invalid("this device"));
-        }
-        let d = self.state.devices.get_mut(id).ok_or(ActionError::Invalid("unknown device"))?;
-        d.removed = true;
-        d.updated_at = env.now;
-        let record = self.device_record(id).expect("known");
-        self.sync_now(env, vec![record])
-    }
-
     /// Asks device `to` for its messages from `since` on (§5.5). Returns
     /// the request's ID, which its answer and history name.
     pub fn request_history(&mut self, env: &mut Env, to: &Id, since: u64) -> Result<Id> {
@@ -89,55 +55,6 @@ impl Core {
         reqs.into_iter().for_each(|r| self.enqueue(r));
         self.state.history_requests.remove(request);
         Ok(())
-    }
-
-    pub(crate) fn device_record(&self, id: &Id) -> Option<SyncRecord> {
-        let d = self.state.devices.get(id)?;
-        Some(SyncRecord::Device(DeviceRecord {
-            id: *id,
-            name: d.name.clone(),
-            r#type: DeviceRecord::TYPE.into(),
-            removed: d.removed,
-            seen_at: d.seen_at,
-            updated_at: d.updated_at,
-        }))
-    }
-
-    /// After a read: sends this device's record if it has not been sent yet;
-    /// drops requests nobody answered in time.
-    pub(crate) fn touch_device(&mut self, env: &mut Env) {
-        let now = env.now;
-        self.state.history_requests.retain(|_, a| now.saturating_sub(a.at) < REQUEST_LIFE);
-        let Some(id) = self.state.device else { return };
-        let d = self.state.devices.entry(id).or_default();
-        if d.seen_at != 0 {
-            return;
-        }
-        d.seen_at = now;
-        let record = self.device_record(&id).expect("known");
-        let _ = self.sync_now(env, vec![record]);
-    }
-
-    /// A device record from another device (§5.2).
-    pub(crate) fn on_device_record(&mut self, env: &mut Env, r: DeviceRecord) {
-        let now = env.now;
-        let known = self.state.devices.contains_key(&r.id);
-        let d = self.state.devices.entry(r.id).or_default();
-        let at = r.updated_at.min(now);
-        let own = self.state.device == Some(r.id);
-        // A device's own record about itself wins a tie (§5.2).
-        if !known || at > d.updated_at || (own && at == d.updated_at && !r.removed) {
-            (d.name, d.removed, d.updated_at) = (r.name, r.removed, at);
-        }
-        d.seen_at = d.seen_at.max(r.seen_at.min(now));
-        // Removed while it still runs: it is not lost. The reply is dated past
-        // the removal, even if that is ahead of this device's clock.
-        if own && d.removed {
-            d.removed = false;
-            d.updated_at = d.updated_at.max(r.updated_at.saturating_add(1)).max(now);
-            let record = self.device_record(&r.id).expect("known");
-            let _ = self.sync_now(env, vec![record]);
-        }
     }
 
     /// The history kinds in the self conversation (§5.5).
@@ -206,7 +123,7 @@ pub fn pack_history(mut entries: Vec<HistoryEntry>, uploaded: &std::collections:
 }
 
 /// At most `max` bytes, cut at a character boundary.
-fn truncate(s: &str, max: usize) -> String {
+pub(crate) fn truncate(s: &str, max: usize) -> String {
     let mut end = s.len().min(max);
     while !s.is_char_boundary(end) {
         end -= 1;
