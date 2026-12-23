@@ -7,6 +7,7 @@
 
 pub mod backup;
 mod history;
+pub mod messages;
 pub mod net;
 mod recv;
 pub mod settings;
