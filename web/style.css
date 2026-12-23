@@ -18,7 +18,7 @@
   --hover: rgba(0, 0, 0, 0.07);
   --avatar-l: 90%;
   --avatar-text-l: 32%;
-  --sender-l: 38%;
+  --sender-l: 26%;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text);
   background: var(--bg);
@@ -57,6 +57,7 @@ input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -web
     --avatar-text-l: 78%;
     --sender-l: 70%;
   }
+  .badge.muted { color: #b8b8bd; }
 }
 
 * { box-sizing: border-box; }
