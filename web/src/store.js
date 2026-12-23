@@ -473,7 +473,14 @@ export class IdbStore {
   /** Closes the database and deletes it. */
   async destroy() {
     this.db.close();
-    await result(indexedDB.deleteDatabase(this.name));
+    await new Promise((resolve, reject) => {
+      const r = indexedDB.deleteDatabase(this.name);
+      r.onsuccess = () => resolve(undefined);
+      r.onerror = () => reject(r.error);
+      // Another tab or the service worker still has it open: say so rather
+      // than hang. It is deleted once that connection closes.
+      r.onblocked = () => reject(new Error('Close qxp in your other tabs and try again.'));
+    });
   }
 
   /**

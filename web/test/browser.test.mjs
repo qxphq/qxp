@@ -277,6 +277,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
 
     // Carol removes her profile from this browser and is back at the start.
     await carol.go('#/settings');
+    // Copying the logs first must not keep the database open and block removal.
+    await carol.eval(`navigator.clipboard.writeText = () => Promise.resolve()`);
+    await carol.click('button', 'Copy logs');
+    await carol.until(`document.body.innerText.includes('Copied.')`);
     await carol.click('button', 'Remove from this device');
     await carol.click('.sheet-backdrop.center button', 'Remove from this device');
     await carol.until(`document.body.innerText.includes('Create a profile')`, 15000);
