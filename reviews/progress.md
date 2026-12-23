@@ -36,7 +36,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## Spec
 
-- [x] [Spec coherence](spec-coherence.md)
+- [x] [Docs coherence](spec-coherence.md)
 
 ## Removal
 
