@@ -8,7 +8,7 @@ Read first: `crates/qxp/README.md` ("Manual testing"), `src/guide.txt`,
 `src/tui/keys/` (`HELP`, `hints`), `src/tui/pages.rs`, `src/tui/draw/`,
 `src/tui/mouse.rs`.
 Recent commits set direction (`git log --oneline -30 -- crates/qxp`):
-tabs instead of a sidebar, no menus on messages, Shift+←/→ for tabs.
+the sidebar (no tabs), no menus on messages, Tab/Shift+Tab for items.
 
 Drive it, do not only read: run it against a local relay in a detached
 tmux as the README says, at 110×26 and below 84 columns, Plain and Nerd
@@ -27,7 +27,7 @@ Verify with depth:
   history and backups in progress and failed; transcribing and failed
   with a retry; empty People, no chats, a left group, a blocked contact,
   a pending invitation. A state with no sign on screen is a finding.
-- Layout: long names and messages, wide emoji, many tabs (scrolling bar),
+- Layout: long names and messages, wide emoji, many chats: the sidebar scrolls,
   pictures in tmux (half blocks) and kitty, a narrow terminal.
 - Parity with the web client's flows: onboarding, invite, group, settings
   rows; where a step differs without a terminal reason.

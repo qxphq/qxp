@@ -27,9 +27,16 @@ pub(super) fn create(app: &mut App) {
             // An invitation also adds the inviter, once the mailbox exists.
             app.invite = Some(rec);
         }
-        let phrase = app.p().core.recovery_phrase();
-        let text = format!("Write it down and keep it safe: it restores this profile, and anyone with it can read your chats.\n\n{phrase}");
-        info(app, "Recovery phrase", text, Some(phrase));
+        input(app, "Your name", "your contacts see it · empty leaves it blank", "", |app, name| {
+            let name = name.trim();
+            if !name.is_empty() {
+                app.step(|c, env| c.set_profile(env, Some(name.into()), None, None))?.map_err(err)?;
+            }
+            let phrase = app.p().core.recovery_phrase();
+            let text = format!("Write it down and keep it safe: it restores this profile, and anyone with it can read your chats.\n\n{phrase}");
+            info(app, "Recovery phrase", text, Some(phrase));
+            Ok(())
+        });
         Ok(())
     });
 }
