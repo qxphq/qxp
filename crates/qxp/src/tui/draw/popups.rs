@@ -132,6 +132,17 @@ fn draw_help(f: &mut Frame, area: Rect, scroll: u16) {
         .iter()
         .map(|(k, d)| if k.is_empty() { Line::styled(*d, header()) } else { Line::from(vec![Span::styled(format!("{k:<kw$}  "), key_style()), Span::raw(*d)]) })
         .collect();
-    let max = (lines.len() as u16).saturating_sub(r.height.saturating_sub(2));
-    f.render_widget(Paragraph::new(lines).scroll((scroll.min(max), 0)).block(popup_block("Keys")), r);
+    let block = popup_block("Keys");
+    let inner = block.inner(r);
+    f.render_widget(block, r);
+    let clipped = lines.len() > inner.height as usize;
+    let footer_h = u16::from(clipped);
+    let rows = inner.height.saturating_sub(footer_h) as usize;
+    let max = (lines.len() as u16).saturating_sub(rows as u16);
+    let body = Rect { height: inner.height.saturating_sub(footer_h), ..inner };
+    f.render_widget(Paragraph::new(lines).scroll((scroll.min(max), 0)), body);
+    if clipped {
+        let f_area = Rect { y: inner.y + inner.height - 1, height: 1, ..inner };
+        f.render_widget(Paragraph::new(keys_line(&[("j/k", "scroll"), ("Esc", "close")])), f_area);
+    }
 }
