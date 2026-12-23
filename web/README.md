@@ -66,7 +66,7 @@ Without it, it is skipped, which fails `scripts/test-web.sh`.
 Kept in `localStorage` under `qxp.*`, each a named constant next to its one
 user; `grep -rn "'qxp\." src` lists them. Those the service worker needs
 too (it has no `localStorage`) are kept in IndexedDB as `setting:<name>`
-(`store.js` `setSetting`). Settings shared by the user's devices are the
+(`store.js` `setSetting`; the worker reads it with `setting`). Settings shared by the user's devices are the
 core's (§5.2), not these.
 
 ## Debugging

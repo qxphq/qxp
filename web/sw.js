@@ -93,7 +93,7 @@ self.addEventListener('push', (event) => {
       // what waits now (main.js saves the first).
       const store = await IdbStore.open().catch(() => null);
       const unread = Number((await store?.setting('unread')) ?? 0);
-      await self.navigator.setAppBadge?.(unread + Math.max(found.all.length, 1)).catch(() => {});
+      await self.navigator.setAppBadge?.(unread + found.all.length).catch(() => {});
       // Nothing fresh but texts waiting: another run claimed them. Show the
       // newest again under its tag, which replaces rather than adds.
       const shown = found.fresh.length ? found.fresh : found.all.slice(-1);

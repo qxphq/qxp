@@ -521,7 +521,7 @@ export class Engine {
     // From `url`, which the core built from the ID alone.
     const res = await fetch(gif.url.replace(/\/200\.mp4$/, '/100_s.gif'));
     if (!res.ok) throw new Error(`GIPHY answered ${res.status}.`);
-    const still = new Blob([await readBounded(res, MAX_GIF)], { type: 'image/gif' });
+    const still = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (await readBounded(res, MAX_GIF))], { type: 'image/gif' });
     if (still.size > MAX_GIF) throw new Error('Still too large.');
     await this.store.putGifThumb(gif.id, still).catch(() => {});
     return still;
@@ -562,9 +562,9 @@ export class Engine {
         // `url` is built by the core from the ID alone, never the sender's.
         const res = await fetch(gif.url);
         if (!res.ok) throw new Error(`GIPHY answered ${res.status}.`);
-        data = new Blob([await readBounded(res, MAX_GIF)], { type: 'video/mp4' });
+        data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (await readBounded(res, MAX_GIF))], { type: 'video/mp4' });
         if (data.size > MAX_GIF) throw new Error('GIF too large.');
-        await this.store.putGif(gif.id, data);
+        await this.store.putGif(gif.id, data).catch(() => {});
         // Its still, for the + panel, which shows no videos.
         this.#fetchStill(gif).catch(() => {});
       }
@@ -1394,6 +1394,14 @@ function safeType(file) {
  * @returns {Promise<boolean>}
  */
 export function holdLock(name = 'qxp') {
+  if (!navigator.locks) {
+    const key = `qxp.tab.${name}`;
+    if (localStorage.getItem(key)) return Promise.resolve(false);
+    localStorage.setItem(key, String(Date.now()));
+    addEventListener('pagehide', () => localStorage.removeItem(key));
+    console.warn('Web Locks unavailable: do not open qxp in two tabs');
+    return Promise.resolve(true);
+  }
   return new Promise((resolve) => {
     navigator.locks.request(name, { ifAvailable: true }, (lock) => {
       resolve(lock !== null);
@@ -1408,5 +1416,9 @@ export function holdLock(name = 'qxp') {
  */
 export async function persistStorage() {
   if (!navigator.storage?.persist) return false;
-  return (await navigator.storage.persisted()) || navigator.storage.persist();
+  try {
+    return (await navigator.storage.persisted()) || (await navigator.storage.persist());
+  } catch {
+    return false;
+  }
 }

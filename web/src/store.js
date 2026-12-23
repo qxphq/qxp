@@ -161,6 +161,9 @@ export function summary(m) {
 
 /**
  * @typedef {object} Store
+ * @property {(name: string) => Promise<unknown>} setting Reads a worker setting.
+ * @property {(name: string, value: number) => Promise<number>} raiseSetting Raises a numeric setting.
+ * @property {(name: string, line: string, cap: number) => Promise<void>} appendLine Appends to the worker log.
  * @property {() => Promise<Uint8Array | null>} load The saved core state.
  * @property {(state: Uint8Array, messages: Message[], changed?: Message[]) => Promise<void>} commit
  *   Saves the state, adds the new messages, and replaces the changed ones
@@ -223,8 +226,35 @@ export class MemoryStore {
   /** @type {Map<string, string>} */
   transcripts = new Map();
 
+  /** @type {Map<string, unknown>} */
+  settings = new Map();
+
   async load() {
     return this.state;
+  }
+
+  /** @param {string} name */
+  async setting(name) {
+    return this.settings.get(name);
+  }
+
+  /** @param {string} name @param {unknown} value */
+  async setSetting(name, value) {
+    this.settings.set(name, value);
+  }
+
+  /** @param {string} name @param {number} value */
+  async raiseSetting(name, value) {
+    const old = Number(this.settings.get(name) ?? 0);
+    if (value > old) this.settings.set(name, value);
+    return old;
+  }
+
+  /** @param {string} name @param {string} line @param {number} cap */
+  async appendLine(name, line, cap) {
+    let text = `${typeof this.settings.get(name) === 'string' ? this.settings.get(name) : ''}${line}\n`;
+    while (text.length > cap) text = text.slice(text.indexOf('\n') + 1);
+    this.settings.set(name, text);
   }
 
   /** @param {Uint8Array} state @param {Message[]} messages @param {Message[]} [changed] */
@@ -436,8 +466,11 @@ export class IdbStore {
     // `add` fails on a duplicate key; ignore that without aborting.
     for (const m of messages) {
       store.add(m).onerror = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+        const req = /** @type {IDBRequest} */ (e.target);
+        if (req.error?.name === 'ConstraintError') {
+          e.preventDefault();
+          e.stopPropagation();
+        }
       };
     }
     for (const m of changed) store.put(m);
