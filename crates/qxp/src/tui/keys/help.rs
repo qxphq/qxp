@@ -1,6 +1,7 @@
 //! The key docs: the `?` help (`HELP`) and the bottom lines (`hints`).
 //! Every key is listed in `HELP` and in `guide.txt`.
 
+use crate::store::Kind;
 use crate::tui::actions::current_chat;
 use crate::tui::pages::{self, Target};
 use crate::tui::{App, Focus, View};
@@ -61,6 +62,8 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
             out.extend([("Enter", "send"), ("Alt+Enter", "new line"), ("^E", "editor"), ("^F", "file"), ("↑", "messages"), ("Tab ⇧Tab", "items")])
         }
         (Focus::Main, View::Chat(_)) => {
+            let writable =
+                current_chat(app).and_then(|id| app.chat_by_id(&id)).is_some_and(|c| !c.inactive && !matches!(c.kind, Kind::Group(GroupStatus::Pending)));
             let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?));
             match sel {
                 Some(m) => {
@@ -80,10 +83,15 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
                     if m.sender == app.me() && !m.deleted {
                         out.extend([("e", "edit"), ("d", "delete")]);
                     }
-                    out.push(("Esc", "write"));
+                    if writable {
+                        out.push(("Esc", "write"));
+                    }
                 }
                 None => {
-                    out.extend([("Tab ⇧Tab", "items"), ("i", "write"), ("↑", "select"), ("F", "file"), ("C", "contact card")]);
+                    out.extend([("Tab ⇧Tab", "items"), ("↑", "select")]);
+                    if writable {
+                        out.extend([("i", "write"), ("F", "file"), ("C", "contact card")]);
+                    }
                     chat_hints(app, &mut out);
                 }
             }

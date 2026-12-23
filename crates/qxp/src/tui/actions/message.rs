@@ -114,6 +114,14 @@ pub fn add_contact(app: &mut App) -> Res<()> {
 /// Sends a contact card to the open chat.
 pub fn share_contact(app: &mut App) -> Res<()> {
     let View::Chat(conv) = app.view else { return Ok(()) };
+    if app.chat_by_id(&conv).is_some_and(|c| c.inactive) {
+        return Err(if app.chat_by_id(&conv).is_some_and(|c| matches!(&c.kind, Kind::Group(_))) {
+            "You left this group."
+        } else {
+            "You cannot message this contact."
+        }
+        .into());
+    }
     pick_people(app, "Share contact", false, vec![], move |app, picked| {
         let Some(k) = picked.first() else { return Ok(()) };
         let card = app.p().core.contact_card(k).map_err(err)?;

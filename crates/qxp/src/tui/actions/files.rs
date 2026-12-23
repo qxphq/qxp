@@ -111,6 +111,10 @@ pub(super) fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf
 /// Sends a file from disk to the open chat, with the composer's text as its caption.
 pub fn attach(app: &mut App) {
     let View::Chat(conv) = app.view else { return };
+    if let Some(c) = app.chat_by_id(&conv).filter(|c| c.inactive) {
+        let why = if matches!(&c.kind, crate::store::Kind::Group(_)) { "You left this group." } else { "You cannot message this contact." };
+        return app.error(why.into());
+    }
     input_path(app, "Send a file", "its path", move |app, path| {
         let data = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
