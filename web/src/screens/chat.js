@@ -137,6 +137,9 @@ function voicePlayer(file, url, read, note, transcript = null) {
     audio.preservesPitch = true;
     audio.addEventListener('error', () => logAudio(`voice message failed to play: ${audio?.error?.code} ${file.type}`));
     players.set(file.id, audio);
+  } else if (url && audio && audio.getAttribute('src') !== url) {
+    audio.src = url;
+    audio.load();
   }
   /** Seconds: the file's own, else what the sender said (webm often has none). */
   const total = () => (audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (file.duration ?? 0) / 1000);

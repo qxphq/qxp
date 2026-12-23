@@ -617,7 +617,7 @@ export class Engine {
   async fetchMissingFiles() {
     const since = Date.now() - BLOB_LIFE;
     for (const m of await this.store.allMessages()) {
-      if (!m.file || m.deleted || m.sender === this.state.profile || m.created_at < since) continue;
+      if (!m.file || m.deleted || m.created_at < since) continue;
       // Gone or damaged is final: fetching again gets the same.
       const failed = this.#fileErrors.get(m.file.id);
       if (this.#fileUrls.has(m.file.id) || failed === GONE || failed === DAMAGED) continue;
@@ -876,7 +876,7 @@ export class Engine {
     return saved.then(() => {
       if (this.#failed) throw this.#failed;
       // Blobs expire like packets: fetch received files now (§2.4).
-      for (const m of messages) if (m.file && m.sender !== this.state.profile) this.loadFile(m.file).catch(() => {});
+      for (const m of messages) if (m.file) this.loadFile(m.file).catch(() => {});
       // GIFs too, so they show offline; the sender's own go into its cache.
       for (const m of messages) if (m.gif) this.loadGif(m.gif).catch(() => {});
       for (const e of events) this.#emit(e);
