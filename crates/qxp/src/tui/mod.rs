@@ -364,6 +364,7 @@ impl App {
     }
 
     /// Leaving: says so to contacts and sends what is queued, briefly.
+    /// Deliberately bypasses `App::step` (the UI is gone; effects are dropped).
     fn stop(&mut self) {
         if self.online.take().is_some() {
             let _ = self.step(|c, env| c.presence(env, false));

@@ -55,8 +55,8 @@ Each earns its place: `ratatui` and `ratatui-image` (drawing, pictures),
 `image` (decoding pictures, the profile photo; `ratatui-image` needs it
 anyway), `notify-rust` (desktop notifications over D-Bus),
 `chrono` (local times; std has no time zones), `toml` and `serde` (the
-config file). `serde_json` and `ureq` (transcription) come with the core
-and the adapter already. Folders come from the XDG variables, not a crate.
+config file), `serde_json` and `ureq` (used by `stt.rs`; they also come with
+the core and the adapter). Folders come from the XDG variables, not a crate.
 
 Only the UI thread touches the core and the database; network threads
 hand back outcomes, which `App::step` applies.
@@ -65,8 +65,10 @@ hand back outcomes, which `App::step` applies.
 
 `cargo test -p qxp` runs the TUI's own behaviour (`src/tui/tests.rs`):
 a profile in a temporary folder, drawn into an in-memory terminal, with
-the screens, keys, composer and mouse checked on the text drawn. Rules of
-the core and the adapter are tested in their crates, not here.
+the screens, keys, composer and mouse checked on the text drawn. Helper
+tests (paths, avatar resizing, free names) live beside their code in
+`actions/`. Rules of the core and the adapter are tested in their crates,
+not here.
 
 ## Manual testing
 
@@ -74,12 +76,14 @@ Run it against a local relay in a detached tmux, with a sandbox profile
 and config, and capture the pane:
 
 ```sh
+cargo build -p qxp-cli -p qxp-relay
 S=$(mktemp -d)
 cargo run -p qxp-relay -- serve --db $S/relay.db --listen 127.0.0.1:18080 &
 export QXP_PLAIN_HTTP=1
-qxp-cli --dir $S/alice create && qxp-cli --dir $S/alice provision \
+cargo build -p qxp-cli >/dev/null
+./target/debug/qxp-cli --dir $S/alice provision \
   "$(cargo run -q -p qxp-relay -- provision --db $S/relay.db --origin https://127.0.0.1:18080)"
-qxp-cli --dir $S/alice invite > $S/inv      # paste into "New profile"
+./target/debug/qxp-cli --dir $S/alice invite > $S/inv      # paste into "New profile"
 printf 'notify = false\n' > $S/cfg.toml
 tmux -L t new -d -s t -x 110 -y 26 "env QXP_PLAIN_HTTP=1 QXP_TUI_CONFIG=$S/cfg.toml ./target/debug/qxp --dir $S/bob"
 tmux -L t capture-pane -p -t t

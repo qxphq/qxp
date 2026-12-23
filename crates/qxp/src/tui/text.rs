@@ -23,13 +23,14 @@ pub fn summary(b: &qxp_protocol::types::TextBody) -> String {
 }
 
 /// Copies text to the clipboard through the terminal (OSC 52).
+/// Needs only std: the standard base64 table, padded.
 pub fn copy(s: &str) {
     let mut out = std::io::stdout();
-    let _ = write!(out, "\x1b]52;c;{}\x07", base64(s.as_bytes()));
+    let _ = write!(out, "\x1b]52;c;{}\x07", osc52_base64(s.as_bytes()));
     let _ = out.flush();
 }
 
-pub(super) fn base64(data: &[u8]) -> String {
+pub(super) fn osc52_base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for c in data.chunks(3) {
@@ -65,8 +66,8 @@ mod tests {
 
     #[test]
     fn base64_pads() {
-        assert_eq!(base64(b"a"), "YQ==");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b"abc"), "YWJj");
+        assert_eq!(osc52_base64(b"a"), "YQ==");
+        assert_eq!(osc52_base64(b"ab"), "YWI=");
+        assert_eq!(osc52_base64(b"abc"), "YWJj");
     }
 }

@@ -112,7 +112,7 @@ PEOPLE
 
 SETTINGS
 
-  Profile        name, bio and photo (your contacts see them), your key
+  Profile        name, bio and photo (your contacts see them), your profile key
   Notifications  desktop notifications, receipts and typing (this device;
                  the config file gives the defaults), sharing when you are
                  online (all your devices). This device counts you online
