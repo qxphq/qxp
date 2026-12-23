@@ -31,7 +31,7 @@ pub fn system_clock() -> Clock {
     Arc::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock after 1970").as_millis() as u64)
 }
 
-pub const DEFAULT_LIMITS: Limits = Limits { max_ttl: 604_800_000, max_packet: bounds::PACKET as u64 };
+pub const DEFAULT_LIMITS: Limits = Limits { max_ttl: 7 * DAY_MS, max_packet: bounds::PACKET as u64 };
 
 /// Read responses keep this much room for everything but the items.
 const READ_OVERHEAD: usize = 32;
@@ -193,6 +193,8 @@ pub struct Relay {
     /// Devices reading now: open reads, and when the last one ended. In
     /// memory only: a restart ends every read.
     reading: Mutex<HashMap<(MailboxId, [u8; 32]), Reading>>,
+    /// Reads waiting now, with or without a device ID.
+    waits: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Default)]
@@ -213,7 +215,7 @@ impl Drop for ReadGuard<'_> {
         let now = (self.relay.clock)();
         let mut reading = self.relay.reading.lock().unwrap();
         let r = reading.entry(self.key).or_default();
-        r.open = r.open.saturating_sub(1);
+        r.open -= 1;
         r.ended = now;
     }
 }
@@ -235,15 +237,15 @@ struct Push {
 /// service, so the relay cannot be made to call anything else.
 pub fn is_push_endpoint(endpoint: &str) -> bool {
     let Some(rest) = endpoint.strip_prefix("https://") else { return false };
-    let host = rest.split('/').next().unwrap_or("");
+    let host = rest.split('/').next().expect("split yields one");
     endpoint.len() <= 1024 && !host.contains(['@', ':']) && PUSH_HOSTS.iter().any(|h| if h.starts_with('.') { host.ends_with(h) } else { host == *h })
 }
 
 /// The `Authorization` header of a Web Push (RFC 8292): a JWT for the
 /// endpoint's origin, valid 12 hours, signed with the relay's key.
 pub fn vapid_header(key: &SigningKey, subject: &str, endpoint: &str, now_ms: u64) -> String {
-    let rest = endpoint.strip_prefix("https://").unwrap_or(endpoint);
-    let aud = format!("https://{}", rest.split('/').next().unwrap_or(""));
+    let rest = endpoint.strip_prefix("https://").expect("push endpoints are https");
+    let aud = format!("https://{}", rest.split('/').next().expect("split yields one"));
     let header = b64::encode(br#"{"typ":"JWT","alg":"ES256"}"#);
     let claims = b64::encode(format!(r#"{{"aud":"{aud}","exp":{},"sub":"{subject}"}}"#, now_ms / 1000 + 12 * 3600).as_bytes());
     let unsigned = format!("{header}.{claims}");
@@ -261,7 +263,7 @@ impl Relay {
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
-        Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default() })
+        Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default(), waits: Default::default() })
     }
 
     /// Turns on pushes (§6), with the VAPID key kept in the database (made
@@ -329,11 +331,22 @@ impl Relay {
             .query_map(params![mailbox, now.saturating_sub(PUSH_EVERY_MS)], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
         for (id, endpoint) in due {
-            let Ok(device_id) = <[u8; 32]>::try_from(id) else { continue };
+            let device_id: [u8; 32] = id.try_into().expect("push device IDs are 32 bytes");
             db.prepare_cached("UPDATE push SET last_push = ?3 WHERE mailbox = ?1 AND device_id = ?2")?.execute(params![mailbox, device_id, now])?;
             let _ = push.jobs.send(PushJob { mailbox: *mailbox, device_id, endpoint });
         }
         Ok(())
+    }
+
+    /// How many reads are in progress now (§2.3, §6).
+    pub fn open_reads(&self) -> usize {
+        self.reading.lock().unwrap().values().map(|r| r.open as usize).sum()
+    }
+
+    /// How many reads are waiting at the relay now, with or without a
+    /// device ID. For tests of long polling.
+    pub fn waits(&self) -> usize {
+        self.waits.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Whether a device of `mailbox` is open: a read in progress, or one
@@ -451,7 +464,7 @@ impl Relay {
             Ok(Member {
                 mailbox: id.try_into().expect("mailbox IDs are 32 bytes"),
                 joined_at: r.get(1)?,
-                invited_by: by.and_then(|b| b.try_into().ok()),
+                invited_by: by.map(|b| b.try_into().expect("mailbox IDs are 32 bytes")),
                 banned: r.get(2)?,
             })
         })?;
@@ -592,7 +605,7 @@ impl Relay {
 
     /// `POST .../requests` (§3.4): no capability, at most 7 held at once.
     pub fn submit_request(&self, mailbox: &MailboxId, req: &SubmitRequest) -> R<()> {
-        if req.packet.len() > bounds::PACKET || req.packet.len() as u64 > self.limits.max_packet {
+        if req.packet.len() as u64 > self.limits.max_packet {
             return Err(Fail::TooLarge);
         }
         let mut db = self.db();
@@ -677,6 +690,14 @@ impl Relay {
     }
 
     async fn read_wait_inner(&self, mailbox: &MailboxId, owner_cap: &Capability, after: u64, wait: Duration) -> R<ReadResponse> {
+        struct Wait<'a>(&'a std::sync::atomic::AtomicUsize);
+        impl Drop for Wait<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _waiting = Wait(&self.waits);
         let deadline = tokio::time::Instant::now() + wait;
         loop {
             let notified = self.appended.notified();

@@ -9,11 +9,11 @@
 // replaces the first's notification instead of adding one. If reading fails
 // or finds no text, it shows "New message"; with text turned off, too.
 // Safari drops the subscription of a site that gets a push and shows
-// nothing, so every push shows a notification; the relay does not push a
-// device while it has qxp open.
+// nothing, so every push shows a notification; the relay pushes no device
+// while the app is visible and in use (main.js).
 
 import init, { Client } from './pkg/qxp_wasm.js';
-import { IdbStore, isMuted, summary } from './src/store.js';
+import { IdbStore, LOCKED, isMuted, logLine, summary } from './src/store.js';
 
 /**
  * A line in the service worker's log, which Settings' Copy logs merges into
@@ -22,7 +22,7 @@ import { IdbStore, isMuted, summary } from './src/store.js';
  * @param {string} what
  */
 async function log(what) {
-  const line = `${new Date().toISOString().slice(5, 23).replace('T', ' ')} sw ${what.slice(0, 300).replace(/\n/g, ' ')}`;
+  const line = logLine(what, 'sw');
   await IdbStore.open()
     .then((s) => s.appendLine('sw-log', line, 2000))
     .catch(() => {});
@@ -51,7 +51,10 @@ async function previews() {
   const none = { all: [], fresh: [] };
   const store = await IdbStore.open();
   // Encrypted by the desktop app, which has no pushes: nothing to show.
-  const state = await store.load().catch(() => null);
+  const state = await store.load().catch((e) => {
+    if (e instanceof Error && e.message === LOCKED) return null;
+    throw e;
+  });
   if (!state) return none;
   await init();
   const client = Client.load(state);

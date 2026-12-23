@@ -96,17 +96,10 @@ pub fn save_file(app: &mut App, open: bool) -> Res<()> {
     let Some(file) = m.body.file.clone() else { return Err("That message has no file.".into()) };
     let name =
         file.name.clone().map(|n| n.replace('/', "_")).filter(|n| !n.starts_with('.')).unwrap_or_else(|| format!("qxp-{}", qxp_cli::short(&m.message_id)));
-    let dest = free_path(&app.cfg.download_dir, &name);
+    let dest = qxp_cli::free_path(&app.cfg.download_dir, &name);
     app.jobs += 1;
     app.net.save(file, dest, open);
     Ok(())
-}
-
-/// `dir/name`, or `dir/stem (n).ext` if that exists: a sender's file
-/// name never replaces one of the user's files.
-pub(super) fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
-    let (stem, ext) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
-    std::iter::once(dir.join(name)).chain((1..).map(|n| dir.join(format!("{stem} ({n}){ext}")))).find(|p| !p.exists()).expect("a free name")
 }
 
 /// Sends a file from disk to the open chat, with the composer's text as its caption.
@@ -172,11 +165,11 @@ mod tests {
     fn saved_files_never_replace_others() {
         let dir = std::env::temp_dir().join(format!("qxp-tui-free-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(super::free_path(&dir, "a.txt"), dir.join("a.txt"));
+        assert_eq!(qxp_cli::free_path(&dir, "a.txt"), dir.join("a.txt"));
         std::fs::write(dir.join("a.txt"), "").unwrap();
-        assert_eq!(super::free_path(&dir, "a.txt"), dir.join("a (1).txt"));
+        assert_eq!(qxp_cli::free_path(&dir, "a.txt"), dir.join("a (1).txt"));
         std::fs::write(dir.join("b"), "").unwrap();
-        assert_eq!(super::free_path(&dir, "b"), dir.join("b (1)"));
+        assert_eq!(qxp_cli::free_path(&dir, "b"), dir.join("b (1)"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

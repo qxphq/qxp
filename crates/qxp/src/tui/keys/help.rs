@@ -1,5 +1,5 @@
 //! The key docs: the `?` help (`HELP`) and the bottom lines (`hints`).
-//! Every key is listed in `HELP` and in `guide.txt`.
+//! Every key is listed in `HELP` and in `guide.txt`; a test pins the two.
 
 use crate::store::Kind;
 use crate::tui::actions::current_chat;
@@ -11,7 +11,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("", "Everywhere"),
     ("Tab Shift+Tab", "next / previous item: People, Settings, a chat"),
     ("?", "this help (not while writing)"),
-    ("q, Ctrl+C", "quit (Ctrl+C while writing)"),
+    ("q", "quit (Ctrl+C while writing)"),
     ("", "Sidebar"),
     ("A", "show or hide archived chats (after the chats)"),
     ("", "A chat"),
@@ -39,7 +39,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("Alt+Enter", "new line (Ctrl+J too)"),
     ("Ctrl+E", "write in $EDITOR"),
     ("Ctrl+F", "send a file, the text as its caption"),
-    ("Ctrl+U/W", "delete to the start / a word"),
+    ("Ctrl+U Ctrl+W", "delete to the start / a word"),
     ("↑", "on the first line: the messages, the newest selected"),
     ("Esc", "cancel the reply or edit, then the messages"),
     ("", "People and Settings"),
@@ -47,6 +47,10 @@ pub const HELP: &[(&str, &str)] = &[
     ("Enter", "the row's main action"),
     ("x", "decline, remove (as the bottom line shows)"),
     ("b y h", "contact: block, copy key; device: ask for its messages"),
+    ("", "Mouse"),
+    ("click", "select an item; select a message or a row; click a row again to choose it"),
+    ("wheel", "move the selection; over the sidebar, switch items"),
+    ("drag", "select text in a pane; release copies it (OSC 52)"),
     ("", "Popups"),
     ("j/k Enter", "choose; 1-9 picks"),
     ("Space", "mark a person, where several can be"),
@@ -131,5 +135,26 @@ pub(super) fn chat_hints(app: &App, out: &mut Vec<(&'static str, &'static str)>)
             out.push(("L", "leave"));
         }
         crate::store::Kind::Group(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn tokens(text: &str) -> BTreeSet<String> {
+        text.split(|c: char| c.is_whitespace() || c == '/' || c == ',').filter(|t| !t.is_empty()).map(str::to_string).collect()
+    }
+
+    /// `?` and `--help` list the same keys.
+    #[test]
+    fn guide_lists_the_same_keys() {
+        let help: BTreeSet<String> = HELP.iter().flat_map(|(k, _)| tokens(k)).collect();
+        let guide = include_str!("../../guide.txt");
+        let keys = guide.split("\nKEYS\n").nth(1).expect("KEYS section").split("\nPEOPLE\n").next().expect("end");
+        let listed: BTreeSet<String> =
+            keys.lines().filter(|l| l.len() - l.trim_start().len() == 4).flat_map(|l| tokens(l.trim().split("  ").next().unwrap_or(""))).collect();
+        assert_eq!(help, listed);
     }
 }

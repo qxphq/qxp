@@ -1,9 +1,10 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
-import { NOTIFY, actionButton, avatar, blockedReason, chatActions, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, sentSound, setNotifications, sheet, when } from '../ui.js';
+import { NOTIFY, actionButton, avatar, blockedReason, chatActions, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, sentSound, setNotifications, sheet, size, when } from '../ui.js';
 import { summary } from '../store.js';
 import { bounds } from '../engine.js';
+import { msgKey } from '../model.js';
 import { canRecord, record, sendVoice, toText } from '../recorder.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -427,7 +428,7 @@ export function search(app) {
         const c = m.conversation(msg.conversation);
         return h(
           'a',
-          { class: 'row', href: `#/chat/${msg.conversation}/${msg.sender}.${msg.message_id}` },
+          { class: 'row', href: `#/chat/${msg.conversation}/${msgKey(msg)}` },
           h(
             'div',
             { class: 'grow' },
@@ -445,12 +446,6 @@ export function search(app) {
   return { el, update };
 }
 
-/** A byte count as people read it: "320 MB". @param {number} n */
-export function size(n) {
-  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
-  if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
-  return `${(n / 1e9).toFixed(1)} GB`;
-}
 
 /** A transfer's progress in one line. @param {string} what @param {import('../engine.js').Progress | null | undefined} p */
 export function progressLine(what, p) {

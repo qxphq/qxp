@@ -85,7 +85,9 @@ KEYS
 
   People and Settings
     ↑/↓ k/j        move
-    Enter          the row's main action; letters as the bottom lines show
+    Enter          the row's main action
+    x              decline, remove (as the bottom line shows)
+    b y h          contact: block, copy key; device: ask for its messages
 
   Mouse
     click          select an item; select a message or a row; click a row

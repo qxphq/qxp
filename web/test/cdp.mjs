@@ -79,6 +79,20 @@ export async function serveWeb(relay) {
   };
 }
 
+/** Waits for a relay at `origin` to answer; throws after 5 s. */
+export async function waitForRelay(origin) {
+  const url = origin.replace(/^https:/, 'http:') + '/';
+  for (let i = 0; i < 100; i++) {
+    try {
+      await fetch(url, { method: 'OPTIONS' });
+      return;
+    } catch {
+      await sleep(50);
+    }
+  }
+  throw new Error(`relay at ${origin} did not start`);
+}
+
 export async function startRelay() {
   const dir = mkdtempSync(join(tmpdir(), 'qxp-e2e-'));
   const db = join(dir, 'relay.db');
@@ -89,9 +103,7 @@ export async function startRelay() {
     stdio: 'ignore',
     env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example' },
   });
-  for (let i = 0; i < 100; i++) {
-    try { await fetch(`http://127.0.0.1:${port}/`, { method: 'OPTIONS' }); break; } catch { await sleep(50); }
-  }
+  await waitForRelay(origin);
   return {
     port,
     origin,

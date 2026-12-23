@@ -115,7 +115,13 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         v.try_into().map_err(|_| rusqlite::Error::InvalidColumnType(i, "32 bytes".into(), rusqlite::types::Type::Blob))
     };
     let text: String = r.get(4)?;
-    let body = match r.get::<_, Option<Vec<u8>>>(7)?.and_then(|b| cbor::from_slice::<TextBody>(&b, bounds::OBJECT).ok()) {
+    let body = match r
+        .get::<_, Option<Vec<u8>>>(7)?
+        .map(|b| {
+            cbor::from_slice::<TextBody>(&b, bounds::OBJECT).map_err(|_| rusqlite::Error::InvalidColumnType(7, "body".into(), rusqlite::types::Type::Blob))
+        })
+        .transpose()?
+    {
         Some(b) => TextBody { text, ..b },
         None => TextBody {
             file: r.get::<_, Option<Vec<u8>>>(6)?.and_then(|f| cbor::from_slice(&f, bounds::OBJECT).ok()),
@@ -146,13 +152,8 @@ pub struct Http {
     plain_http: bool,
 }
 
-impl Default for Http {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Http {
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).build().into();
         let plain_http = std::env::var("QXP_PLAIN_HTTP").is_ok_and(|v| v == "1");
@@ -201,7 +202,7 @@ impl Http {
         let status = res.status().as_u16();
         match res.body_mut().with_config().limit(bounds::READ_BODY as u64).read_to_vec() {
             Ok(body) => Outcome::from_status(status, body),
-            Err(_) => Outcome::Retry,
+            Err(e) => Outcome::Rejected(status, format!("unreadable response body: {e}").into_bytes()),
         }
     }
 
@@ -402,24 +403,7 @@ impl App {
     /// profile's own mailbox or an invitation, else the relay, its status,
     /// and any body.
     fn refused(&self, dest: &Destination, status: u16, body: &[u8], kind: RefusedKind) -> String {
-        let text = String::from_utf8_lossy(body);
-        let text: String = text.trim().chars().take(200).collect();
-        let detail = if text.is_empty() { String::new() } else { format!(": {}", escape(&text)) };
-        if kind == RefusedKind::Invitation {
-            return match status {
-                409 => format!("this invitation was used already — ask for a new one ({status}{detail})"),
-                401 => format!("this invitation is no longer valid — ask for a new one ({status}{detail})"),
-                _ => format!("relay refused a request to {} ({status}{detail})", dest.url),
-            };
-        }
-        if self.core.is_own_mailbox(dest) {
-            return match status {
-                401 => format!("{NOT_REGISTERED} (relay answered {status}{detail})"),
-                410 => format!("mailbox deleted for inactivity ({status}{detail})"),
-                _ => format!("relay refused a request to {} ({status}{detail})", dest.url),
-            };
-        }
-        format!("relay refused a request to {} ({status}{detail})", dest.url)
+        refused_text(self.core.is_own_mailbox(dest), dest, status, body, kind)
     }
 
     /// Sends queued requests and reads the mailbox until a round changes
@@ -578,6 +562,37 @@ pub fn short(id: &[u8; 32]) -> String {
 
 /// One line per item: backslashes, newlines, and C0/C1 control characters
 /// are rendered as visible escapes (peers can put them in text and names).
+/// What a refused request means for the user: a remedy when it is this
+/// profile's own mailbox or an invitation, else the relay, its status, and
+/// any body.
+pub fn refused_text(own_mailbox: bool, dest: &Destination, status: u16, body: &[u8], kind: RefusedKind) -> String {
+    let text = String::from_utf8_lossy(body);
+    let text: String = text.trim().chars().take(200).collect();
+    let detail = if text.is_empty() { String::new() } else { format!(": {}", escape(&text)) };
+    if kind == RefusedKind::Invitation {
+        return match status {
+            409 => format!("this invitation was used already — ask for a new one ({status}{detail})"),
+            401 => format!("this invitation is no longer valid — ask for a new one ({status}{detail})"),
+            _ => format!("relay refused a request to {} ({status}{detail})", dest.url),
+        };
+    }
+    if own_mailbox {
+        return match status {
+            401 => format!("{NOT_REGISTERED} (relay answered {status}{detail})"),
+            410 => format!("mailbox deleted for inactivity ({status}{detail})"),
+            _ => format!("relay refused a request to {} ({status}{detail})", dest.url),
+        };
+    }
+    format!("relay refused a request to {} ({status}{detail})", dest.url)
+}
+
+/// `dir/name`, or `dir/stem (n).ext` if that exists: a file's name never
+/// replaces one of the user's files.
+pub fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let (stem, ext) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
+    std::iter::once(dir.join(name)).chain((1..).map(|n| dir.join(format!("{stem} ({n}){ext}")))).find(|p| !p.exists()).expect("a free name")
+}
+
 pub fn escape(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {

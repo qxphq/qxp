@@ -250,7 +250,13 @@ fn two_profiles_two_devices() {
     assert_eq!(net.qxp("a1", &["unread"]), "");
     std::thread::scope(|s| {
         let waiting = s.spawn(|| net.qxp("a1", &["unread", "--wait", "20"]));
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        for _ in 0..500 {
+            if net.relay.waits() > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(net.relay.waits() > 0, "the waiter never started a read");
         net.qxp("b2", &["send", "alice", "still there?"]);
         let got = waiting.join().unwrap();
         assert!(got.trim_end().ends_with(" bob: still there?"), "{got}");

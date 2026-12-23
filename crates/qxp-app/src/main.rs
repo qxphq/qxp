@@ -88,7 +88,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             match event {
                 DownloadEvent::Requested { destination, .. } => {
                     let name = destination.file_name().map(PathBuf::from).unwrap_or_else(|| "download".into());
-                    *destination = free_name(&downloads(&webview.app_handle().path().download_dir().ok()), &name);
+                    *destination = qxp_cli::free_path(&downloads(&webview.app_handle().path().download_dir().ok()), &name.to_string_lossy());
                 }
                 DownloadEvent::Finished { path, success, .. } => match (success, path.as_deref().and_then(Path::parent)) {
                     (true, Some(dir)) => open_folder(dir),
@@ -213,19 +213,6 @@ fn present(window: &WebviewWindow) {
 fn downloads(xdg: &Option<PathBuf>) -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
     [xdg.clone(), Some(home.join("Downloads"))].into_iter().flatten().find(|d| d.is_dir()).unwrap_or(home)
-}
-
-/// `name` in `dir`, numbered as "name (1).ext" if taken.
-fn free_name(dir: &Path, name: &Path) -> PathBuf {
-    let stem = name.file_stem().unwrap_or_default().to_string_lossy();
-    let ext = name.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    let mut path = dir.join(name);
-    let mut n = 1;
-    while path.exists() {
-        path = dir.join(format!("{stem} ({n}){ext}"));
-        n += 1;
-    }
-    path
 }
 
 /// Shows a folder in the file manager.

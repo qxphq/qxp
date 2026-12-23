@@ -6,13 +6,13 @@ import { h, icon } from './dom.js';
 /** @typedef {{ url?: string | null, load?: () => Promise<string | null>, fill?: boolean, save?: () => unknown }} Picture */
 
 /**
- * Shows `pictures` over the whole window, from `at` on. A tap closes it;
- * a zoomed picture pans; an unzoomed one swipes up or down to close, and
- * sideways (or with the arrow keys) to the next or previous one.
- * @param {Picture[]} pictures @param {number} [at]
+ * Shows `pictures` over the whole window. A tap closes it; a zoomed picture
+ * pans; an unzoomed one swipes up or down to close, and sideways (or with
+ * the arrow keys) to the next or previous one.
+ * @param {Picture[]} pictures
  */
-export function viewer(pictures, at = 0) {
-  let i = Math.min(Math.max(at, 0), pictures.length - 1);
+export function viewer(pictures) {
+  let i = 0;
   const img = /** @type {HTMLImageElement} */ (h('img', { alt: '', draggable: false }));
   const button = h(
     'button',

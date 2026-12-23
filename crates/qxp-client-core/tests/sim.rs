@@ -1319,8 +1319,22 @@ async fn provisioning_again_after_a_refused_record() {
     w.with("a1", |c, env| c.set_profile(env, Some("Alice".into()), None, None)).unwrap();
 }
 
+#[tokio::test]
+async fn a_malformed_expiry_response_keeps_the_previous_expiry() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.with("a1", |c, _| c.fetch_expiry()).unwrap();
+    w.settle().await;
+    let before = w.devices["a1"].core.state().expiry.clone();
+    assert!(before.is_some());
+    w.with("a1", |c, _| c.fetch_expiry()).unwrap();
+    let id = w.with("a1", |c, _| c.pending()[0].0);
+    w.with("a1", |c, env| c.on_response(env, id, Outcome::Ok(b"not cbor".to_vec())));
+    assert_eq!(w.devices["a1"].core.state().expiry, before);
+}
+
 #[test]
-fn state_round_trip_keeps_mailbox_ids_b64() {
+fn recover_register_url_names_the_mailbox_b64() {
     // The HTTP form names mailboxes in unpadded base64url.
     let c = Core::recover([1; 16], R1).unwrap();
     let (_, req) = &c.pending()[0];

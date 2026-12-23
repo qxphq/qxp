@@ -6,9 +6,9 @@ use crate::state::{HistoryAsk, Id};
 use crate::{ActionError, Core, Effect, Env, Result};
 use qxp_protocol::bounds;
 use qxp_protocol::event::{Event, kind};
-use qxp_protocol::types::{DeviceRecord, HistoryAnswer, HistoryBody, HistoryEntry, HistoryFile, HistoryPart, HistoryRequest, SyncRecord};
+use qxp_protocol::types::{DAY_MS, DeviceRecord, HistoryAnswer, HistoryBody, HistoryEntry, HistoryFile, HistoryPart, HistoryRequest, SyncRecord};
 
-const DAY: u64 = 86_400_000;
+const DAY: u64 = DAY_MS;
 /// A history request waits this long for the user (§5.5).
 const REQUEST_LIFE: u64 = 7 * DAY;
 

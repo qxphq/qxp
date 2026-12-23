@@ -45,6 +45,18 @@ impl Harness {
         self.now.fetch_add(ms, Ordering::SeqCst);
     }
 
+    /// Waits until `n` reads are in progress: a fixed sleep would let a
+    /// test pass with the waiter not yet registered.
+    async fn wait_reads(&self, n: usize) {
+        for _ in 0..500 {
+            if self.relay.open_reads() == n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the relay never had {n} open reads");
+    }
+
     async fn raw(&self, method: &str, path: &str, auth: Option<&str>, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
         let mut req = Request::builder().method(method).uri(path);
         if let Some(a) = auth {
@@ -424,8 +436,10 @@ async fn long_poll() {
     let h = Arc::new(h);
     let (h2, id, owner) = (h.clone(), a.id, a.owner);
     let start = Instant::now();
-    let reader = tokio::spawn(async move { h2.read(&Mb { id, owner }, "?wait=25").await.unwrap().0 });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    let device = format!("&device={}", b64::encode(&[1; 32]));
+    let q = format!("?wait=25{device}");
+    let reader = tokio::spawn(async move { h2.read(&Mb { id, owner }, &q).await.unwrap().0 });
+    h.wait_reads(1).await;
     h.submit(&a, &t, vec![1], DAY).await.unwrap();
     let r = reader.await.unwrap();
     assert_eq!(r.items.len(), 1);
@@ -503,7 +517,7 @@ async fn push() {
     let q = format!("{device}&after={last}&wait=5");
     let poll = h.read(&mb, &q);
     let submit = async {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        h.wait_reads(1).await;
         h.submit_raw(&mb, &token, quiet(false)).await.0
     };
     let (polled, submitted) = tokio::join!(poll, submit);
@@ -522,7 +536,7 @@ async fn push() {
     let q = format!("?device={}&after={last}&wait=5", b64::encode(&[8; 32]));
     let poll = h.read(&mb, &q);
     let submit = async {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        h.wait_reads(1).await;
         h.submit_raw(&mb, &token, quiet(false)).await.0
     };
     let (polled, submitted) = tokio::join!(poll, submit);
@@ -542,13 +556,13 @@ async fn push() {
         b64::encode(&mb.owner)
     );
     std::io::Write::write_all(&mut conn, get.as_bytes()).unwrap();
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.wait_reads(1).await;
     h.advance(PUSH_GRACE_MS);
     assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
     assert!(jobs.try_recv().is_err(), "pushed while a read was open");
     h.advance(PUSH_EVERY_MS);
     drop(conn);
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.wait_reads(0).await;
     h.advance(PUSH_GRACE_MS);
     assert_eq!(h.submit_raw(&mb, &token, quiet(false)).await.0, StatusCode::OK);
     assert!(jobs.try_recv().is_ok(), "no push after the client went away");

@@ -34,6 +34,13 @@ usage() {
 [ $# -eq 2 ] || usage
 HOST=$1
 USER_AT="$2@$1"
+# Where the relay listens and keeps its files; deploy/qxp-relay.service and
+# deploy/install.sh name the same ones.
+ADDR=127.0.0.1:8080
+BIN=/usr/local/bin/qxp-relay
+DB=/var/lib/qxp-relay/relay.db
+WWW=/var/www/qxp
+APP=/var/www/qxp-app
 
 # The relay origin is https://<host>; it must be a valid origin (§2.1):
 # lowercase labels of letters, digits, and inner hyphens.
@@ -85,7 +92,7 @@ APP_STAMP=$(scripts/build-app.sh stamp)
 if [ "${QXP_SKIP_APP:-}" = 1 ]; then
     echo "   desktop app skipped (QXP_SKIP_APP=1); the server keeps its copy"
 # shellcheck disable=SC2086
-elif [ "$(ssh $SSH_OPTS "$USER_AT" cat /var/www/qxp-app/stamp 2>/dev/null)" = "$APP_STAMP" ]; then
+elif [ "$(ssh $SSH_OPTS "$USER_AT" cat "$APP/stamp" 2>/dev/null)" = "$APP_STAMP" ]; then
     echo "   desktop app unchanged ($APP_STAMP)"
 else
     echo "   desktop app $APP_STAMP"
@@ -158,18 +165,18 @@ $HOST {
 	}
 
 	handle /v0/* {
-		reverse_proxy 127.0.0.1:8080
+		reverse_proxy $ADDR
 	}
 
 	# The desktop app's downloads (scripts/build-app.sh).
 	handle_path /app/* {
-		root * /var/www/qxp-app
+		root * $APP
 		header Cache-Control no-cache
 		file_server
 	}
 
 	handle {
-		root * /var/www/qxp
+		root * $WWW
 		encode zstd gzip
 		header Content-Security-Policy "$CSP; frame-ancestors 'none'"
 		# Versioned files never change; everything else is revalidated, so
@@ -200,8 +207,8 @@ cat <<EOF
 
 The first member joins with a provisioning record; everyone after that joins
 with an invitation from a member:
-  ssh -t $USER_AT sudo -u qxp-relay /usr/local/bin/qxp-relay provision --db /var/lib/qxp-relay/relay.db --origin https://$HOST
+  ssh -t $USER_AT sudo -u qxp-relay $BIN provision --db $DB --origin https://$HOST
 List members, or ban one (mailbox ID from the contact's info in the app):
-  ssh -t $USER_AT sudo -u qxp-relay /usr/local/bin/qxp-relay mailboxes --db /var/lib/qxp-relay/relay.db
-  ssh -t $USER_AT sudo -u qxp-relay /usr/local/bin/qxp-relay ban --db /var/lib/qxp-relay/relay.db <mailbox-id>
+  ssh -t $USER_AT sudo -u qxp-relay $BIN mailboxes --db $DB
+  ssh -t $USER_AT sudo -u qxp-relay $BIN ban --db $DB <mailbox-id>
 EOF

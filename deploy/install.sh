@@ -9,17 +9,27 @@ HOST=$1
 ADMIN=$2
 CHANGED=0
 RESTART_CADDY=0
+# Where the relay listens and keeps its files; deploy/qxp-relay.service
+# names the same ones.
+ADDR=127.0.0.1:8080
+DB=/var/lib/qxp-relay/relay.db
+BIN=/usr/local/bin/qxp-relay
+WWW=/var/www/qxp
+APP=/var/www/qxp-app
 
-# Copies $1 to $2 with mode $3 if the contents differ; returns 0 if it did.
+# Copies $1 to $2 with mode $3 if the contents differ; sets UPDATED and
+# CHANGED. A failed write ends the script.
 put() {
+    UPDATED=0
     if [ -f "$2" ] && cmp -s "$1" "$2"; then
-        return 1
+        return 0
     fi
     mkdir -p "$(dirname "$2")" || { echo "   cannot create $(dirname "$2")" >&2; exit 2; }
     install -m "$3" "$1" "$2.new" || { echo "   cannot install $2" >&2; exit 2; }
     mv -f "$2.new" "$2" || { echo "   cannot move $2 into place" >&2; exit 2; }
     echo "   updated $2"
     CHANGED=1
+    UPDATED=1
 }
 
 # Stops and disables unit $1 if it is enabled or running.
@@ -38,10 +48,10 @@ off() {
 # --- host ------------------------------------------------------------------
 
 echo "== packages"
-put caddy.asc /usr/share/keyrings/caddy.asc 0644 || :
-put caddy.sources /etc/apt/sources.list.d/caddy.sources 0644 || :
-put caddy.pref /etc/apt/preferences.d/caddy 0644 || :
-put apt.conf /etc/apt/apt.conf.d/51-qxp 0644 || :
+put caddy.asc /usr/share/keyrings/caddy.asc 0644
+put caddy.sources /etc/apt/sources.list.d/caddy.sources 0644
+put caddy.pref /etc/apt/preferences.d/caddy 0644
+put apt.conf /etc/apt/apt.conf.d/51-qxp 0644
 need=
 for p in caddy ufw unattended-upgrades; do
     dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || need="$need $p"
@@ -65,7 +75,7 @@ grep -Eq '^[[:space:]]*(ssh-ed25519|ssh-rsa|ecdsa-sha2|sk-)' "$home/.ssh/authori
 SSHD=/etc/ssh/sshd_config.d/00-qxp.conf
 if ! { [ -f "$SSHD" ] && cmp -s sshd.full "$SSHD"; }; then
     [ -f "$SSHD" ] && cp -p "$SSHD" sshd.old
-    put sshd.full "$SSHD" 0644 || :
+    put sshd.full "$SSHD" 0644
     if sshd -t; then
         systemctl try-reload-or-restart ssh.service
     else
@@ -96,9 +106,11 @@ other=$(ufw status | sed -n '/^--/,$p' | sed 1d | grep -Ev '^(22/tcp( \(v6\))? +
 [ -z "$other" ] || printf '   other firewall rules (not removed):\n%s\n' "$other" >&2
 
 echo "== system"
-put sysctl.conf /etc/sysctl.d/99-qxp.conf 0644 && sysctl -e -q --system >/dev/null
-put modprobe.conf /etc/modprobe.d/99-qxp.conf 0644 || :
-put journald.conf /etc/systemd/journald.conf.d/99-qxp.conf 0644 && systemctl restart systemd-journald
+put sysctl.conf /etc/sysctl.d/99-qxp.conf 0644
+[ $UPDATED = 0 ] || sysctl -e -q --system >/dev/null
+put modprobe.conf /etc/modprobe.d/99-qxp.conf 0644
+put journald.conf /etc/systemd/journald.conf.d/99-qxp.conf 0644
+[ $UPDATED = 0 ] || systemctl restart systemd-journald
 # No crash reports: they would hold process memory.
 if [ -f /etc/default/apport ] && grep -q '^enabled=1' /etc/default/apport; then
     sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport
@@ -145,19 +157,28 @@ if ! id qxp-relay >/dev/null 2>&1; then
 fi
 
 echo "== relay"
+# The unit names the same relay paths this script does.
+grep -q "serve --db $DB --listen $ADDR" qxp-relay.service || {
+    echo "qxp-relay.service and install.sh disagree on the relay paths" >&2
+    exit 2
+}
 RESTART_RELAY=0
-if [ -f /usr/local/bin/qxp-relay ] && ! cmp -s qxp-relay /usr/local/bin/qxp-relay; then
-    cp -f /usr/local/bin/qxp-relay /usr/local/bin/qxp-relay.prev
+if [ -f "$BIN" ] && ! cmp -s qxp-relay "$BIN"; then
+    cp -f "$BIN" "$BIN.prev"
 fi
-put qxp-relay /usr/local/bin/qxp-relay 0755 && RESTART_RELAY=1
-put qxp-relay.service /etc/systemd/system/qxp-relay.service 0644 && RESTART_RELAY=1
+put qxp-relay "$BIN" 0755
+[ $UPDATED = 0 ] || RESTART_RELAY=1
+put qxp-relay.service /etc/systemd/system/qxp-relay.service 0644
+[ $UPDATED = 0 ] || RESTART_RELAY=1
 printf 'QXP_PUSH_SUBJECT=https://%s\n' "$HOST" > qxp-relay.env
-put qxp-relay.env /etc/qxp-relay.env 0644 && RESTART_RELAY=1
-put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644 && RESTART_CADDY=1
+put qxp-relay.env /etc/qxp-relay.env 0644
+[ $UPDATED = 0 ] || RESTART_RELAY=1
+put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644
+[ $UPDATED = 0 ] || RESTART_CADDY=1
 systemctl daemon-reload
 systemctl enable -q qxp-relay
-if [ $RESTART_RELAY = 1 ] && [ -f /usr/local/bin/qxp-relay.prev ]; then
-    echo "   rollback: cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && systemctl restart qxp-relay" >&2
+if [ $RESTART_RELAY = 1 ] && [ -f "$BIN.prev" ]; then
+    echo "   rollback: cp $BIN.prev $BIN && systemctl restart qxp-relay" >&2
 fi
 if [ $RESTART_RELAY = 1 ]; then
     systemctl restart qxp-relay
@@ -166,28 +187,28 @@ else
 fi
 
 echo "== web app"
-if ! { [ -d /var/www/qxp ] && diff -rq web /var/www/qxp >/dev/null 2>&1; }; then
-    mkdir -p /var/www
-    rm -rf /var/www/qxp.new /var/www/qxp.old
-    cp -r web /var/www/qxp.new
-    chmod -R u=rwX,go=rX /var/www/qxp.new
-    [ -d /var/www/qxp ] && mv /var/www/qxp /var/www/qxp.old
-    mv /var/www/qxp.new /var/www/qxp
-    rm -rf /var/www/qxp.old
-    echo "   updated /var/www/qxp"
+if ! { [ -d "$WWW" ] && diff -rq web "$WWW" >/dev/null 2>&1; }; then
+    mkdir -p "$(dirname "$WWW")"
+    rm -rf "$WWW.new" "$WWW.old"
+    cp -r web "$WWW.new"
+    chmod -R u=rwX,go=rX "$WWW.new"
+    [ -d "$WWW" ] && mv "$WWW" "$WWW.old"
+    mv "$WWW.new" "$WWW"
+    rm -rf "$WWW.old"
+    echo "   updated $WWW"
     CHANGED=1
 fi
 
 echo "== desktop app"
 # Only in the bundle when rebuilt; otherwise the server's copy stays.
 if [ -d desktop ]; then
-    rm -rf /var/www/qxp-app.new /var/www/qxp-app.old
-    cp -r desktop /var/www/qxp-app.new
-    chmod -R u=rwX,go=rX /var/www/qxp-app.new
-    [ -d /var/www/qxp-app ] && mv /var/www/qxp-app /var/www/qxp-app.old
-    mv /var/www/qxp-app.new /var/www/qxp-app
-    rm -rf /var/www/qxp-app.old
-    echo "   updated /var/www/qxp-app ($(cat desktop/stamp))"
+    rm -rf "$APP.new" "$APP.old"
+    cp -r desktop "$APP.new"
+    chmod -R u=rwX,go=rX "$APP.new"
+    [ -d "$APP" ] && mv "$APP" "$APP.old"
+    mv "$APP.new" "$APP"
+    rm -rf "$APP.old"
+    echo "   updated $APP ($(cat desktop/stamp))"
     CHANGED=1
 fi
 
@@ -197,7 +218,8 @@ if ! grep -q 'Managed by qxp' /etc/caddy/Caddyfile 2>/dev/null && [ -f /etc/cadd
     echo "   kept the previous Caddyfile as /etc/caddy/Caddyfile.before-qxp"
 fi
 caddy validate --adapter caddyfile --config Caddyfile >/dev/null
-put Caddyfile /etc/caddy/Caddyfile 0644 && RESTART_CADDY=1
+put Caddyfile /etc/caddy/Caddyfile 0644
+[ $UPDATED = 0 ] || RESTART_CADDY=1
 systemctl enable -q caddy
 # The admin API is off, so a new config needs a restart, not a reload.
 if [ $RESTART_CADDY = 1 ]; then
@@ -209,7 +231,7 @@ fi
 echo "== checking"
 ok=0
 for _ in $(seq 1 50); do
-    if [ "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1:8080/)" = 204 ]; then
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS "http://$ADDR/")" = 204 ]; then
         ok=1
         break
     fi
@@ -217,7 +239,7 @@ for _ in $(seq 1 50); do
 done
 if [ $ok = 1 ]; then echo "   relay answers"; else
     echo "   relay does not answer; see: journalctl -u qxp-relay" >&2
-    echo "   back to the previous binary: cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && systemctl restart qxp-relay" >&2
+    echo "   back to the previous binary: cp $BIN.prev $BIN && systemctl restart qxp-relay" >&2
     exit 1
 fi
 if curl -fsS -o /dev/null --max-time 20 "https://$HOST/"; then

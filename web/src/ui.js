@@ -3,7 +3,7 @@
 
 import { h, icon } from './dom.js';
 import { bounds } from './engine.js';
-import { IdbStore, summary } from './store.js';
+import { IdbStore, logLine, summary } from './store.js';
 
 /** @typedef {import('./model.js').Model} Model */
 /** @typedef {import('./engine.js').Engine} Engine */
@@ -408,6 +408,13 @@ export function seen(p) {
 /** Whether this profile shares, and so sees, online status (§5.4); a synced setting. @param {{ settings?: Record<string, string> }} state */
 export const sharesPresence = (state) => state.settings?.presence !== 'off';
 
+/** A byte count as people read it: "320 MB". @param {number} n */
+export function size(n) {
+  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
+  if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
+}
+
 /** Time for a list row: the time today, else the date. @param {number} ms */
 export function when(ms) {
   return new Date(ms).toDateString() === new Date().toDateString() ? time(ms) : dateFmt.format(ms);
@@ -728,7 +735,7 @@ function cropSquare(pic, w, hgt) {
 
 /**
  * A picture for a profile or group (§3.2): the user picks a square of it,
- * then it is shrunk to 256×256 WebP, or JPEG where the browser cannot
+ * then it is shrunk to 512×512 WebP, or JPEG where the browser cannot
  * write WebP, small enough to send. Null if the user cancelled.
  * @param {Blob} file
  * @returns {Promise<Uint8Array | null>}
@@ -821,7 +828,7 @@ const LOG = 'qxp.log';
 const LOG_BYTES = 7000;
 /** @param {string} what */
 export function debugLog(what) {
-  const line = `${new Date().toISOString().slice(5, 23).replace('T', ' ')} ${what.slice(0, 300).replace(/\n/g, ' ')}`;
+  const line = logLine(what);
   let log = `${localStorage.getItem(LOG) ?? ''}${line}\n`;
   const enc = new TextEncoder();
   let size = enc.encode(log).length;

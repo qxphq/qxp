@@ -391,6 +391,16 @@ function complete(tx) {
 /** Why a saved state does not open: it is encrypted, and the key is missing. */
 export const LOCKED = 'qxp saved this profile encrypted with a key from the system keyring, and that key is not available. Unlock the keyring (or start its service) and open qxp again.';
 
+/**
+ * One line for the app's log and the service worker's: UTC time, an
+ * optional source tag, and the text capped.
+ * @param {string} what @param {string} [source]
+ */
+export function logLine(what, source = '') {
+  const stamp = new Date().toISOString().slice(5, 23).replace('T', ' ');
+  return `${stamp}${source ? ` ${source}` : ''} ${what.slice(0, 300).replace(/\n/g, ' ')}`;
+}
+
 export class IdbStore {
   /** Commits not finished yet, in call order. @type {Set<IDBTransaction>} */
   #commits = new Set();
@@ -443,7 +453,6 @@ export class IdbStore {
       if (e.oldVersion < 4) /** @type {IDBTransaction} */ (req.transaction).objectStore('gifs').createIndex('used', 'used');
       // Version 5: each cached GIF's still first frame, its bytes, by GIPHY ID.
       if (e.oldVersion < 5) db.createObjectStore('gif-thumbs');
-      // Version 6 emptied the GIF cache once, for a test; it changes nothing now.
       // Version 7: voice message transcripts by blob ID (§7).
       if (e.oldVersion < 7) db.createObjectStore('transcripts');
     };

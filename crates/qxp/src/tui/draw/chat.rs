@@ -34,6 +34,13 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     let id = c.id;
     let Some(chat) = app.chat_by_id(&id).cloned() else { return };
     let ic = icons(app);
+    let receipts = match Receipts::of(app, &chat.kind, &id) {
+        Ok(r) => r,
+        Err(e) => {
+            app.error(e);
+            Receipts { delivered: 0, read: 0 }
+        }
+    };
     let p = app.p();
     let me = app.me();
     let focused = app.focus == Focus::Main;
@@ -49,7 +56,6 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
 
     // The messages.
     let c = app.chat.as_ref().expect("open");
-    let receipts = Receipts::of(app, &chat.kind, &id);
     let mut lines: Vec<(Line<'static>, Option<usize>)> = vec![];
     let mw = w.saturating_sub(2);
     if c.more {
@@ -369,7 +375,7 @@ struct Receipts {
 
 impl Receipts {
     /// For a group, how far the furthest member got.
-    fn of(app: &App, kind: &Kind, conv: &qxp_client_core::state::Id) -> Receipts {
+    fn of(app: &App, kind: &Kind, conv: &qxp_client_core::state::Id) -> qxp_cli::Res<Receipts> {
         let p = app.p();
         let others: Vec<ProfileKey> = match kind {
             Kind::Direct(k) => vec![*k],
@@ -377,9 +383,15 @@ impl Receipts {
                 p.core.state().groups.get(conv).map(|g| g.state.members.iter().map(|m| m.profile).filter(|k| *k != app.me()).collect()).unwrap_or_default()
             }
         };
-        let at = |read| others.iter().map(|k| p.receipt_at(conv, k, read).unwrap_or(0)).max().unwrap_or(0);
-        let read = at(true);
-        Receipts { delivered: at(false).max(read), read }
+        let at = |read| -> qxp_cli::Res<u64> {
+            let mut max = 0;
+            for k in &others {
+                max = max.max(p.receipt_at(conv, k, read)?);
+            }
+            Ok(max)
+        };
+        let read = at(true)?;
+        Ok(Receipts { delivered: at(false)?.max(read), read })
     }
 
     fn mark(&self, created_at: u64, ic: &Icons) -> (&'static str, Style) {

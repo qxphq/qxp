@@ -711,7 +711,7 @@ const parseContainer = (input, depth) => {
       }
       blocks.push({
         type: 'blockquote',
-        blocks: parseBlocks(quoteLines.join('\n'), depth + 1),
+        blocks: parseMarkdown(quoteLines.join('\n'), depth + 1),
       });
       continue;
     }
@@ -818,8 +818,5 @@ const parseContainer = (input, depth) => {
   return { blocks, gap };
 };
 
-/** @param {string} input @param {number} [depth] @returns {Block[]} */
-const parseBlocks = (input, depth = 0) => parseContainer(input, depth).blocks;
-
-/** @param {string} md @returns {Block[]} */
-export const parseMarkdown = (md) => parseBlocks(md);
+/** @param {string} md @param {number} [depth] @returns {Block[]} */
+export const parseMarkdown = (md, depth = 0) => parseContainer(md, depth).blocks;

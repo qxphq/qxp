@@ -19,7 +19,7 @@ import { clock } from '../recorder.js';
 import { viewer } from '../viewer.js';
 import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
-import { ACCENTS, actionButton, allEmoji, avatarFrom, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { ACCENTS, actionButton, allEmoji, avatarFrom, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -290,9 +290,6 @@ function transcriptView(app, file) {
   return [label, text];
 }
 
-/** A byte count for people. @param {number} n */
-const bytes = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1e3)} kB` : `${(n / 1e6).toFixed(1)} MB`);
-
 /** A profile's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
 export const bigAvatar = (el, photo) => (photo && el.addEventListener('click', () => viewer([{ url: photoUrl(photo), fill: true }])), el);
 
@@ -372,7 +369,9 @@ const veiled = () => {
   let keys = [];
   try {
     keys = JSON.parse(localStorage.getItem(VEILED) ?? '[]');
-  } catch {}
+  } catch (e) {
+    debugLog(`hidden pictures list unreadable: ${e}`);
+  }
   return keys;
 };
 /** What of a message can be hidden on this device: 'picture', 'video', 'GIF', or ''. @param {Message} msg */
@@ -871,16 +870,16 @@ export function chat(app, id, focus) {
     }
     const url = app.engine.gifUrl(gif);
     const failed = !url && app.engine.gifFailed(gif);
-    const size = shape('media gif', gif.width, gif.height);
+    const attrs = shape('media gif', gif.width, gif.height);
     if (url) {
       // Muted, or iOS will not play it by itself.
-      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...size, 'data-gif': gif.id }));
+      const v = /** @type {HTMLVideoElement} */ (h('video', { muted: true, playsinline: true, disablepictureinpicture: true, preload: 'none', ...attrs, 'data-gif': gif.id }));
       v.muted = true;
       return lazyVideo(loopVideo(v), url, true);
     }
     const retry =
       failed && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (e.stopPropagation(), app.engine.loadGif(gif).catch(() => {})) }, 'Retry');
-    const box = h('div', { class: size.class }, h('span', { class: 'media-note' }, failed ? 'GIF unavailable' : 'Loading GIF…', retry));
+    const box = h('div', { class: attrs.class }, h('span', { class: 'media-note' }, failed ? 'GIF unavailable' : 'Loading GIF…', retry));
     // A div ignores width and height attributes: its shape comes from here.
     if (gif.width && gif.height) box.style.aspectRatio = `${gif.width} / ${gif.height}`;
     return failed ? box : watch(box, () => app.engine.loadGif(gif).catch(() => {}));
@@ -920,7 +919,7 @@ export function chat(app, id, focus) {
     /** A placeholder that reads the file once near the screen. @param {Element} el */
     const pending = (el) => (!url && !error && visual ? watch(el, load) : el);
     const stop = (/** @type {Event} */ e) => e.stopPropagation();
-    const size = shape('media', file.width, file.height);
+    const media = shape('media', file.width, file.height);
     const known = !!(file.width && file.height);
     if (unhide && kind === 'image' && (url || file.thumb))
       return veiledBox(
@@ -943,7 +942,7 @@ export function chat(app, id, focus) {
       );
     if (url && kind === 'image') return picture(file, url, 'media', (/** @type {Event} */ e) => (stop(e), viewer([{ url, save: () => save(file) }])));
     if (url && kind === 'video') {
-      const v = /** @type {HTMLVideoElement} */ (h('video', { controls: true, playsinline: true, preload: 'metadata', ...size, 'data-file': file.id, onclick: stop }));
+      const v = /** @type {HTMLVideoElement} */ (h('video', { controls: true, playsinline: true, preload: 'metadata', ...media, 'data-file': file.id, onclick: stop }));
       if (!known) v.addEventListener('loadedmetadata', () => reshape(v, v.videoWidth, v.videoHeight), { once: true });
       return lazyVideo(v, url, false);
     }
@@ -957,7 +956,7 @@ export function chat(app, id, focus) {
         url && file.voice && sttConfig() ? transcriptView(app, file) : null,
       );
     // The name, and under it the size and how fetching goes: never empty.
-    const amount = file.duration ? clock(file.duration) : bytes(file.size);
+    const amount = file.duration ? clock(file.duration) : size(file.size);
     const note = error ?? (url ? amount : `${amount} · Loading…`);
     if (!url && file.thumb && (kind === 'image' || kind === 'video'))
       return pending(
@@ -1114,55 +1113,58 @@ export function chat(app, id, focus) {
         : '';
     const reactions = m.reactions(msg);
     revs.set(key, version(msg));
+    const bubble = /** @type {HTMLElement} */ (
+      h(
+        'div',
+        {
+          // Only emojis: big, and without a bubble unless it quotes.
+          class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
+          // Reached with Tab too; Enter or Space opens its menu.
+          tabindex: '0',
+          onkeydown: (/** @type {KeyboardEvent} */ e) => {
+            if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+            e.preventDefault();
+            if (selected) select(key);
+            else menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
+          },
+        },
+        c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
+        msg.forwarded && !msg.deleted && h('div', { class: 'forwarded' }, icon('forward'), 'Forwarded'),
+        msg.reply_to &&
+          !msg.deleted &&
+          h(
+            'button',
+            {
+              class: 'quote',
+              onclick: (/** @type {Event} */ e) => {
+                e.stopPropagation();
+                if (quoted) scrollTo(msgKey(quoted));
+              },
+            },
+            quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
+          ),
+        !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null),
+        !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
+        !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key) ? () => veil(msg, false) : null),
+        !msg.deleted && msg.contact && cardView(app, msg.contact),
+        msg.deleted
+          ? h('div', { class: 'text deleted' }, 'Message deleted')
+          : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text md' }, emoji ? msg.text : renderMarkdown(msg.text)),
+        h(
+          'div',
+          { class: 'meta' },
+          // As wide as the reactions over this row: the time goes up a
+          // line only when the two would meet (style.css .room).
+          reactions.length > 0 && h('span', { class: 'room', 'aria-hidden': 'true' }, reactions.map((r) => h('span', null, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`)))),
+          h('span', { class: 'when' }, stampEl(msg.created_at, msg.edited_at && !msg.deleted ? 'edited · ' : ''), mine && !msg.deleted && ticks(msg)),
+        ),
+      )
+    );
     const node = rowNode(msg, c, [
       h(
         'div',
         { class: 'msg-body' },
-        h(
-          'div',
-          {
-            // Only emojis: big, and without a bubble unless it quotes.
-            class: (emoji && !msg.reply_to ? 'bubble bare' : 'bubble') + kindClass,
-            // Reached with Tab too; Enter or Space opens its menu.
-            tabindex: '0',
-            onkeydown: (/** @type {KeyboardEvent} */ e) => {
-              if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-              e.preventDefault();
-              if (selected) select(key);
-              else menu(msg, /** @type {Conversation} */ (m.conversation(id)), /** @type {Element} */ (e.currentTarget));
-            },
-          },
-          c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
-          msg.forwarded && !msg.deleted && h('div', { class: 'forwarded' }, icon('forward'), 'Forwarded'),
-          msg.reply_to &&
-            !msg.deleted &&
-            h(
-              'button',
-              {
-                class: 'quote',
-                onclick: (/** @type {Event} */ e) => {
-                  e.stopPropagation();
-                  if (quoted) scrollTo(msgKey(quoted));
-                },
-              },
-              quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
-            ),
-          !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null),
-          !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
-          !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key) ? () => veil(msg, false) : null),
-          !msg.deleted && msg.contact && cardView(app, msg.contact),
-          msg.deleted
-            ? h('div', { class: 'text deleted' }, 'Message deleted')
-            : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text md' }, emoji ? msg.text : renderMarkdown(msg.text)),
-          h(
-            'div',
-            { class: 'meta' },
-            // As wide as the reactions over this row: the time goes up a
-            // line only when the two would meet (style.css .room).
-            reactions.length > 0 && h('span', { class: 'room', 'aria-hidden': 'true' }, reactions.map((r) => h('span', null, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`)))),
-            h('span', { class: 'when' }, stampEl(msg.created_at, msg.edited_at && !msg.deleted ? 'edited · ' : ''), mine && !msg.deleted && ticks(msg)),
-          ),
-        ),
+        bubble,
         reactions.length > 0 &&
           h(
             'button',
@@ -1180,7 +1182,6 @@ export function chat(app, id, focus) {
       ),
       actions(msg, c),
     ]);
-    const bubble = /** @type {HTMLElement} */ (node.querySelector('.bubble'));
     onHold(bubble, () => (selected ? select(key) : menu(msg, /** @type {Conversation} */ (m.conversation(id)), bubble)));
     return node;
   }

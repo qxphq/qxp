@@ -29,7 +29,7 @@ pub fn parse_list(text: &str) -> Vec<(String, String)> {
         .filter(|t| !t.is_empty())
         .map(|t| {
             let mut parts = t.split(':');
-            (parts.next().unwrap_or_default().to_string(), parts.next().unwrap_or_default().to_string())
+            (parts.next().unwrap().to_string(), parts.next().unwrap_or_default().to_string())
         })
         .collect()
 }
@@ -47,11 +47,17 @@ pub fn is_listed(text: &str, id: &str, now: u64) -> bool {
 /// The list with `id` listed with `value` (empty: none), or unlisted
 /// (None); entries no longer in force are dropped. None if empty.
 pub fn set_listed(text: &str, id: &str, value: Option<&str>, now: u64) -> Option<String> {
+    set_list(text, id, value, |v| in_force(v, now))
+}
+
+/// One per-chat list update: replaces `id`'s entry and drops entries for
+/// which `keep` is false.
+fn set_list(text: &str, id: &str, value: Option<&str>, keep: impl Fn(&str) -> bool) -> Option<String> {
     let mut items: Vec<(String, String)> = parse_list(text).into_iter().filter(|(k, _)| k != id).collect();
     if let Some(v) = value {
         items.push((id.to_string(), v.to_string()));
     }
-    let tokens: Vec<String> = items.into_iter().filter(|(_, v)| in_force(v, now)).map(|(k, v)| if v.is_empty() { k } else { format!("{k}:{v}") }).collect();
+    let tokens: Vec<String> = items.into_iter().filter(|(_, v)| keep(v)).map(|(k, v)| if v.is_empty() { k } else { format!("{k}:{v}") }).collect();
     (!tokens.is_empty()).then(|| tokens.join(" "))
 }
 
@@ -64,12 +70,7 @@ pub fn value_of(text: &str, id: &str) -> Option<String> {
 /// The list with `id` listed with `value` (empty: none), or unlisted
 /// (None); other entries stay as they are. None if empty.
 pub fn set_value_of(text: &str, id: &str, value: Option<&str>) -> Option<String> {
-    let mut items: Vec<(String, String)> = parse_list(text).into_iter().filter(|(k, _)| k != id).collect();
-    if let Some(v) = value {
-        items.push((id.to_string(), v.to_string()));
-    }
-    let tokens: Vec<String> = items.into_iter().map(|(k, v)| if v.is_empty() { k } else { format!("{k}:{v}") }).collect();
-    (!tokens.is_empty()).then(|| tokens.join(" "))
+    set_list(text, id, value, |_| true)
 }
 
 impl Core {

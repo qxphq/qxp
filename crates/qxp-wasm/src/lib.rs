@@ -339,8 +339,7 @@ pub struct Client {
 impl Client {
     /// A new profile with a fresh seed.
     pub fn create() -> Client {
-        let mut seed = [0u8; 16];
-        seed.copy_from_slice(&random()[..16]);
+        let seed: [u8; 16] = random()[..16].try_into().expect("16 bytes");
         Client { core: Core::create(seed) }
     }
 

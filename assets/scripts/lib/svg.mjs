@@ -1,12 +1,12 @@
-// Parse the canonical qxp logomark SVG into a form the platform emitters
-// can consume: viewBox side, raw paths (d + translate), absolute subpath
-// ops (for SwiftUI), and a single concatenated path-d (for the web Logo /
-// favicon, which want one `d` string).
+// Parse the canonical qxp logomark SVG (assets/qxp.svg) into the parts the
+// icon emitters use: the SVG itself, absolute subpath ops, and a single
+// concatenated path-d (for the web Logo / favicon, which want one `d`
+// string).
 //
-// The canonical SVG (spec/assets/qxp.svg) is a solid monochrome silhouette
-// made of two `fill` paths, each starting `m0 0` under a translate(). We
-// bake the translate into absolute coordinates so downstream consumers
-// need no transform attribute.
+// The canonical SVG is a solid monochrome silhouette made of two `fill`
+// paths, each starting `m0 0` under a translate(). We bake the translate
+// into absolute coordinates so downstream consumers need no transform
+// attribute.
 
 import { readFileSync } from "node:fs";
 
@@ -277,11 +277,11 @@ export function subpathsToD(subs) {
 // Load the canonical mark and return everything the emitters need.
 export function loadCanonical(path) {
   const svg = readFileSync(path, "utf8");
-  const vb = parseViewBox(svg);
+  parseViewBox(svg);
   const rawPaths = parsePaths(svg);
   if (!rawPaths.length) throw new Error("canonical svg: no <path> elements");
   // Both fills are positive (union silhouette) — no winding reversal.
   const subpaths = rawPaths.flatMap((p) => toSubpaths(p.d, p.tx, p.ty));
   const combinedD = subpathsToD(subpaths);
-  return { svg, viewBox: vb, rawPaths, subpaths, combinedD };
+  return { svg, subpaths, combinedD };
 }

@@ -10,7 +10,7 @@ use qxp_protocol::{b64, cbor, relay::cap_hash};
 use serde::{Deserialize, Serialize};
 
 /// Senders cannot see the recipient's limits, so they use 7 days (§2.3).
-pub const PACKET_TTL: u64 = 604_800_000;
+pub const PACKET_TTL: u64 = 7 * qxp_protocol::types::DAY_MS;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -39,7 +39,7 @@ pub enum Op {
         /// Not worth a push (§6).
         #[serde(default)]
         quiet: bool,
-        /// A shorter life than `PACKET_TTL`, for `typing` (§5.4).
+        /// A shorter life than `PACKET_TTL`, for `typing` and `presence` (§5.4).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ttl: Option<u64>,
     },

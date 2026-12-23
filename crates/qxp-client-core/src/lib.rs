@@ -24,6 +24,11 @@ use qxp_protocol::{bounds, cbor, packet};
 use serde::Serialize;
 use state::*;
 
+/// A read response, if it decodes and validates (§2.3).
+fn read_response(body: &[u8]) -> Option<ReadResponse> {
+    cbor::from_slice::<ReadResponse>(body, bounds::READ_BODY).ok().filter(|r| r.validate().is_ok())
+}
+
 /// Inputs every call needs.
 pub struct Env<'a> {
     /// Unix milliseconds.
@@ -212,7 +217,7 @@ pub(crate) type Recipient = (ProfileKey, Destination, [u8; 32]);
 /// Device-sync event bodies stay below this many bytes of records.
 const SYNC_CHUNK: usize = 60_000;
 /// Seen-event entries outlive `PACKET_TTL` by this much.
-const SEEN_MARGIN: u64 = 86_400_000;
+const SEEN_MARGIN: u64 = DAY_MS;
 
 pub struct Core {
     keys: ProfileKeys,
@@ -295,8 +300,10 @@ impl Core {
             Outcome::Ok(body) => body,
         };
         let req = self.state.outbox.remove(i);
-        if let Op::GetExpiry = req.op {
-            self.state.expiry = cbor::from_slice(&body, bounds::OBJECT).ok();
+        if let Op::GetExpiry = req.op
+            && let Ok(res) = cbor::from_slice(&body, bounds::OBJECT)
+        {
+            self.state.expiry = Some(res);
         }
         // A 2xx for this profile's own mailbox proves the mailbox exists
         // (§2.1: an unknown mailbox answers 401).
@@ -338,7 +345,7 @@ impl Core {
     /// when it next runs. Leaves out texts this profile has read on another
     /// device since (§5.4).
     pub fn peek(&self, body: &[u8]) -> Vec<Preview> {
-        let Some(resp) = cbor::from_slice::<ReadResponse>(body, bounds::READ_BODY).ok().filter(|r| r.validate().is_ok()) else { return vec![] };
+        let Some(resp) = read_response(body) else { return vec![] };
         let cursor = self.state.relay.as_ref().map_or(0, |r| r.cursor);
         let me = self.me();
         // Each preview with its text's message ID and `created_at`.
@@ -439,7 +446,7 @@ impl Core {
         if self.state.relay.as_ref().is_none_or(|r| r.origin != origin) {
             return;
         }
-        let Some(resp) = cbor::from_slice::<ReadResponse>(&body, bounds::READ_BODY).ok().filter(|r| r.validate().is_ok()) else { return };
+        let Some(resp) = read_response(&body) else { return };
         // Offline longer than packets live: the other devices fill the gap (§7).
         let since = env.now.saturating_sub(self.state.read_at);
         if self.state.read_at != 0 && since > net::PACKET_TTL {

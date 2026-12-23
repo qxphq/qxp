@@ -116,15 +116,24 @@ export function composer(app, id) {
   // Keep the keyboard closed while the panel opens in its place.
   attachButton.addEventListener('mousedown', (e) => e.preventDefault());
   const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => recordVoice() }, icon('mic'));
+  /** The files too large to send, if any. @param {File[]} files */
+  const tooBig = (files) => files.find((f) => f.size > bounds().file);
+  const sizeLimit = `${bounds().file / (1 << 20)} MiB`;
+  // One at a time: each photo is decoded whole, and only briefly.
+  /** @param {File[]} picked */
+  const photoFiles = async (picked) => {
+    const out = /** @type {File[]} */ ([]);
+    for (const f of picked) out.push(await photo(f));
+    return out;
+  };
   // On a phone, a photo straight from the camera, sent as soon as it is taken.
   const shot = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
   shot.addEventListener('change', async () => {
-    const files = [...(shot.files ?? [])];
+    const picked = [...(shot.files ?? [])];
     shot.value = '';
-    // One at a time: each photo is decoded whole, and only briefly.
-    const photos = /** @type {File[]} */ ([]);
-    for (const f of files) photos.push(await photo(f));
-    if (photos.some((f) => f.size > bounds().file)) app.toast('That photo is larger than 64 MB.');
+    const photos = await photoFiles(picked);
+    const big = tooBig(photos);
+    if (big) app.toast(`That photo is larger than ${sizeLimit}.`);
     else sendFiles(photos);
   });
   const cameraButton = h('button', { class: 'icon camera', 'aria-label': 'Take a photo', onclick: () => shot.click() }, icon('camera'));
@@ -519,12 +528,10 @@ export function composer(app, id) {
   /** Adds files to the tray, photos shrunk to send. @param {File[]} picked */
   async function stage(picked) {
     if (!picked.length) return;
-    // One at a time: each photo is decoded whole, and only briefly.
-    const files = /** @type {File[]} */ ([]);
-    for (const f of picked) files.push(await photo(f));
-    const big = files.find((f) => f.size > bounds().file);
+    const files = await photoFiles(picked);
+    const big = tooBig(files);
     if (big) {
-      app.toast(`${big.name} is larger than 64 MB.`);
+      app.toast(`${big.name} is larger than ${sizeLimit}.`);
       return;
     }
     for (const file of files) staged.push({ file, url: fileKind({ type: file.type }) === 'image' ? URL.createObjectURL(file) : null });

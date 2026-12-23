@@ -736,11 +736,6 @@ export class Model {
     this.engine.typing(conversation).catch(() => {});
   }
 
-  /**
-   * Deletes the messages of removed contacts, and of conversations that are
-   * neither a contact's nor a group's (groups from before derived
-   * conversation IDs, which the core dropped).
-   */
   #dropRemoved() {
     for (const p of this.state.peers) {
       const gone = p.removed ? this.messages(p.conversation) : [];

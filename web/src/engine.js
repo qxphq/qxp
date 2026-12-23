@@ -115,7 +115,6 @@ import { fileKind } from './store.js';
  *   | { type: 'down', down: boolean }
  *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean, created_at: number }
  *   | { type: 'invite_ready', invite: string }
- *   | { type: 'group_invite', group: string }
  *   | { type: 'request_failed', url: string, status: number, body: string, kind: 'mailbox' | 'invitation' | 'contact_request' | 'group' | 'peer' }
  *   | { type: 'read_failed', status: number, body: string }
  *   | { type: 'contact_request', sender: string }
@@ -417,7 +416,7 @@ export class Engine {
    * @param {boolean} [forwarded] passed on from another chat (§5.4)
    */
   async sendFile(conversation, data, info, caption = '', replyTo = null, forwarded = false) {
-    if (data.size > bounds().file) throw new Error('Files can be at most 64 MB.');
+    if (data.size > bounds().file) throw new Error(`Files can be at most ${bounds().file / (1 << 20)} MiB.`);
     // Cut before the upload: the core refuses a longer name only after it.
     if (info.name) info = { ...info, name: fitName(info.name, bounds().file_name) };
     const sealed = await sealBlob(new Uint8Array(await data.arrayBuffer()));

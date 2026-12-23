@@ -8,7 +8,7 @@ use super::{App, Popup, View, actions};
 use crate::store;
 use qxp_cli::{Res, err};
 use qxp_client_core::state::Id;
-use qxp_client_core::{Core, Effect, Env, GroupChange, RefusedKind};
+use qxp_client_core::{Core, Effect, Env, GroupChange};
 use std::time::Instant;
 
 impl App {
@@ -135,16 +135,8 @@ impl App {
                 false
             }
             Effect::RequestFailed { request, status, body, kind } => {
-                let body = String::from_utf8_lossy(&body);
-                let body = body.trim();
-                let detail: String = body.chars().take(120).collect();
-                let detail = if detail.is_empty() { String::new() } else { format!(": {detail}") };
-                let what = match (kind, status) {
-                    (RefusedKind::Invitation, 409) => "This invitation was used already — ask for a new one".into(),
-                    (RefusedKind::Invitation, 401) => "This invitation is no longer valid — ask for a new one".into(),
-                    _ => format!("The relay refused a request to {}", request.dest.url),
-                };
-                self.error(format!("{what} ({status}{detail})"));
+                let own = self.p().core.is_own_mailbox(&request.dest);
+                self.error(qxp_cli::refused_text(own, &request.dest, status, &body, kind));
                 true
             }
             Effect::HistoryRequest { .. } => {

@@ -12,6 +12,7 @@ import { b64_encode, initSync, seal_blob } from '../pkg/qxp_wasm.js';
 import { Engine } from '../src/engine.js';
 import { MemoryStore } from '../src/store.js';
 import { KEEP, Model } from '../src/model.js';
+import { waitForRelay } from './cdp.mjs';
 
 initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.url)) });
 
@@ -25,18 +26,6 @@ after(() => relay.kill());
 
 /** The relay serves plain http locally; origins stay https (§2.1). */
 const local = (url) => url.replace(/^https:/, 'http:');
-
-async function waitForRelay() {
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(local(origin) + '/', { method: 'OPTIONS' });
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-  throw new Error('relay did not start');
-}
 
 const opts = { plainHttp: true };
 const record = () => execFileSync(RELAY, ['provision', '--db', db, '--origin', origin]).toString().trim();
@@ -107,7 +96,7 @@ test('a transcript finished after its file was dropped is not kept', async () =>
 
 /** Two new profiles, contacts of each other, and their conversation. */
 async function pair() {
-  await waitForRelay();
+  await waitForRelay(origin);
   const a1 = await Device.create();
   await a1.engine.provision(record());
   await a1.sync();
@@ -173,7 +162,7 @@ test('a failed save stops the engine, so no message is skipped', async () => {
 });
 
 test('two profiles with two devices each', async () => {
-  await waitForRelay();
+  await waitForRelay(origin);
 
   const a1 = await Device.create();
   const phraseA = a1.engine.recoveryPhrase();
@@ -322,7 +311,7 @@ test('two profiles with two devices each', async () => {
 });
 
 test('a refused invitation leaves nothing queued and retries cleanly', async () => {
-  await waitForRelay();
+  await waitForRelay(origin);
   const a = await Device.create();
   await a.engine.provision(record());
   await a.sync();
@@ -362,7 +351,7 @@ test('a refused invitation leaves nothing queued and retries cleanly', async () 
 });
 
 test('rescanning a used invitation is an invitation refusal', async () => {
-  await waitForRelay();
+  await waitForRelay(origin);
   const [a, b] = await pair();
   await b.engine.sendText(a.state.peers[0].conversation, 'hi');
   await b.sync();
@@ -378,17 +367,13 @@ test('rescanning a used invitation is an invitation refusal', async () => {
 });
 
 test('background loops deliver without explicit syncs', async () => {
-  await waitForRelay();
+  await waitForRelay(origin);
   const a = await Device.create();
   const b = await Device.create();
   await a.engine.provision(record());
   await b.engine.provision(record());
   a.engine.start();
   b.engine.start();
-  const until = async (cond) => {
-    for (let i = 0; i < 200 && !(await cond()); i++) await new Promise((r) => setTimeout(r, 25));
-    assert.ok(await cond());
-  };
   await until(() => a.state.relay?.ready && b.state.relay?.ready);
   await a.engine.createInvite();
   await until(() => a.invite);
