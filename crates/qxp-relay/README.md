@@ -17,7 +17,7 @@ sender.
 
 ```sh
 qxp-relay serve --db relay.db --listen 127.0.0.1:8080
-QXP_PUSH_SUBJECT=https://relay.example qxp-relay serve ...   # with push
+QXP_PUSH_SUBJECT=https://relay.example qxp-relay serve --db relay.db --listen 127.0.0.1:8080
 qxp-relay provision --db relay.db --origin https://relay.example
 qxp-relay mailboxes --db relay.db
 qxp-relay ban --db relay.db <mailbox-id>

@@ -1,3 +1,7 @@
+//! The `qxp-relay` command: operator commands (serve, provision, mailboxes,
+//! ban), the push sender (`push_worker`, §6), and the expiry purge task it
+//! starts.
+
 use qxp_protocol::types::ProvisioningRecord;
 use qxp_protocol::{b64, cbor, origin};
 use qxp_relay::{DEFAULT_LIMITS, PushJob, Relay, router, system_clock, vapid_header};

@@ -1,8 +1,10 @@
 //! qxp relay (`SPEC.md` §2): mailboxes, send tokens, the mailbox log, blobs
 //! (§2.4), inactivity (§2.5), request inboxes (§3.4) and push (§6), stored
 //! in SQLite. Serves plain HTTP; TLS terminates in front of it. `router`
-//! maps each route to its handler; each handler calls one `Relay` method,
-//! which runs the SQL.
+//! maps each route to its handler; each handler checks capabilities and calls
+//! a `Relay` method that runs the SQL (a handler may check the capability
+//! before its `Relay` method, as `put_blob` does). The push sender lives in
+//! `main.rs`.
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -44,7 +46,8 @@ pub const PUSH_EVERY_MS: u64 = 30_000;
 /// Push services the relay sends to (§6); others are refused.
 const PUSH_HOSTS: [&str; 4] = ["fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
 
-/// Failure statuses of §2. No body.
+/// Failure statuses of §2. No body. 405 and 429 are outside `Fail`: the
+/// router answers a wrong method, and no rate limit is implemented (§2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fail {
     BadRequest,
@@ -750,7 +753,7 @@ pub fn router(relay: Arc<Relay>) -> Router {
     Router::new()
         // §2.1: an invite capability creates; the owner capability adds invites.
         .route("/v0/mailboxes", post(create_mailbox))
-        .route("/v0/mailboxes/{id}/invites", post(add_invite))
+        .route("/v0/mailboxes/{id}/invites", post(add_member_invite))
         // §2.2: owner capability.
         .route("/v0/mailboxes/{id}/send-tokens", post(register))
         .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
@@ -851,7 +854,7 @@ async fn create_mailbox(State(relay): State<Arc<Relay>>, headers: HeaderMap, b: 
     Ok(ok(&relay.create_mailbox(&auth(&headers)?, &req)?))
 }
 
-async fn add_invite(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {
+async fn add_member_invite(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let req: InviteBody = body(&b, bounds::OBJECT)?;
     relay.add_member_invite(&mb, &cap, &req.invite_cap_hash)?;
