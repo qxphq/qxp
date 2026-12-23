@@ -44,7 +44,7 @@ lane per mailbox) and reports the HTTP status back; a contact request
 (`SPEC.md` §3.4) carries no `Authorization` header. This keeps protocol
 decisions deterministic and testable with a simulator.
 
-Blobs (`SPEC.md` §2.4) stay out of the core state: a file can be 64 MiB, and
+Blobs (`SPEC.md` §2.4) stay out of the core state: a file can be large, and
 the state is saved after every call. The adapter seals the file, uploads it
 with the request the core builds, then passes the resulting `file` to the
 core's send call. Fetching, decrypting, and keeping received files is
@@ -114,7 +114,7 @@ Features by client (`-`: left out on purpose):
 | Files | yes | yes | yes |
 | Pictures shown | yes | yes | - |
 | Pictures sent together, as one gallery | yes | - | - |
-| Photos shrunk to 2048 px on send | yes | - | - |
+| Photos shrunk on send | yes | - | - |
 | Voice messages: record / play | yes | - / open | send file |
 | GIF search, places | yes | - | - |
 | Contact cards, requests | yes | yes | yes |

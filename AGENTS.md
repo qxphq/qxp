@@ -35,10 +35,14 @@ web/                the web client (PWA)
 assets/             logo and icon generator
 deploy/             server configuration, used by scripts/deploy-relay.sh
 scripts/            build, test, vector and deploy scripts
-reviews/            review briefs and their queue
+reviews/            review briefs, their queue, and `result/` reports
+flake.nix, flake.lock  Nix flake
+NATIVE_APP_PLAN.md  desktop and mobile app plan
 ```
 
-Each has a `README.md` with its scope and commands.
+The crates, `web/` and `assets/` each have a `README.md` with scope and
+commands; `deploy/`, `scripts/` and `reviews/` are described here and in
+`scripts/deploy-relay.sh` and `reviews/progress.md`.
 
 - `SPEC.md` is normative. `ARCHITECTURE.md` is non-normative implementation
   guidance; keep it consistent with the spec.

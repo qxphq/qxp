@@ -9,7 +9,7 @@ fields in §5.4, §0.2 bounds (blob 64 MiB, `thumb` 16 KiB, `type`/`name`
 256 bytes), §7 "Blobs" and "GIFs"; `ARCHITECTURE.md` (blobs stay out of
 core state). Then `crates/qxp-protocol/src/blob.rs`, `crates/qxp-client-core/
 src/lib.rs` (`blob_upload`, `send_text` with a file), `crates/qxp-client-core/
-src/net.rs` (`blob_url`), `web/src/engine.js` (`MAX_FILE`, `sendFile`,
+src/net.rs` (`blob_url`), `web/src/engine.js` (`bounds().file`, `sendFile`,
 `forwardFile`, `#sendRef`, `fetchMissingFiles`, `fileUrl`, `fileError`,
 `loadFile`, `#keepFile`, `#showFile`, `releaseMedia`, `safeType`, the GIF
 methods), `web/src/store.js` (files, GIFs, `fileKind`, `gifsToDrop`),
@@ -25,7 +25,7 @@ Verify with depth — one file through every state:
   order: a message is never sent for a blob that failed to upload; a failed
   upload is visible and retryable; a reload mid-upload does not leave a
   message pointing at nothing.
-- Bounds: files at, just under and just over `MAX_FILE`; a thumb or name
+- Bounds: files at, just under and just over `bounds().file` (also `MAX_GIF`); a thumb or name
   over its bound; the error the user sees in each case. Check memory peaks
   for a 64 MiB file (read, seal, upload copies).
 - Receive path: `fetchMissingFiles`, download, `blob::open` (size and ID

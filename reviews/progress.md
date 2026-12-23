@@ -3,6 +3,7 @@
 Check off each review once it has been run, its findings triaged, and its
 confirmed fixes shipped. The `next-review` skill
 (`.agents/skills/next-review/SKILL.md`) runs the first unchecked one.
+Review reports are stored under `reviews/result/<brief>.md`.
 
 Starting a new round: bump the round number in the heading and uncheck every
 box.
@@ -17,7 +18,8 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 - From 2026-12-28, once every device has opened the app since 8b81768:
   remove the old-group cleanup. In `crates/qxp-client-core/src/lib.rs`
   `Core::load`, the `groups.retain` line and its test
-  `groups_from_before_derived_conversation_ids_are_dropped`; in
+  `groups_from_before_derived_conversation_ids_are_dropped`
+  (`crates/qxp-client-core/tests/sim.rs:1670`); in
   `web/src/model.js` `#dropRemoved`, the rule for conversations that are
   neither a contact's nor a group's, and its step in
   `web/test/browser.test.mjs`.
@@ -72,7 +74,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## LLM ergonomics
 
-- [ ] [Repository](llm-ergonomics-repo.md)
+- [x] [Repository](llm-ergonomics-repo.md)
 - [ ] [qxp-protocol](llm-ergonomics-protocol.md)
 - [ ] [qxp-relay](llm-ergonomics-relay.md)
 - [ ] [qxp-client-core](llm-ergonomics-client-core.md)
