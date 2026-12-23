@@ -34,6 +34,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let [body, bottom] = Layout::vertical([Constraint::Min(3), Constraint::Length(status.len() as u16)]).areas(area);
     if app.p.is_none() {
         draw_page(f, app, body);
+    } else if area.width < 84 {
+        // Narrow: no sidebar; Tab/Shift+Tab switch items.
+        draw_right(f, app, body);
     } else {
         let [l, sep, r] = Layout::horizontal([Constraint::Length(SIDE_WIDTH), Constraint::Length(1), Constraint::Min(30)]).areas(body);
         draw_side(f, app, l);
