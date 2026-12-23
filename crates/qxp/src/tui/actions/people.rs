@@ -14,7 +14,7 @@ use qxp_protocol::keys::ProfileKey;
 pub(super) fn send_history(app: &mut App, request: Id) -> Res<()> {
     let p = app.p();
     let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
-    let entries = store::history_entries(p, since)?;
+    let (entries, dropped) = store::history_entries(p, since)?;
     let files = files_of(&entries);
     let total = entries.iter().map(|e| qxp_protocol::cbor::to_vec(e).len() as u64).sum::<u64>() + files.iter().map(|f| f.size + 16).sum::<u64>();
     let jobs = files.iter().map(|f| p.core.blob_upload(&f.id).map(|(_, req)| (f.clone(), req)).map_err(err)).collect::<Res<Vec<_>>>()?;
@@ -22,7 +22,8 @@ pub(super) fn send_history(app: &mut App, request: Id) -> Res<()> {
     app.step(|c, env| c.answer_history(env, &request, true, total, n))?.map_err(err)?;
     app.jobs += 1;
     app.net.history_files(request, jobs);
-    app.info(format!("Sending {} messages and {n} files…", entries.len()));
+    let skipped = if dropped > 0 { format!(" ({dropped} skipped)") } else { String::new() };
+    app.info(format!("Sending {} messages{skipped} and {n} files…", entries.len()));
     Ok(())
 }
 

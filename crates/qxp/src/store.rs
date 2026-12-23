@@ -137,9 +137,9 @@ pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
 }
 
 /// Every stored message from `since` on, oldest first, as history entries.
-pub fn history_entries(app: &App, since: u64) -> Res<Vec<HistoryEntry>> {
+pub fn history_entries(app: &App, since: u64) -> Res<(Vec<HistoryEntry>, usize)> {
     let rows = app.rows("WHERE created_at >= ?1 ORDER BY created_at, rowid", [since as i64])?;
-    let mut out = vec![];
+    let (mut out, mut dropped) = (vec![], 0usize);
     for r in rows {
         let (edited_at, received_at): (Option<i64>, i64) = app
             .db
@@ -179,9 +179,11 @@ pub fn history_entries(app: &App, since: u64) -> Res<Vec<HistoryEntry>> {
         // One that no longer passes the checks (an old row) is left out.
         if e.validate().is_ok() {
             out.push(e);
+        } else {
+            dropped += 1;
         }
     }
-    Ok(out)
+    Ok((out, dropped))
 }
 
 // --- this device's own settings and keeps -------------------------------------

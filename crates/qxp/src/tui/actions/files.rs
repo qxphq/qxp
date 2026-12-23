@@ -13,7 +13,7 @@ use qxp_protocol::types::TextBody;
 /// download folder (qxp_client_core::backup); files are fetched first,
 /// as this device keeps none.
 pub(super) fn backup(app: &mut App) -> Res<()> {
-    let entries = store::history_entries(app.p(), 0)?;
+    let (entries, dropped) = store::history_entries(app.p(), 0)?;
     let files = files_of(&entries);
     let chats = app.chats.iter().map(|c| qxp_client_core::backup::ChatTitle { id: b64::encode(&c.id), title: c.name.clone() }).collect();
     let n = entries.len();
@@ -22,7 +22,8 @@ pub(super) fn backup(app: &mut App) -> Res<()> {
     let dest = app.cfg.download_dir.join(format!("qxp-backup-{}.tar", chrono::Local::now().format("%Y-%m-%d")));
     app.jobs += 1;
     app.net.backup(dest, doc, files.clone());
-    app.info(format!("Backing up {n} messages and fetching {} files…", files.len()));
+    let skipped = if dropped > 0 { format!(" ({dropped} skipped)") } else { String::new() };
+    app.info(format!("Backing up {n} messages{skipped} and fetching {} files…", files.len()));
     Ok(())
 }
 
