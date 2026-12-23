@@ -23,7 +23,7 @@ use qxp_client_core::state::Id;
 
 pub fn input(app: &mut App, title: &str, hint: &str, text: &str, then: impl FnOnce(&mut App, String) -> Res<()> + 'static) {
     let then: Then = Box::new(then);
-    app.popup = Some(Popup::Input(Input { title: title.into(), hint: hint.into(), text: text.into(), cursor: text.chars().count(), path: false, then }));
+    app.popup = Some(Popup::Input(Input { title: title.into(), hint: hint.into(), text: text.into(), cursor: text.chars().count(), path: false, then, cancel: None }));
 }
 
 /// Asks for a path, which Tab completes; `~/` is expanded.

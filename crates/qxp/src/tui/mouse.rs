@@ -136,6 +136,7 @@ pub fn paint_selection(buf: &mut Buffer, app: &mut App) {
     let (a, b) = if (s.from.y, s.from.x) <= (s.to.y, s.to.x) { (s.from, s.to) } else { (s.to, s.from) };
     let mut text = String::new();
     let mut prev_msg: Option<usize> = None;
+    let mut prev_w = 0;
     for y in a.y..=b.y {
         let x0 = if y == a.y { a.x } else { s.area.x };
         let x1 = if y == b.y { b.x } else { s.area.right() - 1 };
@@ -152,13 +153,20 @@ pub fn paint_selection(buf: &mut Buffer, app: &mut App) {
             app.hits.chat.contains(Position::new(s.area.x, y)).then(|| app.hits.chat_rows.get((y - app.hits.chat.y) as usize).copied().flatten()).flatten();
         if y > a.y {
             if msg.is_some() && msg == prev_msg {
-                text.push(' ');
+                // A row filled to the pane's edge was cut inside a word (a
+                // URL, a long token): no space belongs there. A shorter row
+                // broke at a space.
+                if prev_w < s.area.width as usize {
+                    text.push(' ');
+                }
             } else {
                 text.push('\n');
             }
         }
+        let row = row.trim_end();
+        prev_w = ratatui::text::Span::raw(row).width();
         prev_msg = msg;
-        text.push_str(row.trim_end());
+        text.push_str(row);
     }
     app.selected_text = text;
 }

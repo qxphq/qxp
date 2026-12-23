@@ -34,13 +34,8 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
     let id = c.id;
     let Some(chat) = app.chat_by_id(&id).cloned() else { return };
     let ic = icons(app);
-    let receipts = match Receipts::of(app, &chat.kind, &id) {
-        Ok(r) => r,
-        Err(e) => {
-            app.error(e);
-            Receipts { delivered: 0, read: 0 }
-        }
-    };
+    // A read error is not drawn: zero receipts, no toast per frame.
+    let receipts = Receipts::of(app, &chat.kind, &id).unwrap_or(Receipts { delivered: 0, read: 0 });
     let p = app.p();
     let me = app.me();
     let focused = app.focus == Focus::Main;
@@ -65,6 +60,9 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
         lines.push((Line::styled("  No messages yet.", dim()), None));
     }
     let mut prev: Option<&Row> = None;
+    // The last message (not a notice) drawn: whether a sender's name and time
+    // are shown compares against it.
+    let mut last_msg: Option<&Row> = None;
     // Pictures: their first line, message, file, columns and rows.
     let mut pics: Vec<(usize, usize, qxp_protocol::types::FileRef, u16, u16)> = vec![];
     for (i, r) in c.rows.iter().enumerate() {
@@ -85,7 +83,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             prev = Some(r);
             continue;
         }
-        let new_head = prev.is_none_or(|p| p.sender != r.sender || r.created_at.saturating_sub(p.created_at) > GAP || local(p.created_at).date_naive() != day);
+        let new_head = last_msg.is_none_or(|p| p.sender != r.sender || r.created_at.saturating_sub(p.created_at) > GAP || local(p.created_at).date_naive() != day);
         if new_head {
             lines.push((Line::raw(""), None));
             let name = if r.sender == me { "You".to_string() } else { qxp_cli::escape(&p.peer_name(&r.sender)) };
@@ -211,6 +209,7 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             lines.push((l, Some(i)));
         }
         prev = Some(r);
+        last_msg = Some(r);
     }
 
     // The typing line sits below the last message, where the next one goes.

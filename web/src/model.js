@@ -444,6 +444,12 @@ export class Model {
       this.#touch(m);
       changed = true;
     }
+    for (const g of this.state.groups) {
+      if (g.avatar?.id === id) {
+        this.#touchConv(g.id);
+        changed = true;
+      }
+    }
     if (changed) this.#changedSoon();
   }
 

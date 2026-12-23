@@ -147,7 +147,8 @@ function picker(app, current) {
     ...m.state.peers.filter((p) => p.can_add).map((p) => p.profile),
     ...current.filter(still),
   ]);
-  const max = bounds().group_members;
+  // The core counts the owner in the group's members.
+  const max = bounds().group_members - (keys.has(m.me) ? 1 : 0);
   /** @type {Map<string, HTMLInputElement>} */
   const boxes = new Map();
   const checked = () => [...boxes.values()].filter((b) => b.checked).length;

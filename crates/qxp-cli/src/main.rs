@@ -17,7 +17,7 @@ use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use std::io::Read;
 
 const USAGE: &str = "usage: qxp-cli [--dir DIR] COMMAND    (agents: run `qxp-cli skill` first)
-DIR: the profile (--dir may appear anywhere; -h or --help anywhere prints this);
+DIR: the profile (--dir may appear anywhere; -h or --help before COMMAND prints this);
      default $QXP_DIR, else $XDG_DATA_HOME/qxp-cli (or ~/.local/share/qxp-cli).
 CHAT, PEER, GROUP: a name, or a key or ID prefix (at least 4 characters) from `peers` or `groups`.
 ID: a message's ID as listed (its first 8 characters). TEXT: words, or - for stdin.
@@ -167,12 +167,12 @@ impl Cli for App {
     fn line(&self, r: &Row) -> Res<String> {
         let me = self.core.profile_key();
         let who = if let Some(g) = self.core.state().groups.get(&r.conversation) {
-            format!("{}/{}", escape(g.state.name.as_deref().unwrap_or("group")), self.peer_name(&r.sender))
+            format!("{}/{}", escape(g.state.name.as_deref().unwrap_or("group")), escape(&self.peer_name(&r.sender)))
         } else if r.sender == me {
             let peer = self.core.state().peers.keys().find(|k| dm_conversation_id(&me, k) == r.conversation);
-            format!("me → {}", peer.map_or("?".into(), |k| self.peer_name(k)))
+            format!("me → {}", peer.map_or("?".into(), |k| escape(&self.peer_name(k))))
         } else {
-            self.peer_name(&r.sender)
+            escape(&self.peer_name(&r.sender))
         };
         let mut out = format!("{} {} {who}: ", short(&r.message_id), time(r.created_at));
         if let Some(changes) = &r.notice {
@@ -211,7 +211,7 @@ impl Cli for App {
         }
         let reactions = self.reactions(&r.message_id)?;
         if !reactions.is_empty() {
-            let list: Vec<_> = reactions.iter().map(|(e, k)| format!("{} {}", escape(e), self.peer_name(k))).collect();
+            let list: Vec<_> = reactions.iter().map(|(e, k)| format!("{} {}", escape(e), escape(&self.peer_name(k)))).collect();
             out.push_str(&format!(" {{{}}}", list.join(", ")));
         }
         Ok(out)
@@ -331,15 +331,20 @@ fn report(app: &mut App) {
     for e in std::mem::take(&mut app.events) {
         match e {
             Effect::InviteReady(inv) => println!("{}", b64::encode(&inv)),
-            Effect::GroupInvite(gid) => eprintln!("group invitation: {} {} (group-join to accept)", short(&gid), app.group_name(&gid)),
+            Effect::GroupInvite(gid) => eprintln!("group invitation: {} {} (group-join to accept)", short(&gid), escape(&app.group_name(&gid))),
             Effect::ContactRequest(k) => eprintln!("contact request: {} (see requests)", short(&k)),
             Effect::GroupNotice { conversation, sender, changes, .. } => {
-                let group = app.group_name(&conversation);
+                let group = escape(&app.group_name(&conversation));
                 for line in app.notice_lines(&sender, &changes) {
-                    eprintln!("group {group}: {line}");
+                    eprintln!("group {group}: {}", escape(&line));
                 }
             }
-            Effect::RequestFailed { .. } | Effect::ReadFailed { .. } => {}
+            Effect::ReadFailed { status, body } => {
+                let detail: String = String::from_utf8_lossy(&body).trim().chars().take(120).collect();
+                let detail = if detail.is_empty() { String::new() } else { format!(": {detail}") };
+                eprintln!("The relay refused a read ({status}{detail})");
+            }
+            Effect::RequestFailed { .. } => {}
             // Messages and changes are stored; receipts, typing, and presence
             // are for people watching a screen. The CLI lists no device of
             // its own, so no history is asked of it (§5.5).
@@ -354,18 +359,18 @@ fn report(app: &mut App) {
 
 fn run() -> Res<()> {
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
-    // `-h`/`--help` anywhere prints the usage. Help and `skill` need no
-    // profile and create nothing, wherever `--dir` is.
-    if raw.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{USAGE}");
-        return Ok(());
-    }
     let mut peek = raw.clone();
     if let Some(i) = peek.iter().position(|a| a == "--dir") {
         if i + 1 == peek.len() {
             return Err(USAGE.into());
         }
         peek.drain(i..i + 2);
+    }
+    // `-h`/`--help` before COMMAND prints the usage; after it, it is text.
+    // Help and `skill` need no profile and create nothing, wherever `--dir` is.
+    if matches!(peek.first().map(String::as_str), Some("-h" | "--help")) {
+        println!("{USAGE}");
+        return Ok(());
     }
     match peek.first().map(String::as_str) {
         None | Some("help") => {
@@ -573,7 +578,7 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
         }
         "groups" => {
             for (gid, g) in &app.core.state().groups {
-                let members: Vec<_> = g.state.members.iter().map(|m| app.peer_name(&m.profile)).collect();
+                let members: Vec<_> = g.state.members.iter().map(|m| escape(&app.peer_name(&m.profile))).collect();
                 let status = format!("{:?}", g.status).to_lowercase();
                 println!("{} {status} {} [{}]", short(gid), g.state.name.as_deref().map_or("-".into(), escape), members.join(", "));
             }

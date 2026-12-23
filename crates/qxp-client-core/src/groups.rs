@@ -137,13 +137,12 @@ impl Core {
         // Removed or left: only a new state listing it lets it back (§5.3).
         let listed = g.state.member(&self.keys.profile_key).cloned().ok_or(ActionError::NotMember)?;
         let (owner, group_id) = (g.state.owner, g.state.group_id);
-        // A refused join leaves the group as it was.
-        let to = self.peer_recipient(&owner).ok_or(ActionError::Unreachable)?;
         let mine = self.my_member(&group_id)?;
         let listed_ours = listed == mine;
         // The relay re-activates an existing token, so registering is idempotent.
         let mut register = Request::new(creds.destination(), Op::Register { token: creds.group_token(&group_id) });
         if !listed_ours {
+            let to = self.peer_recipient(&owner).ok_or(ActionError::Unreachable)?;
             let join = GroupJoin { relay: mine.relay, send_token: mine.send_token };
             let (_, reqs) = self.event_to(env, *gid, kind::GROUP_JOIN, &join, &[to])?;
             register = register.then_enqueue(reqs);

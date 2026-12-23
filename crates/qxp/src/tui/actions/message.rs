@@ -86,7 +86,7 @@ pub fn forward(app: &mut App) {
     let Some(m) = selected(app) else { return };
     let body = TextBody { reply_to: None, forwarded: true, ..m.body };
     let targets: Vec<(Id, String)> =
-        app.chats.iter().filter(|c| !c.inactive && !matches!(c.kind, Kind::Group(GroupStatus::Pending))).map(|c| (c.id, c.name.clone())).collect();
+        app.chats.iter().filter(|c| !c.inactive && !matches!(c.kind, Kind::Group(GroupStatus::Pending))).map(|c| (c.id, qxp_cli::escape(&c.name))).collect();
     let items = targets
         .into_iter()
         .map(|(id, name)| {

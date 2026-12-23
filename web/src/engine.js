@@ -163,7 +163,7 @@ const RECENT_GIFS = 24;
 /** localStorage key of the recent GIFs. */
 const RECENT_GIFS_KEY = 'qxp.recent-gifs';
 
-/** @type {{ text: number, avatar: number, thumb: number, file: number, file_name: number, group_members: number } | null} */
+/** @type {{ text: number, avatar: number, thumb: number, file: number, read: number, file_name: number, group_members: number } | null} */
 let known = null;
 /**
  * The bounds (§0.2) to check before calling the core, in bytes: `file` is
@@ -413,6 +413,8 @@ export class Engine {
   async setGroupAvatar(id, avatar) {
     if (!avatar) return this.#act((c) => c.set_group_avatar(id, undefined));
     if (avatar.length > bounds().avatar) throw new Error('TooLarge("avatar")');
+    const type = photoType(avatar);
+    if (!type) throw new Error('That picture is not a JPEG or WebP image.');
     const sealed = await sealBlob(new Uint8Array(avatar));
     /** @type {{ method: string, url: string, authorization: string, origin: string }} */
     const up = JSON.parse(this.client.blob_upload(sealed.id));
@@ -422,8 +424,6 @@ export class Engine {
       body: /** @type {Uint8Array<ArrayBuffer>} */ (sealed.ciphertext),
     }).catch(() => null);
     if (!res?.ok) throw new Error(res ? `The relay refused the photo (${res.status}).` : "Couldn't reach the relay.");
-    const type = photoType(avatar);
-    if (!type) throw new Error('That picture is not a JPEG or WebP image.');
     const data = new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (avatar)], { type });
     await this.store.putFile(sealed.id, data);
     this.#showFile({ id: sealed.id }, data);
@@ -660,7 +660,7 @@ export class Engine {
   async fetchMissingFiles() {
     const since = Date.now() - BLOB_LIFE;
     for (const m of await this.store.messagesSince(since)) {
-      if (!m.file || m.deleted || m.created_at < since) continue;
+      if (!m.file || m.deleted) continue;
       // Gone or damaged is final: fetching again gets the same.
       const failed = this.#fileErrors.get(m.file.id);
       if (this.#fileUrls.has(m.file.id) || failed === GONE || failed === DAMAGED) continue;
@@ -726,6 +726,9 @@ export class Engine {
     if (known) return Promise.resolve(known);
     let load = this.#fileLoads.get(avatar.id);
     if (load) return load;
+    // Gone or damaged is final: fetching again gets the same.
+    const failed = this.#fileErrors.get(avatar.id);
+    if (failed === GONE || failed === DAMAGED) return Promise.reject(new Error(failed));
     this.#fileErrors.delete(avatar.id);
     load = this.#withFileSlot(async () => {
       const kept = await this.store.getFile(avatar.id);
@@ -1089,10 +1092,11 @@ export class Engine {
       });
       this.#note(res.status, url);
       const read = req.method === 'GET' && /\/packets(\?|$)/.test(new URL(url).pathname + new URL(url).search);
-      const body = await readBounded(res, read ? 1048576 : 65536);
+      const body = await readBounded(res, read ? bounds().read : 65536);
       return { status: res.status, body };
-    } catch {
-      if (!signal?.aborted) this.#note(0, url);
+    } catch (e) {
+      // An answer over the read bound is no proof the relay is down.
+      if (!signal?.aborted && !/** @type {any} */ (e)?.tooLarge) this.#note(0, url);
       return { status: 0, body: new Uint8Array() };
     }
   }
@@ -1484,20 +1488,28 @@ function toWorker(msg, transfer) {
  * @param {globalThis.Response} res @param {number} max @returns {Promise<Uint8Array>}
  */
 async function readBounded(res, max) {
+  /** @param {string} why */
+  const tooLarge = (why) => Object.assign(new Error(why), { tooLarge: true });
   const len = Number(res.headers?.get('content-length') ?? '');
-  if (Number.isFinite(len) && len > max) throw new Error('too large');
+  if (Number.isFinite(len) && len > max) {
+    res.body?.cancel?.();
+    throw tooLarge('too large');
+  }
   const out = new Uint8Array(max);
   let at = 0;
   if (!res.body) {
     const b = new Uint8Array(await res.arrayBuffer());
-    if (b.length > max) throw new Error('too large');
+    if (b.length > max) throw tooLarge('too large');
     return b;
   }
   const reader = res.body.getReader();
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (at + value.length > max) throw new Error('too large');
+    if (at + value.length > max) {
+      reader.cancel().catch(() => {});
+      throw tooLarge('too large');
+    }
     out.set(value, at);
     at += value.length;
   }

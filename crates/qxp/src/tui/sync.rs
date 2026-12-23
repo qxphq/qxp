@@ -100,7 +100,7 @@ impl App {
                 false
             }
             Effect::GroupInvite(gid) => {
-                let name = self.p().group_name(&gid);
+                let name = qxp_cli::escape(&self.p().group_name(&gid));
                 self.info(format!("Invited to the group {name}: People to join"));
                 self.notify("Group invitation", &name);
                 true
@@ -113,7 +113,7 @@ impl App {
             }
             Effect::GroupNotice { conversation, sender, changes, .. } => {
                 let p = self.p();
-                let group = p.group_name(&conversation);
+                let group = qxp_cli::escape(&p.group_name(&conversation));
                 let what = p.notice_lines(&sender, &changes);
                 self.info(format!("{group}: {}", what.join(", ")));
                 // The notice row is stored by the adapter (`persist`); refresh shows it.

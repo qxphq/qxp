@@ -1197,21 +1197,9 @@ const STATE_AAD: &[u8] = b"qxp saved state v1";
 
 /// Where to fetch a file's blob: `{url}/v0/blobs/{id}`, no capability.
 #[wasm_bindgen]
-pub fn blob_url(origin: &str, id: &str) -> String {
-    let file = qxp_protocol::types::FileRef {
-        url: origin.into(),
-        id: b64::decode32(id).unwrap_or([0; 32]),
-        key: [0; 32],
-        name: None,
-        size: 0,
-        r#type: String::new(),
-        thumb: None,
-        voice: false,
-        width: None,
-        height: None,
-        duration: None,
-    };
-    qxp_client_core::net::blob_url(&file)
+pub fn blob_url(origin: &str, id: &str) -> Result<String, JsError> {
+    let id = b64::decode32(id).ok_or_else(|| JsError::new("invalid id"))?;
+    Ok(format!("{origin}/v0/blobs/{}", b64::encode(&id)))
 }
 
 /// Where to fetch a GIPHY animation by its ID (§5.4); an error for an ID
@@ -1224,16 +1212,18 @@ pub fn gif_url(id: String) -> Result<String, JsError> {
 }
 
 /// The bounds (§0.2) the app checks before calling the core, as JSON:
-/// `text`, `avatar`, `thumb`, and `file` (a blob's plaintext), in bytes.
+/// `text`, `avatar`, `thumb`, `file` (a blob's plaintext), `read` (a
+/// mailbox read's answer), in bytes.
 #[wasm_bindgen]
 pub fn bounds() -> String {
     use qxp_protocol::bounds as b;
     format!(
-        r#"{{"text":{},"avatar":{},"thumb":{},"file":{},"file_name":{},"group_members":{}}}"#,
+        r#"{{"text":{},"avatar":{},"thumb":{},"file":{},"read":{},"file_name":{},"group_members":{}}}"#,
         b::TEXT,
         b::AVATAR,
         b::THUMB,
         blob::MAX_PLAINTEXT,
+        b::READ_BODY,
         b::FILE_NAME,
         b::GROUP_MEMBERS
     )

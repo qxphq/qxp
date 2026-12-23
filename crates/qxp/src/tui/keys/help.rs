@@ -70,7 +70,7 @@ pub fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
         (Focus::Main, View::Chat(_)) => {
             let writable =
                 current_chat(app).and_then(|id| app.chat_by_id(&id)).is_some_and(|c| !c.inactive && !matches!(c.kind, Kind::Group(GroupStatus::Pending)));
-            let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?));
+            let sel = app.chat.as_ref().and_then(|c| c.rows.get(c.sel?)).filter(|r| r.notice.is_none());
             match sel {
                 Some(m) => {
                     out.extend([("↑/↓", "select"), ("r", "reply")]);

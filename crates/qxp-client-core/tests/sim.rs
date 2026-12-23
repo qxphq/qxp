@@ -884,7 +884,7 @@ async fn a_sync_answer_splits_by_count() {
             profile: me,
             send_token: [n as u8; 32],
         };
-        st.invites.insert(secret, qxp_client_core::state::Invite { invite, consumed: false, consumed_by: None });
+        st.invites.insert(secret, qxp_client_core::state::Invite { invite, consumed: false, consumed_by: None, revoked: false });
     }
     w.devices.get_mut("a1").unwrap().core = Core::load(&cbor::to_vec(&st)).unwrap();
     w.recover("a2", 1, R1).await;

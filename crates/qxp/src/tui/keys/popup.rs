@@ -97,7 +97,10 @@ pub(super) fn on_popup(app: &mut App, k: KeyEvent) {
         },
         Popup::Input(mut i) => match k.code {
             KeyCode::Enter => (i.then)(app, i.text),
-            KeyCode::Esc => Ok(()),
+            KeyCode::Esc => match i.cancel {
+                Some(cancel) => cancel(app),
+                None => Ok(()),
+            },
             KeyCode::Tab if i.path => {
                 i.text = actions::files::complete_path(&i.text);
                 i.cursor = i.text.chars().count();

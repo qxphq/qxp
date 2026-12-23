@@ -59,7 +59,10 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             copy(&b64::encode(&app.me()));
             app.info("Profile key copied".into());
         }
-        Target::Relay => {}
+        Target::Relay => {
+            let origin = app.p().core.state().relay.as_ref().map(|r| r.origin.clone()).unwrap_or_default();
+            app.info(format!("Relay: {origin}"));
+        }
         Target::Presence => {
             let value = app.shares_presence().then(|| qxp_protocol::cbor::Value::Text("off".into()));
             app.step(|c, env| c.set_setting(env, settings::PRESENCE, value))?.map_err(err)?;

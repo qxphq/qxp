@@ -142,13 +142,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         v.try_into().map_err(|_| rusqlite::Error::InvalidColumnType(i, "32 bytes".into(), rusqlite::types::Type::Blob))
     };
     let text: String = r.get(4)?;
-    let body = match r
-        .get::<_, Option<Vec<u8>>>(7)?
-        .map(|b| {
-            cbor::from_slice::<TextBody>(&b, bounds::OBJECT).map_err(|_| rusqlite::Error::InvalidColumnType(7, "body".into(), rusqlite::types::Type::Blob))
-        })
-        .transpose()?
-    {
+    let body = match r.get::<_, Option<Vec<u8>>>(7)?.and_then(|b| cbor::from_slice::<TextBody>(&b, bounds::OBJECT).ok()) {
         Some(b) => TextBody { text, ..b },
         None => TextBody {
             file: r.get::<_, Option<Vec<u8>>>(6)?.and_then(|f| cbor::from_slice(&f, bounds::OBJECT).ok()),
@@ -172,11 +166,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         reported: r.get::<_, i64>(10)? != 0,
         notice: r
             .get::<_, Option<Vec<u8>>>(11)?
-            .map(|b| {
-                cbor::from_slice::<Vec<GroupChange>>(&b, bounds::OBJECT)
-                    .map_err(|_| rusqlite::Error::InvalidColumnType(11, "notice".into(), rusqlite::types::Type::Blob))
-            })
-            .transpose()?,
+            .and_then(|b| cbor::from_slice::<Vec<GroupChange>>(&b, bounds::OBJECT).ok()),
     })
 }
 
@@ -310,7 +300,7 @@ impl Http {
         let status = res.status().as_u16();
         match res.body_mut().with_config().limit(bounds::READ_BODY as u64).read_to_vec() {
             Ok(body) => Outcome::from_status(status, body),
-            Err(e) => Outcome::Rejected(status, format!("unreadable response body: {e}").into_bytes()),
+            Err(_) => Outcome::Retry,
         }
     }
 
@@ -600,13 +590,14 @@ impl App {
             return "me".into();
         }
         match self.core.state().peers.get(k).and_then(|p| p.name.clone()) {
-            Some(n) => escape(&n),
+            Some(n) => n,
             None => short(k),
         }
     }
 
+    /// A group's name as stored; escape it where it is shown.
     pub fn group_name(&self, gid: &Id) -> String {
-        escape(&self.core.state().groups.get(gid).and_then(|g| g.state.name.clone()).unwrap_or_default())
+        self.core.state().groups.get(gid).and_then(|g| g.state.name.clone()).unwrap_or_default()
     }
 
     /// A group notice's lines (§5.3), worded as the web client words them:

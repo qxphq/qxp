@@ -171,7 +171,7 @@ impl Core {
                     if r.invite.profile != self.me() {
                         continue;
                     }
-                    let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None });
+                    let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None, revoked: false });
                     inv.consumed |= r.consumed;
                     // Monotone like `consumed`: once a device knows who consumed
                     // the invitation, a record that omits it does not unlearn it.

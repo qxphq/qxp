@@ -124,6 +124,8 @@ pub struct Input {
     /// A path: Tab completes it.
     pub path: bool,
     pub then: Then,
+    /// Esc: what to do instead of closing, where closing would skip a step.
+    pub cancel: Option<Act>,
 }
 
 pub struct Menu {
@@ -375,6 +377,9 @@ impl App {
             let _ = self.step(|c, env| c.presence(env, false));
         }
         let Some(p) = self.p.as_ref() else { return };
+        if p.core.pending().is_empty() {
+            return;
+        }
         let deadline = Instant::now() + Duration::from_secs(3);
         self.net.pump(&p.core);
         while Instant::now() < deadline {

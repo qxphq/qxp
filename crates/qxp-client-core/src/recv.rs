@@ -186,7 +186,16 @@ impl Core {
         let Ok(creds) = self.creds() else { return };
         // `consumed_by` stays: it is the initiator that consumed the
         // invitation, and a record that omits it does not unlearn it (§5.2).
-        let tokens: Vec<_> = self.state.invites.values().filter(|inv| inv.consumed_by.as_ref() == Some(sender)).map(|inv| inv.invite.send_token).collect();
+        let tokens: Vec<_> = self
+            .state
+            .invites
+            .values_mut()
+            .filter(|inv| !inv.revoked && inv.consumed_by.as_ref() == Some(sender))
+            .map(|inv| {
+                inv.revoked = true;
+                inv.invite.send_token
+            })
+            .collect();
         for token in tokens {
             self.enqueue(Request::new(creds.destination(), Op::Revoke { token }));
         }
@@ -197,7 +206,7 @@ impl Core {
     fn on_hello(&mut self, env: &mut Env, ev: &Event, at: u64) {
         let Ok(hello) = ev.body_as::<PeerHello>() else { return };
         let k = ev.sender;
-        if hello.validate().is_err() {
+        if hello.validate().is_err() || self.state.peers.get(&k).is_some_and(|p| p.blocked) {
             return;
         }
         let Some(inv) = self.state.invites.values_mut().find(|i| hello.matches(&i.invite) && (!i.consumed || i.consumed_by == Some(k))) else {
@@ -235,7 +244,7 @@ impl Core {
             }
             _ => {
                 // A newer request from the same sender replaces the older one.
-                if let Some(old) = self.state.requests.insert(k, PendingRequest { hello, at, mailbox, position }) {
+                if let Some(old) = self.state.requests.insert(k, PendingRequest { hello, at, received_at: env.now, mailbox, position }) {
                     self.enqueue(Request::new(old.mailbox, Op::ReleaseRequest { position: old.position }));
                 }
                 self.effects.push(Effect::ContactRequest(k));

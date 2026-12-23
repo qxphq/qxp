@@ -34,7 +34,7 @@ pub(super) fn join_group(app: &mut App, id: Id) -> Res<()> {
 }
 
 pub(super) fn decline_group(app: &mut App, id: Id) {
-    let name = app.p().group_name(&id);
+    let name = qxp_cli::escape(&app.p().group_name(&id));
     confirm(app, &format!("Decline {name}?"), move |app| app.step(|c, env| c.leave_group(env, &id))?.map_err(err));
 }
 

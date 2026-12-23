@@ -39,8 +39,9 @@ pub struct Images {
 }
 
 /// Whether a file is shown as a picture: an image, or anything with a thumbnail.
+/// The full-file size bound applies only when the full file would be fetched.
 pub fn is_picture(f: &FileRef) -> bool {
-    !f.voice && f.size <= MAX_FETCH && (f.thumb.is_some() || (f.r#type.starts_with("image/") && !f.r#type.contains("heic") && !f.r#type.contains("heif")))
+    !f.voice && (f.thumb.is_some() || (f.size <= MAX_FETCH && f.r#type.starts_with("image/") && !f.r#type.contains("heic") && !f.r#type.contains("heif")))
 }
 
 /// Decodes a picture with small resource limits: documents from peers are not

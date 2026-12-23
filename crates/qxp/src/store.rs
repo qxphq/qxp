@@ -340,7 +340,7 @@ pub fn export_text(app: &App, chats: &[Chat]) -> Res<String> {
             let at = chrono::DateTime::from_timestamp_millis(r.created_at as i64)
                 .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
                 .unwrap_or_default();
-            let who = if r.sender == me { "You".into() } else { app.peer_name(&r.sender) };
+            let who = if r.sender == me { "You".into() } else { qxp_cli::escape(&app.peer_name(&r.sender)) };
             let mut text = if r.deleted { "(deleted)".to_string() } else { r.body.text.replace('\n', "\n    ") };
             if let Some(f) = r.body.file.as_ref().filter(|_| !r.deleted) {
                 text = format!("[file: {}] {text}", f.name.as_deref().unwrap_or(&f.r#type));

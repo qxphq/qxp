@@ -1,7 +1,7 @@
 //! Setup: restoring a profile from its recovery phrase, or making one.
 
 use super::{info, input};
-use crate::tui::App;
+use crate::tui::{App, Popup};
 use qxp_cli::{Res, err};
 use qxp_client_core::Core;
 use qxp_protocol::keys::parse_recovery_phrase;
@@ -32,13 +32,25 @@ pub(super) fn create(app: &mut App) {
             if !name.is_empty() {
                 app.step(|c, env| c.set_profile(env, Some(name.into()), None, None))?.map_err(err)?;
             }
-            let phrase = app.p().core.recovery_phrase();
-            let text = format!("Write it down and keep it safe: it restores this profile, and anyone with it can read your chats.\n\n{phrase}");
-            info(app, "Recovery phrase", text, Some(phrase));
+            phrase(app);
             Ok(())
         });
+        // Esc skips the name, not the one-time phrase: it is shown either way.
+        if let Some(Popup::Input(i)) = app.popup.as_mut() {
+            i.cancel = Some(Box::new(|app| {
+                phrase(app);
+                Ok(())
+            }));
+        }
         Ok(())
     });
+}
+
+/// Shows the recovery phrase once, to write down.
+fn phrase(app: &mut App) {
+    let phrase = app.p().core.recovery_phrase();
+    let text = format!("Write it down and keep it safe: it restores this profile, and anyone with it can read your chats.\n\n{phrase}");
+    info(app, "Recovery phrase", text, Some(phrase));
 }
 
 pub(super) fn become_profile(app: &mut App, core: Core) -> Res<()> {

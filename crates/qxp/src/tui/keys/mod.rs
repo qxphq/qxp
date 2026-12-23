@@ -74,15 +74,18 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
     }
     let View::Chat(_) = app.view else { return page(app, k) };
     let Some(c) = app.chat.as_mut() else { return Ok(()) };
-    let last = c.rows.len().checked_sub(1);
     match k.code {
-        KeyCode::Char('j') | KeyCode::Down => match c.sel {
-            Some(i) if Some(i) < last => c.sel = Some(i + 1),
-            _ => to_compose(app),
-        },
+        KeyCode::Char('j') | KeyCode::Down => {
+            let next = c.sel.and_then(|i| (i + 1..c.rows.len()).find(|&n| c.rows[n].notice.is_none()));
+            if let Some(n) = next {
+                c.sel = Some(n);
+            } else {
+                to_compose(app);
+            }
+        }
         KeyCode::Char('k') | KeyCode::Up => {
             c.sel = match c.sel {
-                None => last,
+                None => (0..c.rows.len()).rev().find(|&n| c.rows[n].notice.is_none()),
                 Some(0) if c.more => {
                     c.limit += super::sidebar::PAGE;
                     let keep = c.rows.first().map(|r| r.message_id);
@@ -91,7 +94,7 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
                     c.sel = keep.and_then(|m| c.rows.iter().position(|r| r.message_id == m)).map(|i| i.saturating_sub(1));
                     return Ok(());
                 }
-                Some(i) => Some(i.saturating_sub(1)),
+                Some(i) => (0..i).rev().find(|&n| c.rows[n].notice.is_none()).or(Some(i.saturating_sub(1))),
             }
         }
         KeyCode::Char('g') | KeyCode::Home => {
@@ -100,7 +103,7 @@ fn main(app: &mut App, k: KeyEvent) -> qxp_cli::Res<()> {
                 app.load_chat();
             }
             let c = app.chat.as_mut().expect("open");
-            c.sel = (!c.rows.is_empty()).then_some(0);
+            c.sel = (0..c.rows.len()).find(|&n| c.rows[n].notice.is_none());
         }
         KeyCode::Char('G') | KeyCode::End | KeyCode::Esc | KeyCode::Char('i') => to_compose(app),
         KeyCode::Enter if c.sel.is_none() => to_compose(app),

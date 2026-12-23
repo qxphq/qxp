@@ -237,7 +237,7 @@ function voicePlayer(file, url, read, note, transcript = null) {
       if (total()) a.currentTime = Math.max(0, Math.min(1, at)) * total();
       show();
     });
-    if (file.voice && file.size <= 1_000_000) {
+    if (file.size <= 1_000_000) {
       wave(file.id, read).then((p) => {
         peaks = p;
         draw();
@@ -1500,21 +1500,26 @@ export function chat(app, id, focus) {
       return;
     }
     const keys = changed ? changed.keys.map((k) => k.replace('/', '.')) : null;
-    // Every changed message is already rendered: redraw only their rows.
+    // Every changed message is already rendered, and the rows on the page
+    // are still the rows of the model: redraw only their rows. A change
+    // that re-groups rows (a gallery split or joined) lays them out again.
     if (keys && keys.every((k) => revs.has(k))) {
-      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
       const listRows = allRows(m.messages(id));
-      for (const k of keys) {
-        const r = listRows.find((x) => x.msgs.some((msg) => msgKey(msg) === k));
-        if (r) redraw(r.key, r);
+      const tail = listRows.slice(listRows.length - rendered.length);
+      if (rendered.length && tail.length === rendered.length && tail.every((r, i) => r.key === rendered[i])) {
+        const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+        for (const k of keys) {
+          const r = listRows.find((x) => x.msgs.some((msg) => msgKey(msg) === k));
+          if (r) redraw(r.key, r);
+        }
+        // A reaction or an edit on the last rows must not leave them under
+        // the composer when the reader was at the bottom.
+        if (atBottom) toBottom();
+        showTyping(c);
+        first = false;
+        if (document.visibilityState === 'visible') m.markRead(id);
+        return;
       }
-      // A reaction or an edit on the last rows must not leave them under
-      // the composer when the reader was at the bottom.
-      if (atBottom) toBottom();
-      showTyping(c);
-      first = false;
-      if (document.visibilityState === 'visible') m.markRead(id);
-      return;
     }
     // A picture hidden or shown on this device changes what groups with
     // what: the list is laid out again.

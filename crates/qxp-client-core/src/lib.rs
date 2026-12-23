@@ -633,7 +633,7 @@ impl Core {
     /// the relay too (§3.4).
     fn prune_requests(&mut self, now: u64) {
         let cutoff = now.saturating_sub(REQUEST_TTL);
-        self.state.requests.retain(|_, req| req.at >= cutoff);
+        self.state.requests.retain(|_, req| req.received_at >= cutoff);
     }
 
     /// Our senders keep packets `PACKET_TTL` (§2.3), so older repeats
@@ -860,11 +860,7 @@ impl Core {
     fn settings_map(&self) -> Option<Vec<(cbor::Value, cbor::Value)>> {
         let Some(bytes) = self.state.me.settings.as_deref() else { return Some(vec![]) };
         let Ok(cbor::Value::Map(m)) = cbor::from_slice::<cbor::Value>(bytes, bounds::SETTINGS) else { return None };
-        if !m.iter().all(|(k, _)| matches!(k, cbor::Value::Text(_)) && matches!(k.as_text(), Some(t) if !t.is_empty())) {
-            return None;
-        }
-        let keys: Vec<Vec<u8>> = m.iter().map(|(k, _)| cbor::to_vec(k)).collect();
-        if !keys.windows(2).all(|w| w[0] < w[1]) {
+        if !m.iter().all(|(k, _)| k.as_text().is_some()) {
             return None;
         }
         match m.iter().find(|(k, _)| k.as_text() == Some(Self::SETTINGS_VERSION)) {
@@ -922,7 +918,7 @@ impl Core {
             send_token: (env.random)(),
         };
         let secret = invite.secret;
-        let inv = Invite { invite, consumed: false, consumed_by: None };
+        let inv = Invite { invite, consumed: false, consumed_by: None, revoked: false };
         let record = Self::invite_record(&inv);
         let token = inv.invite.send_token;
         self.state.invites.insert(secret, inv);

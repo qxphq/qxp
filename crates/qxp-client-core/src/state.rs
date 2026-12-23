@@ -116,6 +116,10 @@ pub struct Invite {
     /// The initiator that consumed the invitation, once a device knows it
     /// (§5.2); stays after the token is revoked.
     pub consumed_by: Option<ProfileKey>,
+    /// Its token was revoked (§3.1). Local: a device that learns the
+    /// initiator from sync revokes it once, too.
+    #[serde(default)]
+    pub revoked: bool,
 }
 
 /// A contact request waiting for the user's answer (§3.4). Never synced.
@@ -124,6 +128,10 @@ pub struct PendingRequest {
     pub hello: PeerHello,
     /// The hello's `created_at` (§0.4 capped).
     pub at: u64,
+    /// When this device saw the request. Its life on the relay runs from
+    /// there (§2.3), not from the sender's clock.
+    #[serde(default)]
+    pub received_at: u64,
     /// Where the request is held, to release it (§3.4).
     pub mailbox: Destination,
     /// Its position in that inbox, to release it (§3.4).

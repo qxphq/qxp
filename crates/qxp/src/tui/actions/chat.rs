@@ -98,7 +98,7 @@ pub fn chat_key(app: &mut App, key: char) -> Res<bool> {
             })?;
         }
         (Kind::Group(GroupStatus::Joined), 'L') => {
-            let name = chat.name.clone();
+            let name = qxp_cli::escape(&chat.name);
             confirm(app, &format!("Leave {name}?"), move |app| app.step(|c, env| c.leave_group(env, &id))?.map_err(err));
         }
         _ => return Ok(false),
@@ -124,5 +124,5 @@ pub(super) fn chat_info(app: &mut App, id: Id) {
             (format!("Owner: {owner}\n\nMembers: {}", members.join(", ")), None)
         }
     };
-    info(app, &chat.name, text, copy);
+    info(app, &qxp_cli::escape(&chat.name), text, copy);
 }
