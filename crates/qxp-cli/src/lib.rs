@@ -552,7 +552,11 @@ impl App {
 
     /// A group, or the direct conversation with a peer.
     pub fn conversation(&self, s: &str) -> Res<Id> {
-        self.group(s).or_else(|_| Ok(dm_conversation_id(&self.core.profile_key(), &self.peer(s)?)))
+        match self.group(s) {
+            Ok(g) => Ok(g),
+            Err(e) if e.starts_with("no group") => Ok(dm_conversation_id(&self.core.profile_key(), &self.peer(s)?)),
+            Err(e) => Err(e),
+        }
     }
 }
 

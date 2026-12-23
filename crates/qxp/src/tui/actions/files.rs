@@ -44,8 +44,11 @@ pub(super) fn restore_backup(app: &mut App, path: std::path::PathBuf) -> Res<()>
     let mut at = 0u64;
     loop {
         let mut head = [0u8; 512];
-        if tar.read_exact(&mut head).is_err() {
-            break;
+        if let Err(e) = tar.read_exact(&mut head) {
+            if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                return Err("This is not a qxp backup.".into());
+            }
+            return Err(err(e));
         }
         let TarItem::Entry { name, size, file } = backup::tar_read(&head).map_err(|_| "This is not a qxp backup.")? else { break };
         if file && name == backup::MESSAGES {
