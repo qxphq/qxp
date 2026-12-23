@@ -112,6 +112,7 @@ import { fileKind } from './store.js';
  * @typedef {{ type: 'changed' }
  *   | { type: 'message', message: Message }
  *   | { type: 'change', change: Change }
+ *   | { type: 'down', down: boolean }
  *   | { type: 'receipt', conversation: string, sender: string, target: string, read: boolean, created_at: number }
  *   | { type: 'invite_ready', invite: string }
  *   | { type: 'group_invite', group: string }
@@ -239,6 +240,7 @@ export class Engine {
    * The batch's new messages come with them: a change may target one of
    * them. Set by the model. @type {(changes: Change[], messages?: Message[]) => Message[]}
    */
+  /** Set by `Model`. @type {(changes: any[], messages?: any[]) => any} */
   applyChanges = () => [];
 
   /** @param {Client} client @param {Store} store @param {Options} opts */

@@ -16,6 +16,7 @@ const NOTICE_DISMISSED = 'qxp.storage-notice-dismissed';
 const NOTIFY_ASKED = 'qxp.notify-asked';
 
 /** A media query, safe to import where there is no DOM (tests). */
+/** @param {string} q */
 const query = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {}, removeEventListener() {} });
 
 /** Phones get a grid of chats, each with a mic for a quick voice message. */

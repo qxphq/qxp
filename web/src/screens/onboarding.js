@@ -135,6 +135,7 @@ export function provision(root, engine, scanned = '') {
     const name = h('input', { type: 'text', placeholder: 'Your name', maxlength: 64 });
     const status = h('p', { class: 'status', role: 'status' });
     /** Shows progress as a status, a refusal as an alert. */
+    /** @param {string} text @param {boolean} [error] */
     const say = (text, error = false) => {
       status.className = error ? 'error' : 'status';
       status.setAttribute('role', error ? 'alert' : 'status');
