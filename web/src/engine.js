@@ -1022,6 +1022,9 @@ export class Engine {
     const state = this.client.save();
     // An idle read (the 25 s heartbeat) changes nothing: write nothing and
     // redraw nothing.
+    if (!events.length && this.#saved && this.#saved.length === state.length && this.#saved.every((b, i) => b === state[i])) {
+      return Promise.resolve();
+    }
     if (!this.applyChanges && changes.length) throw new Error('Engine.applyChanges is not set');
     const changed = this.applyChanges ? this.applyChanges(changes, messages) : [];
     this.#saved = state.slice();
