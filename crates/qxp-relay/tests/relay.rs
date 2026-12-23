@@ -727,3 +727,9 @@ fn ban_forgets_push_registrations() {
     assert!(relay.ban(&id).unwrap());
     assert_eq!(count(), 0);
 }
+
+#[tokio::test]
+async fn wrong_method_is_405() {
+    let h = Harness::new();
+    assert_eq!(h.call("POST", "/v0/blobs/AA", None, vec![]).await.0, StatusCode::METHOD_NOT_ALLOWED);
+}
