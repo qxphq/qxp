@@ -27,46 +27,46 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## Spec
 
-- [x] [Spec coherence](spec-coherence.md)
+- [ ] [Spec coherence](spec-coherence.md)
 
 ## Removal
 
-- [x] [Simplicity](simplicity.md)
+- [ ] [Simplicity](simplicity.md)
 - [ ] [Deslopification](deslopification.md)
 
 ## Interop
 
-- [x] [Encoding and test vectors](encoding-and-vectors.md)
-- [x] [Spec conformance](spec-conformance.md)
+- [ ] [Encoding and test vectors](encoding-and-vectors.md)
+- [ ] [Spec conformance](spec-conformance.md)
 
 ## Security
 
-- [x] [Keys and crypto](keys-and-crypto.md)
-- [x] [Relay](relay.md)
-- [x] [Trust and secrets](trust-and-secrets.md)
-- [x] [Deploy hardening](deploy-hardening.md)
+- [ ] [Keys and crypto](keys-and-crypto.md)
+- [ ] [Relay](relay.md)
+- [ ] [Trust and secrets](trust-and-secrets.md)
+- [ ] [Deploy hardening](deploy-hardening.md)
 
 ## Protocol state
 
-- [x] [Peer trust](peer-trust.md)
-- [x] [Device sync and recovery](device-sync.md)
+- [ ] [Peer trust](peer-trust.md)
+- [ ] [Device sync and recovery](device-sync.md)
 - [ ] [Groups](groups.md)
-- [x] [Events and receiving](events-and-receive.md)
+- [ ] [Events and receiving](events-and-receive.md)
 - [ ] [Layer boundaries](layer-boundaries.md)
 
 ## Web client
 
 - [ ] [Web architecture](web-architecture.md)
 - [ ] [Web performance and snappiness](web-performance-and-snappiness.md)
-- [x] [Web UX and UI](web-ux-ui.md)
-- [x] [Web storage, offline, and push worker](web-storage-and-offline.md)
-- [x] [Media and blobs](media-and-blobs.md)
+- [ ] [Web UX and UI](web-ux-ui.md)
+- [ ] [Web storage, offline, and push worker](web-storage-and-offline.md)
+- [ ] [Media and blobs](media-and-blobs.md)
 
 ## Terminal client
 
 - [ ] [Terminal client architecture](tui-architecture.md)
-- [x] [Terminal client trust and secrets](tui-trust.md)
-- [x] [Terminal client UX and UI](tui-ux.md)
+- [ ] [Terminal client trust and secrets](tui-trust.md)
+- [ ] [Terminal client UX and UI](tui-ux.md)
 
 ## Tests
 
@@ -74,11 +74,11 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 
 ## LLM ergonomics
 
-- [x] [Repository](llm-ergonomics-repo.md)
-- [x] [qxp-protocol](llm-ergonomics-protocol.md)
+- [ ] [Repository](llm-ergonomics-repo.md)
+- [ ] [qxp-protocol](llm-ergonomics-protocol.md)
 - [ ] [qxp-relay](llm-ergonomics-relay.md)
 - [ ] [qxp-client-core](llm-ergonomics-client-core.md)
-- [x] [qxp-cli](llm-ergonomics-cli.md)
-- [x] [qxp-wasm](llm-ergonomics-wasm.md)
-- [x] [Web client](llm-ergonomics-web.md)
-- [x] [qxp](llm-ergonomics-tui.md)
+- [ ] [qxp-cli](llm-ergonomics-cli.md)
+- [ ] [qxp-wasm](llm-ergonomics-wasm.md)
+- [ ] [Web client](llm-ergonomics-web.md)
+- [ ] [qxp](llm-ergonomics-tui.md)
