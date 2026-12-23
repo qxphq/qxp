@@ -1184,10 +1184,9 @@ export function chat(app, id, focus) {
   }
 
   /** Re-renders one row in place. @param {string} key */
-  function redraw(key) {
+  function redraw(key, r = allRows(m.messages(id)).find((x) => x.key === key)) {
     const c = m.conversation(id);
     const old = list.querySelector(`[data-key="${CSS.escape(key)}"]`);
-    const r = allRows(m.messages(id)).find((x) => x.key === key);
     if (!c || !old || !r) return;
     const fresh = rowEl(r, c);
     // A reaction new here, or given by one more, grows in (style.css .pop).
@@ -1363,7 +1362,9 @@ export function chat(app, id, focus) {
     setTimeout(() => el?.classList.remove('focus'), 1500);
   }
 
-  function update() {
+  /** @param {{ keys: string[], conversations: string[] } | null} [arg] */
+  function update(arg = null) {
+    const changed = arg && Array.isArray(arg.keys) ? arg : null;
     const c = m.conversation(id);
     if (!c) {
       goBack('#/');
@@ -1400,6 +1401,27 @@ export function chat(app, id, focus) {
       copySelected.hidden = !msgs.some((x) => !x.deleted && x.text);
     }
 
+    // Another chat changed: only the count in the header above moved.
+    if (changed && !changed.conversations.includes(id)) return;
+    if (changed && !changed.keys.length) {
+      showTyping(c);
+      first = false;
+      if (document.visibilityState === 'visible') m.markRead(id);
+      return;
+    }
+    const keys = changed ? changed.keys.map((k) => k.replace('/', '.')) : null;
+    // Every changed message is already rendered: redraw only their rows.
+    if (keys && keys.every((k) => revs.has(k))) {
+      const listRows = allRows(m.messages(id));
+      for (const k of keys) {
+        const r = listRows.find((x) => x.msgs.some((msg) => msgKey(msg) === k));
+        if (r) redraw(r.key, r);
+      }
+      showTyping(c);
+      first = false;
+      if (document.visibilityState === 'visible') m.markRead(id);
+      return;
+    }
     // A picture hidden or shown on this device changes what groups with
     // what: the list is laid out again.
     const hidden = veiled().join(' ');

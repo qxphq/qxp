@@ -12,7 +12,7 @@ import { IdbStore, logLine, summary } from './store.js';
 /**
  * A screen: its element, an optional `update` run after every change, and
  * an optional `dispose` run when it is left.
- * @typedef {{ el: HTMLElement, update?: () => void, dispose?: () => void }} Screen
+ * @typedef {{ el: HTMLElement, update?: (changed?: { keys: string[], conversations: string[] } | null) => void, dispose?: () => void }} Screen
  */
 
 /**

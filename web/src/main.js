@@ -309,10 +309,10 @@ async function run(engine, persisted) {
   // The accent the user picked on any of its devices (§5.2).
   // No accent set means the default, not the one remembered here.
   applyAccent(engine.state.settings?.accent ?? null);
-  model.onChange(() => {
+  model.onChange((changed) => {
     applyAccent(engine.state.settings?.accent ?? null);
-    list.update?.();
-    screen?.update?.();
+    list.update?.(changed);
+    screen?.update?.(changed);
     syncUnread();
   });
   engine.on((e) => {
