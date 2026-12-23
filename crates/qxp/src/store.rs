@@ -99,50 +99,93 @@ pub fn read_up_to(app: &App, conv: &Id, at: u64) -> Res<()> {
 // --- history (§5.5) -----------------------------------------------------------
 
 /// Stores history from another device: messages not held yet, as read,
-/// with their reactions. Returns how many were new.
+/// with their reactions. Newer edits, deletes and reactions are applied by
+/// the core's rule (§5.5). Returns how many were new.
 pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
-    let tx = app.db.transaction().map_err(err)?;
+    use qxp_client_core::messages::{Reaction, StoredMessage, apply_history};
     let mut added = 0;
+    let mut writes: Vec<(bool, StoredMessage, u64)> = vec![];
     for e in entries {
-        let text = if e.deleted { String::new() } else { e.body.text.clone() };
-        let body = cbor::to_vec(&e.body);
-        let file = e.body.file.as_ref().map(cbor::to_vec);
-        added += tx
-            .execute(
+        let rows = app.rows("WHERE sender = ?1 AND message_id = ?2", params![e.sender, e.message_id])?;
+        let mut m = match rows.first() {
+            Some(r) => {
+                let mut reactions = std::collections::BTreeMap::new();
+                let mut stmt = app.db.prepare("SELECT sender, emoji, created_at FROM reactions WHERE message_id = ?1 AND emoji != ''").map_err(err)?;
+                let found = stmt
+                    .query_map([&e.message_id[..]], |x| Ok((x.get::<_, Vec<u8>>(0)?, x.get::<_, String>(1)?, x.get::<_, i64>(2)?)))
+                    .map_err(err)?
+                    .filter_map(|x| x.ok())
+                    .filter_map(|(k, emoji, at)| Some((k.try_into().ok()?, Reaction { emoji, at: at as u64 })));
+                for (k, r) in found {
+                    reactions.insert(k, r);
+                }
+                let mut m = StoredMessage {
+                    conversation: r.conversation,
+                    sender: r.sender,
+                    message_id: r.message_id,
+                    created_at: r.created_at,
+                    text: r.body.clone(),
+                    edited_at: r.edited_at,
+                    deleted: r.deleted,
+                    reactions,
+                };
+                if !apply_history(&mut m, &e) {
+                    continue;
+                }
+                writes.push((false, m, e.received_at));
+                continue;
+            }
+            None => StoredMessage::from_entry(&e),
+        };
+        added += 1;
+        m.reactions.retain(|_, r| !r.emoji.is_empty());
+        writes.push((true, m, e.received_at));
+    }
+    let tx = app.db.transaction().map_err(err)?;
+    for (new, m, received_at) in writes {
+        if new {
+            tx.execute(
                 "INSERT OR IGNORE INTO messages (sender, message_id, conversation, created_at, text, reply_to, file, body, edited_at, deleted, reported, received_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11)",
                 params![
-                    e.sender,
-                    e.message_id,
-                    e.conversation_id,
-                    e.created_at as i64,
-                    text,
-                    e.body.reply_to.map(|r| r.to_vec()),
-                    file,
-                    body,
-                    e.edited_at.map(|t| t as i64),
-                    e.deleted,
-                    e.received_at as i64
+                    m.sender,
+                    m.message_id,
+                    m.conversation,
+                    m.created_at as i64,
+                    m.text.text,
+                    m.text.reply_to.map(|r| r.to_vec()),
+                    m.text.file.as_ref().map(cbor::to_vec),
+                    cbor::to_vec(&m.text),
+                    m.edited_at.map(|t| t as i64),
+                    m.deleted,
+                    received_at as i64
                 ],
             )
             .map_err(err)?;
-        // §5.5: a newer edit or a delete replaces the stored copy.
-        let at = e.edited_at.map(|t| t as i64);
-        tx.execute(
-            "UPDATE messages SET
-               deleted = CASE WHEN ?1 THEN 1 ELSE deleted END,
-               text = CASE WHEN ?1 THEN '' WHEN ?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2) THEN ?3 ELSE text END,
-               edited_at = CASE WHEN ?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2) THEN ?2 ELSE edited_at END,
-               body = CASE WHEN ?1 OR (?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2)) THEN ?4 ELSE body END,
-               file = CASE WHEN ?1 THEN NULL WHEN ?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2) THEN ?5 ELSE file END
-             WHERE message_id = ?6 AND sender = ?7",
-            params![e.deleted, at, text, body, file, e.message_id, e.sender],
-        )
-        .map_err(err)?;
-        for r in &e.reactions {
+        } else {
             tx.execute(
-                "INSERT INTO reactions VALUES (?1, ?2, ?3, ?4) ON CONFLICT (message_id, sender) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at WHERE excluded.created_at > reactions.created_at",
-                params![e.message_id, r.profile, r.emoji, r.at as i64],
+                "UPDATE messages SET text = ?1, reply_to = ?2, file = ?3, body = ?4, edited_at = ?5, deleted = ?6 WHERE sender = ?7 AND message_id = ?8",
+                params![
+                    m.text.text,
+                    m.text.reply_to.map(|r| r.to_vec()),
+                    m.text.file.as_ref().map(cbor::to_vec),
+                    cbor::to_vec(&m.text),
+                    m.edited_at.map(|t| t as i64),
+                    m.deleted,
+                    m.sender,
+                    m.message_id
+                ],
+            )
+            .map_err(err)?;
+            tx.execute("DELETE FROM reactions WHERE message_id = ?1", [&m.message_id[..]]).map_err(err)?;
+        }
+        for (k, r) in &m.reactions {
+            if r.emoji.is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO reactions (message_id, sender, emoji, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![m.message_id, k, r.emoji, r.at as i64],
             )
             .map_err(err)?;
         }

@@ -52,7 +52,7 @@ Not reviews: plain bullets, so `next-review` does not pick them up.
 - [x] [Device sync and recovery](device-sync.md)
 - [x] [Groups](groups.md)
 - [x] [Events and receiving](events-and-receive.md)
-- [ ] [Layer boundaries](layer-boundaries.md)
+- [x] [Layer boundaries](layer-boundaries.md)
 
 ## Web client
 

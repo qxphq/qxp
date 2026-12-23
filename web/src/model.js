@@ -1,7 +1,7 @@
 // What the UI shows: the engine's state plus the stored messages and local
 // conversation settings, cached in memory and kept current from engine events.
 
-import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, chat_value_set, tar_header, tar_read } from '../pkg/qxp_wasm.js';
+import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, chat_value_set, message_change, message_history, tar_header, tar_read } from '../pkg/qxp_wasm.js';
 import { fileKind, isMuted, listed, valueOf } from './store.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
@@ -240,30 +240,20 @@ export class Model {
         newest.set(msg.conversation, Math.max(newest.get(msg.conversation) ?? 0, msg.received_at));
         continue;
       }
-      if (m.deleted) continue;
-      let change = false;
-      if (h.deleted) {
+      // The rule is the core's (qxp_client_core::messages, §5.5).
+      const raw = message_history(JSON.stringify(m), JSON.stringify(h));
+      if (!raw) continue;
+      const fields = JSON.parse(raw);
+      if (fields.deleted) {
         if (m.file) this.#dropUnused([m.file.id]);
-        Object.assign(m, { deleted: true, text: '', reactions: {} });
         delete m.file;
-        change = true;
-      } else {
-        if ((h.edited_at ?? 0) > (m.edited_at ?? 0)) {
-          m.text = h.text;
-          m.edited_at = h.edited_at;
-          change = true;
-        }
-        for (const [who, r] of Object.entries(h.reactions ?? {})) {
-          if ((m.reactions?.[who]?.at ?? 0) < r.at) {
-            m.reactions = { ...m.reactions, [who]: r };
-            change = true;
-          }
-        }
+      delete m.location;
+      delete m.gif;
+      delete m.contact;
       }
-      if (change) {
-        m.rev = (m.rev ?? 0) + 1;
-        changed.push(m);
-      }
+      Object.assign(m, fields);
+      m.rev = (m.rev ?? 0) + 1;
+      changed.push(m);
     }
     await this.store.putMessages([...added, ...changed]);
     // History is not new: nothing it adds is unread.
@@ -343,24 +333,19 @@ export class Model {
    */
   #apply(c) {
     const m = c.kind === 'reaction' ? this.replied(c.conversation, c.target) : this.message(c.conversation, c.sender, c.target);
-    if (!m || m.deleted) return;
-    if (c.kind === 'reaction') {
-      const prev = m.reactions?.[c.sender];
-      if (prev && prev.at > c.created_at) return;
-      m.reactions = { ...m.reactions, [c.sender]: { emoji: c.emoji ?? '', at: c.created_at } };
-    } else if (c.kind === 'edit') {
-      if ((m.edited_at ?? 0) > c.created_at) return;
-      m.text = c.text ?? '';
-      m.edited_at = c.created_at;
-    } else {
-      m.deleted = true;
-      m.text = '';
-      m.reactions = {};
-    }
-    if (m.deleted) {
+    if (!m) return;
+    // The rule is the core's (qxp_client_core::messages, §5.4).
+    const raw = message_change(JSON.stringify(m), JSON.stringify(c));
+    if (!raw) return;
+    const fields = JSON.parse(raw);
+    if (fields.deleted) {
       c.dropped = m.file?.id;
       delete m.file;
+      delete m.location;
+      delete m.gif;
+      delete m.contact;
     }
+    Object.assign(m, fields);
     m.rev = (m.rev ?? 0) + 1;
     return m;
   }

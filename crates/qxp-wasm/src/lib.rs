@@ -962,6 +962,93 @@ pub fn history_pack(messages: &str, uploaded: Vec<String>, origin: &str) -> Resu
     Ok(out)
 }
 
+/// The stored message's fields as JSON, for the web's `Message`.
+fn stored_fields(m: &qxp_client_core::messages::StoredMessage) -> String {
+    let mut out = serde_json::Map::new();
+    out.insert("text".into(), m.text.text.clone().into());
+    if let Some(r) = m.text.reply_to {
+        out.insert("reply_to".into(), b64::encode(&r).into());
+    }
+    if m.text.forwarded {
+        out.insert("forwarded".into(), true.into());
+    }
+    if let Some(f) = &m.text.file {
+        out.insert("file".into(), serde_json::to_value(FileView::from(f.clone())).unwrap_or_default());
+    }
+    if let Some(l) = &m.text.location {
+        out.insert("location".into(), serde_json::to_value(LocationView::from(l.clone())).unwrap_or_default());
+    }
+    if let Some(g) = &m.text.gif {
+        out.insert("gif".into(), serde_json::to_value(GifView::from(g.clone())).unwrap_or_default());
+    }
+    if let Some(c) = &m.text.contact {
+        out.insert("contact".into(), serde_json::to_value(ContactView::from(c.clone())).unwrap_or_default());
+    }
+    out.insert("edited_at".into(), m.edited_at.into());
+    out.insert("deleted".into(), m.deleted.into());
+    let reactions: serde_json::Map<String, serde_json::Value> =
+        m.reactions.iter().map(|(k, r)| (b64::encode(k), serde_json::json!({ "emoji": r.emoji, "at": r.at }))).collect();
+    out.insert("reactions".into(), reactions.into());
+    serde_json::to_string(&out).unwrap_or_default()
+}
+
+fn stored_from_view(v: &HistoryView) -> Result<qxp_client_core::messages::StoredMessage, JsError> {
+    let entry = v.clone().into_entry().map_err(err)?;
+    Ok(qxp_client_core::messages::StoredMessage::from_entry(&entry))
+}
+
+/// A reaction, edit, or delete (§5.4) applied to a stored message (JSON
+/// like a `Message`). Returns its changed fields, or none when ignored.
+#[wasm_bindgen]
+pub fn message_change(message: &str, change: &str) -> Result<Option<String>, JsError> {
+    #[derive(Deserialize)]
+    struct C {
+        kind: String,
+        conversation: String,
+        sender: String,
+        target: String,
+        created_at: u64,
+        #[serde(default)]
+        emoji: Option<String>,
+        #[serde(default)]
+        text: Option<String>,
+    }
+    let view: HistoryView = serde_json::from_str(message).map_err(err)?;
+    let c: C = serde_json::from_str(change).map_err(err)?;
+    let kind = match c.kind.as_str() {
+        "reaction" => qxp_client_core::ChangeKind::React(c.emoji.unwrap_or_default()),
+        "edit" => qxp_client_core::ChangeKind::Edit(c.text.unwrap_or_default()),
+        "delete" => qxp_client_core::ChangeKind::Delete,
+        _ => return Ok(None),
+    };
+    let ch = qxp_client_core::Change {
+        conversation: decode32(&c.conversation)?,
+        sender: decode32(&c.sender)?,
+        target: decode32(&c.target)?,
+        created_at: c.created_at,
+        kind,
+    };
+    let mut m = stored_from_view(&view)?;
+    if !qxp_client_core::messages::apply_change(&mut m, &ch) {
+        return Ok(None);
+    }
+    Ok(Some(stored_fields(&m)))
+}
+
+/// Another device's history entry (§5.5) merged into a stored message
+/// (JSON like a `Message`). Returns the changed fields, or none.
+#[wasm_bindgen]
+pub fn message_history(message: &str, entry: &str) -> Result<Option<String>, JsError> {
+    let view: HistoryView = serde_json::from_str(message).map_err(err)?;
+    let e: HistoryView = serde_json::from_str(entry).map_err(err)?;
+    let entry = e.into_entry().map_err(err)?;
+    let mut m = stored_from_view(&view)?;
+    if !qxp_client_core::messages::apply_history(&mut m, &entry) {
+        return Ok(None);
+    }
+    Ok(Some(stored_fields(&m)))
+}
+
 /// A file name cut to the `name` bound (§0.2) on a character boundary,
 /// keeping a short extension.
 #[wasm_bindgen]

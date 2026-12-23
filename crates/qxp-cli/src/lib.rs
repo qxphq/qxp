@@ -16,7 +16,7 @@
 use qxp_client_core::net::blob_url;
 use qxp_client_core::net::{HttpRequest, Outcome};
 use qxp_client_core::state::Id;
-use qxp_client_core::{ChangeKind, Core, Effect, Env, RefusedKind};
+use qxp_client_core::{Change, ChangeKind, Core, Effect, Env, RefusedKind};
 use qxp_protocol::blob;
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
@@ -102,6 +102,8 @@ pub struct Row {
     pub created_at: u64,
     pub body: TextBody,
     pub edited: bool,
+    /// `created_at` of the latest edit applied; none if never edited.
+    pub edited_at: Option<u64>,
     pub deleted: bool,
     /// Shown to the user (by `unread`, `messages`, or an open chat).
     pub reported: bool,
@@ -139,10 +141,69 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         conversation: blob32(2)?,
         created_at: r.get::<_, i64>(3)? as u64,
         body,
+        edited_at: r.get::<_, Option<i64>>(8)?.map(|t| t as u64),
         edited: r.get::<_, Option<i64>>(8)?.is_some(),
         deleted: r.get::<_, i64>(9)? != 0,
         reported: r.get::<_, i64>(10)? != 0,
     })
+}
+
+/// Applies one change to its stored message with the core's rule (§5.4).
+fn apply_change_db(tx: &rusqlite::Transaction, c: &Change) -> rusqlite::Result<()> {
+    use qxp_client_core::messages::{Reaction, StoredMessage, apply_change};
+    let Some(r) = tx
+        .query_row(&format!("SELECT {ROW_COLUMNS} FROM messages WHERE message_id = ?1 AND conversation = ?2"), params![c.target, c.conversation], row)
+        .optional()?
+    else {
+        return Ok(());
+    };
+    let mut m = StoredMessage {
+        conversation: r.conversation,
+        sender: r.sender,
+        message_id: r.message_id,
+        created_at: r.created_at,
+        text: r.body,
+        edited_at: r.edited_at,
+        deleted: r.deleted,
+        reactions: Default::default(),
+    };
+    // The sender's own reaction: the only one the rule reads or writes.
+    if let Some((emoji, at)) = tx
+        .query_row("SELECT emoji, created_at FROM reactions WHERE message_id = ?1 AND sender = ?2", params![c.target, c.sender], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))
+        })
+        .optional()?
+    {
+        m.reactions.insert(c.sender, Reaction { emoji, at });
+    }
+    if !apply_change(&mut m, c) {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE messages SET text = ?1, reply_to = ?2, file = ?3, body = ?4, edited_at = ?5, deleted = ?6 WHERE sender = ?7 AND message_id = ?8",
+        params![
+            m.text.text,
+            m.text.reply_to.map(|r| r.to_vec()),
+            m.text.file.as_ref().map(cbor::to_vec),
+            cbor::to_vec(&m.text),
+            m.edited_at.map(|t| t as i64),
+            m.deleted,
+            m.sender,
+            m.message_id
+        ],
+    )?;
+    match &c.kind {
+        ChangeKind::React(_) => match m.reactions.get(&c.sender) {
+            Some(r) if !r.emoji.is_empty() => _ = tx.execute(
+                "INSERT INTO reactions VALUES (?1, ?2, ?3, ?4) ON CONFLICT (message_id, sender) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at",
+                params![c.target, c.sender, r.emoji, r.at as i64],
+            )?,
+            _ => _ = tx.execute("DELETE FROM reactions WHERE message_id = ?1 AND sender = ?2", params![c.target, c.sender])?,
+        },
+        ChangeKind::Delete => _ = tx.execute("DELETE FROM reactions WHERE message_id = ?1", [&c.target[..]])?,
+        ChangeKind::Edit(_) => {}
+    }
+    Ok(())
 }
 
 /// The relay's HTTP client; cheap to clone into another thread.
@@ -332,41 +393,18 @@ impl App {
                     )
                     .map_err(err)?;
                 }
-                // Edits and deletes only of the sender's own message; the
-                // latest change wins.
-                Effect::Change(c) => match &c.kind {
-                    ChangeKind::Edit(text) => _ = tx
-                        .execute(
-                            "UPDATE messages SET text = ?1, edited_at = ?2 WHERE sender = ?3 AND message_id = ?4 AND deleted = 0 AND (edited_at IS NULL OR edited_at < ?2)",
-                            params![text, c.created_at as i64, c.sender, c.target],
-                        )
-                        .map_err(err)?,
-                    ChangeKind::Delete => _ = tx
-                        .execute("UPDATE messages SET text = '', deleted = 1 WHERE sender = ?1 AND message_id = ?2", params![c.sender, c.target])
-                        .map_err(err)?,
-                    ChangeKind::React(emoji) => {
-                        if tx
-                            .query_row("SELECT deleted FROM messages WHERE message_id = ?1", [&c.target[..]], |r| r.get::<_, bool>(0))
-                            .map(|d| !d)
-                            .unwrap_or(true)
-                        {
-                            tx.execute(
-                                "INSERT INTO reactions VALUES (?1, ?2, ?3, ?4) ON CONFLICT (message_id, sender) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at WHERE excluded.created_at > reactions.created_at",
-                                params![c.target, c.sender, emoji, c.created_at as i64],
-                            )
-                            .map_err(err)?;
-                        }
-                    }
-                },
+                Effect::Change(c) => apply_change_db(&tx, c).map_err(err)?,
                 // A receipt reaches as far as the message it names; one for
                 // a message not stored here is dropped.
-                Effect::Receipt(r) => _ = tx
-                    .execute(
-                        "INSERT INTO receipts SELECT ?1, ?2, ?3, created_at FROM messages WHERE message_id = ?4 AND conversation = ?1 LIMIT 1
+                Effect::Receipt(r) => {
+                    _ = tx
+                        .execute(
+                            "INSERT INTO receipts SELECT ?1, ?2, ?3, created_at FROM messages WHERE message_id = ?4 AND conversation = ?1 LIMIT 1
                          ON CONFLICT (conversation, sender, read) DO UPDATE SET at = max(at, excluded.at)",
-                        params![r.conversation, r.sender, r.read, r.target],
-                    )
-                    .map_err(err)?,
+                            params![r.conversation, r.sender, r.read, r.target],
+                        )
+                        .map_err(err)?
+                }
                 _ => {}
             }
         }
