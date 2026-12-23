@@ -619,6 +619,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
     await bob.until(`window.flashed.includes('👍')`, 2000);
+    // The reaction grows the last row: the feed stays at its bottom.
+    await sleep(400);
+    assert.ok(await bob.eval(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`), 'a reaction pushed the feed up, its last row under the composer');
     await bob.shot('07a-reaction');
     // The emojis stay clear of the time, the bubble no taller than needed.
     const clear = `[...document.querySelectorAll('.msg:has(.reactions)')].every((m) => {
@@ -1775,6 +1778,9 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.type('.composer textarea', 'from up there');
     await alice.click('button.send');
     await alice.until(`(() => { const s = document.querySelector('.scroll.chat'); return [...document.querySelectorAll('.msg.mine')].at(-1).textContent.includes('from up there') && s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`, 5000);
+    // Its row grows in from nothing; once grown, the feed is still at the bottom.
+    await sleep(500);
+    assert.ok(await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`), 'the sent row growing in left the feed above the bottom');
 
     // A photo bigger than a photo goes at most 2048 pixels on its longer
     // side: 3000×2000 arrives as 2048×1365.

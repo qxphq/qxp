@@ -578,8 +578,11 @@ export function chat(app, id, focus) {
   let height = 0;
   /** The content's height as the observer last saw it. */
   let seen = 0;
+  /** Own rows growing in (rise) now: the feed stays at the bottom meanwhile. */
+  let rising = 0;
   const keep = new ResizeObserver(() => {
-    if (scroller.clientHeight !== height || below < 2) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
+    if (rising) scroller.scrollTop = scroller.scrollHeight;
+    else if (scroller.clientHeight !== height || below < 2) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
     height = scroller.clientHeight;
     seen = scroller.scrollHeight;
   });
@@ -588,7 +591,9 @@ export function chat(app, id, focus) {
   scroller.addEventListener('scroll', () => {
     // Measured against the content the observer has handled: a scroll event
     // can see content that grew before the observer has kept the bottom.
-    if (scroller.clientHeight === height) below = seen - scroller.scrollTop - scroller.clientHeight;
+    // While a new row grows in from nothing the content shrinks and grows
+    // again: the scroll it causes says nothing of where the reader is.
+    if (!rising && scroller.clientHeight === height) below = seen - scroller.scrollTop - scroller.clientHeight;
     if (scroller.scrollTop <= 40 && start > 0) {
       const fromBottom = scroller.scrollHeight - scroller.scrollTop;
       older(/** @type {Conversation} */ (m.conversation(id)));
@@ -1394,7 +1399,17 @@ export function chat(app, id, focus) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     for (const el of added) {
       const full = /** @type {HTMLElement} */ (el).offsetHeight;
-      el.animate([{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: `${full}px`, opacity: 1, overflow: 'hidden' }], { duration: 220, easing: 'ease-out' });
+      rising++;
+      const anim = el.animate([{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: `${full}px`, opacity: 1, overflow: 'hidden' }], { duration: 220, easing: 'ease-out' });
+      const done = () => {
+        if (rising > 0) rising--;
+        if (!rising) {
+          below = 0;
+          scroller.scrollTop = scroller.scrollHeight;
+        }
+      };
+      anim.onfinish = done;
+      anim.oncancel = done;
     }
   }
 
@@ -1475,7 +1490,11 @@ export function chat(app, id, focus) {
     // Another chat changed: only the count in the header above moved.
     if (changed && !changed.conversations.includes(id)) return;
     if (changed && !changed.keys.length) {
+      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
       showTyping(c);
+      // A meta change (a read mark, a draft) after a send: the feed stays
+      // at the bottom it was at, not where a growing row left the counter.
+      if (atBottom) toBottom();
       first = false;
       if (document.visibilityState === 'visible') m.markRead(id);
       return;
@@ -1483,11 +1502,15 @@ export function chat(app, id, focus) {
     const keys = changed ? changed.keys.map((k) => k.replace('/', '.')) : null;
     // Every changed message is already rendered: redraw only their rows.
     if (keys && keys.every((k) => revs.has(k))) {
+      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
       const listRows = allRows(m.messages(id));
       for (const k of keys) {
         const r = listRows.find((x) => x.msgs.some((msg) => msgKey(msg) === k));
         if (r) redraw(r.key, r);
       }
+      // A reaction or an edit on the last rows must not leave them under
+      // the composer when the reader was at the bottom.
+      if (atBottom) toBottom();
       showTyping(c);
       first = false;
       if (document.visibilityState === 'visible') m.markRead(id);
