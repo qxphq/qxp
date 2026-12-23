@@ -246,7 +246,7 @@ pub fn save_seen(app: &App, seen: &std::collections::HashMap<ProfileKey, (bool, 
 pub fn load_seen(app: &App) -> std::collections::HashMap<ProfileKey, (bool, u64)> {
     let Some(text) = pref(app, "seen") else { return Default::default() };
     let Ok(v) = serde_json::from_str::<Vec<(String, bool, u64)>>(&text) else { return Default::default() };
-    v.into_iter().filter_map(|(k, on, at)| Some((qxp_protocol::b64::decode32(&k)?.try_into().ok()?, (on, at)))).collect()
+    v.into_iter().filter_map(|(k, on, at)| Some((qxp_protocol::b64::decode32(&k)?, (on, at)))).collect()
 }
 
 pub fn delete_transcript(app: &App, file: &Id) -> Res<()> {
