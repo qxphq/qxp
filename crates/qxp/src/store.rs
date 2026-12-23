@@ -105,6 +105,8 @@ pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
     let mut added = 0;
     for e in entries {
         let text = if e.deleted { String::new() } else { e.body.text.clone() };
+        let body = cbor::to_vec(&e.body);
+        let file = e.body.file.as_ref().map(cbor::to_vec);
         added += tx
             .execute(
                 "INSERT OR IGNORE INTO messages (sender, message_id, conversation, created_at, text, reply_to, file, body, edited_at, deleted, reported, received_at)
@@ -116,14 +118,27 @@ pub fn merge_history(app: &mut App, entries: Vec<HistoryEntry>) -> Res<usize> {
                     e.created_at as i64,
                     text,
                     e.body.reply_to.map(|r| r.to_vec()),
-                    e.body.file.as_ref().map(cbor::to_vec),
-                    cbor::to_vec(&e.body),
+                    file,
+                    body,
                     e.edited_at.map(|t| t as i64),
                     e.deleted,
                     e.received_at as i64
                 ],
             )
             .map_err(err)?;
+        // §5.5: a newer edit or a delete replaces the stored copy.
+        let at = e.edited_at.map(|t| t as i64);
+        tx.execute(
+            "UPDATE messages SET
+               deleted = CASE WHEN ?1 THEN 1 ELSE deleted END,
+               text = CASE WHEN ?1 THEN '' WHEN ?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2) THEN ?3 ELSE text END,
+               edited_at = CASE WHEN ?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2) THEN ?2 ELSE edited_at END,
+               body = CASE WHEN ?1 OR (?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2)) THEN ?4 ELSE body END,
+               file = CASE WHEN ?1 THEN NULL WHEN ?2 IS NOT NULL AND (edited_at IS NULL OR edited_at < ?2) THEN ?5 ELSE file END
+             WHERE message_id = ?6 AND sender = ?7",
+            params![e.deleted, at, text, body, file, e.message_id, e.sender],
+        )
+        .map_err(err)?;
         for r in &e.reactions {
             tx.execute(
                 "INSERT INTO reactions VALUES (?1, ?2, ?3, ?4) ON CONFLICT (message_id, sender) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at WHERE excluded.created_at > reactions.created_at",
