@@ -142,7 +142,9 @@ CONFIG
 
     icons = "plain"            "nerd" for Nerd Font glyphs
     download_dir = "~/Downloads"
-    notify = true              desktop notifications for new messages
+    notify = true              desktop notifications for new messages; each
+                               notification also rings the terminal bell, so
+                               tmux marks the window (`monitor-bell`)
                                (not for muted chats, nor the chat on screen;
                                more than 5 at once come as one)
     receipts = true            send read receipts and typing

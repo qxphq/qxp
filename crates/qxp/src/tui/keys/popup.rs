@@ -29,7 +29,7 @@ pub(super) fn on_popup(app: &mut App, k: KeyEvent) {
         }
         Popup::Confirm(text, then) => match k.code {
             KeyCode::Char('y') | KeyCode::Enter => then(app),
-            KeyCode::Char('n') | KeyCode::Esc => Ok(()),
+            KeyCode::Char('n') | KeyCode::Char('q') | KeyCode::Esc => Ok(()),
             _ => {
                 app.popup = Some(Popup::Confirm(text, then));
                 Ok(())
@@ -89,7 +89,7 @@ pub(super) fn on_popup(app: &mut App, k: KeyEvent) {
                     if p.multi { p.items.iter().filter(|i| i.2).map(|i| i.0).collect() } else { p.items.get(p.sel).map(|i| i.0).into_iter().collect() };
                 (p.then)(app, chosen)
             }
-            KeyCode::Esc => Ok(()),
+            KeyCode::Esc | KeyCode::Char('q') => Ok(()),
             _ => {
                 app.popup = Some(Popup::Pick(p));
                 Ok(())

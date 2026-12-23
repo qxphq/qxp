@@ -35,7 +35,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("g", "load older messages"),
     ("", "The message box (keys type)"),
     ("Enter", "send"),
-    ("Alt+Enter", "new line"),
+    ("Alt+Enter", "new line (Ctrl+J too)"),
     ("Ctrl+E", "write in $EDITOR"),
     ("Ctrl+F", "send a file, the text as its caption"),
     ("Ctrl+U/W", "delete to the start / a word"),
@@ -49,6 +49,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("", "Popups"),
     ("j/k Enter", "choose; 1-9 picks"),
     ("Space", "mark a person, where several can be"),
+    ("y", "copy the text shown"),
     ("Esc", "close"),
 ];
 
@@ -113,7 +114,7 @@ pub(super) fn chat_hints(app: &App, out: &mut Vec<(&'static str, &'static str)>)
     let Some(c) = current_chat(app).and_then(|id| app.chat_by_id(&id)) else { return };
     out.extend([("p", "pin"), ("m", "mute"), ("a", "archive"), ("I", "info")]);
     match c.kind {
-        crate::store::Kind::Direct(_) => out.extend([("b", "block"), ("X", "remove")]),
+        crate::store::Kind::Direct(_) => out.extend([("b", "block/unblock"), ("X", "remove")]),
         crate::store::Kind::Group(GroupStatus::Pending) => out.extend([("J", "join"), ("X", "decline")]),
         crate::store::Kind::Group(GroupStatus::Joined) => {
             if app.p.as_ref().is_some_and(|p| p.core.state().groups.get(&c.id).is_some_and(|g| g.state.owner == app.me())) {
