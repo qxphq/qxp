@@ -20,7 +20,9 @@ export function viewer(pictures, at = 0) {
     icon('download'),
   );
   const count = h('span', { class: 'count', 'aria-hidden': 'true' });
-  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture' }, img, button, pictures.length > 1 && count);
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'Picture', tabindex: '-1' }, img, button, pictures.length > 1 && count);
+  const app = document.getElementById('app');
+  const opener = document.activeElement;
   // Fingers: two pinch to zoom (and move), one moves a zoomed picture, or
   // swipes an unzoomed one: up or down to close, sideways to the next one;
   // a tap closes or unzooms.
@@ -69,6 +71,8 @@ export function viewer(pictures, at = 0) {
   /** @param {boolean} [tap] closed by a tap: the click it leaves is not on what was behind it */
   const close = (tap = false) => {
     el.remove();
+    if (app) app.inert = false;
+    if (opener instanceof HTMLElement) opener.focus();
     document.removeEventListener('keydown', keys);
     if (!tap) return;
     const swallow = (/** @type {Event} */ e) => (e.stopPropagation(), e.preventDefault());
@@ -153,5 +157,7 @@ export function viewer(pictures, at = 0) {
   );
   document.addEventListener('keydown', keys);
   picture();
+  if (app) app.inert = true;
   document.body.append(el);
+  el.focus();
 }

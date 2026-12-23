@@ -320,6 +320,8 @@ export function explain(e) {
   if (s.includes('NoRelay')) return 'Not connected to a relay yet.';
   if (s.includes('Unsynced')) return "This device hasn't got your profile yet. Wait for your other device to come online, or set your name and photo first.";
   if (s.includes('UnknownPeer')) return 'Unknown contact.';
+  if (s.includes('relay refused the file') || s.includes('relay refused the upload')) return 'The relay would not take the file. Try again in a moment.';
+  if (s.includes('GIPHY answered')) return 'GIF search is busy right now. Try again in a moment.';
   if (s.includes('Unreachable')) return "Can't reach them yet: the handshake hasn't finished, or they are blocked.";
   if (s.includes('own invitation')) return "That's your own invitation.";
   if (s.includes('NotOwner')) return 'Only the group owner can do that.';
