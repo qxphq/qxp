@@ -504,5 +504,15 @@ function stateCrypt() {
 }
 
 main().catch((e) => {
-  fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp could not start'), h('p', { class: 'error' }, String(e))));
+  const startOver = h('button', { class: 'button danger' }, 'Start over on this device');
+  startOver.addEventListener('click', async () => {
+    if (!confirm('Start over on this device? Your recovery phrase is needed to get the profile back.')) return;
+    for (const k of Object.keys(localStorage)) if (k.startsWith('qxp')) localStorage.removeItem(k);
+    await new Promise((ok) => {
+      const r = indexedDB.deleteDatabase('qxp');
+      r.onsuccess = r.onerror = r.onblocked = () => ok(undefined);
+    });
+    location.reload();
+  });
+  fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp could not start'), h('p', { class: 'error' }, String(e)), startOver));
 });

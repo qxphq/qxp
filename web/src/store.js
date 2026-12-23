@@ -408,6 +408,11 @@ export class IdbStore {
     };
   }
 
+  /** Closes this connection. */
+  close() {
+    this.db.close();
+  }
+
   /** Closes the database and deletes it. */
   async destroy() {
     this.db.close();

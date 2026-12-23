@@ -842,7 +842,11 @@ export async function debugLogs() {
   const app = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'browser';
   const head = `qxp ${(await fetchVersion()) ?? 'development'}, ${app}, audio ${audio?.state ?? 'none'}/${session}, ${navigator.userAgent}`;
   const sw = await IdbStore.open()
-    .then((s) => s.setting('sw-log'))
+    .then(async (s) => {
+      const log = await s.setting('sw-log');
+      s.close();
+      return log;
+    })
     .catch(() => '');
   /** @param {unknown} t */
   const lines = (t) => (typeof t === 'string' ? t.split('\n').filter(Boolean) : []);
