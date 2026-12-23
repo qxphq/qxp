@@ -26,6 +26,9 @@ impl App {
         for e in effects {
             changed |= self.effect(e);
         }
+        for (conv, sender, target, read) in std::mem::take(&mut self.receipts) {
+            let _ = self.step(|c, env| c.receipt(env, conv, sender, target, read));
+        }
         if changed {
             self.refresh();
         }
@@ -52,8 +55,8 @@ impl App {
                     self.notify_message(&m.conversation, &m.sender, &summary(&m.text));
                     let open = self.view == View::Chat(m.conversation);
                     if !open {
-                        // Delivered, not read: a courtesy, so failures are ignored.
-                        let _ = self.step(|c, env| c.receipt(env, m.conversation, m.sender, m.message_id, false));
+                        // Delivered, not read: sent after the effects, as a courtesy.
+                        self.receipts.push((m.conversation, m.sender, m.message_id, false));
                     }
                     self.typing.remove(&(m.conversation, m.sender));
                 }

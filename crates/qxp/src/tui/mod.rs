@@ -191,6 +191,8 @@ pub struct App {
     /// The invitation a new profile was made with: its inviter is added
     /// once the mailbox exists.
     pub invite: Option<Vec<u8>>,
+    /// Delivery receipts to send after this step's effects (§5.4).
+    pub(super) receipts: Vec<(Id, ProfileKey, Id, bool)>,
     /// Background jobs running: uploads, saves, history.
     pub jobs: usize,
     /// When old messages were last deleted (`cleanup`).
@@ -271,6 +273,7 @@ impl App {
             editor: None,
             typing_sent: None,
             invite: None,
+            receipts: vec![],
             hits: Default::default(),
             selection: None,
             selected_text: String::new(),
