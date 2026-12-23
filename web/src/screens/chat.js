@@ -358,6 +358,8 @@ function menuItemRow(c, pick) {
 
 /** Messages rendered at first, and added per scroll to the top. */
 const PAGE = 100;
+/** Most rows kept in the DOM: a few pages. Older ones above the viewport drop. */
+const MAX_ROWS = 3 * PAGE;
 
 /** Pictures hidden on this device, by message key. */
 const VEILED = 'qxp.hidden-pictures';
@@ -398,6 +400,8 @@ export function chat(app, id, focus) {
   let start = -1;
   /** Keys of the rendered rows, in order. @type {string[]} */
   let rendered = [];
+  /** Each rendered row's message count and day, for dropping it above the viewport. @type {Map<string, { n: number, day: string }>} */
+  const rowInfo = new Map();
   /** The pictures hidden on this device as last laid out. */
   let hiddenShown = '';
   /**
@@ -565,10 +569,12 @@ export function chat(app, id, focus) {
     // Measured against the content the observer has handled: a scroll event
     // can see content that grew before the observer has kept the bottom.
     if (scroller.clientHeight === height) below = seen - scroller.scrollTop - scroller.clientHeight;
-    if (scroller.scrollTop > 40 || start <= 0) return;
-    const fromBottom = scroller.scrollHeight - scroller.scrollTop;
-    older(/** @type {Conversation} */ (m.conversation(id)));
-    scroller.scrollTop = scroller.scrollHeight - fromBottom;
+    if (scroller.scrollTop <= 40 && start > 0) {
+      const fromBottom = scroller.scrollHeight - scroller.scrollTop;
+      older(/** @type {Conversation} */ (m.conversation(id)));
+      scroller.scrollTop = scroller.scrollHeight - fromBottom;
+    }
+    prune();
   });
 
   /** Opens the direct chat with the sender, quoting the message. @param {Message} msg @param {string} conversation */
@@ -1248,6 +1254,7 @@ export function chat(app, id, focus) {
     lastDay = d;
     list.append(rowEl(r, c));
     rendered.push(r.key);
+    rowInfo.set(r.key, { n: r.msgs.length, day: d });
   }
 
   /** Renders the rows from `start` on, from scratch. @param {Conversation} c */
@@ -1256,6 +1263,7 @@ export function chat(app, id, focus) {
     const latest = pageBefore(all, all.length).start;
     start = start < 0 ? latest : Math.min(start, latest);
     rendered = [];
+    rowInfo.clear();
     revs.clear();
     lastDay = null;
     mediaObserver?.disconnect();
@@ -1279,6 +1287,7 @@ export function chat(app, id, focus) {
       if (d !== last) els.push(h('div', { class: 'day' }, d));
       last = d;
       els.push(rowEl(r, c));
+      rowInfo.set(r.key, { n: r.msgs.length, day: d });
     }
     // The divider above the rendered ones goes if the page ends on its day.
     const top = list.firstElementChild;
@@ -1286,6 +1295,41 @@ export function chat(app, id, focus) {
     list.prepend(...els);
     rendered = [...page.rows.map((r) => r.key), ...rendered];
     start = page.start;
+  }
+
+  /**
+   * Drops rows far above the viewport once more than a few pages are
+   * rendered, keeping the scroll position on what is in view.
+   */
+  function prune() {
+    if (rendered.length <= MAX_ROWS) return;
+    const view = scroller.getBoundingClientRect().top;
+    const before = scroller.scrollHeight;
+    let dropped = 0;
+    let msgs = 0;
+    /** @type {string | null} */
+    let lastDayDropped = null;
+    while (rendered.length - dropped > MAX_ROWS) {
+      const first = list.firstElementChild;
+      const rowNow = /** @type {HTMLElement | null} */ (first?.classList.contains('day') ? first.nextElementSibling : first);
+      if (!rowNow || rowNow.dataset.key !== rendered[dropped]) break;
+      // Leave a little above the viewport: a page just scrolled into is not lost.
+      if (rowNow.getBoundingClientRect().bottom >= view - 200) break;
+      const info = rowInfo.get(rendered[dropped]);
+      if (first?.classList.contains('day')) first.remove();
+      rowNow.remove();
+      lastDayDropped = info?.day ?? lastDayDropped;
+      msgs += info?.n ?? 0;
+      dropped++;
+    }
+    if (!dropped) return;
+    for (let i = 0; i < dropped; i++) rowInfo.delete(rendered[i]);
+    rendered.splice(0, dropped);
+    start += msgs;
+    const next = rowInfo.get(rendered[0]);
+    if (next && next.day === lastDayDropped && !list.firstElementChild?.classList.contains('day'))
+      list.prepend(h('div', { class: 'day' }, next.day));
+    scroller.scrollTop -= before - scroller.scrollHeight;
   }
 
   /** Whether the latest sync appended a message of this profile's. */
