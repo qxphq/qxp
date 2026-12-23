@@ -104,6 +104,7 @@ fi
 # Rules someone added by hand stay; say so.
 other=$(ufw status | sed -n '/^--/,$p' | sed 1d | grep -Ev '^(22/tcp( \(v6\))? +LIMIT IN|(80|443)/tcp( \(v6\))? +ALLOW IN) ' | grep . || :)
 [ -z "$other" ] || printf '   other firewall rules (not removed):\n%s\n' "$other" >&2
+ufw status | grep -Eq '^22/tcp( \(v6\))? +ALLOW' && echo "   a 22/tcp ALLOW rule defeats the ssh limit: remove it" >&2
 
 echo "== system"
 put sysctl.conf /etc/sysctl.d/99-qxp.conf 0644
