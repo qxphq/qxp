@@ -17,11 +17,15 @@ pub type Id = [u8; 32];
 pub struct SelfProfile {
     pub name: Option<String>,
     pub bio: Option<String>,
-    /// JPEG or WebP, at most 16 KiB (§3.2).
+    /// JPEG or WebP, at most 49152 bytes (§0.2, §3.2).
     #[serde(default, with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
     /// When the user last changed name, bio, avatar, or relay.
     pub updated_at: u64,
+    /// A recovered device that has not learned the profile's own data yet
+    /// (§1.2): its snapshots would clear what peers store.
+    #[serde(default)]
+    pub profile_unknown: bool,
     /// The clients' settings for the user's own devices: a CBOR map with
     /// text keys (§5.2). Not sent to peers.
     #[serde(default, with = "serde_bytes")]
@@ -47,7 +51,7 @@ pub struct Peer {
     pub send_token: Option<[u8; 32]>,
     pub name: Option<String>,
     pub bio: Option<String>,
-    /// JPEG or WebP, at most 16 KiB (§3.2).
+    /// JPEG or WebP, at most 49152 bytes (§0.2, §3.2).
     #[serde(default, with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
     /// `created_at` of the profile data held (§3): newer replaces it.
@@ -139,6 +143,10 @@ pub struct State {
     pub seen: BTreeMap<(ProfileKey, Id), u64>,
     /// Send `device-sync-request` once the mailbox has been read up to date.
     pub needs_sync_request: bool,
+    /// Reset the mailbox cursor after this read, to re-read after a restore
+    /// got its contacts and groups (§1.2).
+    #[serde(default)]
+    pub reread: bool,
     /// Requests not yet answered, in lanes (net.rs).
     pub outbox: Vec<Request>,
     /// The next request's ID.

@@ -418,6 +418,28 @@ async fn a_recovered_device_without_profile_data_changes_nothing() {
     assert_eq!((bob_sees.name.as_deref(), bob_sees.avatar), (Some("Alice"), Some(jpeg(1))));
 }
 
+/// §1.2: a recovered device re-reads its mailbox from the start once device
+/// sync has given it its contacts, so messages already there are kept.
+#[tokio::test]
+async fn a_recovered_device_rereads_its_mailbox_after_device_sync() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.handshake("a1", "b1").await;
+    w.devices.get_mut("a1").unwrap().online = false;
+    let conv = w.dm("a1", "b1");
+    w.send("b1", conv, "while away");
+    w.settle().await;
+    w.recover("a2", 1, R1).await;
+    w.settle().await;
+    assert_eq!(w.texts("a2"), ["while away"], "re-read after sync");
+    // The same holds when the contacts come from another device afterwards.
+    let conv = w.dm("a1", "b1");
+    w.send("b1", conv, "later");
+    w.settle().await;
+    assert!(w.texts("a2").contains(&"later".to_string()));
+}
+
 #[tokio::test]
 async fn a_packet_delivered_twice_or_read_again_after_a_crash_is_one_message() {
     let mut w = alice_and_bob().await;

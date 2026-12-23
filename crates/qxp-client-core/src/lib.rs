@@ -234,6 +234,7 @@ impl Core {
         RelayCredentials::derive(&seed, origin)?;
         core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: false });
         core.state.needs_sync_request = true;
+        core.state.me.profile_unknown = true;
         let creds = core.creds()?;
         core.enqueue(Request::new(creds.destination(), Op::Register { token: creds.self_token() }));
         Ok(core)
@@ -450,6 +451,10 @@ impl Core {
         }
         self.prune_seen(env.now);
         self.touch_device(env);
+        if self.state.reread {
+            self.state.reread = false;
+            self.set_cursor(origin, 0);
+        }
         // Answered on another device, became a peer another way, or blocked:
         // let the waiting request go. An active peer not yet established is
         // answered here, as on arrival (§3.4).
@@ -575,7 +580,7 @@ impl Core {
     /// recovered device learns it from another device's `self` record or
     /// from its user. Without it, snapshots would clear what peers store.
     pub(crate) fn knows_profile(&self) -> bool {
-        self.state.me.updated_at != 0
+        !self.state.me.profile_unknown
     }
 
     fn self_recipient(&self) -> Result<Recipient> {
@@ -769,7 +774,6 @@ impl Core {
         let dest = creds.destination();
         self.state.relay = Some(RelayState { origin, cursor: 0, ready: false });
         (self.state.mailbox_gone, self.state.expiry) = (false, None);
-        self.state.me.updated_at = env.now;
         // Create first; only a created mailbox gets its token and sync, so a
         // refused invitation leaves nothing behind to 401.
         let rec = self.self_record();
@@ -823,7 +827,7 @@ impl Core {
         up.validate()?;
         self.ready_creds()?;
         let me = &mut self.state.me;
-        (me.name, me.bio, me.avatar, me.updated_at) = (up.name, up.bio, up.avatar, env.now);
+        (me.name, me.bio, me.avatar, me.updated_at, me.profile_unknown) = (up.name, up.bio, up.avatar, env.now, false);
         self.announce(env)
     }
 

@@ -37,16 +37,40 @@ impl Core {
         if ev.kind == kind::PRESENCE {
             return self.on_presence(env, &ev);
         }
-        if self.state.seen.insert((ev.sender, ev.message_id), env.now).is_some() {
-            return;
-        }
         // §0.4: a sender clock ahead of ours counts as ours.
         let at = ev.created_at.min(env.now);
         let me = self.me();
-        if ev.sender != me && !is_bootstrap(&ev.kind) {
-            self.retire_invites(&ev.sender);
+        let self_conv = ev.conversation_id == event::self_conversation_id(&me);
+        // Events this device cannot apply yet (unknown sender or group) are
+        // not marked seen, so a re-read after device sync (§1.2) applies them.
+        let applies = if self.state.me.profile_unknown {
+            self_conv && ev.sender == me && ev.kind == kind::DEVICE_SYNC
+        } else if self_conv {
+            ev.sender == me
+        } else if ev.kind == kind::GROUP_STATE {
+            self.state.groups.contains_key(&ev.conversation_id) || ev.sender == me || self.state.peers.get(&ev.sender).is_some_and(Peer::is_active)
+        } else if self.state.groups.contains_key(&ev.conversation_id) {
+            true
+        } else if ev.sender == me {
+            is_content(&ev.kind) && self.dm_peer(&ev.conversation_id).is_some()
+        } else if ev.conversation_id == event::dm_conversation_id(&me, &ev.sender) {
+            match ev.kind.as_str() {
+                kind::PEER_HELLO | kind::PEER_ACCEPT => true,
+                _ if self.state.peers.get(&ev.sender).is_none_or(|p| !p.is_active()) => false,
+                k if is_content(k) => true,
+                kind::PROFILE_UPDATE => true,
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if !applies || self.state.seen.insert((ev.sender, ev.message_id), env.now).is_some() {
+            return;
         }
-        if ev.conversation_id == event::self_conversation_id(&me) {
+        if ev.sender != me && !is_bootstrap(&ev.kind) {
+            self.retire_invites(env, &ev.sender);
+        }
+        if self_conv {
             if ev.sender == me {
                 match ev.kind.as_str() {
                     kind::DEVICE_SYNC => self.on_sync(env, &ev),
@@ -143,17 +167,22 @@ impl Core {
     }
 
     /// §3.1: the initiator moved past bootstrap, so its invitation token goes.
-    fn retire_invites(&mut self, sender: &ProfileKey) {
+    fn retire_invites(&mut self, env: &mut Env, sender: &ProfileKey) {
         let Ok(creds) = self.creds() else { return };
         let mut tokens = vec![];
+        let mut records = vec![];
         for inv in self.state.invites.values_mut() {
             if inv.consumed_by.as_ref() == Some(sender) {
                 inv.consumed_by = None;
                 tokens.push(inv.invite.send_token);
+                records.push(Self::invite_record(inv));
             }
         }
         for token in tokens {
             self.enqueue(Request::new(creds.destination(), Op::Revoke { token }));
+        }
+        for record in records {
+            let _ = self.sync_now(env, vec![record]);
         }
     }
 
@@ -162,7 +191,7 @@ impl Core {
     fn on_hello(&mut self, env: &mut Env, ev: &Event, at: u64) {
         let Ok(hello) = ev.body_as::<PeerHello>() else { return };
         let k = ev.sender;
-        if hello.validate().is_err() || self.state.peers.get(&k).is_some_and(|p| p.blocked) {
+        if hello.validate().is_err() {
             return;
         }
         let Some(inv) = self.state.invites.values_mut().find(|i| hello.matches(&i.invite) && (!i.consumed || i.consumed_by == Some(k))) else {
@@ -170,7 +199,8 @@ impl Core {
         };
         inv.consumed = true;
         inv.consumed_by = Some(k);
-        // Every device holding the invitation answers it too: no sync needed.
+        let record = Self::invite_record(inv);
+        let _ = self.sync_now(env, vec![record]);
         self.answer_hello(env, &k, hello, at, false);
     }
 
@@ -277,6 +307,7 @@ impl Core {
 
     fn on_sync(&mut self, env: &mut Env, ev: &Event) {
         let Ok(records) = ev.body_as::<DeviceSync>().and_then(|s| s.records()) else { return };
+        let had = !records.is_empty();
         let now = env.now;
         for r in records {
             match r {
@@ -326,7 +357,7 @@ impl Core {
                     }
                     let inv = self.state.invites.entry(r.invite.secret).or_insert(Invite { invite: r.invite, consumed: false, consumed_by: None });
                     inv.consumed |= r.consumed;
-                    if inv.consumed_by.is_none() {
+                    if r.consumed_by.is_some() || inv.consumed_by.is_some() {
                         inv.consumed_by = r.consumed_by;
                     }
                 }
@@ -346,6 +377,10 @@ impl Core {
                     }
                 }
             }
+        }
+        if had && self.state.me.profile_unknown {
+            self.state.me.profile_unknown = false;
+            self.state.reread = true;
         }
     }
 

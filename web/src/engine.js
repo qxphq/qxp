@@ -137,7 +137,7 @@ import { fileKind } from './store.js';
  * @property {number} [height]
  * @property {number} [duration] Milliseconds.
  * @property {boolean} [voice]
- * @property {Uint8Array} [thumb] JPEG or WebP, at most 16 KiB.
+ * @property {Uint8Array} [thumb] JPEG or WebP, at most 49152 bytes (§0.2).
  */
 
 /** How long a blob stays on its relay (§2.4). */
@@ -318,7 +318,7 @@ export class Engine {
    * current picture stays.
    * @param {string | null} name
    * @param {string | null} bio
-   * @param {Uint8Array | null} [avatar] JPEG or WebP, at most 16 KiB
+   * @param {Uint8Array | null} [avatar] JPEG or WebP, at most 49152 bytes (§0.2)
    */
   setProfile(name, bio, avatar) {
     const keep = avatar === undefined ? (this.state.avatar ? b64_decode(this.state.avatar) : null) : avatar;

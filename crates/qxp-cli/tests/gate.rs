@@ -123,10 +123,14 @@ fn recover_then_provision_creates_the_mailbox() {
     let err = net.qxp_fail("r1", &["accept", invite.trim()]);
     assert!(err.contains("mailbox not registered"), "{err}");
 
-    // Provisioning from the invitation creates the mailbox, registers it,
-    // and adds the inviter; then the handshake completes.
-    net.qxp("r1", &["provision", invite.trim()]);
+    // Provisioning from the invitation creates the mailbox; a restored
+    // device that does not know its profile yet cannot answer the inviter
+    // (§1.2) until the user sets the profile, then accepts.
+    let err = net.qxp_fail("r1", &["provision", invite.trim()]);
+    assert!(err.contains("profile"), "{err}");
     assert_eq!(line_with(&net.qxp("r1", &["whoami"]), "relay ").trim(), net.origin);
+    net.qxp("r1", &["profile", "--name", "r1"]);
+    net.qxp("r1", &["accept", invite.trim()]);
     net.qxp("a1", &["sync"]);
     net.qxp("r1", &["sync"]);
     let r1 = line_with(&net.qxp("r1", &["whoami"]), "profile ").to_string();
