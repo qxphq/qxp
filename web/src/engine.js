@@ -5,6 +5,7 @@
 
 import { Client, b64_decode, b64_encode, blob_url, bounds as coreBounds, fit_file_name, gif_url, history_pack, history_unpack, open_blob, push_key, retryable, seal_blob } from '../pkg/qxp_wasm.js';
 import { SETTING_SW_LOG, fileKind } from './store.js';
+import { measure } from './metrics.js';
 
 /** @typedef {import('./store.js').Store} Store */
 /** @typedef {import('./store.js').Message} Message */
@@ -265,8 +266,14 @@ export class Engine {
 
   /** The stored profile, or null if there is none. @param {Store} store @param {Options} [opts] */
   static async open(store, opts = {}) {
+    const t0 = performance.now();
     const saved = await store.load();
-    return saved ? new Engine(Client.load(saved), store, opts) : null;
+    measure('store.load', performance.now() - t0, { b: saved?.length ?? 0 });
+    if (!saved) return null;
+    const t1 = performance.now();
+    const e = new Engine(Client.load(saved), store, opts);
+    measure('engine.load', performance.now() - t1, { b: saved.length });
+    return e;
   }
 
   /** A new profile. @param {Store} store @param {Options} [opts] */
@@ -1036,12 +1043,18 @@ export class Engine {
     const parsedState = JSON.parse(this.client.state());
     if (!this.applyChanges && changes.length) throw new Error('Engine.applyChanges is not set');
     const apply = this.applyChanges;
+    const queued = performance.now();
     const run = async () => {
+      const start = performance.now();
+      measure('persist.wait', start - queued);
       if (this.#removed) return;
       if (this.#failed) throw this.#failed;
+      const applyAt = performance.now();
       const changed = apply ? await apply(changes, messages, receipts) : [];
+      measure('persist.apply', performance.now() - applyAt, { c: changes.length, m: messages.length });
       if (this.#removed) return;
       if (this.#failed) throw this.#failed;
+      const commitAt = performance.now();
       const saved = this.store.commit(state, messages, changed);
       this.#saved = state.slice();
       this.state = parsedState;
@@ -1049,6 +1062,8 @@ export class Engine {
       if (this.#readOrigin && this.client.origin() !== this.#readOrigin) this.#read?.abort();
       return saved.then(() => {
         if (this.#failed) throw this.#failed;
+        measure('persist.commit', performance.now() - commitAt, { m: messages.length, c: changed.length, b: state.length });
+        measure('persist.total', performance.now() - queued, { m: messages.length, c: changed.length });
         // Blobs expire like packets: fetch received files now (§2.4).
         for (const m of messages) if (m.file) this.loadFile(m.file).catch(() => {});
         // GIFs too, so they show offline; the sender's own go into its cache.
@@ -1084,6 +1099,13 @@ export class Engine {
   /** @param {Request} req @param {AbortSignal} [signal] @param {boolean} [keepalive] @returns {Promise<Response>} */
   async #http(req, signal, keepalive = false) {
     const url = this.#url(req.url);
+    const parsed = new URL(url);
+    const path = `/${parsed.pathname.split('/')[1] ?? ''}`;
+    // A long-poll waits on the server by design: not a slow request.
+    const poll = req.method === 'GET' && parsed.searchParams.has('wait');
+    const t0 = performance.now();
+    let status = 0;
+    let size = 0;
     try {
       const res = await fetch(url, {
         method: req.method,
@@ -1093,13 +1115,18 @@ export class Engine {
         keepalive,
       });
       this.#note(res.status, url);
+      status = res.status;
       const read = req.method === 'GET' && /\/packets(\?|$)/.test(new URL(url).pathname + new URL(url).search);
       const body = await readBounded(res, read ? bounds().read : 65536);
+      size = body.length;
       return { status: res.status, body };
     } catch (e) {
       // An answer over the read bound is no proof the relay is down.
       if (!signal?.aborted && !/** @type {any} */ (e)?.tooLarge) this.#note(0, url);
       return { status: 0, body: new Uint8Array() };
+    } finally {
+      const name = signal?.aborted ? 'http.abort' : poll ? 'http.poll' : `http.${req.method.toLowerCase()}`;
+      measure(name, performance.now() - t0, { p: path, s: status, b: size });
     }
   }
 

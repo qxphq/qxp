@@ -15,9 +15,12 @@ import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
 import { add, contacts, invite, members, newGroup } from './screens/people.js';
 import { settings } from './screens/settings.js';
+import { bootMark, measure, startRecord } from './metrics.js';
 
 /** @typedef {import('./ui.js').App} App */
 /** @typedef {import('./ui.js').Screen} Screen */
+
+bootMark('module');
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 const toasts = /** @type {HTMLElement} */ (document.getElementById('toasts'));
@@ -256,6 +259,7 @@ function closeNotifications() {
 /** @param {Engine} engine @param {boolean} persisted */
 async function run(engine, persisted) {
   const model = await Model.load(engine);
+  bootMark('model');
   /** @type {App} */
   const app = { model, engine, toast, persisted, go: (path) => (location.hash = path) };
   /** @type {Screen | null} */
@@ -264,27 +268,35 @@ async function run(engine, persisted) {
   const main = h('div', { class: 'pane main' });
   const layout = h('div', { class: 'layout' }, h('div', { class: 'pane side' }, list.el), main);
   fill(root, layout);
+  bootMark('layout');
 
   // A history entry's depth in qxp (ui.js goBack): one more than the
   // entry it was added after; kept by the entry when going back to it.
   let depth = 0;
   if (typeof history.state?.depth !== 'number') history.replaceState({ depth: 0 }, '');
   function show() {
+    const t0 = performance.now();
     if (typeof history.state?.depth !== 'number') history.replaceState({ depth: depth + 1 }, '');
     depth = history.state.depth;
     closeSheet();
     screen?.dispose?.();
+    const parts = parseRoute(location.hash);
+    const page = parts[0] || 'home';
     try {
-      screen = route(app, parseRoute(location.hash));
+      screen = route(app, parts);
     } catch (e) {
       screen = null;
       report(e);
     }
+    const routed = performance.now();
     // A screen gone since (a removed chat, say): back past it.
     if (!screen && location.hash.replace(/^#\/?/, '') !== '') goBack('#/');
     layout.classList.toggle('detail', !!screen);
     fill(main, screen ? screen.el : h('div', { class: 'placeholder' }, 'Select a chat'));
     list.update?.();
+    const done = performance.now();
+    measure('ui.route', routed - t0, { p: page });
+    measure('ui.show', done - t0, { p: page });
   }
   window.addEventListener('hashchange', () => {
     // An invitation scanned while qxp is open, as at boot: to Add contact,
@@ -317,10 +329,20 @@ async function run(engine, persisted) {
   // No accent set means the default, not the one remembered here.
   applyAccent(engine.state.settings?.accent ?? null);
   model.onChange((changed) => {
+    const t0 = performance.now();
     applyAccent(engine.state.settings?.accent ?? null);
+    const t1 = performance.now();
     list.update?.(changed);
+    const t2 = performance.now();
     screen?.update?.(changed);
+    const t3 = performance.now();
     syncUnread();
+    measure('ui.change', performance.now() - t0, {
+      c: changed && Array.isArray(changed.keys) ? changed.keys.length : 0,
+      acc: Math.round(t1 - t0),
+      list: Math.round(t2 - t1),
+      scr: Math.round(t3 - t2),
+    });
   });
   engine.on((e) => {
     if (e.type === 'message') (notify(app, e.message), arrived(app, e.message));
@@ -359,6 +381,7 @@ async function run(engine, persisted) {
       if (localStorage.getItem(PUSH) === '1') engine.away();
     }
     if (document.visibilityState === 'visible') {
+      const t0 = performance.now();
       model.prune().catch(report);
       closeNotifications();
       engine.back();
@@ -368,6 +391,7 @@ async function run(engine, persisted) {
       list.update?.();
       screen?.update?.();
       checkVersion();
+      measure('ui.resume', performance.now() - t0);
     }
   });
   // The user is here while the page is shown and focused and was used in
@@ -402,7 +426,12 @@ async function run(engine, persisted) {
   // A page left open across a deploy offers to reload, over any screen.
   // The page's own version is the server's when it started.
   const started = fetchVersion();
-  started.then((v) => debugLog(`start ${v ?? 'development'}, storage ${persisted ? 'kept' : 'may be cleared'}, push ${localStorage.getItem(PUSH) === '1' ? 'on' : 'off'}`));
+  /** @type {string | null} */
+  let version = null;
+  started.then((v) => {
+    version = v;
+    debugLog(`start ${v ?? 'development'}, storage ${persisted ? 'kept' : 'may be cleared'}, push ${localStorage.getItem(PUSH) === '1' ? 'on' : 'off'}`);
+  });
   // Asked again at the next check unless the user chose Later: moving to
   // another screen closes the dialog too.
   let later = false;
@@ -444,10 +473,27 @@ async function run(engine, persisted) {
   }
   setInterval(() => document.visibilityState === 'visible' && present(true), 30000);
   show();
+  bootMark('first-render');
   syncUnread();
   // Listed among the profile's devices (§5.2), named once.
   engine.startDevice().catch(report);
   engine.start();
+  bootMark('start');
+  // Usable: after the first screen has had a chance to paint. The start row
+  // is stored with the boot timeline up to here, whatever the version fetch
+  // did by now.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      bootMark('usable');
+      startRecord({
+        v: version ?? 'unknown',
+        mode: matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser',
+        storage: persisted ? 'kept' : 'cleared',
+        push: localStorage.getItem(PUSH) === '1' ? 'on' : 'off',
+        chats: model.conversations().length,
+      });
+    }),
+  );
   if (document.visibilityState === 'visible') (present(true), closeNotifications());
   // Pushes on: register the endpoint again once connected, as the browser
   // may have renewed it.
@@ -468,17 +514,26 @@ async function main() {
   // and compiles while the steps below run. Handled where awaited.
   const core = init();
   core.catch(() => {});
+  core.then(
+    () => bootMark('wasm'),
+    () => bootMark('wasm-failed'),
+  );
   // The service worker only receives pushes (sw.js); without pushes there
   // is none, and one an earlier version installed goes.
   if (localStorage.getItem(PUSH) !== '1')
     navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
   if (!(await holdLock())) {
+    bootMark('locked-other-tab');
     fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp is open in another tab'), h('p', null, 'Close it, then reload this one.')));
     return;
   }
+  bootMark('lock');
   const persisted = await persistStorage();
+  bootMark('storage');
   const store = await IdbStore.open('qxp', stateCrypt());
+  bootMark('idb');
   await core;
+  bootMark('wasm-ready');
   // Local development: a relay on this machine speaks plain http.
   const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname), log: debugLog };
   // An invitation link a phone scanned (the QR on the invitation screen):
@@ -486,7 +541,9 @@ async function main() {
   const scanned = inviteInHash(location.hash) ?? '';
   if (scanned) history.replaceState(null, '', '#/');
   const opened = await Engine.open(store, opts);
+  bootMark('engine');
   const engine = opened ?? (await onboarding(root, store, opts));
+  if (!opened) bootMark('onboarded');
   const relay = engine.state.relay;
   // No relay yet, or one that refused the record with nothing left to send.
   if (!relay || (!relay.ready && !engine.state.queued)) await provision(root, engine, scanned);
@@ -495,6 +552,7 @@ async function main() {
     pending = scanned;
     history.replaceState({ depth: 0 }, '', '#/add');
   }
+  bootMark('provisioned');
   await run(engine, persisted);
 }
 

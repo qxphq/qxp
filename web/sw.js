@@ -14,6 +14,7 @@
 
 import init, { Client } from './pkg/qxp_wasm.js';
 import { IdbStore, LOCKED, SETTING_NOTIFIED, SETTING_NOTIFY_TEXT, SETTING_SW_LOG, SETTING_UNREAD, isMuted, logLine, summary } from './src/store.js';
+import { measure, flushMetrics } from './src/metrics.js';
 
 /**
  * A line in the service worker's log, which Settings' Copy logs merges into
@@ -82,16 +83,19 @@ function title(p) {
 }
 
 self.addEventListener('push', (event) => {
+  const started = performance.now();
   event.waitUntil(
     (async () => {
       /** @type {{ all: Preview[], fresh: Preview[] }} */
       let found = { all: [], fresh: [] };
+      const peekAt = performance.now();
       try {
         const timeout = new Promise((r) => setTimeout(() => r(found), 8000));
         found = /** @type {typeof found} */ (await Promise.race([previews(), timeout]));
       } catch (e) {
         await log(`preview failed: ${e}`);
       }
+      measure('sw.peek', performance.now() - peekAt, { c: found.all.length, fresh: found.fresh.length });
       // The app icon's count: what was unread when qxp was last open, plus
       // what waits now (main.js saves the first).
       const store = await IdbStore.open().catch(() => null);
@@ -102,25 +106,29 @@ self.addEventListener('push', (event) => {
       const shown = found.fresh.length ? found.fresh : found.all.slice(-1);
       /** @param {Preview} p */
       const tag = (p) => `${p.conversation}:${p.position}`;
+      const showAt = performance.now();
       if (!shown.length || (await store?.setting(SETTING_NOTIFY_TEXT)) === false) {
         const p = shown.at(-1);
         await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
-        return;
+      } else {
+        // The latest text per chat.
+        const latest = new Map(shown.map((p) => [p.conversation, p]));
+        for (const p of latest.values()) {
+          // A contact request (§3.4) opens the chat list, where it is answered.
+          await self.registration.showNotification(title(p), {
+            body: p.request ? 'Wants to add you as a contact' : summary(p).slice(0, 200),
+            icon: 'icons/icon-192.png',
+            tag: tag(p),
+            data: p.request ? {} : { conversation: p.conversation },
+          });
+        }
       }
-      // The latest text per chat.
-      const latest = new Map(shown.map((p) => [p.conversation, p]));
-      for (const p of latest.values()) {
-        // A contact request (§3.4) opens the chat list, where it is answered.
-        await self.registration.showNotification(title(p), {
-          body: p.request ? 'Wants to add you as a contact' : summary(p).slice(0, 200),
-          icon: 'icons/icon-192.png',
-          tag: tag(p),
-          data: p.request ? {} : { conversation: p.conversation },
-        });
-      }
+      measure('sw.show', performance.now() - showAt, { c: shown.length });
       // A push that found nothing fresh re-showed what an earlier run already
       // did: rare, so it goes in the worker's log, without text or names.
       if (!found.fresh.length) await log('nothing fresh; re-showed');
+      measure('sw.push', performance.now() - started);
+      await flushMetrics();
     })(),
   );
 });

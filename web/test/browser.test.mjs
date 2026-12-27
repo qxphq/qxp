@@ -1706,11 +1706,35 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
         await s.getTranscript('f'),
         await s.gifIds(),
         !!(await s.getGifThumb('g')),
+        ['metrics', 'metrics-agg', 'metrics-start'].every((n) => s.db.objectStoreNames.contains(n)),
       ]);
       await s.destroy();
       return out;
     })()`);
-    assert.equal(upgraded, '[[7],["kept"],"words",["g"],true]');
+    assert.equal(upgraded, '[[7],["kept"],"words",["g"],true,true]');
+    // Performance metrics: a sample lands in the raw ring, its daily
+    // aggregate keeps its metric key, and Copy logs names it.
+    const metrics = JSON.parse(
+      await alice.eval(`(async () => {
+        const m = await import('./src/metrics.js');
+        m.measure('test.metric', 123);
+        await m.flushMetrics();
+        const json = JSON.parse(await m.metricsJson());
+        const raw = json.raw.filter((s) => s.n === 'test.metric');
+        const agg = json.agg.filter((a) => typeof a.key === 'string' && a.key.startsWith('test.metric|'));
+        const text = await m.metricsText();
+        return JSON.stringify({
+          raw: raw.length ? raw[raw.length - 1].ms : -1,
+          agg: agg.length === 1 && agg[0].n === 1 && agg[0].max === 123,
+          key: agg.length ? agg[0].key : '',
+          text: text.some((l) => l.includes('test.metric 123/123 (1)')),
+        });
+      })()`),
+    );
+    assert.equal(metrics.raw, 123);
+    assert.equal(metrics.agg, true);
+    assert.match(metrics.key, /^test\.metric\|\d{4}-\d{2}-\d{2}$/);
+    assert.equal(metrics.text, true);
     await alice.until(`document.querySelector('.bar .title')`);
     await alice.click('a.row .name', 'Bob');
     await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);

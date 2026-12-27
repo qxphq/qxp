@@ -3,6 +3,7 @@
 
 import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, chat_value_set, message_change, message_history, tar_header, tar_read } from '../pkg/qxp_wasm.js';
 import { fileKind, isMuted, listed, valueOf } from './store.js';
+import { measure } from './metrics.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
 export const KEEP = 'qxp.keep-messages';
@@ -144,6 +145,7 @@ export class Model {
 
   /** @param {Engine} engine */
   static async load(engine) {
+    const t0 = performance.now();
     const m = new Model(engine);
     m.#meta = await m.store.metas();
     const state = m.state;
@@ -160,6 +162,7 @@ export class Model {
     }
     // Cut short by a reload: fetch again; the parts last 7 days.
     if (m.asked?.status === 'receiving' || m.asked?.status === 'files') m.#receive();
+    measure('model.load', performance.now() - t0, { c: m.#summary.size });
     return m;
   }
 
@@ -177,6 +180,7 @@ export class Model {
     let loading = this.#loading.get(conversation);
     if (!loading) {
       loading = (async () => {
+        const t0 = performance.now();
         const stored = await this.store.messages(conversation);
         /** @type {Map<string, Message>} */
         const byKey = new Map();
@@ -196,6 +200,7 @@ export class Model {
           }
         }
         this.#touchConv(conversation);
+        measure('model.ensure', performance.now() - t0, { c: list.length });
         return list;
       })().finally(() => this.#loading.delete(conversation));
       this.#loading.set(conversation, loading);
@@ -875,11 +880,14 @@ export class Model {
 
   /** Deletes messages older than this device keeps them (KEEP), if set. */
   async prune() {
+    const t0 = performance.now();
     const ms = Number(localStorage.getItem(KEEP));
     if (!(ms > 0)) return;
     const old = await this.older(ms);
     for (const [c, list] of old) await this.deleteMessages(c, list);
-    if (old.length) this.engine.opts.log?.(`deleted ${old.reduce((n, [, l]) => n + l.length, 0)} old messages`);
+    const count = old.reduce((n, [, l]) => n + l.length, 0);
+    measure('model.prune', performance.now() - t0, { c: count });
+    if (old.length) this.engine.opts.log?.(`deleted ${count} old messages`);
   }
 
   /** Deletes messages on this device only. @param {string} conversation @param {Message[]} messages */
@@ -1087,11 +1095,14 @@ export class Model {
    * @returns {Promise<Message[]>}
    */
   async search(query) {
+    const t0 = performance.now();
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    return (await this.store.allMessages())
+    const found = (await this.store.allMessages())
       .filter((m) => !m.deleted && !m.notice && m.text.toLowerCase().includes(q))
       .sort((a, b) => b.created_at - a.created_at);
+    measure('model.search', performance.now() - t0, { c: found.length });
+    return found;
   }
 }
 

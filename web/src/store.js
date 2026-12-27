@@ -504,7 +504,7 @@ export class IdbStore {
    *   and a plain one (saved before) is read and then saved encrypted
    */
   static async open(name = 'qxp', crypt = null) {
-    const req = indexedDB.open(name, 8);
+    const req = indexedDB.open(name, 9);
     req.onupgradeneeded = (e) => {
       const db = req.result;
       if (e.oldVersion < 1) {
@@ -529,6 +529,12 @@ export class IdbStore {
         const messages = /** @type {IDBTransaction} */ (req.transaction).objectStore('messages');
         messages.createIndex('recent', ['conversation', 'received_at']);
         messages.createIndex('file', 'file.id');
+      }
+      // Version 9: permanent performance metrics (`metrics.js`).
+      if (e.oldVersion < 9) {
+        db.createObjectStore('metrics', { autoIncrement: true });
+        db.createObjectStore('metrics-agg');
+        db.createObjectStore('metrics-start', { autoIncrement: true });
       }
     };
     return new IdbStore(await result(req), name, crypt);

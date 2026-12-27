@@ -5,6 +5,7 @@ import { h, icon } from './dom.js';
 import { viewer } from './viewer.js';
 import { bounds } from './engine.js';
 import { logLine, summary } from './store.js';
+import { metricsText } from './metrics.js';
 
 /** @typedef {import('./model.js').Model} Model */
 /** @typedef {import('./engine.js').Engine} Engine */
@@ -894,10 +895,14 @@ export async function debugLogs(app) {
   const lines = (t) => (typeof t === 'string' ? t.split('\n').filter(Boolean) : []);
   // Stable: lines of the same millisecond keep their order.
   const all = [...lines(localStorage.getItem(LOG)), ...lines(sw)].sort((a, b) => (a.slice(0, 18) < b.slice(0, 18) ? -1 : a.slice(0, 18) > b.slice(0, 18) ? 1 : 0));
+  const perf = await metricsText().catch(() => []);
   const enc = new TextEncoder();
+  let perfSize = perf.reduce((n, l) => n + enc.encode(l).length + 1, 0);
+  while (perf.length && perfSize > LOG_BYTES) perfSize -= enc.encode(/** @type {string} */ (perf.pop())).length + 1;
+  const budget = Math.max(0, LOG_BYTES - perfSize - enc.encode(head).length - 2);
   let size = all.reduce((n, l) => n + enc.encode(l).length + 1, 0);
-  while (size > LOG_BYTES) size -= enc.encode(/** @type {string} */ (all.shift())).length + 1;
-  return `${head}\n${all.length ? `${all.join('\n')}\n` : 'no events\n'}`;
+  while (all.length && size > budget) size -= enc.encode(/** @type {string} */ (all.shift())).length + 1;
+  return `${head}\n${all.length ? `${all.join('\n')}\n` : 'no events\n'}${perf.length ? `${perf.join('\n')}\n` : ''}`;
 }
 
 /** Pushes (§6) notify while qxp is closed too, where the browser has them. */

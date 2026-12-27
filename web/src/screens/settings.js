@@ -5,6 +5,7 @@
 import { SETTING_NOTIFY_TEXT } from '../store.js';
 import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';
+import { metricsJson } from '../metrics.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
 import { ACCENTS, avatarFrom, bigAvatar, progressLine, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize, when } from '../ui.js';
 
@@ -258,6 +259,18 @@ export function settings(app) {
       card(
         'This device',
         h('button', { class: 'button', onclick: async () => copy(app, await debugLogs(app)) }, 'Copy logs'),
+        h(
+          'button',
+          {
+            class: 'button',
+            onclick: async () => {
+              const url = URL.createObjectURL(new Blob([await metricsJson()], { type: 'application/json' }));
+              h('a', { href: url, download: `qxp-metrics-${new Date().toISOString().slice(0, 10)}.json` }).click();
+              setTimeout(() => URL.revokeObjectURL(url), 60000);
+            },
+          },
+          'Download metrics',
+        ),
         h('p', { class: 'muted small' }, `Removes your profile, contacts, and chats from this ${here}. Your other devices keep them. To use the profile here again, you need your recovery phrase.`),
         actionButton(
           app,

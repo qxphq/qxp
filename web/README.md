@@ -19,6 +19,7 @@ src/
   engine.js            runs the core: storage, sends, long-poll reads
   blob-worker.js       seals and opens files off the page's thread
   store.js             IndexedDB (browser) and in-memory (tests) storage
+  metrics.js           permanent performance metrics in IndexedDB
   model.js             what the screens show, cached from the engine
   markdown.js          markdown for message text: taggr's parser, trimmed
   md-dom.js            the markdown AST to DOM, through dom.js
@@ -82,7 +83,15 @@ core's (`CLIENT-CONVENTIONS.md`), not these.
 `debugLog` (`ui.js`) keeps a short log of rare events across reloads:
 starts, relay down and back, failed sends, saves and pushes, never message
 text, names or keys. Settings → "Copy logs" copies it, merged with the
-service worker's, for pasting into a message from a phone.
+service worker's and with a compact performance summary (last start's boot
+timeline, lifetime averages and maxima, slowest recent steps), for pasting
+into a message from a phone.
+
+`metrics.js` records timings of the app's main steps (boot, screen renders,
+state saves, HTTP requests, history/prune/search, push handling) permanently
+in IndexedDB: a capped ring of raw samples, daily aggregates kept for good,
+and one row per app start. Settings → "Download metrics" exports it all as
+JSON.
 
 ## Run locally
 
