@@ -253,6 +253,11 @@ a.row[aria-current] { background: var(--fill); }
   background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 700;
 }
 .badge.muted { background: var(--fill-2); color: var(--badge-muted); }
+/* A chat marked unread (chats.js): an empty badge on its avatar. */
+.avatar-wrap { position: relative; display: inline-grid; flex: none; }
+.avatar-wrap .dot, .chat-tile .dot { position: absolute; border-radius: 50%; background: var(--accent); pointer-events: none; }
+.avatar-wrap .dot { top: 0; right: 0; width: 13px; height: 13px; box-shadow: 0 0 0 2px var(--bg); }
+.chat-tile .dot { top: var(--s2); right: var(--s2); width: 16px; height: 16px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
 /* The back arrow with the other chats' unread count (chat.js). */
 .bar .icon:has(> .badge:not([hidden])) { grid-auto-flow: column; gap: 2px; width: auto; padding-right: var(--s2); border-radius: 20px; }
 .row.subtle { justify-content: center; min-height: 48px; color: var(--muted); font-size: 0.9375rem; }

@@ -985,6 +985,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.menu('.chat-tile', 'Alice');
     await bob.click('.sheet button', 'Unpin');
     await bob.until(`!document.querySelector('.chat-tile [title=Pinned]')`);
+    // Marked unread on a tile: an empty dot in the top right corner.
+    await bob.menu('.chat-tile', 'Alice');
+    await bob.click('.sheet button', 'Mark as unread');
+    await bob.until(`document.querySelector('.chat-tile .dot')`);
+    await bob.menu('.chat-tile', 'Alice');
+    await bob.click('.sheet button', 'Mark as read');
+    await bob.until(`!document.querySelector('.chat-tile .dot')`);
     await alice.eval(stubStt());
     await bob.click('button[aria-label="Voice message to Alice"]');
     await bob.until(`document.querySelector('.sheet .recording button[aria-label="Send voice message"]')`);
@@ -1432,12 +1439,41 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.eval(`${aliceRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await bob.click('.sheet button', 'Unpin');
     await bob.until(`!${aliceRow}.querySelector('[title=Pinned]')`);
+    // Mark as unread: an empty badge on the avatar, and an empty app badge,
+    // until the chat is opened again.
+    const clubRow = `[...document.querySelectorAll('a.row')].find((r) => r.querySelector('.name')?.textContent.includes('Club'))`;
+    await bob.eval(`window.badges = []; navigator.setAppBadge = (n) => (window.badges.push(n ?? null), Promise.resolve()); navigator.clearAppBadge = () => (window.badges.push('clear'), Promise.resolve())`);
+    await bob.eval(`${clubRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Mark as unread');
+    await bob.until(`${clubRow}.querySelector('.avatar-wrap .dot')`);
+    assert.equal(await bob.eval(`window.badges.at(-1)`), null, 'an empty badge on the app icon');
+    // The mark survives a reload, and the menu's "Mark as read" clears it.
+    await bob.reload();
+    await bob.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
+    await bob.until(`${clubRow}.querySelector('.avatar-wrap .dot')`);
+    await bob.eval(`${clubRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Mark as read');
+    await bob.until(`${clubRow} && !${clubRow}.querySelector('.avatar-wrap .dot')`);
+    // Marked again, opening the chat clears it.
+    await bob.eval(`${clubRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.click('.sheet button', 'Mark as unread');
+    await bob.until(`${clubRow}.querySelector('.avatar-wrap .dot')`);
+    await bob.click('a.row .name', 'Club');
+    await bob.until(`document.querySelector('.main .composer:not([hidden])')`);
+    await bob.go('#/');
+    await bob.until(`${clubRow} && !${clubRow}.querySelector('.avatar-wrap .dot')`);
 
     // Wide windows: list and chat side by side, the open chat highlighted.
     await bob.resize(1280, 800);
     await bob.click('a.row .name', 'Club');
     await bob.until(`getComputedStyle(document.querySelector('.side')).display !== 'none' && document.querySelector('.main .composer') && document.querySelector('a.row[aria-current]')`);
     await bob.shot('17-wide');
+    // The chat on the screen is being read: no "Mark as unread" for it.
+    await bob.eval(`${clubRow}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+    await bob.until(`document.querySelector('.sheet.popover')`);
+    assert.ok(!(await bob.eval(`document.querySelector('.sheet').innerText.includes('Mark as unread')`)), 'no marking the open chat unread');
+    await bob.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await bob.until(`!document.querySelector('.sheet')`);
     // The list folds to avatars by its button, and by itself in a narrower window.
     const sideWidth = `document.querySelector('.side').getBoundingClientRect().width`;
     assert.equal(await bob.eval(sideWidth), 340);

@@ -97,6 +97,7 @@ Features by client (`-`: left out on purpose):
 | Receipts and typing | yes | yes | send only |
 | Presence | yes | yes | - |
 | Pin, mute, archive | yes | yes | - |
+| Mark as unread | yes | - | - |
 | Own bubble color per chat | yes | - | - |
 | Devices, history to and from | yes | yes | - |
 | Push notifications | yes | - | - |

@@ -300,9 +300,16 @@ async function run(engine, persisted) {
   let savedUnread = -1;
   function syncUnread() {
     const unread = model.totalUnread();
+    // A chat marked unread (chats.js): the app icon shows an empty badge.
+    // A muted chat is as quiet here as it is in the count above.
+    const marked = model.conversations().some((c) => c.marked && !model.isMuted(c.id));
     document.title = unread ? `(${unread}) qxp` : 'qxp';
-    favicon(unread > 0);
-    if ('setAppBadge' in navigator) navigator.setAppBadge(unread).catch(() => {});
+    favicon(unread > 0 || marked);
+    if ('setAppBadge' in navigator) {
+      if (unread > 0) navigator.setAppBadge(unread).catch(() => {});
+      else if (marked) navigator.setAppBadge().catch(() => {});
+      else navigator.clearAppBadge?.().catch(() => {});
+    }
     // For the service worker, which adds what arrives while qxp is closed.
     if (unread !== savedUnread) engine.setDeviceSetting(SETTING_UNREAD, (savedUnread = unread)).catch(() => {});
   }

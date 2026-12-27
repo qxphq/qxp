@@ -96,7 +96,10 @@ function chatMenu(app, c, anchor) {
       h(
         'div',
         { class: 'group' },
-        c.unread > 0 && item('Mark as read', 'check', () => m.markRead(c.id)),
+        // A chat on the screen is already read: no marking it unread.
+        c.unread > 0 || c.marked
+          ? item('Mark as read', 'check', () => m.markRead(c.id))
+          : current() !== c.id && item('Mark as unread', 'unread', () => m.setMarkedUnread(c.id, true)),
         item(m.isPinned(c.id) ? 'Unpin' : 'Pin', 'pin', () => m.setPinned(c.id, !m.isPinned(c.id))),
         m.isMuted(c.id)
           ? item('Unmute', 'bell', () => m.setMuted(c.id, false))
@@ -150,6 +153,17 @@ function flags(app, c) {
   );
 }
 
+/**
+ * The chat's avatar, with an empty badge when it is marked unread (the
+ * count badge takes the place of the dot once messages are unread).
+ * @param {Conversation} c
+ */
+function chatAvatar(c) {
+  const a = avatar(c.title, c.peer?.profile ?? c.id, c.photo);
+  if (!c.marked || c.unread > 0) return a;
+  return h('span', { class: 'avatar-wrap' }, a, h('span', { class: 'dot', role: 'img', 'aria-label': 'Unread' }));
+}
+
 /** @param {App} app @param {Conversation} c @param {string | null} open @param {boolean} folded */
 function row(app, c, open, folded) {
   const m = app.model;
@@ -157,7 +171,9 @@ function row(app, c, open, folded) {
   const time = h('span', { class: 'time' }, c.last ? when(c.last.received_at) : '');
   let previewEl = preview(app, c);
   let flagsEl = flags(app, c);
-  let avatarEl = avatar(c.title, c.peer?.profile ?? c.id, c.photo);
+  /** The photo and the mark, as drawn. */
+  let avatarKey = JSON.stringify([c.photo ?? null, c.marked && !c.unread]);
+  let avatarEl = chatAvatar(c);
   const el = h(
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page', title: folded && c.title },
@@ -181,12 +197,12 @@ function row(app, c, open, folded) {
     if (previewEl.className !== nextPreview.className || previewEl.textContent !== nextPreview.textContent) previewEl.replaceWith((previewEl = nextPreview));
     const nextFlags = flags(app, c);
     if (flagsEl.innerHTML !== nextFlags.innerHTML) flagsEl.replaceWith((flagsEl = nextFlags));
-    if ((el.dataset.photo ?? '') !== (c.photo ?? '')) {
-      el.dataset.photo = c.photo ?? '';
-      avatarEl.replaceWith((avatarEl = avatar(c.title, c.peer?.profile ?? c.id, c.photo)));
+    const nextAvatar = JSON.stringify([c.photo ?? null, c.marked && !c.unread]);
+    if (avatarKey !== nextAvatar) {
+      avatarKey = nextAvatar;
+      avatarEl.replaceWith((avatarEl = chatAvatar(c)));
     }
   };
-  el.dataset.photo = c.photo ?? '';
   return el;
 }
 
@@ -200,7 +216,7 @@ function tile(app, c) {
     h('a', { href: `#/chat/${c.id}`, 'aria-label': c.title }, avatar(c.title, c.peer?.profile ?? c.id, c.photo)),
     // Pinned and muted top left, opposite the unread count.
     pinMute.length > 0 && h('span', { class: 'tile-marks' }, ...pinMute),
-    c.unread > 0 && h('span', { class: 'tile-badge' }, c.unread),
+    c.unread > 0 ? h('span', { class: 'tile-badge' }, c.unread) : c.marked && h('span', { class: 'dot', role: 'img', 'aria-label': 'Unread' }),
     h(
       'div',
       { class: 'caption' },

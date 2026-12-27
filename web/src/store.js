@@ -162,6 +162,8 @@ export function summary(m) {
  * @property {{ online: boolean, at: number }} [presence] The contact's newest
  *   presence (§5.4), for "online" and "last seen".
  * @property {number} [last_read] `received_at` of the last message seen.
+ * @property {boolean} [unread_mark] The user marked the chat unread: an
+ *   empty badge on it until the chat is opened.
  * @property {Record<string, { delivered: number, read: number, log?: [number, number, number][] }>} [receipts]
  *   Per reader: how far it has the user's messages, and has read them, and
  *   when each advanced: [up to `created_at`, 0 delivered or 1 read, at].

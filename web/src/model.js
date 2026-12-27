@@ -46,6 +46,7 @@ const RECEIPT_LOG = 300;
  * @property {string | null} photo The contact's or the group's picture.
  * @property {Message | null} last
  * @property {number} unread
+ * @property {boolean} marked Marked unread by the user: an empty badge.
  * @property {Meta} meta
  */
 
@@ -707,6 +708,7 @@ export class Model {
       photo: (group ? (group.avatar ? this.engine?.groupAvatarUrl(group.avatar) : null) : peer?.avatar) ?? null,
       last,
       unread,
+      marked: !!meta.unread_mark,
       meta,
     });
   }
@@ -828,19 +830,34 @@ export class Model {
     this.#changed(true);
   }
 
-  /** @param {string} conversation */
+  /**
+   * The chat was opened: its unread messages and its unread mark are
+   * cleared. @param {string} conversation
+   */
   markRead(conversation) {
+    const meta = this.meta(conversation);
     const last = this.#loaded.has(conversation) ? this.messages(conversation).at(-1) : this.#summary.get(conversation)?.last;
-    if (!last || last.received_at <= (this.meta(conversation).last_read ?? 0)) return;
-    this.#ack(conversation, true);
-    if (!this.#loaded.has(conversation)) {
-      const s = this.#summary.get(conversation);
-      if (s) {
-        s.unread = 0;
-        this.#summary.set(conversation, s);
+    const fresh = !!last && last.received_at > (meta.last_read ?? 0);
+    if (!fresh && !meta.unread_mark) return;
+    if (fresh && last) {
+      this.#ack(conversation, true);
+      if (!this.#loaded.has(conversation)) {
+        const s = this.#summary.get(conversation);
+        if (s) {
+          s.unread = 0;
+          this.#summary.set(conversation, s);
+        }
       }
     }
-    return this.setMeta(conversation, { last_read: last.received_at });
+    return this.setMeta(conversation, { unread_mark: undefined, ...(fresh && last ? { last_read: last.received_at } : {}) });
+  }
+
+  /**
+   * Marks a chat unread (true), for an empty badge until it is opened.
+   * @param {string} id conversation @param {boolean} on
+   */
+  setMarkedUnread(id, on) {
+    return this.setMeta(id, { unread_mark: on ? true : undefined });
   }
 
   /**
