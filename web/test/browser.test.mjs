@@ -222,6 +222,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(
       `getComputedStyle(document.querySelector('.msg.mine.colored .bubble') ?? document.body).backgroundColor === 'rgb(124, 58, 237)' && !document.querySelector('.msg.theirs.colored')`,
     );
+    // The chat's color is the screen's accent: its send button too.
+    assert.equal(await alice.eval(`getComputedStyle(document.querySelector('button.send')).backgroundColor`), 'rgb(124, 58, 237)');
     await alice.go(carolInfo);
     await alice.click('.swatch[aria-label=Default]');
     await alice.until(`document.querySelector('.swatch[aria-label=Default].on')`);
@@ -234,6 +236,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await sleep(300);
     await alice.go(carolChat);
     await alice.until(`!document.querySelector('.colored')`);
+    // Gone with the color: back to the app's accent.
+    assert.equal(await alice.eval(`getComputedStyle(document.querySelector('button.send')).backgroundColor`), 'rgb(11, 132, 102)');
     await alice.go('#/');
 
     // Contact cards and requests (§3.4): Alice shares Bob with Carol, who
@@ -1113,6 +1117,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.sheet button', 'Use');
     await alice.until(`document.querySelector('.profile img.avatar')`, 15000);
     await bob.until(`document.querySelector('.main .bar img.avatar')`, 15000);
+    // Leaving a chat keeps the picture: it is read again, not lost.
+    const clubChat = await bob.eval(`location.hash`);
+    await bob.go('#/');
+    await bob.until(`!document.querySelector('.main .composer')`);
+    await bob.go(clubChat);
+    await bob.until(`document.querySelector('.main .bar img.avatar')`, 15000);
     // A tap on the photo opens it over the window.
     await alice.click('.profile img.avatar');
     await alice.until(`document.querySelector('.viewer img.fill')?.getBoundingClientRect().width > 300`);
@@ -1460,6 +1470,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.shot('17c-emoji-picker');
     // It fits on the screen, and finds emoji by name.
     assert.ok(await bob.eval(`document.querySelector('.sheet').getBoundingClientRect().bottom <= innerHeight`));
+    assert.equal(await bob.eval(`getComputedStyle(document.querySelector('.emoji-grid')).gridTemplateColumns.split(' ').length`), 8, 'eight emojis to a row');
     await bob.type('.emoji-picker input[type=search]', 'fox');
     await bob.until(`[...document.querySelectorAll('.emoji-scroll > div:not([hidden]) .emoji-grid button')].map((b) => b.textContent).join('') === '🦊'`);
     await bob.click('.emoji-grid button', '🦊');

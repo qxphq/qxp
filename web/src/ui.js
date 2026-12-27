@@ -1168,7 +1168,7 @@ export function applyAccent(name = localStorage.getItem(ACCENT)) {
 
 /** Reactions offered before any were used; the send panel shows one more. */
 const REACTIONS = ['👍', '❤️', '😂', '😮', '🙏'];
-/** The last reactions used, latest first. */
+/** The last reactions used, latest first: a stack, newest on top. */
 const RECENT = 'qxp.recent-reactions';
 /** The `n` latest. */
 export const recent = (n = 4) => {
@@ -1179,12 +1179,13 @@ export const recent = (n = 4) => {
   } catch {}
   return [...new Set([...used, ...REACTIONS])].slice(0, n);
 };
-/** @param {string} e */
-export const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent(REACTIONS.length).filter((x) => x !== e)]));
+/** Puts `e` on top of the stack; every one used is kept. @param {string} e */
+export const used = (e) => localStorage.setItem(RECENT, JSON.stringify([e, ...recent(Infinity).filter((x) => x !== e)]));
 
 /**
- * Every emoji: a search by name, the recent ones, then each group, with
- * a bar to jump to a group. @param {(e: string) => void} choose
+ * Every emoji: a search by name, the recent ones first (no heading, as
+ * many as were used), then each group, with a bar to jump to a group.
+ * @param {(e: string) => void} choose
  */
 export function allEmoji(choose) {
   const groups = EMOJIS.map(([name, list]) => ({ name, items: list.split(';').map((x) => x.split(/ (.*)/s, 2)) }));
@@ -1192,7 +1193,7 @@ export function allEmoji(choose) {
     /** @param {string[]} list */
     const grid = (list) => h('div', { class: 'emoji-grid' }, list.map((e) => h('button', { onclick: () => (close(), choose(e)) }, e)));
     const sections = groups.map((g) => h('section', null, h('h3', { class: 'section-title' }, g.name), grid(g.items.map(([e]) => e))));
-    const all = h('div', null, h('h3', { class: 'section-title' }, 'Recent'), grid(recent()), sections);
+    const all = h('div', null, grid(recent(Infinity)), sections);
     const found = h('div', { hidden: true });
     const scroll = h('div', { class: 'emoji-scroll' }, all, found);
     const search = h('input', {

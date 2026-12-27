@@ -851,7 +851,8 @@ export class Engine {
 
   /**
    * Frees the files and GIFs shown so far (a chat was left): they are
-   * read from this device's store again when shown.
+   * read from this device's store again when shown. Group pictures are
+   * read again now: a chat's header shows one at once.
    */
   releaseMedia() {
     for (const url of [...this.#fileUrls.values(), ...this.#gifUrls.values()]) URL.revokeObjectURL(url);
@@ -859,6 +860,7 @@ export class Engine {
     this.#fileUrls.clear();
     this.#gifUrls.clear();
     this.#thumbs.clear();
+    this.#loadAvatars();
   }
 
   /** Forgets files no message uses any more, and their transcripts. @param {string[]} ids */

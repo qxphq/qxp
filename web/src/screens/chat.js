@@ -1017,26 +1017,19 @@ export function chat(app, id, focus) {
     const prev = all[all.indexOf(first) - 1];
     const mine = first.sender === m.me;
     // The user's own bubble color in this chat (§5.2 `colors`), picked on
-    // the contact's profile. A bare bubble (emoji only) has no fill, so it
-    // keeps the page's colors.
+    // the contact's profile; the chat screen carries it as its accent
+    // (see update). A bare bubble (emoji only) has no fill, so it is not
+    // `colored`: itself a test hook, with no CSS rule.
     const emoji = first.deleted || first.file || first.location || first.gif ? 0 : emojiOnly(first.text);
     const bare = emoji && !first.reply_to;
-    const color = mine && !bare ? m.color(id) : undefined;
-    const accent = color && Object.hasOwn(ACCENTS, color) ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[color] : null;
+    const colored = mine && !bare && !!m.color(id);
     // A new sender's run of messages starts with more room above.
     const opensRun = !prev || prev.sender !== first.sender;
     const el = h(
       'div',
-      { class: `msg ${mine ? 'mine' : 'theirs'}${accent ? ' colored' : ''}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
+      { class: `msg ${mine ? 'mine' : 'theirs'}${colored ? ' colored' : ''}${opensRun ? ' first' : ''}${focus === key ? ' focus' : ''}${selected?.has(key) ? ' selected' : ''}`, 'data-key': key },
       children,
     );
-    // The colored bubble takes its accent variables, scoped to that message;
-    // `colored` itself is a test hook, with no CSS rule.
-    if (accent) {
-      el.style.setProperty('--accent', accent[0]);
-      el.style.setProperty('--on-accent', accent[1]);
-      el.style.setProperty('--accent-text', accent[1]);
-    }
     return el;
   }
 
@@ -1457,6 +1450,18 @@ export function chat(app, id, focus) {
     const unread = m.conversations().reduce((n, x) => (x.id === id || m.isMuted(x.id) ? n : n + x.unread), 0);
     others.hidden = !unread;
     others.textContent = unread > 99 ? '99+' : String(unread);
+    // The chat's own color (§5.2 `colors`, picked on its info screen) is
+    // the screen's accent: the send button, the field's ring, the online
+    // line, the user's own bubbles. None means the app's accent.
+    const name = m.color(id) ?? null;
+    const accent = name && Object.hasOwn(ACCENTS, name) ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[name] : null;
+    if (accent) {
+      el.style.setProperty('--accent', accent[0]);
+      el.style.setProperty('--on-accent', accent[1]);
+      el.style.setProperty('--accent-text', matchMedia('(prefers-color-scheme: dark)').matches ? accent[3] : accent[2]);
+    } else {
+      for (const p of ['--accent', '--on-accent', '--accent-text']) el.style.removeProperty(p);
+    }
     const who = JSON.stringify([c.title, c.photo]);
     if (who !== shown) {
       shown = who;
