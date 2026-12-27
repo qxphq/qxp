@@ -117,7 +117,7 @@ find "$STAGE/web/v" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \
 sed -e "s#href=\"style.css\"#href=\"v/$APP_HASH/style.css\"#" -e "s#href=\"pkg/qxp_wasm_bg.wasm\"#href=\"v/$APP_HASH/pkg/qxp_wasm_bg.wasm\"#" -e "s#src=\"src/main.js\"#src=\"v/$APP_HASH/src/main.js\"#" web/index.html > "$STAGE/web/index.html"
 sed -e "s#from './pkg/#from './v/$APP_HASH/pkg/#" -e "s#from './src/#from './v/$APP_HASH/src/#" web/sw.js > "$STAGE/web/sw.js"
 grep -q "v/$APP_HASH/style.css" "$STAGE/web/index.html" && grep -q "v/$APP_HASH/pkg/qxp_wasm_bg.wasm" "$STAGE/web/index.html" && grep -q "v/$APP_HASH/src/main.js" "$STAGE/web/index.html" &&
-    [ "$(grep -c "from './v/$APP_HASH/" "$STAGE/web/sw.js")" -eq 2 ] || {
+    [ "$(grep -c "from './v/$APP_HASH/" "$STAGE/web/sw.js")" -eq "$(grep -c "from '\./" web/sw.js)" ] || {
     echo "could not point index.html and sw.js to v/$APP_HASH" >&2
     exit 1
 }
