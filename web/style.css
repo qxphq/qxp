@@ -234,7 +234,7 @@ input.switch:checked::after { transform: translateX(18px); }
 .row { display: flex; align-items: center; gap: var(--s3); }
 /* Rows in a list (chats, contacts, search) get more room than other rows. */
 .list > .row { min-height: 76px; padding: var(--s3) var(--s4); }
-a.row[aria-current] { background: var(--fill); }
+a.row[aria-current='page'] { background: var(--fill); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); }
 .name { font-weight: 600; }
 .preview { color: var(--muted); font-size: 0.9375rem; }

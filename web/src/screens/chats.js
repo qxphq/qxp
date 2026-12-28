@@ -192,7 +192,8 @@ function row(app, c, open, folded) {
     current = c;
     name.textContent = c.title;
     time.textContent = c.last ? when(c.last.received_at) : '';
-    el.setAttribute('aria-current', String(c.id === open ? 'page' : 'false'));
+    if (c.id === open) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
     el.title = folded ? c.title : '';
     const nextPreview = preview(app, c);
     if (previewEl.className !== nextPreview.className || previewEl.textContent !== nextPreview.textContent) previewEl.replaceWith((previewEl = nextPreview));
