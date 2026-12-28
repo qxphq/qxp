@@ -2,7 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { loadLabels } from '../src/i18n.js';
 import { emojiOnly, explain, historyHtml, progressLine } from '../src/ui.js';
+
+await loadLabels(['en-US']);
 
 test('emojiOnly recognises one emoji', () => {
   assert.equal(emojiOnly('😀'), 1);

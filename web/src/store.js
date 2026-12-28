@@ -3,6 +3,7 @@
 // per-conversation settings that never leave the device.
 
 import { chat_listed, chat_value } from '../pkg/qxp_wasm.js';
+import { t } from './i18n.js';
 
 /**
  * Device settings kept in IndexedDB so the service worker reads them too
@@ -138,20 +139,20 @@ export const isMuted = (settings, id) => listed(settings, 'muted', id);
  * @param {{ text: string, file?: FileRef, location?: object, gif?: object, contact?: Card }} m
  */
 export function summary(m) {
-  if (m.location) return m.text ? `📍 Location: ${m.text}` : '📍 Location';
-  if (m.gif) return m.text ? `🎞️ GIF: ${m.text}` : '🎞️ GIF';
-  if (m.contact) return `👤 Contact: ${m.contact.name || 'Someone'}`;
+  if (m.location) return m.text ? t('store.locationText', { text: m.text }) : t('store.location');
+  if (m.gif) return m.text ? t('store.gifText', { text: m.text }) : t('store.gif');
+  if (m.contact) return t('store.contact', { name: m.contact.name || t('store.someone') });
   if (!m.file) return m.text;
   const kind = fileKind(m.file);
   const label = m.file.voice
-    ? '🎤 Voice message'
+    ? t('store.voice')
     : kind === 'image'
-      ? '📷 Photo'
+      ? t('store.photo')
       : kind === 'video'
-        ? '🎥 Video'
+        ? t('store.video')
         : kind === 'audio'
-          ? '🎵 Audio'
-          : `📄 ${m.file.name || 'File'}`;
+          ? t('store.audio')
+          : t('store.file', { name: m.file.name || t('store.unnamed') });
   return m.text ? `${label}: ${m.text}` : label;
 }
 

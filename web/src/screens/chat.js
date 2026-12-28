@@ -20,6 +20,7 @@ import { viewer } from '../viewer.js';
 import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
 import { ACCENTS, actionButton, allEmoji, avatarFrom, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { locale, t } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../ui.js').Screen} Screen */
@@ -77,7 +78,7 @@ const speed = () => (SPEEDS.includes(Number(localStorage.getItem(SPEED))) ? Numb
 /** Shows speed `n` on a speed button. @param {Element} b @param {number} n */
 const label = (b, n) => {
   b.textContent = `${n}×`;
-  b.setAttribute('aria-label', `Playback speed ${n}×`);
+  b.setAttribute('aria-label', t('chat.playbackSpeed', { n }));
 };
 
 /**
@@ -123,14 +124,14 @@ function voicePlayer(file, url, read, note, transcript = null) {
   const stop = (/** @type {Event} */ e) => e.stopPropagation();
   const dpr = devicePixelRatio || 1;
   const canvas = h('canvas', { class: 'wave', width: WAVE_W * dpr, height: WAVE_H * dpr, onclick: stop });
-  const button = h('button', { class: 'play', 'aria-label': 'Play', disabled: !url }, icon('play'));
+  const button = h('button', { class: 'play', 'aria-label': t('chat.play'), disabled: !url }, icon('play'));
   const time = h('span', null, clock(file.duration ?? 0));
   // Shown only once the sound has started, like other chat apps.
   const rate = h('button', { class: 'speed idle', disabled: !url });
   label(rate, speed());
   /** @type {number[]} */
   let peaks = Array(BARS).fill(0.15);
-  const failed = h('span', { class: 'muted small', hidden: true }, 'Cannot play here — save the file to open it elsewhere.');
+  const failed = h('span', { class: 'muted small', hidden: true }, t('chat.cannotPlayHere'));
   /** The file, saved to open it elsewhere: added beside the note on failure. */
   const saveButton = () =>
     h(
@@ -143,7 +144,7 @@ function voicePlayer(file, url, read, note, transcript = null) {
           if (blob) h('a', { href: URL.createObjectURL(blob), download: file.name || (file.voice ? 'voice message' : 'file') }).click();
         },
       },
-      'Save',
+      t('common.save'),
     );
   /** @type {HTMLElement | null} */
   let rowEl = null;
@@ -194,7 +195,7 @@ function voicePlayer(file, url, read, note, transcript = null) {
     if (playing !== shown) {
       shown = playing;
       button.replaceChildren(icon(playing ? 'pause' : 'play'));
-      button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      button.setAttribute('aria-label', t(playing ? 'chat.pause' : 'chat.play'));
     }
     time.textContent = clock(1000 * (playing || audio.currentTime ? audio.currentTime : total()));
     rate.classList.toggle('idle', !playing && !audio.currentTime);
@@ -216,7 +217,7 @@ function voicePlayer(file, url, read, note, transcript = null) {
         for (const other of players.values()) if (other !== a) other.pause();
         // iOS's lock screen player: our opaque icon, else it shows one on white.
         if ('mediaSession' in navigator)
-          navigator.mediaSession.metadata = new MediaMetadata({ title: file.voice ? 'Voice message' : file.name, artist: 'qxp', artwork: [{ src: 'icons/icon-180.png', sizes: '180x180', type: 'image/png' }] });
+          navigator.mediaSession.metadata = new MediaMetadata({ title: file.voice ? t('chat.voiceMessage') : file.name, artist: 'qxp', artwork: [{ src: 'icons/icon-180.png', sizes: '180x180', type: 'image/png' }] });
         a.play()
           // iOS can play silently until a seek: nudge past the current time.
           // Seeking to the same value is a no-op in WebKit, so add a tick.
@@ -272,12 +273,12 @@ const opened = new Set();
  */
 function transcriptView(app, file) {
   const text = h('p', { class: 'transcript', hidden: !opened.has(file.id) });
-  const label = h('button', { class: 'text-button', disabled: true }, 'Transcribing…');
+  const label = h('button', { class: 'text-button', disabled: true }, t('chat.transcribing'));
   const toggle = () => {
     const open = !opened.delete(file.id);
     if (open) opened.add(file.id);
     text.hidden = !open;
-    label.textContent = open ? 'Hide text' : 'Show text';
+    label.textContent = open ? t('chat.hideText') : t('chat.showText');
   };
   const start = () =>
     app.engine
@@ -287,20 +288,20 @@ function transcriptView(app, file) {
         return transcribe(c, data, file.type);
       })
       .then(
-        (t) => {
-          text.textContent = t || '(No speech)';
+        (txt) => {
+          text.textContent = txt || t('chat.noSpeech');
           label.disabled = false;
-          label.textContent = opened.has(file.id) ? 'Hide text' : 'Show text';
+          label.textContent = opened.has(file.id) ? t('chat.hideText') : t('chat.showText');
           label.onclick = (e) => (e.stopPropagation(), toggle());
         },
         (e) => {
           label.disabled = false;
-          label.textContent = 'Failed · Retry';
+          label.textContent = t('chat.failedRetry');
           label.title = explain(e);
           label.onclick = (ev) => {
             ev.stopPropagation();
             label.disabled = true;
-            label.textContent = 'Transcribing…';
+            label.textContent = t('chat.transcribing');
             label.onclick = null;
             start();
           };
@@ -318,19 +319,19 @@ function transcriptView(app, file) {
 function cardView(app, card) {
   const m = app.model;
   const p = m.peer(card.profile);
-  const name = p?.name || card.name || 'Someone';
+  const name = p?.name || card.name || t('chat.someone');
   const known = p && !p.removed;
   const action =
     card.profile === m.me || p?.blocked
       ? null
       : known && p.can_send
-        ? linkButton(`#/chat/${p.conversation}`, 'Message', 'button small')
+        ? linkButton(`#/chat/${p.conversation}`, t('chat.message'), 'button small')
         : actionButton(
             app,
-            known ? 'Ask again' : 'Add contact',
+            known ? t('chat.askAgain') : t('chat.addContact'),
             async () => {
               await app.engine.sendRequest(card);
-              app.toast(`Asked ${name} to add you.`);
+              app.toast(t('chat.askedToAdd', { name }));
             },
             { class: 'button small primary' },
           );
@@ -339,7 +340,7 @@ function cardView(app, card) {
     // Its buttons are not a tap on the message.
     { class: 'contact-card', onclick: (/** @type {Event} */ e) => e.target instanceof Element && e.target.closest('button, a') && e.stopPropagation() },
     avatar(name, card.profile, m.photo(card.profile)),
-    h('div', { class: 'grow' }, h('div', { class: 'name' }, name), h('div', { class: 'small' }, known && !p.can_send ? 'Waiting for them to accept' : 'Contact')),
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, name), h('div', { class: 'small' }, known && !p.can_send ? t('chat.waitingAccept') : t('chat.contact'))),
     action,
   );
 }
@@ -353,7 +354,7 @@ function shareContact(app, card, anchor) {
   const name = m.name(card.profile);
   const targets = m.conversations().filter((x) => !blockedReason(x) && x.peer?.profile !== card.profile);
   sheet((close) => [
-    h('h3', { class: 'section-title' }, `Share ${name} with`),
+    h('h3', { class: 'section-title' }, t('chat.shareWith', { name })),
     targets.length
       ? h(
           'div',
@@ -363,11 +364,11 @@ function shareContact(app, card, anchor) {
               close();
               sentSound();
               await app.engine.sendContact(x.id, card);
-              app.toast(`Shared ${name} with ${x.title}.`);
+              app.toast(t('chat.sharedWith', { name, to: x.title }));
             }),
           ),
         )
-      : h('p', { class: 'muted' }, 'No chat to share with.'),
+      : h('p', { class: 'muted' }, t('chat.noChatToShare')),
   ], { anchor });
 }
 
@@ -395,6 +396,11 @@ const veiled = () => {
 };
 /** What of a message can be hidden on this device: 'picture', 'video', 'GIF', or ''. @param {Message} msg */
 const veilable = (msg) => (msg.gif ? 'GIF' : msg.file && fileKind(msg.file) === 'image' ? 'picture' : msg.file && fileKind(msg.file) === 'video' ? 'video' : '');
+/** The shown name of what a message can hide. @param {Message} msg */
+const veilName = (msg) => {
+  const what = veilable(msg);
+  return what === 'picture' ? t('chat.picture') : what === 'video' ? t('chat.video') : what;
+};
 
 
 
@@ -402,7 +408,7 @@ const veilable = (msg) => (msg.gif ? 'GIF' : msg.file && fileKind(msg.file) === 
 
 
 /** Date and time, to the second. @param {number} ms */
-const full = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+const full = (ms) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'medium' });
 
 /** A label and a value on one row. @param {string} label @param {import('../dom.js').Child} value */
 const infoRow = (label, value) => h('div', { class: 'row info-row' }, h('span', { class: 'muted' }, label), h('span', { class: 'value' }, value));
@@ -513,15 +519,15 @@ export function chat(app, id, focus) {
   const selectCount = h('span', { class: 'grow' });
   const selectButton = (/** @type {string} */ label, /** @type {Parameters<typeof icon>[0]} */ name, /** @type {(anchor: Element) => void} */ run) =>
     h('button', { class: 'icon', 'aria-label': label, title: label, onclick: (/** @type {Event} */ e) => run(/** @type {Element} */ (e.currentTarget)) }, icon(name));
-  const forwardSelected = selectButton('Forward', 'forward', (a) => forward(picked().filter((x) => !x.deleted), a));
-  const copySelected = selectButton('Copy', 'copy', () => {
+  const forwardSelected = selectButton(t('chat.forward'), 'forward', (a) => forward(picked().filter((x) => !x.deleted), a));
+  const copySelected = selectButton(t('common.copy'), 'copy', () => {
     copy(app, picked().filter((x) => !x.deleted && x.text).map((x) => x.text).join('\n\n'));
     endSelect();
   });
   const selectBar = h(
     'footer',
     { class: 'composer', hidden: true },
-    h('div', { class: 'compose-row select-row' }, selectButton('Cancel', 'close', () => endSelect()), selectCount, copySelected, forwardSelected, selectButton('Delete', 'trash', (a) => deleteSelected(a))),
+    h('div', { class: 'compose-row select-row' }, selectButton(t('common.cancel'), 'close', () => endSelect()), selectCount, copySelected, forwardSelected, selectButton(t('common.delete'), 'trash', (a) => deleteSelected(a))),
   );
   /** The picked messages, oldest first. */
   const picked = () => allRows(m.messages(id)).filter((r) => selected?.has(r.key)).flatMap((r) => r.msgs);
@@ -543,18 +549,18 @@ export function chat(app, id, focus) {
   function deleteSelected(anchor) {
     const msgs = picked();
     const c = /** @type {Conversation} */ (m.conversation(id));
-    const n = msgs.length === 1 ? 'this message' : `these ${msgs.length} messages`;
+    const one = msgs.length === 1;
     const everyone = !blockedReason(c) && msgs.every((x) => x.sender === m.me && !x.deleted);
     sheet((close) => [
       h(
         'div',
         { class: 'group' },
-        menuItem(app, close, 'Delete for me', 'trash', () => (endSelect(), m.deleteMessages(id, msgs)), { danger: true, confirm: `Delete ${n} on this device?` }),
+        menuItem(app, close, t('chat.deleteForMe'), 'trash', () => (endSelect(), m.deleteMessages(id, msgs)), { danger: true, confirm: t(one ? 'chat.deleteOnDeviceOne' : 'chat.deleteOnDeviceMany', { n: msgs.length }) }),
         everyone &&
-          menuItem(app, close, 'Delete for everyone', 'trash', async () => {
+          menuItem(app, close, t('chat.deleteForEveryone'), 'trash', async () => {
             endSelect();
             for (const x of msgs) await app.engine.deleteForEveryone(id, x.message_id);
-          }, { danger: true, confirm: `Delete ${n} for everyone?` }),
+          }, { danger: true, confirm: t(one ? 'chat.deleteForEveryoneOne' : 'chat.deleteForEveryoneMany', { n: msgs.length }) }),
       ),
     ], { anchor });
   }
@@ -614,7 +620,7 @@ export function chat(app, id, focus) {
   function forward(msgs, anchor) {
     const targets = m.conversations().filter((x) => !blockedReason(x));
     sheet((close) => [
-      h('h3', { class: 'section-title' }, 'Forward to'),
+      h('h3', { class: 'section-title' }, t('chat.forwardTo')),
       targets.length
         ? h(
             'div',
@@ -623,22 +629,22 @@ export function chat(app, id, focus) {
               h('button', { class: 'row action', onclick: () => (close(), confirmForward(msgs, x)) }, avatar(x.title, x.peer?.profile ?? x.id, x.photo), x.title),
             ),
           )
-        : h('p', { class: 'muted' }, 'No chat to forward to.'),
+        : h('p', { class: 'muted' }, t('chat.noChatToForward')),
     ], { anchor });
   }
 
   /** Asks before passing messages on to `to`, oldest first. @param {Message[]} msgs @param {Conversation} to */
   function confirmForward(msgs, to) {
     sheet((close) => [
-      h('h3', { class: 'section-title' }, `Forward to ${to.title}?`),
-      h('p', { class: 'forward-preview' }, msgs.length === 1 ? summary(msgs[0]) : `${msgs.length} messages`),
+      h('h3', { class: 'section-title' }, t('chat.forwardToTitle', { to: to.title })),
+      h('p', { class: 'forward-preview' }, msgs.length === 1 ? summary(msgs[0]) : t('chat.messageCount', { n: msgs.length })),
       h(
         'div',
         { class: 'row' },
-        h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+        h('button', { class: 'button grow', onclick: close }, t('common.cancel')),
         actionButton(
           app,
-          'Forward',
+          t('chat.forward'),
           async () => {
             close();
             endSelect();
@@ -650,7 +656,7 @@ export function chat(app, id, focus) {
               else if (msg.contact) await app.engine.sendContact(to.id, msg.contact, msg.text, null, true);
               else await app.engine.sendText(to.id, msg.text, null, true);
             }
-            app.toast(`Forwarded to ${to.title}.`);
+            app.toast(t('chat.forwardedTo', { to: to.title }));
           },
           { class: 'button primary grow' },
         ),
@@ -662,19 +668,19 @@ export function chat(app, id, focus) {
   function details(msg, anchor) {
     const reactions = Object.entries(msg.reactions ?? {}).filter(([, r]) => r.emoji);
     sheet(() => [
-      h('h3', { class: 'section-title' }, 'Message'),
+      h('h3', { class: 'section-title' }, t('chat.message')),
       h(
         'div',
         { class: 'group' },
-        infoRow('From', m.name(msg.sender)),
-        infoRow('Sent', full(msg.created_at)),
-        infoRow('Received', full(msg.received_at)),
-        msg.edited_at && !msg.deleted && infoRow('Edited', full(msg.edited_at)),
-        msg.deleted && infoRow('Status', 'Deleted'),
+        infoRow(t('chat.from'), m.name(msg.sender)),
+        infoRow(t('chat.sent'), full(msg.created_at)),
+        infoRow(t('chat.received'), full(msg.received_at)),
+        msg.edited_at && !msg.deleted && infoRow(t('chat.edited'), full(msg.edited_at)),
+        msg.deleted && infoRow(t('chat.status'), t('chat.deleted')),
       ),
       msg.sender === m.me && !msg.deleted && receiptRows(msg),
       reactions.length > 0 && [
-        h('h3', { class: 'section-title' }, 'Reactions'),
+        h('h3', { class: 'section-title' }, t('chat.reactions')),
         h('div', { class: 'group' }, reactions.map(([who, r]) => infoRow(m.name(who), r.emoji))),
       ],
     ], { anchor });
@@ -685,7 +691,7 @@ export function chat(app, id, focus) {
     const r = m.receipts(msg);
     const read = r.readers.length > 0 && r.read.length === r.readers.length;
     const got = read || r.delivered.length > 0;
-    return h('span', { class: read ? 'ticks read' : 'ticks', title: read ? 'Read' : got && 'Delivered' }, read ? '✓✓' : got ? '✓' : '');
+    return h('span', { class: read ? 'ticks read' : 'ticks', title: read ? t('chat.read') : got && t('chat.delivered') }, read ? '✓✓' : got ? '✓' : '');
   }
 
   /** Who has read, and who only has, an own message. @param {Message} msg */
@@ -696,15 +702,15 @@ export function chat(app, id, focus) {
     const when = (at) => (at ? ` ${full(at)}` : '');
     return (
       got.length > 0 && [
-        h('h3', { class: 'section-title' }, 'Delivered and read'),
+        h('h3', { class: 'section-title' }, t('chat.deliveredAndRead')),
         h(
           'div',
           { class: 'group' },
           got.map((k) => {
-            const t = m.receiptTimes(msg, k);
+            const times = m.receiptTimes(msg, k);
             return infoRow(
               m.name(k),
-              h('span', { class: 'receipt-times' }, h('span', null, `✓${when(t.delivered)}`), r.read.includes(k) && h('span', null, `✓✓${when(t.read)}`)),
+              h('span', { class: 'receipt-times' }, h('span', null, `✓${when(times.delivered)}`), r.read.includes(k) && h('span', null, `✓✓${when(times.read)}`)),
             );
           }),
         ),
@@ -734,7 +740,7 @@ export function chat(app, id, focus) {
       'div',
       { class: 'react-pick' },
       shown.map((e) => tile(e, e, () => (close(), react(msg, e)), { class: e === own ? 'on' : '' })),
-      tile('More reactions', icon('plus'), () => (close(), allEmoji((e) => react(msg, e))), { class: 'muted' }),
+      tile(t('chat.moreReactions'), icon('plus'), () => (close(), allEmoji((e) => react(msg, e))), { class: 'muted' }),
     );
   }
 
@@ -761,31 +767,31 @@ export function chat(app, id, focus) {
         h(
           'div',
           { class: 'group' },
-          canSend && item('Reply', 'reply', () => compose.startReply(msg)),
-          live && peer && peer.can_send && !peer.blocked && item('Reply privately', 'reply', () => replyPrivately(msg, peer.conversation)),
-          live && item('Forward', 'forward', () => forward([msg], anchor)),
-          live && msg.text && item('Copy', 'copy', () => copy(app, msg.text)),
+          canSend && item(t('chat.reply'), 'reply', () => compose.startReply(msg)),
+          live && peer && peer.can_send && !peer.blocked && item(t('chat.replyPrivately'), 'reply', () => replyPrivately(msg, peer.conversation)),
+          live && item(t('chat.forward'), 'forward', () => forward([msg], anchor)),
+          live && msg.text && item(t('common.copy'), 'copy', () => copy(app, msg.text)),
           live && veilable(msg) &&
-            (veiled().includes(msgKey(msg)) ? item(`Show ${veilable(msg)}`, 'eye', () => veil(msg, false)) : item(`Hide ${veilable(msg)}`, 'eyeOff', () => veil(msg, true))),
-          live && msg.file && item('Save file', 'download', () => save(/** @type {FileRef} */ (msg.file))),
-          live && msg.location && item('Open in OpenStreetMap', 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
-          canSend && mine && item('Edit', 'edit', () => compose.startEdit(msg)),
-          item('Info', 'info', () => details(msg, anchor)),
-          item('Select', 'check', () => select(rowKey(msgKey(msg)))),
+            (veiled().includes(msgKey(msg)) ? item(t('chat.showWhat', { what: veilName(msg) }), 'eye', () => veil(msg, false)) : item(t('chat.hideWhat', { what: veilName(msg) }), 'eyeOff', () => veil(msg, true))),
+          live && msg.file && item(t('chat.saveFile'), 'download', () => save(/** @type {FileRef} */ (msg.file))),
+          live && msg.location && item(t('chat.openInOsm'), 'place', () => window.open(osmUrl(/** @type {Place} */ (msg.location)), '_blank', 'noopener')),
+          canSend && mine && item(t('chat.edit'), 'edit', () => compose.startEdit(msg)),
+          item(t('chat.info'), 'info', () => details(msg, anchor)),
+          item(t('chat.select'), 'check', () => select(rowKey(msgKey(msg)))),
         ),
         h(
           'div',
           { class: 'group' },
-          item('Delete for me', 'trash', () => m.deleteMessages(id, [msg]), { danger: true, confirm: 'Delete this message on this device?' }),
+          item(t('chat.deleteForMe'), 'trash', () => m.deleteMessages(id, [msg]), { danger: true, confirm: t('chat.deleteOnDeviceOne') }),
           canSend &&
             mine &&
-            item('Delete for everyone', 'trash', () => app.engine.deleteForEveryone(id, msg.message_id), {
+            item(t('chat.deleteForEveryone'), 'trash', () => app.engine.deleteForEveryone(id, msg.message_id), {
               danger: true,
-              confirm: 'Delete this message for everyone?',
+              confirm: t('chat.deleteForEveryoneOne'),
             }),
         ),
       ];
-    }, { anchor, label: 'Message' });
+    }, { anchor, label: t('chat.message') });
   }
 
   /** Hides a picture behind frost on this device, or shows it. @param {Message} msg @param {boolean} on */
@@ -872,8 +878,8 @@ export function chat(app, id, focus) {
         ...shape('media veiled', width, height),
         role: 'button',
         tabindex: '0',
-        title: `Show ${what}`,
-        'aria-label': `Show hidden ${what}`,
+        title: t('chat.showWhat', { what }),
+        'aria-label': t('chat.showHidden', { what }),
         onclick: (/** @type {Event} */ e) => (e.stopPropagation(), unhide()),
         onkeydown: (/** @type {KeyboardEvent} */ e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), e.stopPropagation(), unhide()),
       },
@@ -906,8 +912,8 @@ export function chat(app, id, focus) {
       return lazyVideo(loopVideo(v), url, true);
     }
     const retry =
-      failed && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (e.stopPropagation(), app.engine.loadGif(gif).catch(() => {})) }, 'Retry');
-    const box = h('div', { class: attrs.class }, h('span', { class: 'media-note' }, failed ? 'GIF unavailable' : 'Loading GIF…', retry));
+      failed && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (e.stopPropagation(), app.engine.loadGif(gif).catch(() => {})) }, t('common.retry'));
+    const box = h('div', { class: attrs.class }, h('span', { class: 'media-note' }, failed ? t('chat.gifUnavailable') : t('chat.loadingGif'), retry));
     // A div ignores width and height attributes: its shape comes from here.
     if (gif.width && gif.height) box.style.aspectRatio = `${gif.width} / ${gif.height}`;
     return failed ? box : watch(box, () => app.engine.loadGif(gif).catch(() => {}));
@@ -953,7 +959,7 @@ export function chat(app, id, focus) {
       return veiledBox(
         file.width,
         file.height,
-        'picture',
+        t('chat.picture'),
         unhide,
         url
           ? lazyImg(keepShape(/** @type {HTMLImageElement} */ (h('img', { src: BLANK, alt: '', width: file.width, height: file.height, draggable: false })), file.width, file.height), url)
@@ -964,7 +970,7 @@ export function chat(app, id, focus) {
       return veiledBox(
         file.width,
         file.height,
-        'video',
+        t('chat.video'),
         unhide,
         file.thumb && h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height, draggable: false }),
       );
@@ -974,7 +980,7 @@ export function chat(app, id, focus) {
       if (!known) v.addEventListener('loadedmetadata', () => reshape(v, v.videoWidth, v.videoHeight), { once: true });
       return lazyVideo(v, url, false);
     }
-    const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, 'Retry');
+    const retry = error && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), app.engine.loadFile(file).catch(() => {})) }, t('common.retry'));
     if (kind === 'audio')
       return voicePlayer(
         file,
@@ -985,22 +991,22 @@ export function chat(app, id, focus) {
       );
     // The name, and under it the size and how fetching goes: never empty.
     const amount = file.duration ? clock(file.duration) : size(file.size);
-    const note = error ?? (url ? amount : `${amount} · Loading…`);
+    const note = error ?? (url ? amount : t('chat.amountLoading', { amount }));
     if (!url && file.thumb && (kind === 'image' || kind === 'video'))
       return pending(
         h(
           'div',
           shape('media pending', file.width, file.height),
           h('img', { src: photoUrl(file.thumb), alt: '', width: file.width, height: file.height }),
-          h('span', { class: 'media-note' }, error ?? 'Loading…', retry),
+          h('span', { class: 'media-note' }, error ?? t('chat.loading'), retry),
         ),
       );
     return pending(
       h(
         'div',
         { class: 'file-row' },
-        h('span', { class: 'grow' }, `📄 ${file.name || 'File'}`, h('div', { class: 'small' }, note)),
-        url && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), save(file)) }, 'Save'),
+        h('span', { class: 'grow' }, `📄 ${file.name || t('chat.file')}`, h('div', { class: 'small' }, note)),
+        url && h('button', { class: 'text-button', onclick: (/** @type {Event} */ e) => (stop(e), save(file)) }, t('common.save')),
         retry,
       ),
     );
@@ -1046,9 +1052,9 @@ export function chat(app, id, focus) {
     return h(
       'div',
       { class: 'msg-actions' },
-      canSend && quick('React', 'smile', () => reactPicker(msg)),
-      canSend && quick('Reply', 'reply', () => compose.startReply(msg)),
-      quick('Forward', 'forward', (a) => forward([msg], a)),
+      canSend && quick(t('chat.react'), 'smile', () => reactPicker(msg)),
+      canSend && quick(t('chat.reply'), 'reply', () => compose.startReply(msg)),
+      quick(t('chat.forward'), 'forward', (a) => forward([msg], a)),
     );
   }
 
@@ -1077,7 +1083,7 @@ export function chat(app, id, focus) {
           class: 'shot',
           role: 'button',
           tabindex: '0',
-          'aria-label': 'Picture',
+          'aria-label': t('chat.pictureLabel'),
           onclick: open,
           onkeydown: (/** @type {KeyboardEvent} */ e) => {
             if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
@@ -1152,7 +1158,7 @@ export function chat(app, id, focus) {
           },
         },
         c.group && !mine && h('div', { class: `sender ${hue(msg.sender)}` }, m.name(msg.sender)),
-        msg.forwarded && !msg.deleted && h('div', { class: 'forwarded' }, icon('forward'), 'Forwarded'),
+        msg.forwarded && !msg.deleted && h('div', { class: 'forwarded' }, icon('forward'), t('chat.forwarded')),
         msg.reply_to &&
           !msg.deleted &&
           h(
@@ -1164,14 +1170,14 @@ export function chat(app, id, focus) {
                 if (quoted) scrollTo(msgKey(quoted));
               },
             },
-            quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : 'Earlier message',
+            quoted ? [h('b', null, m.name(quoted.sender)), h('span', { class: 'quoted' }, summary(quoted))] : t('chat.earlierMessage'),
           ),
         !msg.deleted && msg.file && fileView(msg.file, veiled().includes(key) ? () => veil(msg, false) : null),
         !msg.deleted && msg.location && [mapView(msg.location), coords(msg.location)],
         !msg.deleted && msg.gif && gifView(msg.gif, veiled().includes(key) ? () => veil(msg, false) : null),
         !msg.deleted && msg.contact && cardView(app, msg.contact),
         msg.deleted
-          ? h('div', { class: 'text deleted' }, 'Message deleted')
+          ? h('div', { class: 'text deleted' }, t('chat.messageDeleted'))
           : (msg.text || !(msg.file || msg.location || msg.gif || msg.contact)) && h('div', { class: emoji ? `text emoji e${emoji}` : 'text md' }, emoji ? msg.text : renderMarkdown(msg.text)),
         h(
           'div',
@@ -1180,7 +1186,7 @@ export function chat(app, id, focus) {
           // line only when the two would meet (style.css .room).
           reactions.length > 0 && h('span', { class: 'room', 'aria-hidden': 'true' }, reactions.map((r) => h('span', null, r.emoji, r.from.length > 1 && h('small', {}, ` ${r.from.length}`)))),
           // `when` has no CSS rule: the browser test selects it (test hook).
-          h('span', { class: 'when' }, stampEl(msg.created_at, msg.edited_at && !msg.deleted ? 'edited · ' : ''), mine && !msg.deleted && ticks(msg)),
+          h('span', { class: 'when' }, stampEl(msg.created_at, msg.edited_at && !msg.deleted ? `${t('chat.editedPrefix')} ` : ''), mine && !msg.deleted && ticks(msg)),
         ),
       )
     );
@@ -1194,7 +1200,7 @@ export function chat(app, id, focus) {
             'button',
             {
               class: 'reactions',
-              'aria-label': 'Reactions',
+              'aria-label': t('chat.reactions'),
               onclick: (/** @type {Event} */ e) => details(msg, /** @type {Element} */ (e.currentTarget)),
             },
             reactions.map((r) => {
@@ -1290,7 +1296,7 @@ export function chat(app, id, focus) {
     mediaObserver?.disconnect();
     list.replaceChildren();
     for (const r of rowSlice(all, start)) append(r, c);
-    if (!all.length) list.append(h('p', { class: 'empty' }, 'No messages yet.'));
+    if (!all.length) list.append(h('p', { class: 'empty' }, t('chat.noMessages')));
   }
 
   /**
@@ -1467,19 +1473,19 @@ export function chat(app, id, focus) {
       shown = who;
       title.replaceChildren(avatar(c.title, c.peer?.profile ?? c.id, c.photo), h('span', { class: 'names' }, h('span', { class: 'name' }, c.title), typingLine));
     }
-    typingLine.textContent = c.peer?.gone ? 'Deleted account' : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '';
-    typingLine.classList.toggle('accent', typingLine.textContent === 'online');
+    typingLine.textContent = c.peer?.gone ? t('chat.deletedAccount') : c.peer && sharesPresence(m.state) ? lastSeen(c.meta.presence) : '';
+    typingLine.classList.toggle('accent', typingLine.textContent === t('ui.seen.online'));
     const pending = c.group?.status === 'pending' && c.group.listed ? c.group : null;
     const reason = blockedReason(c);
     fill(
       banner,
       pending && [
-        h('span', null, `${m.name(pending.owner)} added you to this group.`),
-        actionButton(app, 'Join', () => app.engine.joinGroup(id), { class: 'button small primary' }),
-        actionButton(app, 'Decline', () => app.engine.leaveGroup(id), { class: 'button small' }),
+        h('span', null, t('chat.addedToGroup', { name: m.name(pending.owner) })),
+        actionButton(app, t('chat.join'), () => app.engine.joinGroup(id), { class: 'button small primary' }),
+        actionButton(app, t('chat.decline'), () => app.engine.leaveGroup(id), { class: 'button small' }),
       ],
       !pending && reason,
-      !pending && !reason && app.engine.down && h('span', null, 'Not connected — messages will send when it is back'),
+      !pending && !reason && app.engine.down && h('span', null, t('chat.notConnected')),
     );
     banner.hidden = !banner.childNodes.length;
     compose.el.hidden = !!reason || !!selected;
@@ -1487,7 +1493,7 @@ export function chat(app, id, focus) {
     list.classList.toggle('selecting', !!selected);
     if (selected) {
       const msgs = picked();
-      selectCount.textContent = `${msgs.length} selected`;
+      selectCount.textContent = t('chat.selectedCount', { n: msgs.length });
       forwardSelected.hidden = !msgs.some((x) => !x.deleted);
       copySelected.hidden = !msgs.some((x) => !x.deleted && x.text);
     }
@@ -1623,7 +1629,7 @@ export function chat(app, id, focus) {
 function colorSection(app, m, conversation) {
   const current = m.color(conversation) ?? null;
   const swatch = (/** @type {string | null} */ name) => {
-    const label = name ? name[0].toUpperCase() + name.slice(1) : 'Default';
+    const label = name ? t(/** @type {import('../i18n.js').Key} */ (`settings.accent.${name}`)) : t('chat.default');
     const b = actionButton(app, '', () => m.setColor(conversation, name), { class: name === current ? 'swatch on' : 'swatch' });
     b.style.background = name ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[name][0] : 'var(--fill)';
     b.title = label;
@@ -1632,8 +1638,8 @@ function colorSection(app, m, conversation) {
     return b;
   };
   return section(
-    'Bubble color',
-    h('div', { class: 'swatches', role: 'group', 'aria-label': 'Bubble color' }, swatch(null), Object.keys(ACCENTS).map(swatch)),
+    t('chat.bubbleColor'),
+    h('div', { class: 'swatches', role: 'group', 'aria-label': t('chat.bubbleColor') }, swatch(null), Object.keys(ACCENTS).map(swatch)),
   );
 }
 
@@ -1641,7 +1647,7 @@ function colorSection(app, m, conversation) {
 export function info(app, id) {
   const m = app.model;
   const body = h('main', { class: 'scroll pad flow' });
-  const el = h('div', { class: 'screen' }, header(m.conversation(id)?.group ? 'Group info' : 'Contact info', { back: `#/chat/${id}` }), body);
+  const el = h('div', { class: 'screen' }, header(m.conversation(id)?.group ? t('chat.groupInfo') : t('chat.contactInfo'), { back: `#/chat/${id}` }), body);
   const groupPicker = h('input', { type: 'file', accept: 'image/*', hidden: true });
   groupPicker.addEventListener('change', async () => {
     const file = groupPicker.files?.[0];
@@ -1651,7 +1657,7 @@ export function info(app, id) {
       const photo = await avatarFrom(file);
       if (!photo) return;
       await app.engine.setGroupAvatar(id, photo);
-      app.toast('Photo updated. The members get it.');
+      app.toast(t('chat.photoUpdated'));
     } catch (e) {
       app.toast(explain(e));
     }
@@ -1660,14 +1666,14 @@ export function info(app, id) {
   const inner = (/** @type {HTMLElement} */ s) => /** @type {HTMLElement} */ (s.querySelector('.group'));
 
   const profileEl = h('div', { class: 'profile' });
-  const noticeEl = h('p', { class: 'notice', hidden: true }, 'Waiting for them to accept your invitation.');
+  const noticeEl = h('p', { class: 'notice', hidden: true }, t('chat.waitingInvite'));
   // The switches stay put while the chat changes, so a control under a Tab
   // key or a screen reader is not replaced.
   const switchesEl = section(
     null,
-    switchRow('Pin', false, (on) => m.setPinned(id, on)),
+    switchRow(t('chat.pin'), false, (on) => m.setPinned(id, on)),
     // On asks for how long, as the chat list's menu does.
-    switchRow('Mute', false, (on) => {
+    switchRow(t('chat.mute'), false, (on) => {
       if (!on) return m.setMuted(id, false);
       const cur = m.conversation(id);
       if (!cur) return;
@@ -1675,18 +1681,18 @@ export function info(app, id) {
       box.checked = false;
       muteMenu(app, cur, box);
     }),
-    switchRow('Archive', false, (on) => m.setArchived(id, on)),
+    switchRow(t('chat.archive'), false, (on) => m.setArchived(id, on)),
   );
   const switchBoxes = /** @type {HTMLInputElement[]} */ ([...switchesEl.querySelectorAll('input')]);
-  const colorSwatches = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Bubble color' });
-  const colorEl = section('Bubble color', colorSwatches);
+  const colorSwatches = h('div', { class: 'swatches', role: 'group', 'aria-label': t('chat.bubbleColor') });
+  const colorEl = section(t('chat.bubbleColor'), colorSwatches);
   /** @type {Map<string, HTMLButtonElement>} */
   const swatchButtons = new Map();
   /** @param {string | null} current */
   function drawColor(current) {
     if (!swatchButtons.size) {
       for (const name of [null, ...Object.keys(ACCENTS)]) {
-        const label = name ? name[0].toUpperCase() + name.slice(1) : 'Default';
+        const label = name ? t(/** @type {import('../i18n.js').Key} */ (`settings.accent.${name}`)) : t('chat.default');
         const b = actionButton(app, '', () => m.setColor(id, name), { class: 'swatch' });
         b.style.background = name ? /** @type {Record<string, readonly string[]>} */ (ACCENTS)[name][0] : 'var(--fill)';
         b.title = label;
@@ -1701,9 +1707,9 @@ export function info(app, id) {
       b.setAttribute('aria-pressed', String(on));
     }
   }
-  const exportsEl = section(null, actionRow(app, 'Export chat', () => exportHistory(app, [id])));
-  const keyEl = section('Profile key');
-  const mailboxEl = section('Mailbox');
+  const exportsEl = section(null, actionRow(app, t('chat.exportChat'), () => exportHistory(app, [id])));
+  const keyEl = section(t('chat.profileKey'));
+  const mailboxEl = section(t('chat.mailbox'));
   const shareButton = h(
     'button',
     {
@@ -1716,12 +1722,12 @@ export function info(app, id) {
         shareContact(app, { profile: p.profile, origin, mailbox, name: p.name ?? undefined }, /** @type {Element} */ (e.currentTarget));
       },
     },
-    'Share contact',
+    t('chat.shareContact'),
   );
   const shareEl = section(null, shareButton);
   const actionsEl = section(null);
   const memberTitle = h('h3', { class: 'section-title' });
-  const memberEdit = linkButton(`#/members/${id}`, 'Edit', 'text-button');
+  const memberEdit = linkButton(`#/members/${id}`, t('chat.edit'), 'text-button');
   const memberList = h('div', { class: 'group' });
   const membersEl = h('section', { class: 'section flow' }, h('div', { class: 'section-head' }, memberTitle, memberEdit), memberList);
 
@@ -1774,7 +1780,7 @@ export function info(app, id) {
         lastKey = p.profile;
         fill(
           inner(keyEl),
-          h('div', { class: 'row' }, h('code', { class: 'grow key' }, p.profile), h('button', { class: 'text-button', onclick: () => copy(app, p.profile) }, 'Copy')),
+          h('div', { class: 'row' }, h('code', { class: 'grow key' }, p.profile), h('button', { class: 'text-button', onclick: () => copy(app, p.profile) }, t('common.copy'))),
         );
       }
       const mailboxKey = JSON.stringify([p.mailbox, p.relay]);
@@ -1787,7 +1793,7 @@ export function info(app, id) {
               'div',
               { class: 'row' },
               h('div', { class: 'grow' }, h('code', { class: 'key' }, p.mailbox), h('div', { class: 'muted small' }, p.relay)),
-              h('button', { class: 'text-button', onclick: () => copy(app, p.mailbox ?? '') }, 'Copy'),
+              h('button', { class: 'text-button', onclick: () => copy(app, p.mailbox ?? '') }, t('common.copy')),
             ),
         );
       }
@@ -1799,9 +1805,9 @@ export function info(app, id) {
         const a = chatActions(app, c);
         fill(
           inner(actionsEl),
-          p.blocked ? actionRow(app, 'Unblock', ...a.unblock) : actionRow(app, 'Block', ...a.block),
-          actionRow(app, 'Remove contact', ...a.remove),
-          actionRow(app, 'Clear chat on this device', ...a.clear),
+          p.blocked ? actionRow(app, t('chat.unblock'), ...a.unblock) : actionRow(app, t('chat.block'), ...a.block),
+          actionRow(app, t('chat.removeContact'), ...a.remove),
+          actionRow(app, t('chat.clearChat'), ...a.clear),
         );
       }
     } else if (g) {
@@ -1817,18 +1823,18 @@ export function info(app, id) {
             h(
               'div',
               { class: 'photo-actions' },
-              h('button', { class: 'text-button', onclick: () => groupPicker.click() }, g.avatar ? 'Change photo' : 'Add photo'),
-              g.avatar && actionButton(app, 'Remove', () => app.engine.setGroupAvatar(g.id, null), { class: 'text-button danger' }),
+              h('button', { class: 'text-button', onclick: () => groupPicker.click() }, g.avatar ? t('chat.changePhoto') : t('chat.addPhoto')),
+              g.avatar && actionButton(app, t('chat.remove'), () => app.engine.setGroupAvatar(g.id, null), { class: 'text-button danger' }),
               groupPicker,
             ),
           h('h2', null, c.title),
-          h('p', { class: 'muted' }, `Owner: ${m.name(g.owner)}`),
+          h('p', { class: 'muted' }, t('chat.owner', { name: m.name(g.owner) })),
         );
       }
       const membersKey = JSON.stringify([g.members, g.owner, m.state.name, g.members.map((k) => [k, m.name(k), m.photo(k), m.peer(k)])]);
       if (membersKey !== lastMembers) {
         lastMembers = membersKey;
-        memberTitle.textContent = `${g.members.length} members`;
+        memberTitle.textContent = t('chat.memberCount', { n: g.members.length });
         memberEdit.hidden = !owner;
         fill(
           memberList,
@@ -1840,12 +1846,12 @@ export function info(app, id) {
               k === m.me || peer?.blocked || (known && peer?.can_send)
                 ? null
                 : known
-                  ? h('span', { class: 'muted small' }, 'Asked')
-                  : actionButton(app, 'Add', async () => {
+                  ? h('span', { class: 'muted small' }, t('chat.asked'))
+                  : actionButton(app, t('chat.add'), async () => {
                       await app.engine.requestMember(k);
-                      app.toast(`Asked ${m.name(k)} to add you.`);
+                      app.toast(t('chat.askedToAdd', { name: m.name(k) }));
                     }, { class: 'button small' });
-            return h('div', { class: 'row' }, avatar(k === m.me ? m.state.name || 'You' : m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), add);
+            return h('div', { class: 'row' }, avatar(k === m.me ? m.state.name || t('chat.you') : m.name(k), k, m.photo(k)), h('span', { class: 'grow' }, m.name(k)), add);
           }),
         );
       }
@@ -1855,8 +1861,8 @@ export function info(app, id) {
         const a = chatActions(app, c);
         fill(
           inner(actionsEl),
-          !owner && (g.status === 'joined' ? actionRow(app, 'Leave group', ...a.leave) : g.listed && actionRow(app, 'Join group', () => app.engine.joinGroup(id))),
-          actionRow(app, 'Clear chat on this device', ...a.clear),
+          !owner && (g.status === 'joined' ? actionRow(app, t('chat.leaveGroup'), ...a.leave) : g.listed && actionRow(app, t('chat.joinGroup'), () => app.engine.joinGroup(id))),
+          actionRow(app, t('chat.clearChat'), ...a.clear),
         );
       }
     }

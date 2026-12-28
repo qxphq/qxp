@@ -2,6 +2,7 @@
 // usually a local one (§7). Per device: the address and key may differ.
 
 import { debugLog } from './ui.js';
+import { t } from './i18n.js';
 
 const URL_KEY = 'qxp.stt-url';
 const API_KEY = 'qxp.stt-key';
@@ -48,13 +49,13 @@ function base(url) {
   try {
     parsed = new URL(u);
   } catch {
-    throw new Error('That server address is not valid.');
+    throw new Error(t('stt.invalidAddress'));
   }
   if (parsed.protocol === 'http:' && !LOCAL.test(parsed.hostname))
-    throw new Error('Use HTTPS: browsers block plain HTTP from this site except for localhost.');
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('That server address is not valid.');
+    throw new Error(t('stt.httpsRequired'));
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error(t('stt.invalidAddress'));
   // Browsers refuse such URLs, and the log would keep the password.
-  if (parsed.username || parsed.password) throw new Error('Put the key in the API key field, not in the address.');
+  if (parsed.username || parsed.password) throw new Error(t('stt.keyInAddress'));
   return /\/v\d+$/.test(u) ? u : `${u}/v1`;
 }
 
@@ -81,7 +82,7 @@ async function call(c, path, init = {}) {
     const why = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
     if (e instanceof DOMException && e.name === 'TimeoutError') {
       debugLog(`${what} timed out after ${took()}`);
-      throw new Error(`The transcription server at ${host} did not answer in time.`);
+      throw new Error(t('stt.timeout', { host }));
     }
     // The browser hides why a request failed. A plain one, without CORS,
     // still arrives if the server is reachable: then CORS is to blame.
@@ -94,10 +95,10 @@ async function call(c, path, init = {}) {
     const seconds = Math.round((Date.now() - started) / 1000);
     throw new Error(
       !reachable
-        ? `Can't reach the transcription server at ${host}. Check the address, that this device can reach it, and its HTTPS certificate.`
+        ? t('stt.unreachable', { host })
         : seconds < 3
-          ? `The transcription server at ${host} answers, but does not allow this site (CORS).`
-          : `The connection to the transcription server at ${host} broke after ${seconds} s. Try again.`,
+          ? t('stt.cors', { host })
+          : t('stt.broke', { host, seconds }),
     );
   }
   if (!r.ok) {
@@ -110,7 +111,7 @@ async function call(c, path, init = {}) {
     } catch {}
     const said = (typeof detail === 'string' ? detail : JSON.stringify(detail)).replace(/=+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
     debugLog(`${what} answered ${r.status} after ${took()}: ${said}`);
-    throw new Error(`The transcription server answered ${r.status}${said ? `: ${said}` : '.'}`);
+    throw new Error(said ? t('stt.answeredDetail', { status: r.status, detail: said }) : t('stt.answered', { status: r.status }));
   }
   debugLog(`${what} answered ${r.status} in ${took()}`);
   return r.json();
@@ -120,7 +121,7 @@ async function call(c, path, init = {}) {
 export async function listModels(c) {
   /** @type {{ data?: { id?: unknown }[] }} */
   const body = await call(c, '/models');
-  if (!Array.isArray(body.data)) throw new Error("The transcription server's answer has no model list.");
+  if (!Array.isArray(body.data)) throw new Error(t('stt.noModelList'));
   return body.data.map((m) => m.id).filter((id) => typeof id === 'string').sort();
 }
 
@@ -138,6 +139,6 @@ export async function transcribe(c, audio, type) {
   form.append('model', c.model);
   /** @type {{ text?: unknown }} */
   const body = await call(c, '/audio/transcriptions', { method: 'POST', body: form });
-  if (typeof body.text !== 'string') throw new Error("The transcription server's answer has no text.");
+  if (typeof body.text !== 'string') throw new Error(t('stt.noText'));
   return body.text.trim();
 }

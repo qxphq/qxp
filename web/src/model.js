@@ -3,6 +3,7 @@
 
 import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, chat_value_set, message_change, message_history, tar_header, tar_read } from '../pkg/qxp_wasm.js';
 import { fileKind, isMuted, listed, valueOf } from './store.js';
+import { t } from './i18n.js';
 import { measure } from './metrics.js';
 
 /** How long this device keeps messages, in ms; none means for good. */
@@ -666,7 +667,7 @@ export class Model {
 
   /** A person's display name. @param {string} profile */
   name(profile) {
-    if (profile === this.me) return 'You';
+    if (profile === this.me) return t('model.you');
     return this.peer(profile)?.name || short(profile);
   }
 
@@ -674,12 +675,12 @@ export class Model {
   notice(msg) {
     const by = this.name(msg.sender);
     return (msg.notice ?? []).map((c) => {
-      if (c.kind === 'name') return c.name ? `${by} renamed the group to "${c.name}"` : `${by} removed the group name`;
-      if (c.kind === 'avatar') return c.set ? `${by} changed the group photo` : `${by} removed the group photo`;
+      if (c.kind === 'name') return c.name ? t('model.renamed', { by, name: c.name }) : t('model.unnamed', { by });
+      if (c.kind === 'avatar') return c.set ? t('model.photoSet', { by }) : t('model.photoRemoved', { by });
       const who = this.name(c.profile);
-      if (c.kind === 'added') return `${by} added ${who}`;
-      if (c.kind === 'joined') return `${who} joined`;
-      return c.profile === this.me ? 'You are no longer in the group' : `${who} is no longer in the group`;
+      if (c.kind === 'added') return t('model.added', { by, who });
+      if (c.kind === 'joined') return t('model.joined', { who });
+      return c.profile === this.me ? t('model.youLeft') : t('model.left', { who });
     });
   }
 
@@ -969,10 +970,10 @@ export class Model {
   typing(conversation) {
     const who = this.typers(conversation);
     if (!who.length) return '';
-    if (!this.group(conversation)) return 'typing…';
-    if (who.length === 1) return `${this.name(who[0])} is typing…`;
-    if (who.length === 2) return `${this.name(who[0])} and ${this.name(who[1])} are typing…`;
-    return 'Several people are typing…';
+    if (!this.group(conversation)) return t('model.typing');
+    if (who.length === 1) return t('model.typingOne', { name: this.name(who[0]) });
+    if (who.length === 2) return t('model.typingTwo', { name: this.name(who[0]), other: this.name(who[1]) });
+    return t('model.typingMany');
   }
 
   /**

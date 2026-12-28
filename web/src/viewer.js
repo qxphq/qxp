@@ -2,6 +2,7 @@
 // opened from the chat screen and, through `bigAvatar`, from ui.js.
 
 import { h, icon } from './dom.js';
+import { t } from './i18n.js';
 
 /** @typedef {{ url?: string | null, load?: () => Promise<string | null>, fill?: boolean, save?: () => unknown }} Picture */
 
@@ -16,11 +17,11 @@ export function viewer(pictures) {
   const img = /** @type {HTMLImageElement} */ (h('img', { alt: '', draggable: false }));
   const button = h(
     'button',
-    { class: 'icon save', 'aria-label': 'Save', title: 'Save', onpointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onclick: () => pictures[i].save?.() },
+    { class: 'icon save', 'aria-label': t('common.save'), title: t('common.save'), onpointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onclick: () => pictures[i].save?.() },
     icon('download'),
   );
   const count = h('span', { class: 'count', 'aria-hidden': 'true' });
-  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Picture', tabindex: '-1' }, img, button, pictures.length > 1 && count);
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('viewer.picture'), tabindex: '-1' }, img, button, pictures.length > 1 && count);
   const app = document.getElementById('app');
   const opener = document.activeElement;
   // Fingers: two pinch to zoom (and move), one moves a zoomed picture, or

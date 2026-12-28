@@ -15,6 +15,16 @@
 import init, { Client } from './pkg/qxp_wasm.js';
 import { IdbStore, LOCKED, SETTING_NOTIFIED, SETTING_NOTIFY_TEXT, SETTING_SW_LOG, SETTING_UNREAD, isMuted, logLine, summary } from './src/store.js';
 import { measure, flushMetrics } from './src/metrics.js';
+import { pickLang, setLabels, t } from './src/i18n.js';
+import en from './src/lang/en.js';
+import de from './src/lang/de.js';
+import ru from './src/lang/ru.js';
+
+// A worker cannot `import()` dynamically: every dictionary is imported here
+// and the browser's language picked. The page fetches only one.
+const dicts = { en, de, ru };
+const systemLang = pickLang(navigator.languages?.length ? navigator.languages : [navigator.language]);
+setLabels(dicts[systemLang] ?? en, dicts[systemLang] ? systemLang : 'en');
 
 /**
  * A line in the service worker's log, which Settings' Copy logs merges into
@@ -78,8 +88,8 @@ async function previews() {
 
 /** @param {Preview} p */
 function title(p) {
-  const from = p.from ?? 'Someone';
-  return p.group === undefined ? from : `${from} in ${p.group || 'a group'}`;
+  const from = p.from ?? t('sw.someone');
+  return p.group === undefined ? from : t('sw.inGroup', { from, group: p.group || t('sw.aGroup') });
 }
 
 self.addEventListener('push', (event) => {
@@ -109,14 +119,14 @@ self.addEventListener('push', (event) => {
       const showAt = performance.now();
       if (!shown.length || (await store?.setting(SETTING_NOTIFY_TEXT)) === false) {
         const p = shown.at(-1);
-        await self.registration.showNotification('qxp', { body: 'New message', icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
+        await self.registration.showNotification('qxp', { body: t('sw.newMessage'), icon: 'icons/icon-192.png', ...(p && { tag: tag(p) }) });
       } else {
         // The latest text per chat.
         const latest = new Map(shown.map((p) => [p.conversation, p]));
         for (const p of latest.values()) {
           // A contact request (§3.4) opens the chat list, where it is answered.
           await self.registration.showNotification(title(p), {
-            body: p.request ? 'Wants to add you as a contact' : summary(p).slice(0, 200),
+            body: p.request ? t('sw.wantsContact') : summary(p).slice(0, 200),
             icon: 'icons/icon-192.png',
             tag: tag(p),
             data: p.request ? {} : { conversation: p.conversation },

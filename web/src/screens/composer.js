@@ -3,6 +3,7 @@
 // the camera, and voice messages.
 
 import { h, fill, icon, loopVideo } from '../dom.js';
+import { locale, t } from '../i18n.js';
 import { bounds } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
@@ -104,18 +105,18 @@ export function composer(app, id) {
     return reply;
   };
   const replyBar = h('div', { class: 'reply-bar' });
-  const input = h('textarea', { rows: 1, placeholder: 'Message', 'aria-label': 'Message' });
-  const sendButton = h('button', { class: 'send', 'aria-label': 'Send' }, icon('send'));
+  const input = h('textarea', { rows: 1, placeholder: t('composer.message'), 'aria-label': t('composer.message') });
+  const sendButton = h('button', { class: 'send', 'aria-label': t('common.send') }, icon('send'));
   const picker = h('input', { type: 'file', multiple: true, hidden: true });
   // GIFs only where the deployment has a GIPHY key.
   let gifs = false;
   giphyKey().then((k) => (gifs = !!k));
   /** What to send, in the keyboard's place. */
   const panel = h('div', { class: 'send-panel', hidden: true });
-  const attachButton = h('button', { class: 'icon attach', 'aria-label': 'Attach', onclick: () => togglePanel() }, icon('plus'));
+  const attachButton = h('button', { class: 'icon attach', 'aria-label': t('composer.attach'), onclick: () => togglePanel() }, icon('plus'));
   // Keep the keyboard closed while the panel opens in its place.
   attachButton.addEventListener('mousedown', (e) => e.preventDefault());
-  const micButton = h('button', { class: 'send', 'aria-label': 'Record a voice message', onclick: () => recordVoice() }, icon('mic'));
+  const micButton = h('button', { class: 'send', 'aria-label': t('composer.recordVoice'), onclick: () => recordVoice() }, icon('mic'));
   /** The files too large to send, if any. @param {File[]} files */
   const tooBig = (files) => files.find((f) => f.size > bounds().file);
   const sizeLimit = `${bounds().file / (1 << 20)} MiB`;
@@ -133,12 +134,12 @@ export function composer(app, id) {
     shot.value = '';
     const photos = await photoFiles(picked);
     const big = tooBig(photos);
-    if (big) app.toast(`That photo is larger than ${sizeLimit}.`);
+    if (big) app.toast(t('composer.photoTooLarge', { limit: sizeLimit }));
     else sendFiles(photos);
   });
   // The button is found by its aria-label; `camera` is a test hook with no
   // CSS rule of its own.
-  const cameraButton = h('button', { class: 'icon camera', 'aria-label': 'Take a photo', onclick: () => shot.click() }, icon('camera'));
+  const cameraButton = h('button', { class: 'icon camera', 'aria-label': t('composer.takePhoto'), onclick: () => shot.click() }, icon('camera'));
   const status = h('div', { class: 'compose-status muted', hidden: true });
   const recordBar = h('div', { class: 'compose-row recording', hidden: true });
   const composeRow = h('div', { class: 'compose-row' }, attachButton, input, sendButton, cameraButton, micButton, picker, shot);
@@ -232,7 +233,7 @@ export function composer(app, id) {
   /** Shows how many files are on their way. */
   function showStatus() {
     status.hidden = !uploading;
-    status.textContent = uploading === 1 ? 'Sending a file…' : `Sending ${uploading} files…`;
+    status.textContent = uploading === 1 ? t('composer.sendingOne') : t('composer.sendingMany', { n: uploading });
   }
 
   /** How tall the keyboard was last, for the panel to take its place. */
@@ -257,7 +258,7 @@ export function composer(app, id) {
           fillPanel(box, close, cached);
           return [box];
         },
-        { anchor: attachButton, label: 'Attach' },
+        { anchor: attachButton, label: t('composer.attach') },
       );
       return;
     }
@@ -272,7 +273,7 @@ export function composer(app, id) {
     fillPanel(panel, closePanel, cached);
     panel.hidden = false;
     fill(attachButton, icon('keyboard'));
-    attachButton.setAttribute('aria-label', 'Keyboard');
+    attachButton.setAttribute('aria-label', t('composer.keyboard'));
     input.blur();
   }
 
@@ -282,7 +283,7 @@ export function composer(app, id) {
     panelObserver?.disconnect();
     panel.replaceChildren();
     fill(attachButton, icon('plus'));
-    attachButton.setAttribute('aria-label', 'Attach');
+    attachButton.setAttribute('aria-label', t('composer.attach'));
   }
 
   /**
@@ -325,7 +326,7 @@ export function composer(app, id) {
     const gifTile = (g) => {
       const v = still(g);
       const send = () => sendGif(g.width && g.height ? g : { ...g, width: v.naturalWidth || undefined, height: v.naturalHeight || undefined });
-      return button('gif-tile', 'Send this GIF', send, v);
+      return button('gif-tile', t('composer.sendGif'), send, v);
     };
 
     fill(
@@ -334,16 +335,16 @@ export function composer(app, id) {
         'div',
         { class: 'send-row' },
         // Any file: on the iPhone its menu offers photos and files alike.
-        named('Photos', 'image', () => picker.click()),
-        named('Location', 'place', shareLocation),
-        named('Contact', 'person', contactPicker),
-        named('Emojis', 'smile', () => allEmoji(sendEmoji)),
-        gifs && named('GIFs', 'film', gifPicker),
+        named(t('composer.photos'), 'image', () => picker.click()),
+        named(t('composer.location'), 'place', shareLocation),
+        named(t('composer.contact'), 'person', contactPicker),
+        named(t('composer.emojis'), 'smile', () => allEmoji(sendEmoji)),
+        gifs && named(t('composer.gifs'), 'film', gifPicker),
       ),
       h(
         'div',
         { class: 'send-row' },
-        recent(5).map((e) => tile(`Send ${e}`, e, () => (close(), sendEmoji(e)))),
+        recent(5).map((e) => tile(t('composer.sendEmoji', { emoji: e }), e, () => (close(), sendEmoji(e)))),
       ),
       // The GIFs this device has, sent or received: no download to show them.
       cached.length > 0 && h('div', { class: 'gif-tiles' }, cached.map(gifTile)),
@@ -371,7 +372,7 @@ export function composer(app, id) {
     sheet((close) => {
       const grid = h('div', { class: 'gif-grid' });
       const scroll = h('div', { class: 'emoji-scroll' }, grid);
-      const more = h('button', { class: 'text-button', hidden: true }, 'More');
+      const more = h('button', { class: 'text-button', hidden: true }, t('composer.more'));
       let query = '';
       let offset = 0;
       let run = 0;
@@ -380,7 +381,7 @@ export function composer(app, id) {
         const v = /** @type {HTMLVideoElement} */ (loopVideo(h('video', { muted: true, autoplay: true, playsinline: true, width: g.width, height: g.height })));
         v.muted = true;
         app.engine.loadGif(g).then((url) => (v.src = url)).catch(() => {});
-        return h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) }, v);
+        return h('button', { 'aria-label': t('composer.sendGif'), onclick: () => (close(), sendGif(g)) }, v);
       };
       /** @param {boolean} next whether to add to the shown ones */
       const load = async (next) => {
@@ -401,11 +402,11 @@ export function composer(app, id) {
           const items = hits
             .filter((g) => !shown.has(g.id))
             .map((g) =>
-              h('button', { 'aria-label': 'Send this GIF', onclick: () => (close(), sendGif(g)) },
+              h('button', { 'aria-label': t('composer.sendGif'), onclick: () => (close(), sendGif(g)) },
                 h('img', { src: g.preview, alt: '', loading: 'lazy', width: g.width, height: g.height })),
             );
           grid.append(...items);
-          if (!grid.childElementCount) grid.append(h('p', { class: 'muted' }, 'No GIFs found.'));
+          if (!grid.childElementCount) grid.append(h('p', { class: 'muted' }, t('composer.noGifs')));
           more.hidden = hits.length < 24;
         } catch (e) {
           // Without GIPHY, the recent ones still show.
@@ -417,8 +418,8 @@ export function composer(app, id) {
       let timer;
       const search = h('input', {
         type: 'search',
-        placeholder: 'Search GIPHY',
-        'aria-label': 'Search GIFs',
+        placeholder: t('composer.searchGiphy'),
+        'aria-label': t('composer.searchGifs'),
         oninput: () => {
           clearTimeout(timer);
           timer = setTimeout(() => {
@@ -429,8 +430,8 @@ export function composer(app, id) {
       });
       scroll.append(more);
       load(false);
-      return h('div', { class: 'emoji-picker gif-picker' }, search, scroll, h('div', { class: 'giphy-mark' }, 'Powered by GIPHY'));
-    }, { label: 'GIFs' });
+      return h('div', { class: 'emoji-picker gif-picker' }, search, scroll, h('div', { class: 'giphy-mark' }, t('composer.poweredByGiphy')));
+    }, { label: t('composer.gifs') });
   }
 
   /** @param {{ id: string, width?: number, height?: number }} gif */
@@ -450,14 +451,14 @@ export function composer(app, id) {
     const here = app.model.conversation(id)?.peer?.profile;
     /** @type {{ title: string, card: import('../store.js').Card, photo: string | null }[]} */
     const people = [];
-    if (st.relay) people.push({ title: `${st.name || 'Me'} (you)`, card: { profile: st.profile, origin: st.relay.origin, mailbox: st.relay.mailbox, name: st.name ?? undefined }, photo: st.avatar });
+    if (st.relay) people.push({ title: t('composer.contactYou', { name: st.name || t('composer.me') }), card: { profile: st.profile, origin: st.relay.origin, mailbox: st.relay.mailbox, name: st.name ?? undefined }, photo: st.avatar });
     for (const p of st.peers) {
       if (p.removed || p.blocked || !p.can_send || p.profile === here) continue;
-      people.push({ title: p.name || 'Someone', card: { profile: p.profile, origin: /** @type {string} */ (p.relay), mailbox: /** @type {string} */ (p.mailbox), name: p.name ?? undefined }, photo: p.avatar });
+      people.push({ title: p.name || t('main.someone'), card: { profile: p.profile, origin: /** @type {string} */ (p.relay), mailbox: /** @type {string} */ (p.mailbox), name: p.name ?? undefined }, photo: p.avatar });
     }
-    people.sort((a, b) => (a.card.profile === st.profile ? -1 : b.card.profile === st.profile ? 1 : a.title.localeCompare(b.title)));
+    people.sort((a, b) => (a.card.profile === st.profile ? -1 : b.card.profile === st.profile ? 1 : a.title.localeCompare(b.title, locale())));
     sheet((close) => [
-      h('h3', { class: 'section-title' }, 'Share a contact'),
+      h('h3', { class: 'section-title' }, t('composer.shareContact')),
       h(
         'div',
         { class: 'group' },
@@ -488,12 +489,12 @@ export function composer(app, id) {
   /** Asks the browser where the user is, then whether to send it. */
   function shareLocation() {
     if (!navigator.geolocation) {
-      app.toast('This browser cannot tell your location.');
+      app.toast(t('composer.noGeo'));
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => confirmLocation({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      (e) => app.toast(e.code === e.PERMISSION_DENIED ? 'qxp may not use your location. Allow it in your settings.' : 'Your location could not be found.'),
+      (e) => app.toast(e.code === e.PERMISSION_DENIED ? t('composer.geoDenied') : t('composer.geoUnknown')),
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 },
     );
   }
@@ -502,15 +503,15 @@ export function composer(app, id) {
   function confirmLocation(place) {
     sheet(
       (close) => [
-        h('h3', { class: 'section-title' }, 'Send your location?'),
+        h('h3', { class: 'section-title' }, t('composer.sendLocation')),
         h('div', { class: 'location-preview' }, mapView(place), coords(place)),
         h(
           'div',
           { class: 'row' },
-          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+          h('button', { class: 'button grow', onclick: close }, t('common.cancel')),
           actionButton(
             app,
-            'Send',
+            t('common.send'),
             async () => {
               close();
               sentSound();
@@ -531,7 +532,7 @@ export function composer(app, id) {
     const files = await photoFiles(picked);
     const big = tooBig(files);
     if (big) {
-      app.toast(`${big.name} is larger than ${sizeLimit}.`);
+      app.toast(t('composer.fileTooLarge', { name: big.name, limit: sizeLimit }));
       return;
     }
     for (const file of files) staged.push({ file, url: fileKind({ type: file.type }) === 'image' ? URL.createObjectURL(file) : null });
@@ -561,7 +562,7 @@ export function composer(app, id) {
             'button',
             {
               class: 'icon',
-              'aria-label': `Remove ${s.file.name}`,
+              'aria-label': t('composer.removeFile', { name: s.file.name }),
               onclick: () => {
                 if (s.url) URL.revokeObjectURL(s.url);
                 staged = staged.filter((x) => x !== s);
@@ -624,7 +625,7 @@ export function composer(app, id) {
         uploading--;
         showStatus();
       }
-      if (!(await ask(`${explain(failed)} Try again?`, 'Try again'))) return;
+      if (!(await ask(t('composer.retryQuestion', { error: explain(failed) }), t('composer.tryAgain')))) return;
     }
   }
 
@@ -648,7 +649,7 @@ export function composer(app, id) {
             return;
           } catch (e) {
             doneRecording();
-            if (!(await ask(`${explain(e)} Send it as a voice message instead?`, 'Send voice message'))) return;
+            if (!(await ask(t('composer.voiceInstead', { error: explain(e) }), t('recorder.sendVoice')))) return;
             sentSound();
           }
         } else doneRecording();
@@ -667,7 +668,7 @@ export function composer(app, id) {
     const text = input.value.trim();
     if (!text && !editing?.file && !staged.length) return;
     if (new TextEncoder().encode(text).length > bounds().text) {
-      app.toast('That message is too long.');
+      app.toast(t('ui.error.textTooLong'));
       return;
     }
     if (staged.length && !editing) {
@@ -740,8 +741,8 @@ export function composer(app, id) {
     fill(
       replyBar,
       editing && [
-        h('div', { class: 'quote grow' }, h('b', null, editing.file ? 'Edit caption' : 'Edit message'), editing.text),
-        h('button', { class: 'icon', 'aria-label': 'Cancel edit', onclick: stopEditing }, icon('close')),
+        h('div', { class: 'quote grow' }, h('b', null, editing.file ? t('composer.editCaption') : t('composer.editMessage')), editing.text),
+        h('button', { class: 'icon', 'aria-label': t('composer.cancelEdit'), onclick: stopEditing }, icon('close')),
       ],
       replyTo && [
         h('div', { class: 'quote grow' }, h('b', null, m.name(replyTo.sender)), summary(replyTo)),
@@ -749,7 +750,7 @@ export function composer(app, id) {
           'button',
           {
             class: 'icon',
-            'aria-label': 'Cancel reply',
+            'aria-label': t('composer.cancelReply'),
             onclick: () => {
               replyTo = null;
               showReply();

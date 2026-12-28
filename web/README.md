@@ -25,6 +25,8 @@ src/
   md-dom.js            the markdown AST to DOM, through dom.js
   dom.js               the only DOM builder: text only, never HTML
   ui.js                shared UI pieces, the debug log, accents, notifications, text size
+  i18n.js              `t(key)` and the one dictionary imported for the system language
+  lang/                dictionaries: en.js (keys and text), de.js, ru.js
   viewer.js            the picture viewer over the whole window
   giphy.js             GIF search (CLIENT-CONVENTIONS.md), with the key from config.json
   recorder.js          voice recording
@@ -44,6 +46,7 @@ test/
   markdown.test.mjs    markdown rendering
   model.test.mjs       the model's cache: change rules, history, batching
   ui.test.mjs          the shared UI pieces: error text, toasts
+  i18n.test.mjs        the dictionaries: keys, placeholders, every key used
   qr.test.mjs          the invitation link and the QR encoder's matrices
   browser.test.mjs     the app in headless Chromium, end to end
   cdp.mjs              drives Chromium for it (and for measuring)
@@ -69,6 +72,33 @@ scripts/test-web.sh     # relay + bindings, tsc, Node and browser tests
 The browser test needs Chromium (`QXP_CHROME`, or a Playwright cache).
 Without it, it is skipped, which fails `scripts/test-web.sh`.
 `QXP_SHOTS=<dir>` saves a screenshot of each step.
+
+## Languages
+
+English, German and Russian (`de`, `ru`). `i18n.js` picks the browser's
+language from `navigator.languages` (primary subtag, else English) and
+`import()`s that one dictionary at boot; the others are never fetched. The
+service worker cannot `import()` dynamically, so `sw.js` imports all three
+and picks one by the same rule.
+
+Keys are flat, dotted by screen, with `{name}` placeholders. `en.js` is the
+source of truth; `de.js` and `ru.js` are typed against it, so `tsc` fails on a
+missing or extra key, and `test/i18n.test.mjs` checks placeholders and that
+every key used in `src/` exists.
+
+Dates, numbers and sorting use the dictionary's language (`locale()`), not
+the browser's.
+
+Not translated: the emoji table (its search matches English names),
+`debugLog` and metrics text, the manifest's description, the `boot.js`
+message shown when a module fails to load (before any dictionary) and the
+English errors the client and core throw: `explain` maps the common ones by
+substring, the rest reaches the user as thrown (`engine.js`, `model.js`,
+`store.js`).
+
+A new language: `src/lang/<code>.js` with all of `en.js`'s keys, then add it
+to `LANGS` and `loaders` in `i18n.js` and to the static imports in `sw.js`
+(a worker cannot `import()` dynamically).
 
 ## Device settings
 

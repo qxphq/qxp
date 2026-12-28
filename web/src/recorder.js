@@ -4,6 +4,7 @@
 import { h, fill, icon } from './dom.js';
 import { sentSound } from './ui.js';
 import { sttConfig, transcribe } from './stt.js';
+import { t } from './i18n.js';
 
 /** @typedef {import('./ui.js').App} App */
 
@@ -56,12 +57,12 @@ export async function record(bar, done) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    throw new Error("Can't use the microphone. Allow it in the browser's settings.");
+    throw new Error(t('recorder.micRefused'));
   }
   const rec = makeRecorder(stream);
   if (!rec) {
     for (const t of stream.getTracks()) t.stop();
-    throw new Error('Voice messages are not supported on this device.');
+    throw new Error(t('recorder.noSupport'));
   }
   /** @type {Blob[]} */
   const chunks = [];
@@ -90,7 +91,7 @@ export async function record(bar, done) {
     const kept = keep && duration >= SHORTEST;
     if (kept && !asText) sentSound();
     if (kept && asText) {
-      elapsed.textContent = 'Transcribing…';
+      elapsed.textContent = t('recorder.transcribing');
       for (const b of bar.querySelectorAll('button')) b.disabled = true;
     }
     rec.onstop = () => {
@@ -101,10 +102,10 @@ export async function record(bar, done) {
   };
   fill(
     bar,
-    h('button', { class: 'icon', 'aria-label': 'Cancel recording', onclick: () => stop(false) }, icon('close')),
+    h('button', { class: 'icon', 'aria-label': t('recorder.cancelRecording'), onclick: () => stop(false) }, icon('close')),
     elapsed,
-    sttConfig() && h('button', { class: 'icon', 'aria-label': 'Transcribe', title: 'Transcribe', onclick: () => stop(true, true) }, icon('text')),
-    h('button', { class: 'send', 'aria-label': 'Send voice message', onclick: () => stop(true) }, icon('send')),
+    sttConfig() && h('button', { class: 'icon', 'aria-label': t('recorder.transcribe'), title: t('recorder.transcribe'), onclick: () => stop(true, true) }, icon('text')),
+    h('button', { class: 'send', 'aria-label': t('recorder.sendVoice'), onclick: () => stop(true) }, icon('send')),
   );
   rec.start(1000);
   return stop;
@@ -121,8 +122,8 @@ export function sendVoice(app, conversation, r, reply = null) {
 /** A recording's transcript; throws if there is none. @param {Recording} r */
 export async function toText(r) {
   const c = sttConfig();
-  if (!c) throw new Error('Transcription is not set up.');
+  if (!c) throw new Error(t('recorder.notSetUp'));
   const text = await transcribe(c, r.blob, r.type);
-  if (!text) throw new Error('No speech found.');
+  if (!text) throw new Error(t('recorder.noSpeech'));
   return text;
 }

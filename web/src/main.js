@@ -16,20 +16,23 @@ import { chat, info } from './screens/chat.js';
 import { add, contacts, invite, members, newGroup } from './screens/people.js';
 import { settings } from './screens/settings.js';
 import { bootMark, measure, startRecord } from './metrics.js';
+import { loadLabels, t } from './i18n.js';
 
 /** @typedef {import('./ui.js').App} App */
 /** @typedef {import('./ui.js').Screen} Screen */
 
+await loadLabels();
 bootMark('module');
 
+document.querySelector('.booting')?.setAttribute('aria-label', t('main.loading'));
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 const toasts = /** @type {HTMLElement} */ (document.getElementById('toasts'));
 
 /** @param {string} message */
 function toast(message) {
-  const t = h('div', { class: 'toast', role: 'status' }, message);
-  toasts.append(t);
-  setTimeout(() => t.remove(), 4000);
+  const el = h('div', { class: 'toast', role: 'status' }, message);
+  toasts.append(el);
+  setTimeout(() => el.remove(), 4000);
 }
 
 /** Errors shown in the last minute. @type {Set<string>} */
@@ -42,15 +45,15 @@ const reported = new Set();
  */
 function report(e) {
   const err = e instanceof Error ? e : null;
-  const text = `Something went wrong: ${err ? err.message : String(e)}`;
+  const text = t('main.wentWrong', { error: err ? err.message : String(e) });
   if (reported.has(text)) return;
   reported.add(text);
   setTimeout(() => reported.delete(text), 60000);
   const where = err?.stack?.split('\n').slice(0, 3).join('\n');
   debugLog(`error: ${err ? err.message : String(e)}${where ? ` at ${where.split('\n').find((l) => l.includes(':')) ?? ''}` : ''}`);
-  const t = h('div', { class: 'toast error-toast', role: 'alert', onclick: () => t.remove() }, text, where && h('pre', null, where));
-  toasts.append(t);
-  setTimeout(() => t.remove(), 15000);
+  const el = h('div', { class: 'toast error-toast', role: 'alert', onclick: () => el.remove() }, text, where && h('pre', null, where));
+  toasts.append(el);
+  setTimeout(() => el.remove(), 15000);
 }
 setTextSize();
 applyAccent();
@@ -125,7 +128,7 @@ function notify(app, m) {
     // not by `tag`: Brave shows a notification replacing a tagged one
     // silently, even with `renotify`.
     shown.get(m.conversation)?.close();
-    const body = localStorage.getItem(NOTIFY_TEXT) === '0' ? 'New message' : summary(m).slice(0, 200);
+    const body = localStorage.getItem(NOTIFY_TEXT) === '0' ? t('main.newMessage') : summary(m).slice(0, 200);
     const n = new Notification(c.title, { body, icon: 'icons/icon-192.png' });
     shown.set(m.conversation, n);
     n.onclose = () => shown.get(m.conversation) === n && shown.delete(m.conversation);
@@ -150,7 +153,7 @@ function notifyRequest(app, sender) {
   const r = app.model.requests().find((x) => x.profile === sender);
   if (!r) return;
   try {
-    const n = new Notification(r.name || 'Someone', { body: 'Wants to add you as a contact', icon: 'icons/icon-192.png' });
+    const n = new Notification(r.name || t('main.someone'), { body: t('main.wantsContact'), icon: 'icons/icon-192.png' });
     n.onclick = () => {
       window.focus();
       app.go('#/');
@@ -172,9 +175,9 @@ function notifyHistory(app, request) {
   const s = app.model.state;
   const ask = s.history_requests.find((a) => a.id === request);
   if (!ask) return;
-  const from = s.devices.find((d) => d.id === ask.from)?.name || 'Another device';
+  const from = s.devices.find((d) => d.id === ask.from)?.name || t('main.anotherDevice');
   try {
-    const n = new Notification(from, { body: 'Asks for your messages', icon: 'icons/icon-192.png' });
+    const n = new Notification(from, { body: t('main.asksMessages'), icon: 'icons/icon-192.png' });
     n.onclick = () => {
       window.focus();
       app.go('#/');
@@ -292,7 +295,7 @@ async function run(engine, persisted) {
     // A screen gone since (a removed chat, say): back past it.
     if (!screen && location.hash.replace(/^#\/?/, '') !== '') goBack('#/');
     layout.classList.toggle('detail', !!screen);
-    fill(main, screen ? screen.el : h('div', { class: 'placeholder' }, 'Select a chat'));
+    fill(main, screen ? screen.el : h('div', { class: 'placeholder' }, t('main.selectChat')));
     list.update?.();
     const done = performance.now();
     measure('ui.route', routed - t0, { p: page });
@@ -360,16 +363,16 @@ async function run(engine, persisted) {
         h(
           'main',
           { class: 'onboarding' },
-          h('h1', null, 'qxp could not save on this device'),
-          h('p', null, 'Free up some space on this device, then reload. Messages not saved yet are read again.'),
-          h('button', { class: 'button primary', onclick: () => location.reload() }, 'Reload'),
+          h('h1', null, t('main.saveFailedTitle')),
+          h('p', null, t('main.saveFailedBody')),
+          h('button', { class: 'button primary', onclick: () => location.reload() }, t('common.reload')),
         ),
       );
     }
-    if (e.type === 'request_failed' && e.kind === 'contact_request' && e.status === 409) toast("They have too many contact requests waiting. Try again later.");
+    if (e.type === 'request_failed' && e.kind === 'contact_request' && e.status === 409) toast(t('main.tooManyRequests'));
     else if (e.type === 'request_failed' && e.status === 401) {
-      if (e.kind === 'invitation') toast('This invitation is no longer valid. Ask for a new one.');
-      else if (e.kind === 'peer' || e.kind === 'contact_request') toast('A contact or relay refused a message. They may have blocked you or moved.');
+      if (e.kind === 'invitation') toast(t('main.invitationInvalid'));
+      else if (e.kind === 'peer' || e.kind === 'contact_request') toast(t('main.refused'));
       // Own-mailbox and stale-group refusals: setup and self-healing cases.
     }
   });
@@ -441,15 +444,15 @@ async function run(engine, persisted) {
     const [mine, now] = await Promise.all([started, fetchVersion()]);
     if (mine && now && now !== mine && !later && !asking?.isConnected) {
       debugLog(`update offered ${mine} to ${now}`);
-      asking = h('h3', { class: 'section-title' }, 'Update');
+      asking = h('h3', { class: 'section-title' }, t('main.updateTitle'));
       sheet((close) => [
         asking,
-        h('p', null, 'A new version of qxp is available.'),
+        h('p', null, t('main.updateAvailable')),
         h(
           'div',
           { class: 'row' },
-          h('button', { class: 'button grow', onclick: () => ((later = true), close()) }, 'Later'),
-          h('button', { class: 'button primary grow', onclick: () => location.reload() }, 'Reload'),
+          h('button', { class: 'button grow', onclick: () => ((later = true), close()) }, t('common.later')),
+          h('button', { class: 'button primary grow', onclick: () => location.reload() }, t('common.reload')),
         ),
       ], { center: true });
     }
@@ -524,7 +527,7 @@ async function main() {
     navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
   if (!(await holdLock())) {
     bootMark('locked-other-tab');
-    fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp is open in another tab'), h('p', null, 'Close it, then reload this one.')));
+    fill(root, h('main', { class: 'onboarding' }, h('h1', null, t('main.lockedTitle')), h('p', null, t('main.lockedBody'))));
     return;
   }
   bootMark('lock');
@@ -569,17 +572,17 @@ function stateCrypt() {
 }
 
 main().catch((e) => {
-  const startOver = h('button', { class: 'button danger' }, 'Start over on this device');
+  const startOver = h('button', { class: 'button danger' }, t('main.startOver'));
   startOver.addEventListener('click', async () => {
-    if (!confirm('Start over on this device? Your recovery phrase is needed to get the profile back.')) return;
+    if (!confirm(t('main.startOverConfirm'))) return;
     for (const k of Object.keys(localStorage)) if (k.startsWith('qxp')) localStorage.removeItem(k);
     try {
       await IdbStore.destroy('qxp');
     } catch (e) {
-      fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp could not start over'), h('p', { class: 'error' }, String(e))));
+      fill(root, h('main', { class: 'onboarding' }, h('h1', null, t('main.startOverFailed')), h('p', { class: 'error' }, String(e))));
       return;
     }
     location.reload();
   });
-  fill(root, h('main', { class: 'onboarding' }, h('h1', null, 'qxp could not start'), h('p', { class: 'error' }, String(e)), startOver));
+  fill(root, h('main', { class: 'onboarding' }, h('h1', null, t('main.startFailed')), h('p', { class: 'error' }, String(e)), startOver));
 });

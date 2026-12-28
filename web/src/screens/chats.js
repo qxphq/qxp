@@ -1,6 +1,7 @@
 // The chat list (with group invitations and the archive) and search.
 
 import { h, fill, icon } from '../dom.js';
+import { locale, t } from '../i18n.js';
 import { NOTIFY, actionButton, avatar, blockedReason, chatActions, chatPath, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, parseRoute, progressLine, sentSound, setNotifications, sheet, size, when } from '../ui.js';
 import { summary } from '../store.js';
 import { bounds } from '../engine.js';
@@ -98,27 +99,27 @@ function chatMenu(app, c, anchor) {
         { class: 'group' },
         // A chat on the screen is already read: no marking it unread.
         c.unread > 0 || c.marked
-          ? item('Mark as read', 'check', () => m.markRead(c.id))
-          : current() !== c.id && item('Mark as unread', 'unread', () => m.setMarkedUnread(c.id, true)),
-        item(m.isPinned(c.id) ? 'Unpin' : 'Pin', 'pin', () => m.setPinned(c.id, !m.isPinned(c.id))),
+          ? item(t('chats.markRead'), 'check', () => m.markRead(c.id))
+          : current() !== c.id && item(t('chats.markUnread'), 'unread', () => m.setMarkedUnread(c.id, true)),
+        item(m.isPinned(c.id) ? t('chats.unpin') : t('chats.pin'), 'pin', () => m.setPinned(c.id, !m.isPinned(c.id))),
         m.isMuted(c.id)
-          ? item('Unmute', 'bell', () => m.setMuted(c.id, false))
-          : item('Mute…', 'muted', () => muteMenu(app, c, anchor)),
-        item(m.isArchived(c.id) ? 'Unarchive' : 'Archive', 'archive', () => m.setArchived(c.id, !m.isArchived(c.id))),
+          ? item(t('chats.unmute'), 'bell', () => m.setMuted(c.id, false))
+          : item(t('chats.mute'), 'muted', () => muteMenu(app, c, anchor)),
+        item(m.isArchived(c.id) ? t('chats.unarchive') : t('chats.archive'), 'archive', () => m.setArchived(c.id, !m.isArchived(c.id))),
       ),
       h(
         'div',
         { class: 'group' },
-        item(p ? 'Contact info' : 'Group info', 'info', () => app.go(`#/info/${c.id}`)),
-        item('Export chat', 'download', () => exportHistory(app, [c.id])),
+        item(p ? t('chats.contactInfo') : t('chats.groupInfo'), 'info', () => app.go(`#/info/${c.id}`)),
+        item(t('chats.exportChat'), 'download', () => exportHistory(app, [c.id])),
       ),
       h(
         'div',
         { class: 'group' },
-        p && (p.blocked ? item('Unblock', 'block', ...a.unblock) : item('Block', 'block', ...a.block)),
-        p && item('Remove contact', 'trash', ...a.remove),
-        g && g.owner !== m.me && g.status === 'joined' && item('Leave group', 'leave', ...a.leave),
-        m.hasMessages(c.id) && item('Clear chat', 'trash', ...a.clear),
+        p && (p.blocked ? item(t('chats.unblock'), 'block', ...a.unblock) : item(t('chats.block'), 'block', ...a.block)),
+        p && item(t('chats.removeContact'), 'trash', ...a.remove),
+        g && g.owner !== m.me && g.status === 'joined' && item(t('chats.leaveGroup'), 'leave', ...a.leave),
+        m.hasMessages(c.id) && item(t('chats.clearChat'), 'trash', ...a.clear),
       ),
     ];
   }, { anchor, label: c.title });
@@ -129,17 +130,17 @@ function preview(app, c) {
   const m = app.model;
   const typing = m.typing(c.id);
   if (typing) return h('span', { class: 'preview typing' }, typing);
-  const text = c.last?.deleted ? 'Message deleted' : c.last && summary(c.last);
-  const last = c.peer?.gone ? 'Deleted account' : c.last?.notice ? m.notice(c.last).join(', ') : c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
-  return h('span', { class: 'preview' }, c.meta.draft ? `Draft: ${c.meta.draft}` : last);
+  const text = c.last?.deleted ? t('chats.messageDeleted') : c.last && summary(c.last);
+  const last = c.peer?.gone ? t('chats.deletedAccount') : c.last?.notice ? m.notice(c.last).join(', ') : c.last ? `${c.group && c.last.sender !== m.me ? m.name(c.last.sender) + ': ' : ''}${text}` : '';
+  return h('span', { class: 'preview' }, c.meta.draft ? t('chats.draft', { text: c.meta.draft }) : last);
 }
 
 /** Pinned and muted marks. @param {App} app @param {Conversation} c */
 function marks(app, c) {
   const m = app.model;
   return [
-    m.isPinned(c.id) && h('span', { title: 'Pinned' }, icon('pin')),
-    m.isMuted(c.id) && h('span', { title: 'Muted' }, icon('muted')),
+    m.isPinned(c.id) && h('span', { title: t('chats.pinned') }, icon('pin')),
+    m.isMuted(c.id) && h('span', { title: t('chats.muted') }, icon('muted')),
   ];
 }
 
@@ -161,7 +162,7 @@ function flags(app, c) {
 function chatAvatar(c) {
   const a = avatar(c.title, c.peer?.profile ?? c.id, c.photo);
   if (!c.marked || c.unread > 0) return a;
-  return h('span', { class: 'avatar-wrap' }, a, h('span', { class: 'dot', role: 'img', 'aria-label': 'Unread' }));
+  return h('span', { class: 'avatar-wrap' }, a, h('span', { class: 'dot', role: 'img', 'aria-label': t('chats.unread') }));
 }
 
 /** @param {App} app @param {Conversation} c @param {string | null} open @param {boolean} folded */
@@ -216,7 +217,7 @@ function tile(app, c) {
     h('a', { href: `#/chat/${c.id}`, 'aria-label': c.title }, avatar(c.title, c.peer?.profile ?? c.id, c.photo)),
     // Pinned and muted top left, opposite the unread count.
     pinMute.length > 0 && h('span', { class: 'tile-marks' }, ...pinMute),
-    c.unread > 0 ? h('span', { class: 'tile-badge' }, c.unread) : c.marked && h('span', { class: 'dot', role: 'img', 'aria-label': 'Unread' }),
+    c.unread > 0 ? h('span', { class: 'tile-badge' }, c.unread) : c.marked && h('span', { class: 'dot', role: 'img', 'aria-label': t('chats.unread') }),
     h(
       'div',
       { class: 'caption' },
@@ -224,7 +225,7 @@ function tile(app, c) {
         'div',
         { class: 'line' },
         h('span', { class: 'label' }, h('span', { class: 'name' }, c.title)),
-        canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': `Voice message to ${c.title}`, onclick: () => quickVoice(app, c) }, icon('mic')),
+        canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': t('chats.voiceTo', { to: c.title }), onclick: () => quickVoice(app, c) }, icon('mic')),
       ),
       preview(app, c),
       c.last && h('span', { class: 'time' }, when(c.last.received_at)),
@@ -244,12 +245,12 @@ async function quickVoice(app, c) {
   const body = h('div', { class: 'flow' }, bar);
   /** Ends the recording, if one is running. @type {((keep: boolean) => void) | null} */
   let stop = null;
-  const close = sheet(() => [h('h3', null, `To ${c.title}`), body], { label: `Voice message to ${c.title}`, onClose: () => stop?.(false) });
+  const close = sheet(() => [h('h3', null, t('chats.voiceToTitle', { to: c.title })), body], { label: t('chats.voiceTo', { to: c.title }), onClose: () => stop?.(false) });
   /** Shows a line in the sheet while waiting. @param {string} what */
   const wait = (what) => fill(body, h('p', { class: 'muted' }, what));
   /** @param {import('../recorder.js').Recording} r */
   const voice = (r) => {
-    wait('Sending…');
+    wait(t('chats.sending'));
     sendVoice(app, c.id, r)
       .then(close)
       .catch((e) => (app.toast(explain(e)), close()));
@@ -259,7 +260,7 @@ async function quickVoice(app, c) {
       stop = null;
       if (!r) return close();
       if (!r.asText) return voice(r);
-      wait('Transcribing…');
+      wait(t('recorder.transcribing'));
       /** @type {string} */
       let text;
       try {
@@ -267,27 +268,27 @@ async function quickVoice(app, c) {
       } catch (e) {
         fill(
           body,
-          h('p', null, `${explain(e)} Send it as a voice message instead?`),
-          h('div', { class: 'row' }, h('button', { class: 'button grow', onclick: close }, 'Cancel'), h('button', { class: 'button grow primary', onclick: () => (sentSound(), voice(r)) }, 'Send voice message')),
+          h('p', null, t('chats.voiceInstead', { error: explain(e) })),
+          h('div', { class: 'row' }, h('button', { class: 'button grow', onclick: close }, t('common.cancel')), h('button', { class: 'button grow primary', onclick: () => (sentSound(), voice(r)) }, t('recorder.sendVoice'))),
         );
         return;
       }
-      const box = h('textarea', { rows: 4, 'aria-label': 'Message' }, text);
+      const box = h('textarea', { rows: 4, 'aria-label': t('chats.message') }, text);
       fill(
         body,
         box,
         h(
           'div',
           { class: 'row' },
-          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+          h('button', { class: 'button grow', onclick: close }, t('common.cancel')),
           actionButton(
             app,
-            'Send',
+            t('common.send'),
             async () => {
-              const t = box.value.trim();
-              if (!t) return;
-              if (new TextEncoder().encode(t).length > bounds().text) throw new Error('That message is too long.');
-              await app.engine.sendText(c.id, t, null);
+              const text = box.value.trim();
+              if (!text) return;
+              if (new TextEncoder().encode(text).length > bounds().text) throw new Error(t('ui.error.textTooLong'));
+              await app.engine.sendText(c.id, text, null);
               sentSound();
               close();
             },
@@ -310,7 +311,7 @@ export function chats(app, archived = false) {
     'button',
     {
       class: 'fab',
-      'aria-label': 'New',
+      'aria-label': t('chats.new'),
       onclick: () =>
         sheet((close) => {
           /** @param {string} label @param {Parameters<typeof icon>[0]} name @param {string} path */
@@ -318,12 +319,12 @@ export function chats(app, archived = false) {
           return h(
             'div',
             { class: 'group' },
-            item('Invite someone', 'personAdd', '#/invite'),
-            item('Add from invitation', 'paste', '#/add'),
-            item('New group', 'group', '#/new-group'),
-            item('Contacts', 'person', '#/contacts'),
+            item(t('chats.inviteSomeone'), 'personAdd', '#/invite'),
+            item(t('chats.addFromInvitation'), 'paste', '#/add'),
+            item(t('chats.newGroup'), 'group', '#/new-group'),
+            item(t('chats.contacts'), 'person', '#/contacts'),
           );
-        }, { anchor: fab, label: 'New' }),
+        }, { anchor: fab, label: t('chats.new') }),
     },
     icon('plus'),
   );
@@ -363,12 +364,12 @@ export function chats(app, archived = false) {
     'div',
     { class: 'screen' },
     archived
-      ? header('Archived', { back: '#/' })
-      : header('Chats', {
+      ? header(t('chats.archived'), { back: '#/' })
+      : header(t('chats.title'), {
           actions: [
             fold,
-            h('a', { class: 'icon', href: '#/search', 'aria-label': 'Search' }, icon('search')),
-            h('a', { class: 'icon', href: '#/settings', 'aria-label': 'Settings' }, icon('settings')),
+            h('a', { class: 'icon', href: '#/search', 'aria-label': t('chats.search') }, icon('search')),
+            h('a', { class: 'icon', href: '#/settings', 'aria-label': t('chats.settings') }, icon('settings')),
           ],
         }),
     !archived && notice,
@@ -384,7 +385,7 @@ export function chats(app, archived = false) {
   function update(arg = null) {
     const changed = arg && Array.isArray(arg.keys) ? arg : null;
     const folded = !archived && applySide(el.closest('.layout'));
-    fold.setAttribute('aria-label', folded ? 'Expand the chat list' : 'Fold the chat list to pictures');
+    fold.setAttribute('aria-label', folded ? t('chats.expandList') : t('chats.foldList'));
     fold.title = fold.getAttribute('aria-label') ?? '';
     const m = app.model;
     const relay = m.state.relay;
@@ -392,32 +393,32 @@ export function chats(app, archived = false) {
     // Asked here, as browsers ask for permission only after a tap. Safari on
     // iPhone notifies only from the home screen.
     const ask = !localStorage.getItem(NOTIFY_ASKED) && localStorage.getItem(NOTIFY) !== '1';
-    const notNow = h('button', { class: 'text-button', onclick: () => (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Not now');
-    const turnOn = h('button', { class: 'button small primary', onclick: async () => (await setNotifications(app, true)) && (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, 'Turn on');
+    const notNow = h('button', { class: 'text-button', onclick: () => (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, t('chats.notNow'));
+    const turnOn = h('button', { class: 'button small primary', onclick: async () => (await setNotifications(app, true)) && (localStorage.setItem(NOTIFY_ASKED, '1'), update()) }, t('chats.turnOn'));
     const homeScreen = 'standalone' in navigator && !navigator.standalone;
     const history = relay?.ready && historyNotice(app, update);
     if (!changed)
     fill(
       notice,
       relay?.gone
-        ? h('span', { class: 'grow' }, 'Your account was deleted after going unused, with its messages. Your contacts can no longer reach it. Create a new profile to use qxp again.')
+        ? h('span', { class: 'grow' }, t('chats.accountGone'))
         : app.engine.down
-        ? h('span', { class: 'grow' }, 'Not connected — messages will send when it is back')
+        ? h('span', { class: 'grow' }, t('chats.offline'))
         : !relay?.ready
-        ? h('span', { class: 'grow' }, 'Connecting to your relay…')
+        ? h('span', { class: 'grow' }, t('chats.connecting'))
         : history
         ? history
         : ask && 'Notification' in window
-        ? [h('span', { class: 'grow' }, 'Get notified of new messages'), notNow, turnOn]
+        ? [h('span', { class: 'grow' }, t('chats.notifyAsk')), notNow, turnOn]
         : ask && homeScreen
-        ? [h('span', { class: 'grow' }, 'Add qxp to your Home Screen to get notified of new messages.'), notNow]
+        ? [h('span', { class: 'grow' }, t('chats.notifyHomeScreen')), notNow]
         : storage && [
-            h('span', { class: 'grow' }, 'This browser may delete qxp data when space runs low. Add qxp to your home screen to keep it.'),
+            h('span', { class: 'grow' }, t('chats.storageNotice')),
             h(
               'button',
               {
                 class: 'icon small',
-                'aria-label': 'Dismiss',
+                'aria-label': t('chats.dismiss'),
                 onclick: () => {
                   localStorage.setItem(NOTICE_DISMISSED, '1');
                   update();
@@ -453,25 +454,25 @@ export function chats(app, archived = false) {
         h(
           'div',
           { class: 'row invitation' },
-          avatar(r.name || 'Someone', r.profile, r.avatar),
-          h('div', { class: 'grow' }, h('div', { class: 'name' }, r.name || 'Someone'), h('div', { class: 'preview' }, 'wants to add you')),
-          actionButton(app, 'Accept', () => app.engine.answerRequest(r.profile, true), { class: 'button small primary' }),
-          actionButton(app, 'Decline', () => app.engine.answerRequest(r.profile, false), { class: 'button small' }),
+          avatar(r.name || t('main.someone'), r.profile, r.avatar),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, r.name || t('main.someone')), h('div', { class: 'preview' }, t('chats.wantsToAdd'))),
+          actionButton(app, t('chats.accept'), () => app.engine.answerRequest(r.profile, true), { class: 'button small primary' }),
+          actionButton(app, t('chats.decline'), () => app.engine.answerRequest(r.profile, false), { class: 'button small' }),
         ),
       ),
       invitations.map((g) =>
         h(
           'div',
           { class: 'row invitation' },
-          avatar(g.name || 'Group', g.id),
+          avatar(g.name || t('chats.group'), g.id),
           h(
             'div',
             { class: 'grow' },
-            h('div', { class: 'name' }, g.name || 'Group'),
-            h('div', { class: 'preview' }, `${m.name(g.owner)} added you`),
+            h('div', { class: 'name' }, g.name || t('chats.group')),
+            h('div', { class: 'preview' }, t('chats.addedYou', { name: m.name(g.owner) })),
           ),
-          actionButton(app, 'Join', () => app.engine.joinGroup(g.id), { class: 'button small primary' }),
-          actionButton(app, 'Decline', () => app.engine.leaveGroup(g.id), { class: 'button small' }),
+          actionButton(app, t('chats.join'), () => app.engine.joinGroup(g.id), { class: 'button small primary' }),
+          actionButton(app, t('chats.decline'), () => app.engine.leaveGroup(g.id), { class: 'button small' }),
         ),
       ),
       PHONE.matches && !folded ? shown.length > 0 && h('div', { class: 'chat-grid' }, shown.map((c) => tile(app, c))) : shown.map(chatRow),
@@ -481,10 +482,10 @@ export function chats(app, archived = false) {
         h(
           'div',
           { class: 'empty' },
-          h('p', null, archived ? 'No archived chats.' : 'No chats yet.'),
-          !archived && linkButton('#/invite', 'Invite someone', 'button primary'),
+          h('p', null, archived ? t('chats.noArchived') : t('chats.noChats')),
+          !archived && linkButton('#/invite', t('chats.inviteSomeone'), 'button primary'),
         ),
-      !archived && archivedCount > 0 && h('a', { class: 'row subtle', href: '#/archived' }, `Archived (${archivedCount})`),
+      !archived && archivedCount > 0 && h('a', { class: 'row subtle', href: '#/archived' }, t('chats.archivedCount', { n: archivedCount })),
     );
   }
   update();
@@ -497,7 +498,7 @@ export function chats(app, archived = false) {
 
 /** @param {App} app @returns {Screen} */
 export function search(app) {
-  const input = h('input', { type: 'search', placeholder: 'Search messages', 'aria-label': 'Search messages' });
+  const input = h('input', { type: 'search', placeholder: t('chats.searchMessages'), 'aria-label': t('chats.searchMessages') });
   const results = h('div', { class: 'list' });
   let run = 0;
   async function update() {
@@ -522,7 +523,7 @@ export function search(app) {
           ),
         );
       }),
-      q.trim() && !found.length && h('p', { class: 'empty' }, 'Nothing found.'),
+      q.trim() && !found.length && h('p', { class: 'empty' }, t('chats.nothingFound')),
     );
   }
   /** Runs 150 ms after the last keystroke: search reads every message. */
@@ -531,7 +532,7 @@ export function search(app) {
     clearTimeout(timer);
     timer = setTimeout(update, 150);
   });
-  const el = h('div', { class: 'screen' }, header('Search', { back: '#/' }), h('div', { class: 'pad-x' }, input), h('main', { class: 'scroll' }, results));
+  const el = h('div', { class: 'screen' }, header(t('chats.searchTitle'), { back: '#/' }), h('div', { class: 'pad-x' }, input), h('main', { class: 'scroll' }, results));
   queueMicrotask(() => input.focus());
   return { el, update };
 }
@@ -545,21 +546,21 @@ export function search(app) {
  */
 function historyNotice(app, redraw) {
   const m = app.model;
-  const name = (/** @type {string} */ id) => `“${m.state.devices.find((d) => d.id === id)?.name || 'Another device'}”`;
-  const close = (/** @type {() => void} */ f) => h('button', { class: 'icon small', 'aria-label': 'Dismiss', onclick: () => (f(), redraw()) }, icon('close'));
+  const name = (/** @type {string} */ id) => `“${m.state.devices.find((d) => d.id === id)?.name || t('main.anotherDevice')}”`;
+  const close = (/** @type {() => void} */ f) => h('button', { class: 'icon small', 'aria-label': t('chats.dismiss'), onclick: () => (f(), redraw()) }, icon('close'));
   const ask = m.state.history_requests[0];
   const sending = m.sending;
-  if (sending && !sending.error) return h('span', { class: 'grow' }, progressLine('Sending your messages', sending.progress));
+  if (sending && !sending.error) return h('span', { class: 'grow' }, progressLine(t('chats.sendingMessages'), sending.progress));
   if (ask) {
     const days = ask.since ? Math.max(1, Math.round((ask.at - ask.since) / 86_400_000)) : 0;
-    const what = days ? `your messages from the last ${days} ${days === 1 ? 'day' : 'days'}` : 'all your messages';
-    const send = actionButton(app, sending?.error || ask.accepted ? 'Retry' : 'Send', () => m.sendHistory(ask.id), { class: 'button small primary' });
-    const decline = actionButton(app, 'Decline', () => app.engine.declineHistory(ask.id), { class: 'text-button' });
+    const what = days ? t(days === 1 ? 'chats.fromLastDay' : 'chats.fromLastDays', { n: days }) : t('chats.allMessages');
+    const send = actionButton(app, sending?.error || ask.accepted ? t('common.retry') : t('common.send'), () => m.sendHistory(ask.id), { class: 'button small primary' });
+    const decline = actionButton(app, t('chats.decline'), () => app.engine.declineHistory(ask.id), { class: 'text-button' });
     const text = sending?.error
-      ? `Sending your messages to ${name(ask.from)} stopped: ${sending.error}`
+      ? t('chats.sendStoppedError', { device: name(ask.from), error: sending.error })
       : ask.accepted
-        ? `Sending your messages to ${name(ask.from)} stopped.`
-        : `${name(ask.from)} asks for ${what}, with files.`;
+        ? t('chats.sendStopped', { device: name(ask.from) })
+        : t('chats.asksFor', { device: name(ask.from), what });
     return [h('span', { class: 'grow' }, text), decline, send];
   }
   const a = m.asked;
@@ -567,23 +568,23 @@ function historyNotice(app, redraw) {
   const from = name(a.device);
   switch (a.status) {
     case 'waiting':
-      return [h('span', { class: 'grow' }, `Waiting for ${from} to send your messages…`), h('button', { class: 'text-button', onclick: () => (m.clearAsked(), redraw()) }, 'Cancel')];
+      return [h('span', { class: 'grow' }, t('chats.waitingFor', { device: from })), h('button', { class: 'text-button', onclick: () => (m.clearAsked(), redraw()) }, t('common.cancel'))];
     case 'accepted':
-      return h('span', { class: 'grow' }, `${from} is sending ${size(a.bytes ?? 0)} with ${a.files ?? 0} ${a.files === 1 ? 'file' : 'files'}…`);
+      return h('span', { class: 'grow' }, t(a.files === 1 ? 'chats.sendingOneFile' : 'chats.sendingFiles', { device: from, size: size(a.bytes ?? 0), n: a.files ?? 0 }));
     case 'receiving':
-      return h('span', { class: 'grow' }, progressLine('Receiving your messages', a.progress));
+      return h('span', { class: 'grow' }, progressLine(t('chats.receivingMessages'), a.progress));
     case 'files':
-      return h('span', { class: 'grow' }, progressLine('Fetching files', a.progress));
+      return h('span', { class: 'grow' }, progressLine(t('settings.backup.fetching'), a.progress));
     case 'declined':
-      return [h('span', { class: 'grow' }, `${from} declined to send your messages.`), close(() => m.clearAsked())];
+      return [h('span', { class: 'grow' }, t('chats.declined', { device: from })), close(() => m.clearAsked())];
     case 'failed':
       return [
-        h('span', { class: 'grow' }, `Syncing messages failed: ${a.error}`),
-        h('button', { class: 'text-button', onclick: () => m.clearAsked() }, 'Dismiss'),
-        a.parts ? h('button', { class: 'button small primary', onclick: () => m.retryAsked() }, 'Retry') : null,
+        h('span', { class: 'grow' }, t('chats.syncFailed', { error: a.error ?? '' })),
+        h('button', { class: 'text-button', onclick: () => m.clearAsked() }, t('chats.dismiss')),
+        a.parts ? h('button', { class: 'button small primary', onclick: () => m.retryAsked() }, t('common.retry')) : null,
       ];
     case 'done':
-      return [h('span', { class: 'grow' }, `Messages synced from ${from}: ${(a.added ?? 0).toLocaleString()} added.`), close(() => m.clearAsked())];
+      return [h('span', { class: 'grow' }, t('chats.synced', { device: from, n: (a.added ?? 0).toLocaleString(locale()) })), close(() => m.clearAsked())];
   }
   return null;
 }

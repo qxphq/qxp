@@ -6,6 +6,7 @@ import { viewer } from './viewer.js';
 import { bounds } from './engine.js';
 import { logLine, summary } from './store.js';
 import { metricsText } from './metrics.js';
+import { t, locale } from './i18n.js';
 
 /** @typedef {import('./model.js').Model} Model */
 /** @typedef {import('./engine.js').Engine} Engine */
@@ -67,7 +68,7 @@ export function header(title, opts = {}) {
         {
           class: opts.back === '#/' ? 'icon home' : 'icon',
           href: opts.back,
-          'aria-label': 'Back',
+          'aria-label': t('common.back'),
           onclick: (/** @type {Event} */ e) => (e.preventDefault(), goBack(/** @type {string} */ (opts.back))),
         },
         icon('back'),
@@ -113,8 +114,13 @@ export const fetchVersion = () =>
 
 /** localStorage key: the text size, a factor of the browser's. */
 const TEXT_SIZE = 'qxp.text-size';
-/** The text sizes Settings offers. */
-export const TEXT_SIZES = /** @type {const} */ ([['Small', 0.9], ['Default', 1], ['Large', 1.15], ['Larger', 1.3]]);
+/** The text sizes Settings offers: their label keys. */
+export const TEXT_SIZES = /** @type {const} */ ([
+  ['ui.size.small', 0.9],
+  ['ui.size.default', 1],
+  ['ui.size.large', 1.15],
+  ['ui.size.larger', 1.3],
+]);
 
 /** The chosen text size factor. */
 export const textSize = () => Number(localStorage.getItem(TEXT_SIZE)) || 1;
@@ -265,7 +271,7 @@ export function ask(question, action, danger = false) {
         h(
           'div',
           { class: 'row' },
-          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
+          h('button', { class: 'button grow', onclick: close }, t('common.cancel')),
           h('button', { class: danger ? 'button grow danger' : 'button grow primary', onclick: () => ((ok = true), close()) }, action),
         ),
       ],
@@ -274,14 +280,14 @@ export function ask(question, action, danger = false) {
   });
 }
 
-/** How long a chat can be muted for. */
+/** How long a chat can be muted for: the label keys. */
 const MUTE = /** @type {const} */ ([
-  ['1 hour', 3600e3],
-  ['4 hours', 4 * 3600e3],
-  ['8 hours', 8 * 3600e3],
-  ['1 day', 24 * 3600e3],
-  ['1 week', 7 * 24 * 3600e3],
-  ['Always', 0],
+  ['ui.mute.hour', 3600e3],
+  ['ui.mute.hours4', 4 * 3600e3],
+  ['ui.mute.hours8', 8 * 3600e3],
+  ['ui.mute.day', 24 * 3600e3],
+  ['ui.mute.week', 7 * 24 * 3600e3],
+  ['ui.mute.always', 0],
 ]);
 
 /**
@@ -290,11 +296,11 @@ const MUTE = /** @type {const} */ ([
  */
 export function muteMenu(app, c, anchor) {
   sheet((close) => [
-    h('h3', { class: 'section-title' }, `Mute ${c.title}`),
+    h('h3', { class: 'section-title' }, t('ui.mute.title', { title: c.title })),
     h(
       'div',
       { class: 'group' },
-      MUTE.map(([label, ms]) => menuItem(app, close, label, 'muted', () => app.model.setMuted(c.id, ms ? Date.now() + ms : true))),
+      MUTE.map(([label, ms]) => menuItem(app, close, t(label), 'muted', () => app.model.setMuted(c.id, ms ? Date.now() + ms : true))),
     ),
   ], { anchor });
 }
@@ -322,33 +328,32 @@ function place(panel, anchor) {
 /** A short user-facing reason for a failed action. @param {unknown} e */
 export function explain(e) {
   const s = e instanceof Error ? e.message : String(e);
-  if (s.includes('NoRelay')) return 'Not connected to a relay yet.';
-  if (s.includes('Unsynced')) return "This device hasn't got your profile yet. Wait for your other device to come online, or set your name and photo first.";
-  if (s.includes('UnknownPeer')) return 'Unknown contact.';
-  if (s.includes('relay refused the file') || s.includes('relay refused the upload')) return 'The relay would not take the file. Try again in a moment.';
-  if (s.includes('relay refused to send the file')) return 'The relay would not send the file. Try again in a moment.';
-  if (s.includes('relay refused the photo')) return 'The relay would not take the photo. Try again in a moment.';
-  if (s.includes('relay refused the picture')) return 'The relay would not send the picture. Try again in a moment.';
-  if (s.includes('relay refused the history')) return 'The relay would not send your messages. Try again in a moment.';
-  if (s.includes('GIPHY answered')) return 'GIF search is busy right now. Try again in a moment.';
-  if (s.includes('Unreachable')) return "Can't reach them yet: the handshake hasn't finished, or they are blocked.";
-  if (s.includes('own invitation')) return "That's your own invitation.";
-  if (s.includes('NotOwner')) return 'Only the group owner can do that.';
-  if (s.includes('AlreadyProvisioned')) return 'This profile already has a mailbox on that relay.';
-  if (s.includes('IsOwner')) return "The group's owner is always in it.";
-  if (s.includes('NotMember')) return 'You are no longer in this group.';
-  if (s.includes('UnknownGroup')) return 'This group is no longer on this device.';
+  if (s.includes('NoRelay')) return t('ui.error.noRelay');
+  if (s.includes('Unsynced')) return t('ui.error.unsynced');
+  if (s.includes('UnknownPeer')) return t('ui.error.unknownPeer');
+  if (s.includes('relay refused the file') || s.includes('relay refused the upload')) return t('ui.error.fileRefused');
+  if (s.includes('relay refused to send the file')) return t('ui.error.fileSendRefused');
+  if (s.includes('relay refused the photo')) return t('ui.error.photoRefused');
+  if (s.includes('relay refused the picture')) return t('ui.error.pictureRefused');
+  if (s.includes('relay refused the history')) return t('ui.error.historyRefused');
+  if (s.includes('GIPHY answered')) return t('ui.error.giphy');
+  if (s.includes('Unreachable')) return t('ui.error.unreachable');
+  if (s.includes('own invitation')) return t('ui.error.ownInvitation');
+  if (s.includes('NotOwner')) return t('ui.error.notOwner');
+  if (s.includes('AlreadyProvisioned')) return t('ui.error.alreadyProvisioned');
+  if (s.includes('IsOwner')) return t('ui.error.isOwner');
+  if (s.includes('NotMember')) return t('ui.error.notMember');
+  if (s.includes('UnknownGroup')) return t('ui.error.unknownGroup');
   const big = s.match(/TooLarge\("([^"]+)"\)/)?.[1];
-  if (big === 'group members') return 'This group can hold at most 128 members.';
-  if (big === 'name') return 'That name is too long.';
-  if (big === 'bio') return 'That bio is too long.';
-  if (big === 'text') return 'That message is too long.';
-  if (big === 'settings') return 'Those settings are too large.';
-  if (big === 'avatar' || big === 'thumb') return 'That picture is too large.';
-  if (s.includes('TooLarge')) return 'That is too long.';
-  if (s.includes('own contact')) return "That's your own contact.";
-  if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid'))
-    return "That doesn't look right. Check that you pasted all of it.";
+  if (big === 'group members') return t('ui.error.groupTooBig');
+  if (big === 'name') return t('ui.error.nameTooLong');
+  if (big === 'bio') return t('ui.error.bioTooLong');
+  if (big === 'text') return t('ui.error.textTooLong');
+  if (big === 'settings') return t('ui.error.settingsTooLarge');
+  if (big === 'avatar' || big === 'thumb') return t('ui.error.pictureTooLarge');
+  if (s.includes('TooLarge')) return t('ui.error.tooLong');
+  if (s.includes('own contact')) return t('ui.error.ownContact');
+  if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid')) return t('ui.error.badToken');
   return s;
 }
 
@@ -357,12 +362,22 @@ export function token(text) {
   return text.match(/[A-Za-z0-9_-]{40,}/)?.[0] ?? text.trim();
 }
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+/** @type {Intl.DateTimeFormat | null} */
+let clock = null;
+/** @type {Intl.DateTimeFormat | null} */
+let longDayFmt = null;
+/** @type {Intl.DateTimeFormat | null} */
+let shortDateFmt = null;
 
+// Made on first use: the dictionary is loaded after this module.
+/** @returns {Intl.DateTimeFormat} */
+const clockFmt = () => (clock ??= new Intl.DateTimeFormat(locale(), { hour: 'numeric', minute: '2-digit' }));
 /** @param {number} ms */
-export const time = (ms) => timeFmt.format(ms);
+export const time = (ms) => clockFmt().format(ms);
+/** @param {number | Date} ms */
+const longDay = (ms) => (longDayFmt ??= new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' })).format(ms);
+/** @param {number | Date} ms */
+const shortDate = (ms) => (shortDateFmt ??= new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric' })).format(ms);
 
 /**
  * A message's time: "now" under a minute, "5 min" under an hour, else the
@@ -371,7 +386,7 @@ export const time = (ms) => timeFmt.format(ms);
  */
 function stamp(ms) {
   const min = Math.floor((Date.now() - ms) / 60000);
-  return min < 1 ? 'now' : min < 60 ? `${min} min` : time(ms);
+  return min < 1 ? t('ui.stamp.now') : min < 60 ? t('ui.stamp.min', { n: min }) : time(ms);
 }
 
 /**
@@ -387,14 +402,14 @@ export const stampEl = (ms, prefix = '') =>
     { class: 'stamp' },
     h('span', {}, prefix, h('span', { 'data-at': ms, title: time(ms) }, stamp(ms))),
     h('span', { 'aria-hidden': 'true' }, prefix + time(ms)),
-    h('span', { 'aria-hidden': 'true' }, `${prefix}59 min`),
+    h('span', { 'aria-hidden': 'true' }, prefix + t('ui.stamp.min', { n: 59 })),
   );
 
 /** Refreshes every `[data-at]` element's `stamp`. */
 export function refreshStamps() {
   for (const e of document.querySelectorAll('[data-at]')) {
-    const t = stamp(Number(/** @type {HTMLElement} */ (e).dataset.at));
-    if (e.textContent !== t) e.textContent = t;
+    const s = stamp(Number(/** @type {HTMLElement} */ (e).dataset.at));
+    if (e.textContent !== s) e.textContent = s;
   }
 }
 
@@ -402,9 +417,9 @@ export function refreshStamps() {
 export function day(ms) {
   const d = new Date(ms);
   const today = new Date();
-  if (d.toDateString() === today.toDateString()) return 'Today';
-  if (d.toDateString() === new Date(today.getTime() - 86_400_000).toDateString()) return 'Yesterday';
-  return d.getFullYear() === today.getFullYear() ? dayFmt.format(d) : dateFmt.format(d);
+  if (d.toDateString() === today.toDateString()) return t('ui.day.today');
+  if (d.toDateString() === new Date(today.getTime() - 86_400_000).toDateString()) return t('ui.day.yesterday');
+  return d.getFullYear() === today.getFullYear() ? longDay(d) : shortDate(d);
 }
 
 /**
@@ -414,11 +429,11 @@ export function day(ms) {
  */
 export function seen(p) {
   if (!p) return '';
-  if (p.online && Date.now() - p.at < 60000) return 'online';
+  if (p.online && Date.now() - p.at < 60000) return t('ui.seen.online');
   const d = new Date(p.at).toDateString();
   const yesterday = new Date(Date.now() - 86_400_000).toDateString();
-  const on = d === new Date().toDateString() ? 'today' : d === yesterday ? 'yesterday' : dateFmt.format(p.at);
-  return `last seen ${on} at ${time(p.at)}`;
+  const on = d === new Date().toDateString() ? t('ui.seen.today') : d === yesterday ? t('ui.seen.yesterday') : shortDate(p.at);
+  return t('ui.seen.last', { when: on, time: time(p.at) });
 }
 
 /** Whether this profile shares, and so sees, online status (§5.4); a synced setting. @param {{ settings?: Record<string, string> }} state */
@@ -433,7 +448,7 @@ export function size(n) {
 
 /** Time for a list row: the time today, else the date. @param {number} ms */
 export function when(ms) {
-  return new Date(ms).toDateString() === new Date().toDateString() ? time(ms) : dateFmt.format(ms);
+  return new Date(ms).toDateString() === new Date().toDateString() ? time(ms) : shortDate(ms);
 }
 
 /** A profile's avatar: a tap on a photo opens it. @param {HTMLElement} el @param {string | null | undefined} photo */
@@ -443,8 +458,8 @@ export const bigAvatar = (el, photo) => (photo && el.addEventListener('click', (
 export function progressLine(what, p) {
   if (!p?.total) return `${what}…`;
   const pct = Math.floor((100 * p.done) / p.total);
-  const files = p.files ? ` · file ${Math.min(p.file + 1, p.files)} of ${p.files}` : '';
-  return `${what}… ${pct}% · ${size(p.done)} of ${size(p.total)}${files}`;
+  const files = p.files ? t('ui.progress.file', { n: Math.min(p.file + 1, p.files), total: p.files }) : '';
+  return t('ui.progress.line', { what, pct, done: size(p.done), total: size(p.total), files });
 }
 
 /** The route parts of a hash like `#/chat/<id>/<focus>`. @param {string} hash */
@@ -490,9 +505,9 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>':
  * @param {{ title: string, messages: import('./store.js').Message[] }[]} chats
  */
 export function historyHtml(m, chats) {
-  const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const full = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' });
   // With the year: an export can span several.
-  const dayFull = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
+  const dayFull = new Intl.DateTimeFormat(locale(), { dateStyle: 'full' });
   const body = chats.map(({ title, messages }) => {
     /** @type {string[]} */
     const out = [`<h2>${esc(title)}</h2>`];
@@ -507,21 +522,23 @@ export function historyHtml(m, chats) {
       }
       const reply = msg.reply_to && m.replied(msg.conversation, msg.reply_to);
       const reactions = m.reactions(msg).map((r) => `${esc(r.emoji)} ${r.from.map((k) => esc(m.name(k))).join(', ')}`);
+      const deleted = esc(t('ui.export.deleted'));
       out.push(
         `<div class="msg${msg.sender === m.me ? ' mine' : ''}">`,
-        `<div class="meta"><b>${esc(m.name(msg.sender))}</b> · ${esc(full.format(msg.created_at))}${msg.edited_at ? ' · edited' : ''}</div>`,
-        reply ? `<blockquote><b>${esc(m.name(reply.sender))}</b> ${esc(reply.deleted ? 'Message deleted' : summary(reply))}</blockquote>` : '',
-        msg.deleted ? '<p class="gone">Message deleted</p>' : `<p>${esc(summary(msg))}</p>`,
+        `<div class="meta"><b>${esc(m.name(msg.sender))}</b> · ${esc(full.format(msg.created_at))}${msg.edited_at ? ` · ${esc(t('ui.export.edited'))}` : ''}</div>`,
+        reply ? `<blockquote><b>${esc(m.name(reply.sender))}</b> ${esc(reply.deleted ? deleted : summary(reply))}</blockquote>` : '',
+        msg.deleted ? `<p class="gone">${deleted}</p>` : `<p>${esc(summary(msg))}</p>`,
         reactions.length ? `<div class="meta">${reactions.join(' · ')}</div>` : '',
         '</div>',
       );
     }
-    if (!messages.length) out.push('<p class="gone">No messages on this device.</p>');
+    if (!messages.length) out.push(`<p class="gone">${esc(t('ui.export.empty'))}</p>`);
     return out.join('\n');
   });
+  const title = esc(t('ui.export.title'));
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>qxp chats</title>
+<title>${title}</title>
 <style>
 body { max-width: 720px; margin: 0 auto; padding: 16px; font: 16px/1.4 system-ui, sans-serif; color: #111; }
 h2 { margin-top: 32px; } h3 { margin: 24px 0 8px; color: #666; font-size: 13px; text-align: center; }
@@ -531,8 +548,8 @@ h2 { margin-top: 32px; } h3 { margin: 24px 0 8px; color: #666; font-size: 13px; 
 blockquote { margin: 4px 0 0; padding: 4px 8px; border-left: 3px solid #14c79a; color: #444; font-size: 14px; }
 .gone { color: #888; font-style: italic; }
 </style></head><body>
-<h1>qxp chats</h1>
-<p class="meta">Exported by ${esc(m.name(m.me))} on ${esc(full.format(Date.now()))}, from one device: messages it never received or no longer has are missing.</p>
+<h1>${title}</h1>
+<p class="meta">${esc(t('ui.export.by', { name: m.name(m.me), at: full.format(Date.now()) }))}</p>
 ${body.join('\n')}
 </body></html>
 `;
@@ -707,7 +724,7 @@ function cropSquare(pic, w, hgt) {
     let chosen = null;
     const img = h('img', { src: url, alt: '', draggable: false });
     const view = h('div', { class: 'crop' }, img);
-    const zoom = h('input', { type: 'range', min: 1, max: 4, step: 0.01, value: 1, 'aria-label': 'Zoom' });
+    const zoom = h('input', { type: 'range', min: 1, max: 4, step: 0.01, value: 1, 'aria-label': t('ui.photo.zoom') });
     /** The square's side on screen, the picture's scale, and where its corner is. */
     let side = 0;
     let scale = 0;
@@ -746,14 +763,14 @@ function cropSquare(pic, w, hgt) {
     });
     sheet(
       (close) => [
-        h('h3', null, 'Choose the photo'),
+        h('h3', null, t('ui.photo.choose')),
         view,
         zoom,
         h(
           'div',
           { class: 'row' },
-          h('button', { class: 'button grow', onclick: close }, 'Cancel'),
-          h('button', { class: 'button grow primary', onclick: () => ((chosen = { x: -ox / scale, y: -oy / scale, side: side / scale }), close()) }, 'Use'),
+          h('button', { class: 'button grow', onclick: close }, t('common.cancel')),
+          h('button', { class: 'button grow primary', onclick: () => ((chosen = { x: -ox / scale, y: -oy / scale, side: side / scale }), close()) }, t('ui.photo.use')),
         ),
       ],
       { onClose: () => (URL.revokeObjectURL(url), resolve(chosen)) },
@@ -787,7 +804,7 @@ export async function avatarFrom(file) {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
     if (blob instanceof Blob && blob.type === type && blob.size <= bounds().avatar) return new Uint8Array(await blob.arrayBuffer());
   }
-  throw new Error('That picture could not be made small enough.');
+  throw new Error(t('ui.error.pictureNotSmall'));
 }
 
 /**
@@ -801,31 +818,28 @@ export function chatActions(app, c) {
   /** @param {() => unknown} run @param {string} [confirm] @returns {[() => unknown, { danger?: boolean, confirm?: string }]} */
   const act = (run, confirm) => [run, confirm ? { danger: true, confirm } : {}];
   return {
-    block: act(() => engine.setBlocked(profile, true), `Block ${c.title}? They will no longer be able to send you anything.`),
+    block: act(() => engine.setBlocked(profile, true), t('ui.chat.block', { title: c.title })),
     unblock: act(() => engine.setBlocked(profile, false)),
-    remove: act(
-      () => engine.removePeer(profile),
-      `Remove ${c.title}? They disappear from your contacts and chats on all your devices, and can no longer send you anything. You can add them again with a new invitation.`,
-    ),
-    leave: act(() => engine.leaveGroup(c.id), `Leave ${c.title}?`),
+    remove: act(() => engine.removePeer(profile), t('ui.chat.remove', { title: c.title })),
+    leave: act(() => engine.leaveGroup(c.id), t('ui.chat.leave', { title: c.title })),
     clear: act(async () => {
       await m.ensure(c.id);
       await m.deleteMessages(c.id, [...m.messages(c.id)]);
-    }, 'Delete all messages in this chat on this device?'),
+    }, t('ui.chat.clear')),
   };
 }
 
 /** Why the user cannot send here, or null. @param {import('./model.js').Conversation} c */
 export function blockedReason(c) {
   if (c.group) {
-    if (!c.group.listed) return c.group.status === 'left' ? 'You left this group.' : 'You are no longer in this group.';
-    if (c.group.status === 'pending') return 'Join the group to send messages.';
-    if (c.group.status === 'left') return 'You left this group.';
+    if (!c.group.listed) return c.group.status === 'left' ? t('ui.blocked.left') : t('ui.blocked.notMember');
+    if (c.group.status === 'pending') return t('ui.blocked.join');
+    if (c.group.status === 'left') return t('ui.blocked.left');
     return null;
   }
-  if (c.peer?.blocked) return 'You blocked this contact.';
-  if (c.peer?.gone) return 'This account was deleted.';
-  if (c.peer && !c.peer.can_send) return 'Waiting for them to accept your invitation.';
+  if (c.peer?.blocked) return t('ui.blocked.blocked');
+  if (c.peer?.gone) return t('ui.blocked.gone');
+  if (c.peer && !c.peer.can_send) return t('ui.blocked.waiting');
   return null;
 }
 
@@ -891,8 +905,8 @@ export async function debugLogs(app) {
   const mode = matchMedia('(display-mode: standalone)').matches ? 'installed' : 'browser';
   const head = `qxp ${(await fetchVersion()) ?? 'development'}, ${mode}, audio ${audio?.state ?? 'none'}/${session}, ${navigator.userAgent}`;
   const sw = await app.engine.swLog().catch(() => '');
-  /** @param {unknown} t */
-  const lines = (t) => (typeof t === 'string' ? t.split('\n').filter(Boolean) : []);
+  /** @param {unknown} s */
+  const lines = (/** @type {unknown} */ s) => (typeof s === 'string' ? s.split('\n').filter(Boolean) : []);
   // Stable: lines of the same millisecond keep their order.
   const all = [...lines(localStorage.getItem(LOG)), ...lines(sw)].sort((a, b) => (a.slice(0, 18) < b.slice(0, 18) ? -1 : a.slice(0, 18) > b.slice(0, 18) ? 1 : 0));
   const perf = await metricsText().catch(() => []);
@@ -916,13 +930,13 @@ export const pushable = () => 'PushManager' in window && 'serviceWorker' in navi
 export async function setNotifications(app, want) {
   try {
     if (want) {
-      if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in the browser settings for this site.');
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error(t('ui.notify.blocked'));
       if (pushable()) {
         await app.engine.pushOn(await navigator.serviceWorker.register('sw.js', { type: 'module' }));
         localStorage.setItem(PUSH, '1');
       }
       localStorage.setItem(NOTIFY, '1');
-      if (pushable()) app.toast('You get a notification for new messages, even when qxp is closed.');
+      if (pushable()) app.toast(t('ui.notify.on'));
     } else {
       localStorage.removeItem(NOTIFY);
       if (localStorage.getItem(PUSH) === '1') {
@@ -971,17 +985,17 @@ function tone(from, to, length, volume, after = 0) {
   try {
     const audio = context();
     audio.resume().catch((e) => logAudio(`resume failed ${e}`));
-    const t = audio.currentTime + after;
+    const at = audio.currentTime + after;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
-    osc.frequency.setValueAtTime(from, t);
-    osc.frequency.exponentialRampToValueAtTime(to, t + length * 0.75);
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(volume, t + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(to, at + length * 0.75);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(volume, at + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     osc.connect(gain).connect(audio.destination);
-    osc.start(t);
-    osc.stop(t + length + 0.01);
+    osc.start(at);
+    osc.stop(at + length + 0.01);
   } catch {
     // No sound where audio is unavailable.
   }
@@ -1020,9 +1034,9 @@ if (typeof document !== 'undefined' && !navigator.vibrate)
 export async function copy(app, text) {
   try {
     await navigator.clipboard.writeText(text);
-    app.toast('Copied.');
+    app.toast(t('ui.copied'));
   } catch {
-    app.toast("Couldn't copy; select the text instead.");
+    app.toast(t('ui.copy.failed'));
   }
 }
 
@@ -1203,15 +1217,15 @@ export function allEmoji(choose) {
     const scroll = h('div', { class: 'emoji-scroll' }, all, found);
     const search = h('input', {
       type: 'search',
-      placeholder: 'Search',
-      'aria-label': 'Search emoji',
+      placeholder: t('ui.emoji.search'),
+      'aria-label': t('ui.emoji.searchLabel'),
       oninput: () => {
         const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         all.hidden = words.length > 0;
         found.hidden = !words.length;
         if (!words.length) return;
         const hits = groups.flatMap((g) => g.items).filter(([, n]) => words.every((w) => n.includes(w)));
-        found.replaceChildren(hits.length ? grid(hits.map(([e]) => e)) : h('p', { class: 'muted' }, 'No emoji found.'));
+        found.replaceChildren(hits.length ? grid(hits.map(([e]) => e)) : h('p', { class: 'muted' }, t('ui.emoji.none')));
         scroll.scrollTop = 0;
       },
     });
@@ -1228,7 +1242,7 @@ export function allEmoji(choose) {
       ),
     );
     return h('div', { class: 'emoji-picker' }, search, scroll, tabs);
-  }, { label: 'Emojis' });
+  }, { label: t('ui.emoji.title') });
 }
 
 /**
@@ -1294,7 +1308,7 @@ export function mapView(place) {
       href: phone ? `geo:${lat},${lon}?q=${lat},${lon}` : osmUrl(place),
       target: phone ? undefined : '_blank',
       rel: 'noopener noreferrer',
-      'aria-label': phone ? 'Open in maps' : 'Open in OpenStreetMap',
+      'aria-label': phone ? t('ui.map.open') : t('ui.map.openOsm'),
       onclick: (/** @type {Event} */ e) => e.stopPropagation(),
     },
     h('div', { class: 'tiles' }, tiles),
@@ -1312,4 +1326,8 @@ export function osmUrl(place) {
 
 /** A place's coordinates, and how far off they may be. @param {Place} place */
 export const coords = (place) =>
-  h('div', { class: 'coords' }, `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}${place.accuracy ? ` · ±${Math.round(place.accuracy)} m` : ''}`);
+  h(
+    'div',
+    { class: 'coords' },
+    `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}${place.accuracy ? ` · ${t('ui.coords.accuracy', { n: Math.round(place.accuracy) })}` : ''}`,
+  );

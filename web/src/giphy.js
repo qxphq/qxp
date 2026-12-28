@@ -2,6 +2,8 @@
 // `config.json`, which the deploy writes from `.env`; without one, there
 // are no GIFs to pick. Searching sends GIPHY what the user types (§7).
 
+import { t } from './i18n.js';
+
 /**
  * A search result: its ID and size for the message, and a small moving
  * preview for the picker.
@@ -27,11 +29,11 @@ export function giphyKey() {
  */
 export async function searchGifs(query, offset = 0) {
   const k = await giphyKey();
-  if (!k) throw new Error('GIFs are not set up here.');
+  if (!k) throw new Error(t('giphy.notSetUp'));
   const params = new URLSearchParams({ api_key: k, limit: '24', offset: String(offset), rating: 'pg-13' });
   if (query) params.set('q', query);
   const res = await fetch(`https://api.giphy.com/v1/gifs/${query ? 'search' : 'trending'}?${params}`).catch(() => null);
-  if (!res?.ok) throw new Error("Couldn't reach GIPHY.");
+  if (!res?.ok) throw new Error(t('giphy.unreachable'));
   /** @type {{ data: { id: string, images: Record<string, { width: string, height: string, webp?: string, url?: string }> }[] }} */
   const body = await res.json();
   return body.data.flatMap((g) => {
