@@ -5,6 +5,8 @@
 
   outputs = { self, nixpkgs }:
     let
+      # The one version: [workspace.package] in Cargo.toml.
+      version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
       each = f: nixpkgs.lib.genAttrs
         [ "x86_64-linux" "aarch64-linux" ]
         (system: f nixpkgs.legacyPackages.${system});
@@ -14,7 +16,7 @@
         # The terminal client: `nix build .#qxp`.
         qxp = pkgs.rustPlatform.buildRustPackage {
           pname = "qxp";
-          version = "0.0.0";
+          inherit version;
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [ "-p" "qxp" ];
@@ -32,7 +34,7 @@
         # The command line client for people and agents: `nix build .#qxp-cli`.
         qxp-cli = pkgs.rustPlatform.buildRustPackage {
           pname = "qxp-cli";
-          version = "0.0.0";
+          inherit version;
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [ "-p" "qxp-cli" ];
@@ -48,7 +50,7 @@
 
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "qxp-app";
-          version = "0.0.0";
+          inherit version;
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [ "-p" "qxp-app" ];

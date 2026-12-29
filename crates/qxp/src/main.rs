@@ -18,6 +18,10 @@ fn main() {
                 print!("{GUIDE}");
                 return;
             }
+            "-V" | "--version" => {
+                println!("qxp {} (protocol {})", env!("CARGO_PKG_VERSION"), qxp_protocol::VERSION);
+                return;
+            }
             "--dir" => dir = args.next(),
             _ => {
                 eprintln!("qxp: unknown argument {a}; see qxp --help");

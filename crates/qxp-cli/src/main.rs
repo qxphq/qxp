@@ -17,7 +17,8 @@ use qxp_protocol::types::{Contact, Destination, FileRef, TextBody};
 use std::io::Read;
 
 const USAGE: &str = "usage: qxp-cli [--dir DIR] COMMAND    (agents: run `qxp-cli skill` first)
-DIR: the profile (--dir may appear anywhere; -h or --help before COMMAND prints this);
+DIR: the profile (--dir may appear anywhere; -h or --help before COMMAND prints this,
+     -V or --version the client and protocol versions);
      default $QXP_DIR, else $XDG_DATA_HOME/qxp-cli (or ~/.local/share/qxp-cli).
 CHAT, PEER, GROUP: a name, or a key or ID prefix (at least 4 characters) from `peers` or `groups`.
 ID: a message's ID as listed (its first 8 characters). TEXT: words, or - for stdin.
@@ -371,6 +372,10 @@ fn run() -> Res<()> {
     // Help and `skill` need no profile and create nothing, wherever `--dir` is.
     if matches!(peek.first().map(String::as_str), Some("-h" | "--help")) {
         println!("{USAGE}");
+        return Ok(());
+    }
+    if matches!(peek.first().map(String::as_str), Some("-V" | "--version")) {
+        println!("qxp-cli {} (protocol {})", env!("CARGO_PKG_VERSION"), qxp_protocol::VERSION);
         return Ok(());
     }
     match peek.first().map(String::as_str) {

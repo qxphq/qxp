@@ -71,6 +71,30 @@ commands; `deploy/`, `scripts/` and `reviews/` are described here and in
   and update the feature table.
 - `reviews/` holds one brief per review concern and `progress.md`, the queue.
   On "next review", follow `.agents/skills/next-review/SKILL.md`.
+- Preparing a change to publish ("ship"): follow
+  `.agents/skills/ship/SKILL.md`.
+
+## Versioning
+
+Two numbers, one place each.
+
+- **Protocol version**, `qxp_protocol::VERSION`, an integer, `0` today. It
+  is the number in `SPEC.md`'s title and the `/v0/` in every relay path. It
+  moves only on a breaking wire change; it never follows app releases, and
+  there is no negotiation (`SPEC.md` §0). The relay and the client core build
+  their paths from it; `SPEC.md`, `web/src/engine.js`,
+  `scripts/gen-test-vectors.py` and the deploy patterns carry it as text and
+  are listed in the ship skill.
+- **App version**, `version` in `[workspace.package]` of `Cargo.toml`. Every
+  crate inherits it, `flake.nix` reads it, `scripts/deploy-relay.sh` writes
+  it to the server's `VERSION` and the web client's `version.txt` (shown in
+  Settings and compared to offer a reload), and `qxp-cli --version` and
+  `qxp --version` print it with the protocol version. Pre-1.0 semver: patch
+  for a fix, refactor, doc or internal change; minor for a new user-facing
+  capability or a breaking change, until `1.0.0`.
+- Every commit is dated midnight UTC of its own day, author and committer,
+  and carries no `Co-Authored-By` trailer: history holds no time of day, no
+  timezone and no tool. The ship skill checks and repairs this.
 
 ## Manual testing
 

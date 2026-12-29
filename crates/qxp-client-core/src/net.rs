@@ -6,7 +6,7 @@ use qxp_protocol::relay::RelayCredentials;
 use qxp_protocol::types::{
     CreateMailbox, Destination, ExpiryRequest, InviteBody, PushRegistration, ReleaseRequest, SendTokenBody, SubmitPacket, SubmitRequest,
 };
-use qxp_protocol::{b64, cbor, relay::cap_hash};
+use qxp_protocol::{VERSION, b64, cbor, relay::cap_hash};
 use serde::{Deserialize, Serialize};
 
 /// Senders cannot see the recipient's limits, so they use 7 days (§2.3).
@@ -123,7 +123,7 @@ fn auth(cap: &[u8; 32]) -> String {
 }
 
 fn mailbox_url(dest: &Destination, tail: &str) -> String {
-    format!("{}/v0/mailboxes/{}{tail}", dest.url, b64::encode(&dest.mailbox_id))
+    format!("{}/v{VERSION}/mailboxes/{}{tail}", dest.url, b64::encode(&dest.mailbox_id))
 }
 
 pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
@@ -132,7 +132,7 @@ pub(crate) fn http(seed: &[u8; 16], req: &Request) -> HttpRequest {
     match &req.op {
         Op::CreateMailbox { invite_cap } => HttpRequest {
             method: "POST",
-            url: format!("{}/v0/mailboxes", req.dest.url),
+            url: format!("{}/v{VERSION}/mailboxes", req.dest.url),
             authorization: Some(auth(invite_cap)),
             body: Some(cbor::to_vec(&CreateMailbox { mailbox_id: req.dest.mailbox_id, owner_cap_hash: cap_hash(&owner()) })),
         },
@@ -195,7 +195,7 @@ pub(crate) fn blob_put(seed: &[u8; 16], dest: &Destination, id: &[u8; 32]) -> Ht
 
 /// Where to fetch a file's blob (§2.4); no capability.
 pub fn blob_url(file: &qxp_protocol::types::FileRef) -> String {
-    format!("{}/v0/blobs/{}", file.url, b64::encode(&file.id))
+    format!("{}/v{VERSION}/blobs/{}", file.url, b64::encode(&file.id))
 }
 
 /// `device`: this device's push ID, so the relay pushes no device of the

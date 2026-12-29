@@ -124,12 +124,18 @@ grep -q "v/$APP_HASH/style.css" "$STAGE/web/index.html" && grep -q "v/$APP_HASH/
 # The GIPHY key (§5.4) from the git-ignored .env; without one, no GIFs.
 GIPHY_KEY=$(sed -n 's/^GIPHY_KEY=//p' .env 2>/dev/null | tail -n 1)
 [ -n "$GIPHY_KEY" ] && printf '{"giphy_key":"%s"}\n' "$GIPHY_KEY" > "$STAGE/web/config.json"
-VERSION=$(git -C "$REPO" describe --always --dirty)
+# The app version: the workspace version in Cargo.toml, the one number the
+# crates, the flake and the web client all read.
+VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml)
+[ -n "$VERSION" ] || {
+    echo "no version in [workspace.package] of Cargo.toml" >&2
+    exit 1
+}
+git -C "$REPO" diff --quiet HEAD || VERSION="$VERSION-dirty"
 echo "$VERSION" > "$STAGE/VERSION"
-# Shown in the app's Settings: the first 6 characters of HEAD.
-WEB_VERSION=$(git -C "$REPO" rev-parse --short=6 HEAD)
-git -C "$REPO" diff --quiet HEAD || WEB_VERSION="$WEB_VERSION-dirty"
-echo "$WEB_VERSION" > "$STAGE/web/version.txt"
+# Shown in the web client's Settings, and compared to offer a reload after a
+# deploy.
+echo "$VERSION" > "$STAGE/web/version.txt"
 
 # The CSP from index.html, as a header too, where frame-ancestors works.
 CSP=$(sed -n 's/.*http-equiv="Content-Security-Policy" content="\([^"]*\)".*/\1/p' web/index.html)

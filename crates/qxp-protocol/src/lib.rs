@@ -2,6 +2,10 @@
 //! `ct_eq` §3.1). No I/O, no randomness source: callers pass random bytes in.
 
 pub mod b64;
+
+/// The protocol version: the number in SPEC.md's title and in every relay
+/// path (`/v0/...`). Bumped only with a breaking change to the wire.
+pub const VERSION: u32 = 0;
 pub mod blob;
 pub mod cbor;
 pub mod event;

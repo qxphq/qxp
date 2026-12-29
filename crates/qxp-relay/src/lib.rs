@@ -19,7 +19,7 @@ use push::Push;
 use qxp_protocol::blob::{self, BlobId};
 use qxp_protocol::relay::{Capability, MailboxId, cap_hash};
 use qxp_protocol::types::*;
-use qxp_protocol::{b64, bounds, cbor};
+use qxp_protocol::{VERSION, b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -659,27 +659,32 @@ impl Relay {
 
 // --- HTTP --------------------------------------------------------------------
 
+/// A relay path under the protocol version, `/v0/...`.
+fn path(s: &str) -> String {
+    format!("/v{VERSION}{s}")
+}
+
 pub fn router(relay: Arc<Relay>) -> Router {
     Router::new()
         // §2.1: an invite capability creates; the owner capability adds invites.
-        .route("/v0/mailboxes", post(create_mailbox))
-        .route("/v0/mailboxes/{id}/invites", post(add_member_invite))
+        .route(&path("/mailboxes"), post(create_mailbox))
+        .route(&path("/mailboxes/{id}/invites"), post(add_member_invite))
         // §2.2: owner capability.
-        .route("/v0/mailboxes/{id}/send-tokens", post(register))
-        .route("/v0/mailboxes/{id}/send-tokens/revoke", post(revoke))
+        .route(&path("/mailboxes/{id}/send-tokens"), post(register))
+        .route(&path("/mailboxes/{id}/send-tokens/revoke"), post(revoke))
         // §2.3: a send token submits, the owner capability reads.
-        .route("/v0/mailboxes/{id}/packets", post(submit).get(read))
+        .route(&path("/mailboxes/{id}/packets"), post(submit).get(read))
         // §3.4: no capability submits; the owner capability releases.
-        .route("/v0/mailboxes/{id}/requests", post(submit_request))
-        .route("/v0/mailboxes/{id}/requests/release", post(release_request))
+        .route(&path("/mailboxes/{id}/requests"), post(submit_request))
+        .route(&path("/mailboxes/{id}/requests/release"), post(release_request))
         // §6: owner capability; the key needs none.
-        .route("/v0/mailboxes/{id}/push", put(set_push))
-        .route("/v0/push-key", get(push_key))
+        .route(&path("/mailboxes/{id}/push"), put(set_push))
+        .route(&path("/push-key"), get(push_key))
         // §2.5: owner capability.
-        .route("/v0/mailboxes/{id}/expiry", put(set_expiry).get(get_expiry))
+        .route(&path("/mailboxes/{id}/expiry"), put(set_expiry).get(get_expiry))
         // §2.4: the owner capability uploads; fetching needs none.
-        .route("/v0/mailboxes/{id}/blobs/{blob}", put(put_blob))
-        .route("/v0/blobs/{blob}", get(get_blob))
+        .route(&path("/mailboxes/{id}/blobs/{blob}"), put(put_blob))
+        .route(&path("/blobs/{blob}"), get(get_blob))
         .fallback(|| async { Fail::NotFound })
         .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
         .layer(middleware::from_fn(cors))
