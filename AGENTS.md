@@ -39,6 +39,7 @@ deploy/             server configuration, used by scripts/deploy-relay.sh
 scripts/            build, test, vector and deploy scripts
 reviews/            review briefs, their queue, and `result/` reports
 flake.nix, flake.lock  Nix flake
+LICENSE-MIT, LICENSE-APACHE  the license: MIT OR Apache-2.0, as in Cargo.toml
 CLIENT-CONVENTIONS.md  what qxp clients share over the protocol (non-normative)
 ```
 
