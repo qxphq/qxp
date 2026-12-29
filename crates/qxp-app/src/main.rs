@@ -5,6 +5,9 @@
 //! are the page's own (the web `Notification` API), shown by WebKitGTK.
 //! The one addition: a key from the system keyring, which the page saves
 //! its state encrypted with (`stateCrypt` in web/src/main.js).
+//!
+//! The site is the user's relay, asked for on first start
+//! (`~/.config/chat.qxp.app/origin`); it serves the web client too.
 
 use std::path::{Path, PathBuf};
 use tauri::menu::{Menu, MenuItem};
@@ -13,8 +16,36 @@ use tauri::webview::{DownloadEvent, NewWindowResponse, PermissionKind, Permissio
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use webkit2gtk::{LoadEvent, NotificationExt, SecurityOrigin, SettingsExt, WebContextExt, WebViewExt};
 
-/// The web client this app shows.
-const ORIGIN: &str = "https://qxp.chat";
+/// The relay offered on first start: one of many, not the app's own.
+const DEFAULT_ORIGIN: &str = "https://qxp.chat";
+
+/// Where the setup page's form submits. Never resolved: `.invalid` is a
+/// reserved top-level domain, and `on_navigation` cancels it.
+const SETUP: &str = "https://relay.qxp.invalid/set";
+
+/// Asked on first start and by "Change relay" in the tray: the address of
+/// the user's relay, which serves the web client too. Dark, like the
+/// splash, and no scripts of its own.
+const SETUP_PAGE: &str = concat!(
+    "<!doctype html><meta charset=utf-8><title>qxp</title>",
+    "<style>html{height:100%;background:#000;color:#ddd;font:16px system-ui,sans-serif}",
+    "body{margin:0;height:100%;display:flex;align-items:center;justify-content:center}",
+    "form{width:min(420px,80vw);display:flex;flex-direction:column;gap:12px}",
+    "h1{margin:0;font-size:20px}p{margin:0;color:#999;line-height:1.4}",
+    "input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #333;background:#111;color:#ddd}",
+    "button{border:0;background:#00e29a;color:#000;cursor:pointer}",
+    "input:focus{outline:2px solid #00e29a}#e{color:#f66;min-height:1.4em}</style>",
+    "<form method=get action='@SETUP@'>",
+    "<h1>Your relay</h1>",
+    "<p>qxp has no central server. Give the address of the relay you use; it serves this app too.</p>",
+    "<input name=origin type=text value='@ORIGIN@' spellcheck=false autocapitalize=none autofocus required>",
+    "<button>Continue</button><p id=e></p></form>",
+);
+
+/// The setup page with `SETUP` and `DEFAULT_ORIGIN` filled in.
+fn setup_page() -> String {
+    SETUP_PAGE.replace("@SETUP@", SETUP).replace("@ORIGIN@", DEFAULT_ORIGIN)
+}
 
 /// Shown while the web client loads: black, with the logo where the page's
 /// own start screen (`.booting` in web/style.css) has it.
@@ -31,36 +62,28 @@ fn main() {
         // refuses a second page on the same profile.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .setup(|app| {
-            let window = open_window(app.handle())?;
+            open_window(app.handle(), load_origin().as_deref())?;
             tray(app.handle())?;
-            shortcuts(app.handle(), &window)?;
-            window.on_window_event({
-                let window = window.clone();
-                move |event| {
-                    // Closing hides to the tray; Quit in its menu ends the app.
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    }
-                }
-            });
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("qxp failed to start");
 }
 
-fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+/// The window: the web client at `origin`, or the setup page when there is
+/// no relay yet.
+fn open_window(app: &AppHandle, origin: Option<&str>) -> tauri::Result<WebviewWindow> {
+    let Some(origin) = origin else { return setup_window(app) };
     // Opened blank: the page loads once notifications are allowed (below).
     // Marks the app, so the page names this device "qxp app · Linux" (§5.2).
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External("about:blank".parse().unwrap()))
-        .initialization_script(format!("if (location.origin === '{ORIGIN}') Object.defineProperty(window, 'qxpApp', {{ value: true }});"));
+        .initialization_script(format!("if (location.origin === '{origin}') Object.defineProperty(window, 'qxpApp', {{ value: true }});"));
     match state_key() {
-        // Set before the page's own scripts run, on qxp.chat only.
+        // Set before the page's own scripts run, on the relay's own pages only.
         Ok(key) => {
             let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
             builder = builder
-                .initialization_script(format!("if (location.origin === '{ORIGIN}') Object.defineProperty(window, 'qxpStateKey', {{ value: '{hex}' }});"));
+                .initialization_script(format!("if (location.origin === '{origin}') Object.defineProperty(window, 'qxpStateKey', {{ value: '{hex}' }});"));
         }
         Err(e) => eprintln!("qxp: no key from the system keyring, so the profile is saved unencrypted: {e}"),
     }
@@ -71,12 +94,15 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .inner_size(1000.0, 720.0)
         .min_inner_size(320.0, 480.0)
         // Other sites open in the browser, never in this window.
-        .on_navigation(|url| {
-            let ours = url.origin().ascii_serialization() == ORIGIN || url.scheme() == "about";
-            if !ours {
-                open_in_browser(url.as_str());
+        .on_navigation({
+            let origin = origin.to_string();
+            move |url| {
+                let ours = url.origin().ascii_serialization() == origin || url.scheme() == "about";
+                if !ours {
+                    open_in_browser(url.as_str());
+                }
+                ours
             }
-            ours
         })
         .on_new_window(|url, _| {
             open_in_browser(url.as_str());
@@ -106,6 +132,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()?;
 
     let shown = window.clone();
+    let uri = origin.to_string();
     window.with_webview(move |platform| {
         let view = platform.inner();
         if let Some(settings) = WebViewExt::settings(&view) {
@@ -115,7 +142,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // granted again before the page loads, so `Notification.permission`
         // stays "granted".
         if let Some(context) = view.context() {
-            context.initialize_notification_permissions(&[&SecurityOrigin::for_uri(ORIGIN)], &[]);
+            context.initialize_notification_permissions(&[&SecurityOrigin::for_uri(&uri)], &[]);
         }
         // A click on a notification brings the window back; the page then
         // opens the chat. False: WebKitGTK still shows the notification.
@@ -129,12 +156,137 @@ fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         let loaded = std::cell::Cell::new(false);
         view.connect_load_changed(move |view, event| {
             if event == LoadEvent::Finished && !loaded.replace(true) {
-                view.load_uri(ORIGIN);
+                view.load_uri(&uri);
             }
         });
         view.load_html(SPLASH, None);
     })?;
+    hide_on_close(&window);
+    shortcuts(app, &window)?;
     Ok(window)
+}
+
+/// First start, and "Change relay" in the tray: the setup page, asking
+/// where the relay is; `on_navigation` takes the answer.
+fn setup_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let handle = app.clone();
+    let window = WebviewWindowBuilder::new(app, "setup", WebviewUrl::External("about:blank".parse().unwrap()))
+        .title("qxp")
+        .background_color(tauri::window::Color(0, 0, 0, 255))
+        .inner_size(1000.0, 720.0)
+        .min_inner_size(320.0, 480.0)
+        .on_navigation(move |url| match setup_nav(url) {
+            // The page itself: `about:blank`, which `load_html` loads into.
+            SetupNav::Show => true,
+            SetupNav::Submit => {
+                match relay_from(url) {
+                    Some(origin) => match save_origin(&origin) {
+                        Ok(()) => {
+                            if let Some(w) = handle.get_webview_window("setup") {
+                                let _ = w.destroy();
+                            }
+                            if let Err(e) = open_window(&handle, Some(&origin)) {
+                                eprintln!("qxp: cannot open the window: {e}");
+                            }
+                        }
+                        // Kept in memory only: say so rather than lose the
+                        // choice at the next start without a word.
+                        Err(e) => setup_error(&handle, &format!("Cannot save the relay: {e}")),
+                    },
+                    None => setup_error(&handle, "That is not a relay address: https://relay.example"),
+                }
+                false
+            }
+            SetupNav::Elsewhere => {
+                open_in_browser(url.as_str());
+                false
+            }
+        })
+        .build()?;
+    window.with_webview(|platform| platform.inner().load_html(&setup_page(), None))?;
+    hide_on_close(&window);
+    shortcuts(app, &window)?;
+    Ok(window)
+}
+
+/// What the setup window does with a navigation.
+#[derive(Debug, PartialEq)]
+enum SetupNav {
+    /// The page itself, `about:blank`: let it load. Refusing it would leave
+    /// the window empty.
+    Show,
+    /// The form's answer, `SETUP`: take the relay from it.
+    Submit,
+    /// Any other link: to the browser.
+    Elsewhere,
+}
+
+fn setup_nav(url: &tauri::Url) -> SetupNav {
+    if url.scheme() == "about" {
+        SetupNav::Show
+    } else if url.as_str().starts_with(SETUP) {
+        SetupNav::Submit
+    } else {
+        SetupNav::Elsewhere
+    }
+}
+
+/// Writes a message into the setup page's `#e`.
+fn setup_error(app: &AppHandle, msg: &str) {
+    let msg = msg.replace('\\', "\\\\").replace('\'', "\\'");
+    if let Some(w) = app.get_webview_window("setup") {
+        let _ = w.eval(format!("document.getElementById('e').textContent = '{msg}'"));
+    }
+}
+
+/// Closing hides to the tray; Quit in its menu ends the app.
+fn hide_on_close(window: &WebviewWindow) {
+    let hide = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = hide.hide();
+        }
+    });
+}
+
+/// The relay from the setup form's submit URL, normalized: `https://` when
+/// no scheme is typed, the host lowered, a trailing `/` dropped.
+fn relay_from(url: &tauri::Url) -> Option<String> {
+    let typed = url.query_pairs().find(|(k, _)| k == "origin")?.1.trim().to_lowercase();
+    let origin = match typed.contains("://") {
+        true => typed,
+        false => format!("https://{typed}"),
+    };
+    let origin = origin.trim_end_matches('/').to_string();
+    valid_origin(origin)
+}
+
+/// A relay origin as `SPEC.md` §2.1 spells it, or none.
+fn valid_origin(origin: String) -> Option<String> {
+    qxp_protocol::origin::is_valid_origin(&origin).then_some(origin)
+}
+
+/// `~/.config/chat.qxp.app/origin`: the relay to load the web client from.
+/// None without a home folder: never a world-writable `/tmp` fallback,
+/// where another user could plant the origin that gets the state key.
+fn origin_file() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from)?;
+    let base = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    Some(base.join("chat.qxp.app").join("origin"))
+}
+
+fn load_origin() -> Option<String> {
+    let origin = std::fs::read_to_string(origin_file()?).ok()?.trim().to_string();
+    valid_origin(origin)
+}
+
+fn save_origin(origin: &str) -> std::io::Result<()> {
+    let path = origin_file().ok_or_else(|| std::io::Error::other("no HOME"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, format!("{origin}\n"))
 }
 
 /// Ctrl+W hides the window to the tray, as closing it does; Ctrl+Q quits.
@@ -181,10 +333,12 @@ fn state_key() -> Result<Vec<u8>, secret_service::Error> {
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "show", "Show qxp", true, None::<&str>)?;
+    let relay_item = MenuItem::with_id(app, "relay", "Change relay", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&show_item, &relay_item, &quit_item])?;
     let mut builder = TrayIconBuilder::new().tooltip("qxp").menu(&menu).on_menu_event(|app, event| match event.id.as_ref() {
         "show" => show(app),
+        "relay" => change_relay(app),
         "quit" => app.exit(0),
         _ => {}
     });
@@ -196,8 +350,25 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn show(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window("main").or_else(|| app.get_webview_window("setup")) {
         present(&window);
+    }
+}
+
+/// Takes the window back to the setup page: another relay is another site,
+/// with its own storage, so the page reloads from there.
+fn change_relay(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.destroy();
+    }
+    // A setup window may still exist, hidden in the tray: reuse it rather
+    // than fail on its label and leave nothing on screen.
+    if let Some(window) = app.get_webview_window("setup") {
+        present(&window);
+        return;
+    }
+    if let Err(e) = setup_window(app) {
+        eprintln!("qxp: cannot open the setup page: {e}");
     }
 }
 
@@ -224,5 +395,59 @@ fn open_folder(dir: &Path) {
 fn open_in_browser(url: &str) {
     if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The form's submit URL for `typed`: the query, percent-encoded.
+    fn submit(typed: &str) -> Option<String> {
+        let encoded: String = typed
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        let url = tauri::Url::parse(&format!("{SETUP}?origin={encoded}")).ok()?;
+        relay_from(&url)
+    }
+
+    #[test]
+    fn setup_takes_a_relay_address() {
+        assert_eq!(submit("https://relay.example"), Some("https://relay.example".into()));
+        assert_eq!(submit("relay.example"), Some("https://relay.example".into()));
+        assert_eq!(submit("Relay.Example/"), Some("https://relay.example".into()));
+        assert_eq!(submit("https://relay.example:8443"), Some("https://relay.example:8443".into()));
+    }
+
+    #[test]
+    fn setup_refuses_what_is_not_an_origin() {
+        assert_eq!(submit("http://relay.example"), None);
+        assert_eq!(submit("https://relay.example/path"), None);
+        assert_eq!(submit("https://relay.example:443"), None);
+        assert_eq!(submit(""), None);
+    }
+
+    #[test]
+    fn the_setup_page_itself_loads() {
+        let url = |s: &str| tauri::Url::parse(s).unwrap();
+        // `load_html` loads into about:blank: refusing it leaves the window empty.
+        assert_eq!(setup_nav(&url("about:blank")), SetupNav::Show);
+        assert_eq!(setup_nav(&url(&format!("{SETUP}?origin=relay.example"))), SetupNav::Submit);
+        assert_eq!(setup_nav(&url("https://example.com/")), SetupNav::Elsewhere);
+    }
+
+    #[test]
+    fn setup_takes_spaces_and_an_upper_scheme() {
+        assert_eq!(submit(" HTTPS://Relay.Example "), Some("https://relay.example".into()));
+        assert_eq!(submit("  relay.example  "), Some("https://relay.example".into()));
+    }
+
+    #[test]
+    fn the_offered_relay_is_a_valid_origin() {
+        assert_eq!(valid_origin(DEFAULT_ORIGIN.into()).as_deref(), Some(DEFAULT_ORIGIN));
     }
 }

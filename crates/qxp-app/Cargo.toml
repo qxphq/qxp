@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 qxp-fs = { path = "../qxp-fs" }
+qxp-protocol = { path = "../qxp-protocol" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 # The same WebKitGTK bindings Tauri uses, for notification permissions.
