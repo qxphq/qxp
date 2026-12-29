@@ -483,6 +483,11 @@ export class IdbStore {
 
   /** Closes the database and deletes it. */
   async destroy() {
+    // A transaction that has not finished yet (a read's success comes before
+    // its completion, a commit's abort is queued) keeps the connection open,
+    // and the delete request blocked: an empty readwrite transaction on every
+    // store runs after all of them, and completes once they are done.
+    await complete(this.db.transaction([...this.db.objectStoreNames], 'readwrite'));
     this.db.close();
     await IdbStore.destroy(this.name);
   }

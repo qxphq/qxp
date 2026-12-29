@@ -1747,6 +1747,19 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
       return out;
     })()`);
     assert.equal(queued, '["failed","failed",[]]');
+    // Destroying a store whose last transaction is still finishing waits for
+    // it: closing the connection early blocks the delete, which then fails
+    // as if another tab held the database.
+    const destroyed = await alice.eval(`(async () => {
+      const { IdbStore } = await import('./src/store.js');
+      const s = await IdbStore.open('qxp-destroy-test');
+      const commit = s.commit(new Uint8Array([1]), [{ conversation: 'c', sender: 's', message_id: 'm', created_at: 0, text: 'kept', reply_to: null }]);
+      const reading = s.load();
+      await Promise.all([commit, reading]);
+      await s.destroy();
+      return (await indexedDB.databases()).some((d) => d.name === 'qxp-destroy-test');
+    })()`);
+    assert.equal(destroyed, false);
     // A database from the first version (1) upgrades to this one keeping
     // what it holds, and takes what the later versions store.
     const upgraded = await alice.eval(`(async () => {
