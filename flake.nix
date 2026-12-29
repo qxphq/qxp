@@ -72,7 +72,7 @@
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [ "-p" "qxp-app" ];
 
-          # The tests are the workspace's, run by `cargo test`; none are the app's.
+          # The tests are the workspace's, run by `cargo test`.
           doCheck = false;
 
           nativeBuildInputs = [ pkgs.pkg-config pkgs.wrapGAppsHook3 ];
@@ -108,6 +108,10 @@
             pkgs.sqlite
             pkgs.wasm-bindgen-cli
             pkgs.nodejs
+            # qxp-app's: WebKitGTK, GTK and the tray, as runtime.nix lists them.
+            pkgs.webkitgtk_4_1
+            pkgs.gtk3
+            pkgs.libayatana-appindicator
           ];
         };
       });
