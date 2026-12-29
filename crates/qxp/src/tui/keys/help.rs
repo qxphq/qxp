@@ -18,7 +18,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("p m a", "pin, mute, archive"),
     ("I", "info: a contact's bio and key, a group's members"),
     ("b / X", "contact: block or unblock / remove"),
-    ("M / L", "group: change members (owner) / leave"),
+    ("M / N / L", "group: change members (owner) / rename (owner) / leave"),
     ("J / X", "group invitation: join / decline"),
     ("", "Messages"),
     ("↑/↓ k/j", "select a message; ↓ past the newest: the message box"),
@@ -135,6 +135,7 @@ pub(super) fn chat_hints(app: &App, out: &mut Vec<(&'static str, &'static str)>)
         crate::store::Kind::Group(GroupStatus::Joined) => {
             if app.p.as_ref().is_some_and(|p| p.core.state().groups.get(&c.id).is_some_and(|g| g.state.owner == app.me())) {
                 out.push(("M", "members"));
+                out.push(("N", "rename"));
             }
             out.push(("L", "leave"));
         }

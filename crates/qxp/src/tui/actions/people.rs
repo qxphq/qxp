@@ -55,6 +55,16 @@ pub(super) fn rename_device(app: &mut App, id: Id) {
     input(app, "Device name", "", &name, move |app, n| app.step(|c, env| c.rename_device(env, &id, n.trim()))?.map_err(err));
 }
 
+pub(super) fn rename_group(app: &mut App, id: Id) -> Res<()> {
+    let name = app.p().core.state().groups.get(&id).and_then(|g| g.state.name.clone()).unwrap_or_default();
+    input(app, "Group name", "", &name, move |app, n| {
+        app.step(|c, env| c.set_group_name(env, &id, Some(n.trim().to_string())))?.map_err(err)?;
+        app.info("Name changed".into());
+        Ok(())
+    });
+    Ok(())
+}
+
 pub(super) fn ask_history(app: &mut App, id: Id) -> Res<()> {
     if app.p().core.state().device == Some(id) {
         return Err("That is this device.".into());

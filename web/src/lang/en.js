@@ -60,6 +60,7 @@ export const lang = {
   "chat.messageDeleted": "Message deleted",
   "chat.moreReactions": "More reactions",
   "chat.mute": "Mute",
+  "chat.nameLabel": "Name",
   "chat.noChatToForward": "No chat to forward to.",
   "chat.noChatToShare": "No chat to share with.",
   "chat.noMessages": "No messages yet.",

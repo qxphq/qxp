@@ -1,7 +1,7 @@
 //! A chat as a whole: opening it, pin, mute, archive, its info, and its
 //! contact or group keys.
 
-use super::people::{decline_group, join_group, pick_people, remove_contact, toggle_block};
+use super::people::{decline_group, join_group, pick_people, remove_contact, rename_group, toggle_block};
 use super::{act, confirm, current_chat, info, menu};
 use crate::store::Kind;
 use crate::tui::{App, Focus, SideRow};
@@ -71,8 +71,8 @@ pub fn mute(app: &mut App) {
 
 /// A key on the open chat, beyond pin, mute and archive: `I`
 /// info, and for a contact `b` block and `X` remove; for a group `M`
-/// members, `L` leave, and while invited `J` join and `X` decline. False
-/// if the key does nothing here.
+/// members, `N` rename, `L` leave, and while invited `J` join and `X` decline.
+/// False if the key does nothing here.
 pub fn chat_key(app: &mut App, key: char) -> Res<bool> {
     let Some(id) = current_chat(app) else { return Ok(false) };
     let Some(chat) = app.chat_by_id(&id).cloned() else { return Ok(false) };
@@ -82,6 +82,12 @@ pub fn chat_key(app: &mut App, key: char) -> Res<bool> {
         (Kind::Direct(k), 'X') => remove_contact(app, k),
         (Kind::Group(GroupStatus::Pending), 'J') => join_group(app, id)?,
         (Kind::Group(GroupStatus::Pending), 'X') => decline_group(app, id),
+        (Kind::Group(GroupStatus::Joined), 'N') => {
+            if app.p().core.state().groups[&id].state.owner != app.me() {
+                return Err("Only the group's owner renames it.".into());
+            }
+            rename_group(app, id)?;
+        }
         (Kind::Group(GroupStatus::Joined), 'M') => {
             let g = &app.p().core.state().groups[&id];
             if g.state.owner != app.me() {

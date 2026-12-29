@@ -103,7 +103,7 @@ pub fn aerr(e: qxp_client_core::ActionError) -> String {
         ActionError::UnknownPeer => "no such contact — add them with an invitation (`requests`, `accept-request`)".into(),
         ActionError::UnknownGroup => "no such group — see `groups`".into(),
         ActionError::Unreachable => "cannot reach them yet: they have no relay or token, the handshake is unfinished, or they are blocked".into(),
-        ActionError::NotOwner => "only the group's owner can change its members".into(),
+        ActionError::NotOwner => "only the group's owner can change it".into(),
         ActionError::IsOwner => "the owner cannot leave — hand the group to another member first".into(),
         ActionError::NotMember => "you are not a member of that group".into(),
         ActionError::Invalid(what) => format!("not allowed: {what}"),

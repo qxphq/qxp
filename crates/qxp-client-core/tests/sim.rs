@@ -1214,6 +1214,51 @@ async fn groups_join_leave_and_readd() {
 }
 
 #[tokio::test]
+async fn only_the_owner_renames_a_group() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("duo".into()), &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    // A member cannot rename it.
+    assert!(matches!(
+        w.with("b1", |c, env| c.set_group_name(env, &gid, Some("ours".into()))),
+        Err(ActionError::NotOwner)
+    ));
+    // The owner renames it on one device; every device of both profiles follows,
+    // and one notice on each shows the change.
+    w.with("a2", |c, env| c.set_group_name(env, &gid, Some("trio".into()))).unwrap();
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2"] {
+        assert_eq!(w.devices[d].core.state().groups[&gid].state.name.as_deref(), Some("trio"), "{d}");
+    }
+    for d in ["a1", "a2", "b1", "b2"] {
+        let notice = w.devices[d]
+            .effects
+            .iter()
+            .fold(None, |last, e| match e {
+                Effect::GroupNotice { changes, .. } => Some(changes.clone()),
+                _ => last,
+            })
+            .unwrap();
+        assert_eq!(notice, vec![GroupChange::Name(Some("trio".into()))], "{d}");
+    }
+    // Clearing the name reaches everyone too, whether it arrives as None or
+    // as the empty string: the core owns that rule, not the clients.
+    w.with("a1", |c, env| c.set_group_name(env, &gid, None)).unwrap();
+    w.settle().await;
+    assert_eq!(w.devices["b2"].core.state().groups[&gid].state.name, None);
+    w.with("a1", |c, env| c.set_group_name(env, &gid, Some("named".into()))).unwrap();
+    w.settle().await;
+    w.with("a2", |c, env| c.set_group_name(env, &gid, Some(String::new()))).unwrap();
+    w.settle().await;
+    for d in ["a1", "a2", "b1", "b2"] {
+        assert_eq!(w.devices[d].core.state().groups[&gid].state.name, None, "{d}");
+    }
+}
+
+#[tokio::test]
 async fn group_notices() {
     let mut w = alice_and_bob().await;
     let bob = w.key("b1");

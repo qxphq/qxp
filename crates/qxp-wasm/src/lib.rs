@@ -879,6 +879,12 @@ impl Client {
         self.run(|c, env| c.set_group_members(env, &gid, &keys)).map_err(err)
     }
 
+    /// Owner: renames the group (§5.3); `name` absent clears the name.
+    pub fn set_group_name(&mut self, group: &str, name: Option<String>) -> Result<(), JsError> {
+        let gid = decode32(group)?;
+        self.run(|c, env| c.set_group_name(env, &gid, name)).map_err(err)
+    }
+
     /// Owner: sets or removes the group's picture (§5.3); `avatar` is JSON
     /// like the state's group `avatar` (the blob is already uploaded).
     pub fn set_group_avatar(&mut self, group: &str, avatar: Option<String>) -> Result<(), JsError> {

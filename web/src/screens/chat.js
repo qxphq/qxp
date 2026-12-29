@@ -19,7 +19,7 @@ import { clock } from '../recorder.js';
 import { viewer } from '../viewer.js';
 import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
-import { ACCENTS, actionButton, allEmoji, avatarFrom, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { ACCENTS, actionButton, allEmoji, avatarFrom, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, field, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 import { locale, t } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -1730,6 +1730,9 @@ export function info(app, id) {
   const memberEdit = linkButton(`#/members/${id}`, t('chat.edit'), 'text-button');
   const memberList = h('div', { class: 'group' });
   const membersEl = h('section', { class: 'section flow' }, h('div', { class: 'section-head' }, memberTitle, memberEdit), memberList);
+  // The owner renames the group (§5.3). The field is filled when the group's
+  // title changes, so a rename from another device replaces what is typed.
+  const nameInput = h('input', { type: 'text', value: '', maxlength: 64 });
 
   let built = '';
   let lastProfile = '';
@@ -1815,6 +1818,7 @@ export function info(app, id) {
       const profileKey = JSON.stringify([c.title, c.photo, g.id, g.owner, owner, g.avatar?.id ?? null, m.name(g.owner)]);
       if (profileKey !== lastProfile) {
         lastProfile = profileKey;
+        nameInput.value = g.name ?? '';
         fill(
           profileEl,
           bigAvatar(avatar(c.title, g.id, c.photo), c.photo),
@@ -1828,6 +1832,16 @@ export function info(app, id) {
               groupPicker,
             ),
           h('h2', null, c.title),
+          // Only the owner renames the group (§5.3).
+          owner &&
+            h(
+              'div',
+              { class: 'row' },
+              field(t('chat.nameLabel'), nameInput),
+              actionButton(app, t('common.save'), async () => {
+                await app.engine.setGroupName(g.id, nameInput.value.trim());
+              }, { class: 'button small' }),
+            ),
           h('p', { class: 'muted' }, t('chat.owner', { name: m.name(g.owner) })),
         );
       }

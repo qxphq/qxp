@@ -1,5 +1,5 @@
 //! Groups (§5.3): the owner's actions (`create_group`, `set_group_members`,
-//! `set_group_avatar`), the member's (`join_group`, `leave_group`) and the
+//! `set_group_name`, `set_group_avatar`), the member's (`join_group`, `leave_group`) and the
 //! receive path (`accept_group_state`, `notice`, `on_group_content`,
 //! `apply_joins`). Invariants: only the owner changes a group; only a state
 //! newer than the held one is accepted; every device derives the same notice
@@ -45,6 +45,14 @@ impl Core {
     pub fn set_group_members(&mut self, env: &mut Env, gid: &Id, members: &[ProfileKey]) -> Result<()> {
         let mut st = self.owned_group(gid)?;
         st.members = self.member_list(&st.group_id, &st.members, members)?;
+        self.republish(env, st)
+    }
+
+    /// Owner: rename the group (§5.3). An empty name clears it, so no client
+    /// has to normalize and `Some("")` never reaches the wire.
+    pub fn set_group_name(&mut self, env: &mut Env, gid: &Id, name: Option<String>) -> Result<()> {
+        let mut st = self.owned_group(gid)?;
+        st.name = name.filter(|n| !n.is_empty());
         self.republish(env, st)
     }
 

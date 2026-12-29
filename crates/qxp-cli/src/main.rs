@@ -44,6 +44,7 @@ contacts and groups
   accept-request PEER | decline-request PEER
   block PEER | unblock PEER | remove PEER
   group-create NAME PEER... | group-members GROUP PEER... (owner: all members)
+  group-rename GROUP [NAME]    (owner; no NAME clears the name)
   group-join GROUP | group-leave GROUP
 profile  (order: create or recover -> provision -> sync)
   create                       new profile; prints the recovery phrase
@@ -540,6 +541,12 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
             let gid = app.group(a.arg(0)?)?;
             let members = a.pos.iter().skip(1).map(|p| app.peer(p)).collect::<Res<Vec<_>>>()?;
             app.step(|c, env| c.set_group_members(env, &gid, &members).map_err(aerr))??;
+        }
+        "group-rename" => {
+            let gid = app.group(a.arg(0)?)?;
+            // No name, or an empty one, clears it.
+            let name = a.pos.get(1).filter(|n| !n.is_empty()).cloned();
+            app.step(|c, env| c.set_group_name(env, &gid, name).map_err(aerr))??;
         }
         "group-join" | "group-leave" => {
             let gid = app.group(a.arg(0)?)?;

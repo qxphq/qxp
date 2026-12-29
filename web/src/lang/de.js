@@ -60,6 +60,7 @@ export const lang = {
   "chat.messageDeleted": "Nachricht gelöscht",
   "chat.moreReactions": "Mehr Reaktionen",
   "chat.mute": "Stummschalten",
+  "chat.nameLabel": "Name",
   "chat.noChatToForward": "Kein Chat zum Weiterleiten.",
   "chat.noChatToShare": "Kein Chat zum Teilen.",
   "chat.noMessages": "Noch keine Nachrichten.",

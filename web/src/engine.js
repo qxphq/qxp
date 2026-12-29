@@ -997,6 +997,11 @@ export class Engine {
     return this.#act((c) => c.set_group_members(group, members));
   }
 
+  /** Owner: renames a group; an empty `name` clears it (§5.3). @param {string} group @param {string | null} name */
+  setGroupName(group, name) {
+    return this.#act((c) => c.set_group_name(group, name || undefined));
+  }
+
   /** @param {string} group */
   joinGroup(group) {
     return this.#act((c) => c.join_group(group));
