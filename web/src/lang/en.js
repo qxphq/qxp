@@ -275,6 +275,7 @@ export const lang = {
   "onboarding.nameLabel": "Your name",
   "onboarding.namePlaceholder": "Your name",
   "onboarding.pasteInvitation": "Paste the invitation someone sent you.",
+  "onboarding.readMore": "Read more",
   "onboarding.recoveryBody": "Write these 12 words down, or copy them into a password manager, and keep them safe. They restore your profile on a new device. Anyone who has them can read your messages.",
   "onboarding.recoveryLabel": "Recovery phrase",
   "onboarding.recoveryTitle": "Your recovery phrase",

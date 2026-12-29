@@ -645,6 +645,8 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 .onboarding > h1, .onboarding > p { text-align: center; }
 .onboarding h1 { font-size: 1.75rem; font-weight: 700; }
 .onboarding.welcome { justify-content: center; padding-bottom: 15vh; }
+/* The one link on the welcome screen: the project page. */
+.onboarding > a.about { align-self: center; color: var(--muted); font-size: 0.8125rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .logo { align-self: center; width: 84px; height: 84px; background: url(icon.svg) center / contain no-repeat; }
 /* Before the app draws (index.html); the spinner only if that takes a while */
 .booting { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s5); padding-bottom: 15vh; }

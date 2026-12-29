@@ -112,6 +112,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const bob = await browser.page('bob', web.url);
     pages.push(alice, bob);
     await alice.until(`document.body.innerText.includes('Create a profile')`);
+    // The one way off the welcome screen: the project page, at its own domain.
+    assert.equal(await alice.eval(`document.querySelector('main.onboarding a.about')?.href`), 'https://about.qxp.chat/');
     await alice.shot('00-welcome');
     const phraseA = await signup(alice, 'Alice');
     await signup(bob, 'Bob');

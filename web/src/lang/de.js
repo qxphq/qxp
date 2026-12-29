@@ -275,6 +275,7 @@ export const lang = {
   "onboarding.nameLabel": "Dein Name",
   "onboarding.namePlaceholder": "Dein Name",
   "onboarding.pasteInvitation": "Füge die Einladung ein, die dir jemand geschickt hat.",
+  "onboarding.readMore": "Mehr erfahren",
   "onboarding.recoveryBody": "Schreibe diese 12 Wörter auf oder kopiere sie in einen Passwortmanager, und bewahre sie sicher auf. Sie stellen dein Profil auf einem neuen Gerät wieder her. Wer sie hat, kann deine Nachrichten lesen.",
   "onboarding.recoveryLabel": "Wiederherstellungsphrase",
   "onboarding.recoveryTitle": "Deine Wiederherstellungsphrase",

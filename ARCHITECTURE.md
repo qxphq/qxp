@@ -107,6 +107,7 @@ Features by client (`-`: left out on purpose):
 | Backup and restore | desktop app | yes | - |
 | Profile photo, account deletion when away | yes | yes | photo |
 | Transcribing voice messages (own server) | yes | yes | - |
+| Link to the project page, about.qxp.chat | yes | - | - |
 
 A change to what a client does updates this table.
 

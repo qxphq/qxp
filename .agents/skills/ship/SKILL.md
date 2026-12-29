@@ -27,6 +27,7 @@ qxp has two numbers (see AGENTS.md, "Versioning"):
    - the relay paths that do not build on the constant: `web/src/engine.js`,
      `scripts/gen-test-vectors.py`;
    - the `^/v0/` patterns in `scripts/deploy-relay.sh` and `deploy/install.sh`;
+   - the version text and `/v0/` links on the project page, `site/index.html`;
    - regenerate the vectors (step 3) and say in the commit message what
      broke.
 2. Bump the app version when the change reaches anything shipped: a crate,

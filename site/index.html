@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>qxp — private chat for small circles</title>
+  <meta name="description" content="qxp is a small end-to-end encrypted messaging protocol for small groups of people who trust each other. Clients own identity and chat state; relays are replaceable.">
+  <meta name="theme-color" content="#1E2326">
+  <link rel="canonical" href="https://about.qxp.chat/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="qxp">
+  <meta property="og:title" content="qxp — private chat for small circles">
+  <meta property="og:description" content="A small end-to-end encrypted messaging protocol. Clients own identity and chat state; relays can be replaced.">
+  <meta property="og:url" content="https://about.qxp.chat/">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@450;500;550;600;650;700;750;800&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap nav">
+    <a href="/" class="brand"><img src="icon.svg" alt="" width="30" height="30">qxp</a>
+    <nav aria-label="Primary">
+      <a href="#protocol">Protocol</a>
+      <a href="#relay">App and relay</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/qxphq/qxp">Source<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+    </nav>
+    <a href="https://qxp.chat/" class="btn sm">Open qxp<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 8h13M9 2.5 14.5 8 9 13.5"/></svg></a>
+  </div>
+</header>
+<main id="main">
+
+<section class="hero"><div class="wrap split"><div class="lead">
+<div class="eyebrow"><i></i>End-to-end encrypted &nbsp; / &nbsp; No emails, no phone numbers</div>
+<h1>Private chat for<br><em>small circles.</em></h1>
+<p>qxp is a small messaging protocol for groups of people who trust each other. Clients own identity and chat state. Relays can be replaced; they store encrypted packets without knowing who sent them or who they are for.</p>
+<div class="actions"><a href="#protocol" class="btn"><b>Read the protocol</b> <span>↓</span></a><a href="https://qxp.chat/" class="btn plain">Open qxp <span>→</span></a></div>
+</div><img class="hero-icon" src="icon.svg" alt="The qxp logomark."></div></section>
+
+<section class="slice" id="protocol"><div class="wrap">
+<div class="eyebrow">The protocol &nbsp; / &nbsp; Version 0</div>
+<h2>Dead simple.<br>Three properties.</h2>
+<p>There is no central server, account, or directory. Everything a client needs lives with the client.</p>
+<div class="routes">
+<article>
+<div class="card-number">01 / ANONYMITY</div>
+<h3>Anonymity</h3>
+<p>No emails, no phone numbers, no signup. A profile is a keypair derived from a 12-word recovery phrase, not an account anywhere. A relay sees metadata — IP addresses, timing, packet sizes — never content.</p>
+</article>
+<article>
+<div class="card-number">02 / ENCRYPTION</div>
+<h3>End-to-end encryption</h3>
+<p>Each message is encrypted on the sender's device to the recipient's key, and decrypted only on the recipient's device. Only the sender can sign an event, and only the recipient can decrypt a packet.</p>
+</article>
+<article>
+<div class="card-number">03 / RELAYS</div>
+<h3>Disposable relays</h3>
+<p>A relay is dumb and blind: it stores encrypted packets it cannot read, for a week, and does not know who sent them or who they are for. Losing one costs nothing permanent — identity and chat state live in the clients.</p>
+</article>
+</div>
+<h2 class="sub">How a message travels.</h2>
+<ol class="steps-list">
+<li>Alice shows Bob an invitation, for example as a QR code. It carries her key, her mailbox's address, and a one-time <strong>send token</strong>.</li>
+<li>Bob answers with <code>peer-hello</code>, which proves he saw the invitation and hands Alice a send token for <strong>his</strong> mailbox. Alice replies with <code>peer-accept</code>, carrying her destination, profile data and her long-term send token for him. Now each of them may add packets to the other's mailbox — nobody else can, since a send token is a secret.</li>
+<li>Alice writes an <strong>event</strong> — who sends it, in which conversation, when, what kind — and signs it.</li>
+<li>For each recipient she encrypts the signed event to that recipient's key. The result is a <strong>packet</strong>. She posts it to Bob's mailbox with the send token he gave her, and a copy to her own mailbox, so her other devices see it too.</li>
+<li>Bob's devices read his mailbox, decrypt the packet, check Alice's signature, and save the event. The relay deletes the packet after its time to live.</li>
+</ol>
+<p>Only the recipient can decrypt a packet, and only the sender can sign an event. Photos, videos and voice messages travel as blobs: encrypted with a fresh key, stored once, keyed inside the message. The exact rules, down to the bytes, are in <a class="inline" href="https://github.com/qxphq/qxp/blob/main/SPEC.md"><code>SPEC.md</code></a>, with <a class="inline" href="https://github.com/qxphq/qxp/blob/main/test-vectors.json">test vectors</a> that two independent clients can check themselves against. The clients, the relay and the page are all <a class="inline" href="https://github.com/qxphq/qxp">open source</a>.</p>
+</div></section>
+
+<section class="slice" id="relay"><div class="wrap split"><div>
+<div class="eyebrow">This deployment</div>
+<h2>qxp.chat is the app, and a relay.</h2>
+<p><a class="inline" href="https://qxp.chat/">qxp.chat</a> serves the web app, and relays at <code>https://qxp.chat/v0/</code>. Open it, create a profile, and pick that relay — or run your own. The relay is one small program, and the protocol says nothing about who operates it.</p>
+<p>A profile uses one relay at a time. Relays are replaceable by design: identity and chat state live in your clients, not at a relay.</p>
+<p>Joining a relay needs an invite: a one-time provisioning record from its operator, or an invitation from someone already on it. Want to try qxp? Write to <a class="inline" href="mailto:qxp.twice316@passmail.net">qxp.twice316@passmail.net</a>.</p>
+<a class="textlink" href="#install">Install the app →</a>
+</div>
+<div class="panel">
+<div class="caption"><span><i></i>What a relay sees</span><span>Metadata only</span></div>
+<h3>Sees</h3>
+<ul>
+<li>Mailbox IDs and packet sizes</li>
+<li>Timing, and when each device reads</li>
+<li>IP addresses</li>
+</ul>
+<h3>Never sees</h3>
+<ul>
+<li>Senders</li>
+<li>Recipients</li>
+<li>Conversations</li>
+<li>Message content</li>
+</ul>
+<small>Most relay permissions are a secret capability, and the relay stores only a hash of it. Three requests need none: posting a contact request, fetching a blob, and fetching the push key.</small>
+</div>
+</div></section>
+
+<section class="slice" id="install"><div class="wrap">
+<div class="eyebrow">Get started</div>
+<h2>Install the app.</h2>
+<p>qxp is a progressive web app. Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> and install it: no app store, no account.</p>
+<div class="routes">
+<article>
+<div class="card-number">01 / IPHONE</div>
+<h3>iPhone and iPad</h3>
+<ol>
+<li>Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> in <strong>Safari</strong>.</li>
+<li>Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</li>
+<li>Open the installed app and create or restore your profile. It keeps its own storage, separate from Safari.</li>
+</ol>
+</article>
+<article>
+<div class="card-number">02 / ANDROID</div>
+<h3>Android</h3>
+<ol>
+<li>Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> in <strong>Chrome</strong>.</li>
+<li>Tap the <strong>install button</strong> in the address bar.</li>
+</ol>
+</article>
+<article>
+<div class="card-number">03 / DESKTOP</div>
+<h3>Desktop</h3>
+<ol>
+<li>Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> in <strong>Chrome</strong>.</li>
+<li>Click the <strong>install button</strong> in the address bar.</li>
+</ol>
+</article>
+</div>
+<p class="note">Write down your 12-word recovery phrase: it is the only way back in. Installed apps keep their data unless you remove them; in a plain browser tab the browser may delete it when space runs low, and the app warns when it has not been granted persistent storage.</p>
+</div></section>
+
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-about">
+      <a class="brand" href="/"><img src="icon.svg" alt="" width="26" height="26"><span>qxp</span></a>
+      <p>A small end-to-end encrypted messaging protocol for small groups of people who trust each other.</p>
+    </div>
+    <div><h2>This page</h2>
+      <ul>
+        <li><a href="#protocol">The protocol</a></li>
+        <li><a href="#relay">App and relay</a></li>
+        <li><a href="#install">Install the app</a></li>
+      </ul>
+    </div>
+    <div><h2>qxp</h2>
+      <ul>
+        <li><a href="https://qxp.chat/">Web app</a></li>
+        <li><a href="https://qxp.chat/v0/">Relay API</a></li>
+        <li><a href="https://qxp.chat/version.txt">Version</a></li>
+        <li><a href="https://github.com/qxphq/qxp">Source code</a></li>
+        <li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md">SPEC.md</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="wrap footer-bottom"><span>qxp protocol, version 0 · the specification is <a href="https://github.com/qxphq/qxp/blob/main/SPEC.md">SPEC.md</a>, and its normative vectors are <a href="https://github.com/qxphq/qxp/blob/main/test-vectors.json">test-vectors.json</a> beside it</span></div>
+</footer>
+</body>
+</html>

@@ -907,8 +907,12 @@ export async function debugLogs(app) {
   const sw = await app.engine.swLog().catch(() => '');
   /** @param {unknown} s */
   const lines = (/** @type {unknown} */ s) => (typeof s === 'string' ? s.split('\n').filter(Boolean) : []);
-  // Stable: lines of the same millisecond keep their order.
-  const all = [...lines(localStorage.getItem(LOG)), ...lines(sw)].sort((a, b) => (a.slice(0, 18) < b.slice(0, 18) ? -1 : a.slice(0, 18) > b.slice(0, 18) ? 1 : 0));
+  // Oldest first, stable for lines of the same millisecond. A line without a
+  // timestamp (`logLine`, store.js) is not ours: it counts as the oldest, so
+  // the cap drops it before the lines this app wrote.
+  /** @param {string} l */
+  const when = (l) => (/^\d\d-\d\d \d\d:\d\d:\d\d/.test(l) ? l.slice(0, 18) : '');
+  const all = [...lines(localStorage.getItem(LOG)), ...lines(sw)].sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
   const perf = await metricsText().catch(() => []);
   const enc = new TextEncoder();
   let perfSize = perf.reduce((n, l) => n + enc.encode(l).length + 1, 0);

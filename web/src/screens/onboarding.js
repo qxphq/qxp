@@ -2,11 +2,14 @@
 
 import { Engine } from '../engine.js';
 import { h, fill } from '../dom.js';
-import { explain, field, token } from '../ui.js';
+import { explain, field, linkButton, token } from '../ui.js';
 import { t } from '../i18n.js';
 
 /** @typedef {import('../store.js').Store} Store */
 /** @typedef {import('../engine.js').Options} Options */
+
+/** The project page: what qxp is, and how to install the app. */
+const ABOUT = 'https://about.qxp.chat/';
 
 /**
  * Shows the welcome, create, and restore steps in `root`. Resolves with the
@@ -31,6 +34,7 @@ export function onboarding(root, store, opts) {
           h('div', { class: 'logo', 'aria-hidden': 'true' }),
           h('h1', null, 'qxp'),
           h('p', { class: 'muted' }, t('onboarding.tagline')),
+          linkButton(ABOUT, t('onboarding.readMore'), 'about'),
           h('div', { class: 'flow' },
             h('button', { class: 'button primary wide', onclick: create }, t('onboarding.createProfile')),
             h('button', { class: 'button wide', onclick: restore }, t('onboarding.restoreWithPhrase')),

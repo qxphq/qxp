@@ -33,6 +33,7 @@ crates/
   qxp-wasm/         WASM bindings for the web client
   qxp-app/          Linux desktop app: the web client in a tray window
 web/                the web client (PWA)
+site/               the project page, served at about.qxp.chat
 assets/             logo and icon generator
 deploy/             server configuration, used by scripts/deploy-relay.sh
 scripts/            build, test, vector and deploy scripts
@@ -41,9 +42,10 @@ flake.nix, flake.lock  Nix flake
 CLIENT-CONVENTIONS.md  what qxp clients share over the protocol (non-normative)
 ```
 
-The crates, `web/` and `assets/` each have a `README.md` with scope and
-commands; `deploy/`, `scripts/` and `reviews/` are described here and in
-`scripts/deploy-relay.sh` and `reviews/progress.md`.
+The crates, `web/`, `site/` and `assets/` each have a `README.md` with scope
+and commands; `deploy/`, `scripts/` and `reviews/` are described here and in
+`scripts/deploy-relay.sh`, `scripts/deploy-about.sh` and
+`reviews/progress.md`.
 
 - `SPEC.md` is normative and protocol only: what has to be on the wire for
   two independent clients to interoperate, nothing about how a client looks,
@@ -83,8 +85,8 @@ Two numbers, one place each.
   moves only on a breaking wire change; it never follows app releases, and
   there is no negotiation (`SPEC.md` §0). The relay and the client core build
   their paths from it; `SPEC.md`, `web/src/engine.js`,
-  `scripts/gen-test-vectors.py` and the deploy patterns carry it as text and
-  are listed in the ship skill.
+  `scripts/gen-test-vectors.py`, `site/index.html` and the deploy patterns
+  carry it as text and are listed in the ship skill.
 - **App version**, `version` in `[workspace.package]` of `Cargo.toml`. Every
   crate inherits it, `flake.nix` reads it, `scripts/deploy-relay.sh` writes
   it to the server's `VERSION` and the web client's `version.txt` (shown in

@@ -172,6 +172,10 @@ $HOST {
 		}
 	}
 }
+
+# Other sites on this server, each in its own file: scripts/deploy-about.sh
+# writes one here. A folder that is empty or missing is only a warning.
+import /etc/caddy/sites.d/*.Caddyfile
 EOF
 
 echo "== uploading"
