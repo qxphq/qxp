@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>qxp — private chat for small circles</title>
-  <meta name="description" content="qxp is a small end-to-end encrypted messaging protocol for small groups of people who trust each other. Clients own identity and chat state; relays are replaceable.">
+  <meta name="description" content="qxp is an open end-to-end encrypted messaging protocol for small groups of people who trust each other. Clients own identity and chat state; relays are replaceable.">
   <meta name="theme-color" content="#1E2326">
   <link rel="canonical" href="https://about.qxp.chat/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="qxp">
   <meta property="og:title" content="qxp — private chat for small circles">
-  <meta property="og:description" content="A small end-to-end encrypted messaging protocol. Clients own identity and chat state; relays can be replaced.">
+  <meta property="og:description" content="An open end-to-end encrypted messaging protocol. Clients own identity and chat state; relays can be replaced.">
   <meta property="og:url" content="https://about.qxp.chat/">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,6 +27,7 @@
       <a href="#protocol">Protocol</a>
       <a href="#relay">App and relay</a>
       <a href="#install">Install</a>
+      <a href="#developers">Developers</a>
       <a href="https://github.com/qxphq/qxp">Source<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
     </nav>
     <a href="https://qxp.chat/" class="btn sm">Open qxp<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 8h13M9 2.5 14.5 8 9 13.5"/></svg></a>
@@ -36,19 +37,19 @@
 
 <section class="hero"><div class="wrap split"><div>
 <h1>Private chat for<br><em>small circles.</em></h1>
-<p>qxp is a small messaging protocol for groups of people who trust each other. Clients own identity and chat state. Relays can be replaced; they store encrypted packets without knowing who sent them or who they are for.</p>
+<p>qxp is an open messaging protocol for small groups that already trust each other. Identity is a keypair derived from a 12-word recovery phrase and kept in your devices. Messages are end-to-end encrypted. Relays store encrypted packets and can be swapped: no accounts, no directory.</p>
 <div class="actions"><a href="#protocol" class="btn"><b>Read the protocol</b> <span>↓</span></a><a href="https://qxp.chat/" class="btn plain">Open qxp <span>→</span></a></div>
 </div><img class="hero-icon" src="icon.svg" alt="The qxp logomark."></div></section>
 
 <section class="slice" id="protocol"><div class="wrap">
 <div class="eyebrow">The protocol &nbsp; / &nbsp; Version 0</div>
 <h2>Dead simple.<br>Four properties.</h2>
-<p>There is no central server, account, or directory. Everything a client needs lives with the client.</p>
+<p>qxp is an open protocol, defined by <a class="inline" href="https://github.com/qxphq/qxp/blob/main/SPEC.md"><code>SPEC.md</code></a> and its normative test vectors. <a class="inline" href="https://qxp.chat/">qxp.chat</a> is one application that implements it, and its relay is replaceable infrastructure. Anyone can write a compatible client or relay. There is no central server, account, or directory: everything a client needs lives with the client.</p>
 <div class="routes">
 <article class="card">
-<div class="card-number">01 / ANONYMITY</div>
-<h3>Anonymity</h3>
-<p>No emails, no phone numbers, no signup. A profile is a keypair derived from a 12-word recovery phrase, not an account anywhere. A relay sees metadata — IP addresses, timing, packet sizes — never content.</p>
+<div class="card-number">01 / NO KYC</div>
+<h3>No KYC</h3>
+<p>No email addresses, no phone numbers, no centrally managed account. A profile is a keypair derived from a 12-word recovery phrase, created on your own device. Relays still observe network-level metadata — IP addresses, timing, packet sizes, mailbox IDs — and qxp does not try to hide it.</p>
 </article>
 <article class="card">
 <div class="card-number">02 / ENCRYPTION</div>
@@ -58,7 +59,7 @@
 <article class="card">
 <div class="card-number">03 / RELAYS</div>
 <h3>Disposable relays</h3>
-<p>A relay is dumb and blind: it stores encrypted packets it cannot read, for a week, and does not know who sent them or who they are for. Losing one costs nothing permanent — identity and chat state live in the clients.</p>
+<p>A relay is dumb and blind: it stores encrypted packets it cannot read, until their time to live, normally one week, and does not know sender and recipient identities from packet contents. Losing one costs nothing permanent — identity and chat state live in the clients.</p>
 </article>
 <article class="card">
 <div class="card-number">04 / AGENTS</div>
@@ -66,6 +67,26 @@
 <p>Clients are small and the rules fit one short document, so an LLM-backed bot is a loop around <code>qxp-cli</code>: a full client whose every action is a one-shot command — one line per item, a wait for new messages.</p>
 </article>
 </div>
+
+<h2 class="sub">Where everything lives.</h2>
+<div class="diagram">
+  <div class="node">
+    <span class="tag">Client A</span>
+    <p>Identity, keys,<br>conversation state</p>
+  </div>
+  <div class="flow" aria-hidden="true">→</div>
+  <div class="node relay-node">
+    <span class="tag">Relay</span>
+    <p>Opaque encrypted<br>packets, until TTL</p>
+  </div>
+  <div class="flow" aria-hidden="true">→</div>
+  <div class="node">
+    <span class="tag">Client B</span>
+    <p>Identity, keys,<br>conversation state</p>
+  </div>
+</div>
+<p class="diagram-note">Client A encrypts an event to Client B's key. The relay stores the packet without being able to read it, or to tell from its contents who sent it or who it is for. Client B's devices read the mailbox and decrypt it. Identity, encryption and conversation state never leave the clients.</p>
+
 <h2 class="sub">How a message travels.</h2>
 <ol class="steps-list">
 <li>Alice shows Bob an invitation, for example as a QR code. It carries her key, her mailbox's address, and a one-time <strong>send token</strong>.</li>
@@ -77,12 +98,36 @@
 <p>Only the recipient can decrypt a packet, and only the sender can sign an event. Photos, videos and voice messages travel as blobs: encrypted with a fresh key, stored once, keyed inside the message. The exact rules, down to the bytes, are in <a class="inline" href="https://github.com/qxphq/qxp/blob/main/SPEC.md"><code>SPEC.md</code></a>, with <a class="inline" href="https://github.com/qxphq/qxp/blob/main/test-vectors.json">test vectors</a> that two independent clients can check themselves against. The clients, the relay and the page are all <a class="inline" href="https://github.com/qxphq/qxp">open source</a>.</p>
 </div></section>
 
+<section class="slice" id="who"><div class="wrap">
+<div class="eyebrow">Who it's for</div>
+<h2>Small circles that already<br>trust each other.</h2>
+<p>qxp is for a few people who know each other and want a private channel between them: friends, families, small teams. Everyone you talk to is someone you added on purpose, through an invitation or a contact request you accepted.</p>
+<div class="routes">
+<article class="card">
+<div class="card-number">01 / DESIGNED FOR</div>
+<h3>People you know</h3>
+<p>Small groups of peers who trust each other, each holding a profile on their own devices, talking over a relay one of them — or anyone — runs. Peers are trusted by design.</p>
+</article>
+<article class="card">
+<div class="card-number">02 / NOT FOR</div>
+<h3>Not a fit for</h3>
+<ul>
+<li>Anonymous public messaging or meeting strangers.</li>
+<li>Large open communities and broadcast channels.</li>
+<li>Protecting a group from a malicious member: peers are trusted, and a group trusts its owner, who decides membership and sees every member's group token.</li>
+<li>Hiding who talks to whom: network-level metadata stays visible.</li>
+</ul>
+</article>
+</div>
+<p class="note">There is no forward secrecy or post-compromise security: a stolen recovery phrase or device exposes all past and future messages, and the only fix is a new profile. Signatures are transferable, so qxp offers no deniability.</p>
+</div></section>
+
 <section class="slice" id="relay"><div class="wrap split"><div>
 <div class="eyebrow">This deployment</div>
 <h2>qxp.chat is the app, and a relay.</h2>
-<p><a class="inline" href="https://qxp.chat/">qxp.chat</a> serves the web app, and relays at <code>https://qxp.chat/v0/</code>. Open it, create a profile, and pick that relay — or run your own. The relay is one small program, and the protocol says nothing about who operates it.</p>
+<p>The protocol is defined by <code>SPEC.md</code>; <a class="inline" href="https://qxp.chat/">qxp.chat</a> is one application that implements it, and one operator runs a relay for it under <code>/v0/</code>. Open the app, create a profile, and pick that relay — or run your own. The relay is one small program, and the protocol says nothing about who operates it.</p>
 <p>A profile uses one relay at a time. Relays are replaceable by design: identity and chat state live in your clients, not at a relay.</p>
-<p>Joining a relay needs an invite: a one-time provisioning record from its operator, or an invitation from someone already on it. Want to try qxp? Write to <a class="inline" href="mailto:qxp.twice316@passmail.net">qxp.twice316@passmail.net</a>.</p>
+<p>Joining a relay needs an invite: a one-time provisioning record from its operator, or an invitation from someone already on it. <a class="inline" href="#invite">How to get one ↓</a></p>
 <a class="textlink" href="#install">Install the app →</a>
 </div>
 <div class="panel card">
@@ -90,17 +135,18 @@
 <h3>Sees</h3>
 <ul>
 <li>Mailbox IDs and packet sizes</li>
-<li>Timing, and when each device reads</li>
+<li>Timing, read cursors, and when each device reads</li>
 <li>IP addresses</li>
+<li>Hints of packet kind (TTLs and the <code>quiet</code> flag)</li>
+<li>Blob sizes and fetches</li>
 </ul>
-<h3>Never sees</h3>
+<h3>Does not see</h3>
 <ul>
-<li>Senders</li>
-<li>Recipients</li>
+<li>Senders or recipients, from packet contents</li>
 <li>Conversations</li>
 <li>Message content</li>
 </ul>
-<small>Most relay permissions are a secret capability, and the relay stores only a hash of it. Three requests need none: posting a contact request, fetching a blob, and fetching the push key.</small>
+<small>It cannot derive senders, recipients, conversations or plaintext from packets or blobs. Traffic analysis — guessing who talks to whom from sizes and timing — is not a v0 goal. The relay deletes each packet after its time to live, normally one week. Most relay permissions are a secret capability, and the relay stores only a hash of it. Three requests need none: posting a contact request, fetching a blob, and fetching the push key.</small>
 </div>
 </div></section>
 
@@ -140,7 +186,31 @@
 <p>A Linux app in a tray window, built from source. <a class="inline" href="https://github.com/qxphq/qxp/tree/main/crates/qxp-app">Installation instructions</a>.</p>
 </article>
 </div>
-<p class="note">Write down your 12-word recovery phrase: it is the only way back in. Installed apps keep their data unless you remove them; in a plain browser tab the browser may delete it when space runs low, and the app warns when it has not been granted persistent storage.</p>
+
+<div class="card invite" id="invite">
+<h3>Joining a relay needs an invitation</h3>
+<ul>
+<li><strong>What it is.</strong> A one-time relay invite: either a provisioning record handed out by the relay's operator, or an invitation from someone already on the relay. From it and your recovery phrase the client derives your mailbox and its owner capability, then creates the mailbox.</li>
+<li><strong>Why.</strong> A relay only creates a mailbox for someone holding an invite capability. Nobody needs an email or a name — just an invite.</li>
+<li><strong>How to get one.</strong> Ask someone already on the relay for an invitation — every member can bring in new people — or write to <a class="inline" href="mailto:qxp.twice316@passmail.net">qxp.twice316@passmail.net</a> for a provisioning record on <code>qxp.chat</code>. Then open the app and enter the phrase and the relay address.</li>
+<li><strong>Run your own relay.</strong> The relay is one program (<code>crates/qxp-relay</code>): <code>qxp-relay serve --db relay.db --listen 127.0.0.1:8080</code>, then <code>qxp-relay provision --db relay.db --origin https://relay.example</code> for the first member; every member's invitation lets one more person join. Put an HTTPS proxy in front — clients accept only <code>https://</code> origins. <code>scripts/deploy-relay.sh &lt;host&gt; &lt;user&gt;</code> installs the relay and the web app on an Ubuntu server.</li>
+</ul>
+</div>
+
+<p class="note">Write down your 12-word recovery phrase: it is the only way back in. It restores your keys, your mailbox and your send tokens on a new device; your contacts, groups and old messages are not in the phrase and come from another of your devices. Installed apps keep their data unless you remove them; in a plain browser tab the browser may delete it when space runs low, and the app warns when it has not been granted persistent storage.</p>
+</div></section>
+
+<section class="slice" id="developers"><div class="wrap">
+<div class="eyebrow">Developers</div>
+<h2>An open protocol,<br>not just an app.</h2>
+<p>qxp is defined by its specification and normative test vectors, not by any one client. Anyone can implement a compatible client or relay; <a class="inline" href="https://qxp.chat/">qxp.chat</a> is one implementation, under MIT OR Apache-2.0.</p>
+<ul class="resources">
+<li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md">Protocol specification<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span><code>SPEC.md</code>, protocol version 0</span></li>
+<li><a href="https://github.com/qxphq/qxp/blob/main/test-vectors.json">Normative test vectors<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span><code>test-vectors.json</code>, what every client must reproduce byte for byte</span></li>
+<li><a href="https://github.com/qxphq/qxp">Source repository<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span>clients, relay, web app and this page</span></li>
+<li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md#2-relay">Relay API<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span><code>SPEC.md</code> §2 — mailboxes, capabilities, blobs, status codes</span></li>
+<li><a href="https://qxp.chat/version.txt">Version information<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span>the version of the relay and web client at <code>qxp.chat</code></span></li>
+</ul>
 </div></section>
 
 </main>
@@ -148,22 +218,25 @@
   <div class="wrap footer-grid">
     <div class="footer-about">
       <a class="brand" href="/"><img src="icon.svg" alt="" width="26" height="26"><span>qxp</span></a>
-      <p>A small end-to-end encrypted messaging protocol for small groups of people who trust each other.</p>
+      <p>An open end-to-end encrypted messaging protocol for small groups of people who trust each other.</p>
     </div>
     <div><h2>This page</h2>
       <ul>
         <li><a href="#protocol">The protocol</a></li>
+        <li><a href="#who">Who it's for</a></li>
         <li><a href="#relay">App and relay</a></li>
         <li><a href="#install">Install the app</a></li>
+        <li><a href="#developers">Developers</a></li>
       </ul>
     </div>
     <div><h2>qxp</h2>
       <ul>
         <li><a href="https://qxp.chat/">Web app</a></li>
-        <li><a href="https://qxp.chat/v0/">Relay API</a></li>
+        <li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md#2-relay">Relay API</a></li>
         <li><a href="https://qxp.chat/version.txt">Version</a></li>
         <li><a href="https://github.com/qxphq/qxp">Source code</a></li>
         <li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md">SPEC.md</a></li>
+        <li><a href="https://github.com/qxphq/qxp/blob/main/test-vectors.json">Test vectors</a></li>
       </ul>
     </div>
   </div>
