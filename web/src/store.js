@@ -487,7 +487,7 @@ export class IdbStore {
     await IdbStore.destroy(this.name);
   }
 
-  /** Deletes the database `name`; rejects while another tab or the worker still has it open. */
+  /** Deletes the database `name`; rejects while another tab or the worker still has it open. @param {string} name */
   static destroy(name) {
     return new Promise((resolve, reject) => {
       const r = indexedDB.deleteDatabase(name);

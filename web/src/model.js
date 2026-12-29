@@ -56,7 +56,7 @@ const RECEIPT_LOG = 300;
 const key = (m) => `${m.sender}/${m.message_id}`;
 /**
  * The conversations the state knows: every contact not removed and every group.
- * @param {any} state
+ * @param {import('./engine.js').State} state
  */
 function knownConversations(state) {
   return new Set([...state.peers.filter((p) => !p.removed).map((p) => p.conversation), ...state.groups.map((g) => g.id)]);
