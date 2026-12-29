@@ -19,7 +19,7 @@ import { clock } from '../recorder.js';
 import { viewer } from '../viewer.js';
 import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
-import { ACCENTS, actionButton, allEmoji, avatarFrom, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, field, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { ACCENTS, actionButton, allEmoji, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 import { locale, t } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -1646,22 +1646,19 @@ function colorSection(app, m, conversation) {
 /** @param {App} app @param {string} id @returns {Screen} */
 export function info(app, id) {
   const m = app.model;
+  const c0 = m.conversation(id);
+  const owner = c0?.group?.owner === m.me;
   const body = h('main', { class: 'scroll pad flow' });
-  const el = h('div', { class: 'screen' }, header(m.conversation(id)?.group ? t('chat.groupInfo') : t('chat.contactInfo'), { back: `#/chat/${id}` }), body);
-  const groupPicker = h('input', { type: 'file', accept: 'image/*', hidden: true });
-  groupPicker.addEventListener('change', async () => {
-    const file = groupPicker.files?.[0];
-    groupPicker.value = '';
-    if (!file) return;
-    try {
-      const photo = await avatarFrom(file);
-      if (!photo) return;
-      await app.engine.setGroupAvatar(id, photo);
-      app.toast(t('chat.photoUpdated'));
-    } catch (e) {
-      app.toast(explain(e));
-    }
-  });
+  const el = h(
+    'div',
+    { class: 'screen' },
+    header(c0?.group ? t('chat.groupInfo') : t('chat.contactInfo'), {
+      back: `#/chat/${id}`,
+      // Every change to the group is on the edit screen (§5.3).
+      actions: owner ? [linkButton(`#/edit/${id}`, t('chat.edit'), 'text-button')] : [],
+    }),
+    body,
+  );
 
   const inner = (/** @type {HTMLElement} */ s) => /** @type {HTMLElement} */ (s.querySelector('.group'));
 
@@ -1727,12 +1724,8 @@ export function info(app, id) {
   const shareEl = section(null, shareButton);
   const actionsEl = section(null);
   const memberTitle = h('h3', { class: 'section-title' });
-  const memberEdit = linkButton(`#/members/${id}`, t('chat.edit'), 'text-button');
   const memberList = h('div', { class: 'group' });
-  const membersEl = h('section', { class: 'section flow' }, h('div', { class: 'section-head' }, memberTitle, memberEdit), memberList);
-  // The owner renames the group (§5.3). The field is filled when the group's
-  // title changes, so a rename from another device replaces what is typed.
-  const nameInput = h('input', { type: 'text', value: '', maxlength: 64 });
+  const membersEl = h('section', { class: 'section flow' }, memberTitle, memberList);
 
   let built = '';
   let lastProfile = '';
@@ -1818,30 +1811,10 @@ export function info(app, id) {
       const profileKey = JSON.stringify([c.title, c.photo, g.id, g.owner, owner, g.avatar?.id ?? null, m.name(g.owner)]);
       if (profileKey !== lastProfile) {
         lastProfile = profileKey;
-        nameInput.value = g.name ?? '';
         fill(
           profileEl,
           bigAvatar(avatar(c.title, g.id, c.photo), c.photo),
-          // Only the owner sets the group's picture (§5.3).
-          owner &&
-            h(
-              'div',
-              { class: 'photo-actions' },
-              h('button', { class: 'text-button', onclick: () => groupPicker.click() }, g.avatar ? t('chat.changePhoto') : t('chat.addPhoto')),
-              g.avatar && actionButton(app, t('chat.remove'), () => app.engine.setGroupAvatar(g.id, null), { class: 'text-button danger' }),
-              groupPicker,
-            ),
           h('h2', null, c.title),
-          // Only the owner renames the group (§5.3).
-          owner &&
-            h(
-              'div',
-              { class: 'row' },
-              field(t('chat.nameLabel'), nameInput),
-              actionButton(app, t('common.save'), async () => {
-                await app.engine.setGroupName(g.id, nameInput.value.trim());
-              }, { class: 'button small' }),
-            ),
           h('p', { class: 'muted' }, t('chat.owner', { name: m.name(g.owner) })),
         );
       }
@@ -1849,7 +1822,6 @@ export function info(app, id) {
       if (membersKey !== lastMembers) {
         lastMembers = membersKey;
         memberTitle.textContent = t('chat.memberCount', { n: g.members.length });
-        memberEdit.hidden = !owner;
         fill(
           memberList,
           g.members.map((k) => {

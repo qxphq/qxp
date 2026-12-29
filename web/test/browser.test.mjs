@@ -54,6 +54,22 @@ const UNEVEN = `[...document.querySelectorAll('.button')].filter((b) => {
   .concat([...document.querySelectorAll('.row')].filter((r) => r.children.length > 1 && [...r.children].every((c) => c.matches('.button')))
     .filter((r) => new Set([...r.children].map((c) => c.offsetHeight)).size > 1).map((r) => 'uneven: ' + r.textContent))`;
 
+/**
+ * Hands a generated 300×300 picture to the first file input on the screen.
+ * @param {{ eval: (expr: string) => Promise<unknown> }} p
+ */
+const pickPhoto = (p) =>
+  p.eval(`(async () => {
+    const c = new OffscreenCanvas(300, 300);
+    const g = c.getContext('2d');
+    g.fillStyle = '#3a6'; g.fillRect(0, 0, 300, 300);
+    const dt = new DataTransfer();
+    dt.items.add(new File([await c.convertToBlob({ type: 'image/png' })], 'club.png', { type: 'image/png' }));
+    const input = document.querySelector('.profile input[type=file]');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change'));
+  })()`);
+
 /** Fails if any .flow on the page has cramped neighbors, or its buttons are uneven. */
 async function spaced(p) {
   const bad = await p.eval(CRAMPED);
@@ -1109,21 +1125,21 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.shot('11-group-info');
     // Your own row shows your initial, not the "Y" of "You".
     assert.equal(await alice.eval(`[...document.querySelectorAll('.main .row')].find((r) => r.textContent.endsWith('You')).querySelector('.avatar').textContent`), 'A');
-    // The owner sets the group's picture; members get it (§5.3).
-    await alice.eval(`(async () => {
-      const c = new OffscreenCanvas(300, 300);
-      const g = c.getContext('2d');
-      g.fillStyle = '#3a6'; g.fillRect(0, 0, 300, 300);
-      const dt = new DataTransfer();
-      dt.items.add(new File([await c.convertToBlob({ type: 'image/png' })], 'club.png', { type: 'image/png' }));
-      const input = document.querySelector('.profile input[type=file]');
-      input.files = dt.files;
-      input.dispatchEvent(new Event('change'));
-    })()`);
+    assert.equal(await alice.eval(`document.querySelector('.profile .photo-actions')`), null, 'the info screen only reads');
+    // The owner sets the group's picture; members get it (§5.3). Its edits
+    // live on the edit screen, saved together.
+    await alice.click('.main .bar a', 'Edit');
+    await alice.until(`location.hash.startsWith('#/edit/')`);
+    await pickPhoto(alice);
     await alice.until(`document.querySelector('.sheet .crop img')`);
     await alice.click('.sheet button', 'Use');
+    await alice.until(`document.querySelector('.profile img.avatar')`);
+    await alice.type('.main input[type=text]', 'Club 2');
+    await alice.click('button', 'Save');
+    await alice.until(`location.hash.startsWith('#/info/')`);
     await alice.until(`document.querySelector('.profile img.avatar')`, 15000);
     await bob.until(`document.querySelector('.main .bar img.avatar')`, 15000);
+    await bob.until(`document.body.innerText.includes('Club 2')`, 15000);
     // Leaving a chat keeps the picture: it is read again, not lost.
     const clubChat = await bob.eval(`location.hash`);
     await bob.go('#/');
@@ -1136,7 +1152,58 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await alice.until(`!document.querySelector('.viewer')`);
     await bob.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.includes('changed the group photo'))`);
-    assert.equal(await bob.eval(`document.querySelector('.profile .photo-actions')`), null, 'only the owner sets it');
+    // A member reads the info screen; the owner's edits are all on the edit
+    // screen.
+    await bob.eval(`document.querySelector('.main .bar .title').click()`);
+    await bob.until(`location.hash.startsWith('#/info/') && document.body.textContent.includes('2 members')`);
+    assert.equal(
+      await bob.eval(`[...document.querySelectorAll('.main .bar a')].some((a) => a.textContent.includes('Edit'))`),
+      false,
+      'only the owner gets the edit screen',
+    );
+    assert.equal(await bob.eval(`document.querySelector('.main input[type=text], .main .photo-actions')`), null, 'a member has nothing to change there');
+    await bob.go(clubChat);
+
+    // The edit screen saves what changed and nothing else: a picked picture
+    // removed again keeps the group's saved one.
+    await alice.click('.main .bar a', 'Edit');
+    await alice.until(`location.hash.startsWith('#/edit/')`);
+    const clubPhoto = await alice.eval(`document.querySelector('.profile img.avatar')?.src`);
+    assert.ok(clubPhoto, 'the group has its picture');
+    await pickPhoto(alice);
+    await alice.until(`document.querySelector('.sheet .crop img')`);
+    await alice.click('.sheet button', 'Use');
+    await alice.until(`document.querySelector('.profile img.avatar')?.src !== ${JSON.stringify(clubPhoto)}`);
+    await alice.click('.photo-actions button', 'Remove');
+    await alice.until(`document.querySelector('.profile img.avatar')?.src === ${JSON.stringify(clubPhoto)}`);
+    await alice.click('button', 'Save');
+    await alice.until(`location.hash.startsWith('#/info/')`);
+    await alice.until(`document.querySelector('.profile img.avatar')`);
+    // The member list saves with it: Carol is added, then dropped again.
+    const carolBox = (on) =>
+      alice.eval(`(() => {
+        const box = [...document.querySelectorAll('.picker label')].find((l) => l.textContent.includes('Carol')).querySelector('input');
+        box.checked = ${on};
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+    await alice.click('.main .bar a', 'Edit');
+    await alice.until(`location.hash.startsWith('#/edit/')`);
+    await carolBox(true);
+    await alice.click('button', 'Save');
+    await alice.until(`location.hash.startsWith('#/info/')`);
+    await alice.until(`document.body.textContent.includes('3 members')`);
+    await bob.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.includes('added Carol'))`, 15000);
+    await alice.click('.main .bar a', 'Edit');
+    await alice.until(`location.hash.startsWith('#/edit/')`);
+    await carolBox(false);
+    await alice.click('button', 'Save');
+    await alice.until(`location.hash.startsWith('#/info/')`);
+    await alice.until(`document.body.textContent.includes('2 members')`);
+    await bob.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.includes('Carol is no longer in the group'))`, 15000);
+    // A member who types the edit route is sent back: it is the owner's.
+    await bob.go(`#/edit/${clubChat.split('/')[2]}`);
+    await bob.until(`!location.hash.startsWith('#/edit/')`);
+    await bob.go(clubChat);
     await spaced(alice);
 
     // Search.

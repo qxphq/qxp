@@ -3,7 +3,7 @@
 import { h, fill } from '../dom.js';
 import { bounds } from '../engine.js';
 import { inviteLink, qrSvg } from '../qr.js';
-import { actionButton, avatar, copy, disclosure, explain, field, header, linkButton, token, goBack, replaceRoute } from '../ui.js';
+import { actionButton, avatar, avatarFrom, bigAvatar, copy, disclosure, explain, field, header, linkButton, token, goBack, replaceRoute } from '../ui.js';
 import { locale, t } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -205,29 +205,132 @@ export function newGroup(app) {
   return { el };
 }
 
-/** @param {App} app @param {string} id @returns {Screen} */
-export function members(app, id) {
-  const g = app.model.group(id);
-  const pick = picker(app, g?.members ?? []);
-  const el = h(
-    'div',
-    { class: 'screen' },
-    header(t('people.members'), { back: `#/info/${id}` }),
-    h(
-      'main',
-      { class: 'scroll pad flow' },
-      h('p', { class: 'muted small' }, t('people.membersNote')),
-      pick.el,
-      actionButton(
-        app,
-        t('common.save'),
-        async () => {
-          await app.engine.setGroupMembers(id, pick.chosen());
+/**
+ * The owner's group edits (§5.3): picture, name and members, saved together.
+ * A screen with nothing typed follows the group, so a change from another
+ * device is not lost by a later save.
+ * @param {App} app @param {string} id @returns {Screen}
+ */
+export function editGroup(app, id) {
+  const m = app.model;
+  const el = h('div', { class: 'screen' });
+  /** @type {{ children: import('../dom.js').Child[], dirty: () => boolean, dispose: () => void } | null} */
+  let built = null;
+  let builtKey = '';
+
+  /** The group's state as the screen shows it. */
+  function key() {
+    const g = m.group(id);
+    return g ? JSON.stringify([g.name, g.members, g.avatar?.id ?? null, m.conversation(id)?.photo ?? null]) : '';
+  }
+
+  function build() {
+    const g = m.group(id);
+    if (!g) return null;
+    const curName = g.name ?? '';
+    const curMembers = g.members;
+    const savedPhoto = m.conversation(id)?.photo ?? null;
+    const nameInput = h('input', { type: 'text', value: curName, maxlength: 64 });
+    const pick = picker(app, curMembers);
+    const fileInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
+    /** The new picture: undefined leaves the saved one, null removes it, bytes replace it. @type {Uint8Array | null | undefined} */
+    let photo;
+    /** The picked picture's object URL, while it is picked. @type {string | null} */
+    let preview = null;
+    const pic = h('div', { class: 'profile' });
+    function drawPhoto() {
+      if (preview) URL.revokeObjectURL(preview);
+      preview = photo instanceof Uint8Array ? URL.createObjectURL(new Blob([/** @type {Uint8Array<ArrayBuffer>} */ (photo)], { type: photo[0] === 0xff ? 'image/jpeg' : 'image/webp' })) : null;
+      const shown = photo === undefined ? savedPhoto : preview;
+      fill(
+        pic,
+        bigAvatar(avatar(curName || '?', id, shown), shown),
+        h(
+          'div',
+          { class: 'photo-actions' },
+          h('button', { class: 'text-button', onclick: () => fileInput.click() }, shown ? t('chat.changePhoto') : t('chat.addPhoto')),
+          // Remove takes away the picture shown: a pick still unsaved, or
+          // else the saved one.
+          shown &&
+            actionButton(app, t('chat.remove'), () => {
+              photo = photo instanceof Uint8Array ? undefined : null;
+              drawPhoto();
+            }, { class: 'text-button danger' }),
+          fileInput,
+        ),
+      );
+    }
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      try {
+        const bytes = await avatarFrom(file);
+        if (!bytes) return;
+        photo = bytes;
+        drawPhoto();
+      } catch (e) {
+        app.toast(explain(e));
+      }
+    });
+    drawPhoto();
+    const membersChanged = () => {
+      const now = pick.chosen();
+      return now.length !== curMembers.length || now.some((k) => !curMembers.includes(k));
+    };
+    const save = actionButton(
+      app,
+      t('common.save'),
+      async () => {
+        const name = nameInput.value.trim();
+        const members = pick.chosen();
+        try {
+          if (photo !== undefined) await app.engine.setGroupAvatar(id, photo);
+          if (name !== curName) await app.engine.setGroupName(id, name || null);
+          if (membersChanged()) await app.engine.setGroupMembers(id, members);
           goBack(`#/info/${id}`);
-        },
-        { class: 'button primary wide' },
-      ),
-    ),
-  );
-  return { el };
+        } catch (e) {
+          app.toast(explain(e));
+        }
+      },
+      { class: 'button primary wide' },
+    );
+    return {
+      children: [
+        header(t('people.editGroup'), { back: `#/info/${id}` }),
+        h(
+          'main',
+          { class: 'scroll pad flow' },
+          pic,
+          field(t('chat.nameLabel'), nameInput),
+          h('section', { class: 'section flow' }, h('h3', { class: 'section-title' }, t('people.members')), h('p', { class: 'muted small' }, t('people.membersNote')), pick.el),
+          save,
+        ),
+      ],
+      dirty: () => photo !== undefined || nameInput.value.trim() !== curName || membersChanged(),
+      dispose: () => {
+        if (preview) URL.revokeObjectURL(preview);
+        preview = null;
+      },
+    };
+  }
+
+  function update() {
+    const k = key();
+    if (!k || k === builtKey) return;
+    // Anything typed is kept: a change from another device must not
+    // replace it. Untouched, the screen follows the group.
+    if (built?.dirty()) return;
+    built?.dispose();
+    built = build();
+    builtKey = k;
+    fill(el, built?.children ?? null);
+  }
+
+  update();
+  return {
+    el,
+    update,
+    dispose: () => built?.dispose(),
+  };
 }

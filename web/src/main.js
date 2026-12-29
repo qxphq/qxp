@@ -13,7 +13,7 @@ import { onboarding, provision } from './screens/onboarding.js';
 import { inviteInHash } from './qr.js';
 import { chats, search } from './screens/chats.js';
 import { chat, info } from './screens/chat.js';
-import { add, contacts, invite, members, newGroup } from './screens/people.js';
+import { add, contacts, editGroup, invite, newGroup } from './screens/people.js';
 import { settings } from './screens/settings.js';
 import { bootMark, measure, startRecord } from './metrics.js';
 import { loadLabels, t } from './i18n.js';
@@ -226,8 +226,8 @@ function route(app, parts) {
     case 'info':
       if (id && app.model.conversation(id)) return info(app, id);
       break;
-    case 'members':
-      if (id && app.model.group(id)?.owner === app.model.me) return members(app, id);
+    case 'edit':
+      if (id && app.model.group(id)?.owner === app.model.me) return editGroup(app, id);
       break;
     case 'archived':
       return chats(app, true);
