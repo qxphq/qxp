@@ -1128,7 +1128,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(`document.querySelector('.profile .photo-actions')`), null, 'the info screen only reads');
     // The owner sets the group's picture; members get it (§5.3). Its edits
     // live on the edit screen, saved together.
-    await alice.click('.main .bar a', 'Edit');
+    await alice.click('.main .profile a', 'Edit');
     await alice.until(`location.hash.startsWith('#/edit/')`);
     await pickPhoto(alice);
     await alice.until(`document.querySelector('.sheet .crop img')`);
@@ -1157,7 +1157,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.eval(`document.querySelector('.main .bar .title').click()`);
     await bob.until(`location.hash.startsWith('#/info/') && document.body.textContent.includes('2 members')`);
     assert.equal(
-      await bob.eval(`[...document.querySelectorAll('.main .bar a')].some((a) => a.textContent.includes('Edit'))`),
+      await bob.eval(`[...document.querySelectorAll('.main .profile a')].some((a) => a.textContent.includes('Edit'))`),
       false,
       'only the owner gets the edit screen',
     );
@@ -1166,7 +1166,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
 
     // The edit screen saves what changed and nothing else: a picked picture
     // removed again keeps the group's saved one.
-    await alice.click('.main .bar a', 'Edit');
+    await alice.click('.main .profile a', 'Edit');
     await alice.until(`location.hash.startsWith('#/edit/')`);
     const clubPhoto = await alice.eval(`document.querySelector('.profile img.avatar')?.src`);
     assert.ok(clubPhoto, 'the group has its picture');
@@ -1186,14 +1186,14 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
         box.checked = ${on};
         box.dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
-    await alice.click('.main .bar a', 'Edit');
+    await alice.click('.main .profile a', 'Edit');
     await alice.until(`location.hash.startsWith('#/edit/')`);
     await carolBox(true);
     await alice.click('button', 'Save');
     await alice.until(`location.hash.startsWith('#/info/')`);
     await alice.until(`document.body.textContent.includes('3 members')`);
     await bob.until(`[...document.querySelectorAll('.group-notice')].some((n) => n.textContent.includes('added Carol'))`, 15000);
-    await alice.click('.main .bar a', 'Edit');
+    await alice.click('.main .profile a', 'Edit');
     await alice.until(`location.hash.startsWith('#/edit/')`);
     await carolBox(false);
     await alice.click('button', 'Save');

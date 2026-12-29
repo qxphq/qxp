@@ -1646,19 +1646,8 @@ function colorSection(app, m, conversation) {
 /** @param {App} app @param {string} id @returns {Screen} */
 export function info(app, id) {
   const m = app.model;
-  const c0 = m.conversation(id);
-  const owner = c0?.group?.owner === m.me;
   const body = h('main', { class: 'scroll pad flow' });
-  const el = h(
-    'div',
-    { class: 'screen' },
-    header(c0?.group ? t('chat.groupInfo') : t('chat.contactInfo'), {
-      back: `#/chat/${id}`,
-      // Every change to the group is on the edit screen (§5.3).
-      actions: owner ? [linkButton(`#/edit/${id}`, t('chat.edit'), 'text-button')] : [],
-    }),
-    body,
-  );
+  const el = h('div', { class: 'screen' }, header(m.conversation(id)?.group ? t('chat.groupInfo') : t('chat.contactInfo'), { back: `#/chat/${id}` }), body);
 
   const inner = (/** @type {HTMLElement} */ s) => /** @type {HTMLElement} */ (s.querySelector('.group'));
 
@@ -1815,7 +1804,13 @@ export function info(app, id) {
           profileEl,
           bigAvatar(avatar(c.title, g.id, c.photo), c.photo),
           h('h2', null, c.title),
-          h('p', { class: 'muted' }, t('chat.owner', { name: m.name(g.owner) })),
+          // Every change to the group is on the edit screen (§5.3).
+          h(
+            'div',
+            { class: 'row' },
+            h('span', { class: 'muted' }, t('chat.owner', { name: m.name(g.owner) })),
+            owner && linkButton(`#/edit/${id}`, t('chat.edit'), 'text-button'),
+          ),
         );
       }
       const membersKey = JSON.stringify([g.members, g.owner, m.state.name, g.members.map((k) => [k, m.name(k), m.photo(k), m.peer(k)])]);
