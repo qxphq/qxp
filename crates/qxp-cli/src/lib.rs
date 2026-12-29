@@ -164,9 +164,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         edited: r.get::<_, Option<i64>>(8)?.is_some(),
         deleted: r.get::<_, i64>(9)? != 0,
         reported: r.get::<_, i64>(10)? != 0,
-        notice: r
-            .get::<_, Option<Vec<u8>>>(11)?
-            .and_then(|b| cbor::from_slice::<Vec<GroupChange>>(&b, bounds::OBJECT).ok()),
+        notice: r.get::<_, Option<Vec<u8>>>(11)?.and_then(|b| cbor::from_slice::<Vec<GroupChange>>(&b, bounds::OBJECT).ok()),
     })
 }
 
@@ -651,13 +649,8 @@ impl App {
 
 /// The one of `items` named `s`, or whose key starts with `s`.
 fn pick<'a>(items: impl Iterator<Item = ([u8; 32], Option<&'a str>)> + Clone, s: &str, what: &str) -> Res<[u8; 32]> {
-    pick_one(items, s)?.ok_or_else(|| {
-        if s.len() < 4 {
-            format!("no {what} {s} (nor a prefix: one takes at least 4 characters)")
-        } else {
-            format!("no {what} {s}")
-        }
-    })
+    pick_one(items, s)?
+        .ok_or_else(|| if s.len() < 4 { format!("no {what} {s} (nor a prefix: one takes at least 4 characters)") } else { format!("no {what} {s}") })
 }
 
 /// Like `pick`, but `None` when nothing matches: the caller may try

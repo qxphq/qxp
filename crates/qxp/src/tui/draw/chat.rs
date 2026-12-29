@@ -83,7 +83,8 @@ pub(super) fn draw_chat(f: &mut Frame, app: &mut App, area: Rect) {
             prev = Some(r);
             continue;
         }
-        let new_head = last_msg.is_none_or(|p| p.sender != r.sender || r.created_at.saturating_sub(p.created_at) > GAP || local(p.created_at).date_naive() != day);
+        let new_head =
+            last_msg.is_none_or(|p| p.sender != r.sender || r.created_at.saturating_sub(p.created_at) > GAP || local(p.created_at).date_naive() != day);
         if new_head {
             lines.push((Line::raw(""), None));
             let name = if r.sender == me { "You".to_string() } else { qxp_cli::escape(&p.peer_name(&r.sender)) };

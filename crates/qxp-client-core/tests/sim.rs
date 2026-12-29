@@ -1222,10 +1222,7 @@ async fn only_the_owner_renames_a_group() {
     w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
     w.settle().await;
     // A member cannot rename it.
-    assert!(matches!(
-        w.with("b1", |c, env| c.set_group_name(env, &gid, Some("ours".into()))),
-        Err(ActionError::NotOwner)
-    ));
+    assert!(matches!(w.with("b1", |c, env| c.set_group_name(env, &gid, Some("ours".into()))), Err(ActionError::NotOwner)));
     // The owner renames it on one device; every device of both profiles follows,
     // and one notice on each shows the change.
     w.with("a2", |c, env| c.set_group_name(env, &gid, Some("trio".into()))).unwrap();

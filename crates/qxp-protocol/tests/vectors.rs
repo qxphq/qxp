@@ -553,14 +553,7 @@ fn history() {
     let request: [u8; 32] = std::array::from_fn(|i| 0xd0 + i as u8);
 
     // §5.2: device records.
-    let device = DeviceRecord {
-        id: asker,
-        name: None,
-        r#type: DeviceRecord::TYPE.into(),
-        removed: false,
-        seen_at: 0,
-        updated_at: created_at,
-    };
+    let device = DeviceRecord { id: asker, name: None, r#type: DeviceRecord::TYPE.into(), removed: false, seen_at: 0, updated_at: created_at };
     same(&device, &s["device_record"]);
     same(&DeviceRecord { removed: true, updated_at: created_at + 1, ..device.clone() }, &s["device_removed_record"]);
     let body: DeviceSync = cbor::from_slice(&cbor::to_vec(&DeviceSync::new(&[SyncRecord::Device(device.clone())])), usize::MAX).unwrap();
