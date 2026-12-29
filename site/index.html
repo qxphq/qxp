@@ -42,7 +42,7 @@
 
 <section class="slice" id="protocol"><div class="wrap">
 <div class="eyebrow">The protocol &nbsp; / &nbsp; Version 0</div>
-<h2>Dead simple.<br>Three properties.</h2>
+<h2>Dead simple.<br>Four properties.</h2>
 <p>There is no central server, account, or directory. Everything a client needs lives with the client.</p>
 <div class="routes">
 <article class="card">
@@ -59,6 +59,11 @@
 <div class="card-number">03 / RELAYS</div>
 <h3>Disposable relays</h3>
 <p>A relay is dumb and blind: it stores encrypted packets it cannot read, for a week, and does not know who sent them or who they are for. Losing one costs nothing permanent — identity and chat state live in the clients.</p>
+</article>
+<article class="card">
+<div class="card-number">04 / AGENTS</div>
+<h3>Easy to build a bot</h3>
+<p>Clients are small and the rules fit one short document, so an LLM-backed bot is a loop around <code>qxp-cli</code>: a full client whose every action is a one-shot command — one line per item, a wait for new messages.</p>
 </article>
 </div>
 <h2 class="sub">How a message travels.</h2>
