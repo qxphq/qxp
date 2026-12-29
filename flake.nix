@@ -1,5 +1,5 @@
 {
-  description = "qxp: the desktop app, the terminal client and the command line client for Linux";
+  description = "qxp: the desktop app, the terminal client, the command line client and the relay for Linux";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -48,6 +48,23 @@
           };
         };
 
+        # The relay server: `nix build .#qxp-relay`.
+        qxp-relay = pkgs.rustPlatform.buildRustPackage {
+          pname = "qxp-relay";
+          inherit version;
+          src = ./.;
+          cargoLock.lockFile = ./Cargo.lock;
+          cargoBuildFlags = [ "-p" "qxp-relay" ];
+          doCheck = false;
+          nativeBuildInputs = [ pkgs.pkg-config ];
+          buildInputs = [ pkgs.aws-lc pkgs.sqlite ];
+          meta = {
+            description = "qxp relay server";
+            mainProgram = "qxp-relay";
+            platforms = pkgs.lib.platforms.linux;
+          };
+        };
+
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "qxp-app";
           inherit version;
@@ -77,5 +94,22 @@
 
       # programs.qxp-tui: the package and its config.toml.
       homeManagerModules.qxp-tui = import ./crates/qxp/hm-module.nix self;
+
+      # Every crate's build and tests: `nix develop -c cargo test -p <crate>`.
+      # wasm-bindgen-cli is the version Cargo.lock pins, and rustc has the
+      # wasm32-unknown-unknown target scripts/build-wasm.sh needs.
+      devShells = each (pkgs: {
+        default = pkgs.mkShell {
+          packages = [
+            pkgs.rustc
+            pkgs.cargo
+            pkgs.pkg-config
+            pkgs.aws-lc
+            pkgs.sqlite
+            pkgs.wasm-bindgen-cli
+            pkgs.nodejs
+          ];
+        };
+      });
     };
 }
