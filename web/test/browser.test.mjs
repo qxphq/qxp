@@ -115,6 +115,15 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // The one way off the welcome screen: the project page, at its own domain.
     assert.equal(await alice.eval(`document.querySelector('main.onboarding a.about')?.href`), 'https://about.qxp.chat/');
     await alice.shot('00-welcome');
+    // An injected script's error in the page, and a cross-origin script's
+    // ("Script error."): neither is the app's, so neither shows a toast.
+    await alice.eval(`window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' }))`);
+    await alice.eval(`window.dispatchEvent(new ErrorEvent('error', { message: "Can't find variable: __9CrWeb", filename: location.origin + '/' }))`);
+    await sleep(100);
+    assert.equal(await alice.eval(`document.querySelectorAll('.error-toast').length`), 0);
+    await alice.eval(`window.dispatchEvent(new ErrorEvent('error', { message: 'boom', filename: location.origin + '/src/main.js' }))`);
+    await alice.until(`document.querySelectorAll('.error-toast').length === 1`);
+    await alice.eval(`document.querySelector('.error-toast').remove()`);
     const phraseA = await signup(alice, 'Alice');
     await signup(bob, 'Bob');
     await alice.shot('02-empty-chats');
@@ -1460,7 +1469,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`window.copied?.startsWith('qxp ')`);
     assert.match(await alice.eval(`window.copied`), / start /);
     await alice.eval(`localStorage.setItem('qxp.log', 'é filler\\n'.repeat(2000))`);
-    await alice.eval(`window.dispatchEvent(new ErrorEvent('error', { message: 'log test' }))`);
+    await alice.eval(`window.dispatchEvent(new ErrorEvent('error', { message: 'log test', filename: location.origin + '/src/main.js' }))`);
     await alice.click('button', 'Copy logs');
     await alice.until(`window.copied?.includes('error: log test')`);
     const log = await alice.eval(`window.copied`);

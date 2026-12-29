@@ -34,11 +34,9 @@ export function onboarding(root, store, opts) {
           h('div', { class: 'logo', 'aria-hidden': 'true' }),
           h('h1', null, 'qxp'),
           h('p', { class: 'muted' }, t('onboarding.tagline')),
-          linkButton(ABOUT, t('onboarding.readMore'), 'about'),
-          h('div', { class: 'flow' },
-            h('button', { class: 'button primary wide', onclick: create }, t('onboarding.createProfile')),
-            h('button', { class: 'button wide', onclick: restore }, t('onboarding.restoreWithPhrase')),
-          ),
+          h('button', { class: 'button primary wide', onclick: create }, t('onboarding.createProfile')),
+          h('button', { class: 'button wide', onclick: restore }, t('onboarding.restoreWithPhrase')),
+          linkButton(ABOUT, t('onboarding.readMore'), 'about small muted'),
         ),
       );
 

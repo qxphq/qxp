@@ -57,7 +57,25 @@ function report(e) {
 }
 setTextSize();
 applyAccent();
-window.addEventListener('error', (e) => report(e.error ?? e.message));
+/**
+ * Whether an error event came from this app's own script. The app has no
+ * inline script (its CSP forbids one), so an error whose file is the page
+ * itself is an injected or extension script's, and one with no file is a
+ * cross-origin script's ("Script error." in both Safari and Chromium).
+ * @param {string} file
+ */
+function own(file) {
+  if (!file) return false;
+  try {
+    const u = new URL(file, location.href);
+    return u.origin === location.origin && u.pathname !== '/';
+  } catch {
+    return false;
+  }
+}
+window.addEventListener('error', (e) => {
+  if (own(e.filename)) report(e.error ?? e.message);
+});
 window.addEventListener('unhandledrejection', (e) => report(e.reason));
 // iOS Safari ignores user-scalable=no; its pinch starts with gesturestart.
 document.addEventListener('gesturestart', (e) => e.preventDefault());

@@ -644,19 +644,23 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 }
 .onboarding > h1, .onboarding > p { text-align: center; }
 .onboarding h1 { font-size: 1.75rem; font-weight: 700; }
-.onboarding.welcome { justify-content: center; padding-bottom: 15vh; }
-/* The one link on the welcome screen: the project page. */
-.onboarding > a.about { align-self: center; color: var(--muted); font-size: 0.8125rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.onboarding.welcome { justify-content: center; }
+/* The one link on the welcome screen: the project page. Its tone and size
+   are .small and .muted; only the separation from the buttons is its own. */
+.onboarding > a.about { align-self: center; margin-top: var(--s4); text-decoration: underline; text-underline-offset: 3px; }
 .logo { align-self: center; width: 84px; height: 84px; background: url(icon.svg) center / contain no-repeat; }
+/* Lift the column a little, so it sits above the vertical middle: the
+   loading screen (index.html) and the welcome. */
+.booting, .onboarding.welcome { padding-bottom: 15vh; }
 /* Before the app draws (index.html); the spinner only if that takes a while */
-.booting { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s5); padding-bottom: 15vh; }
+.booting { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s5); }
 .spinner {
   width: 22px; height: 22px; border: 2.5px solid var(--line); border-top-color: var(--muted); border-radius: 50%;
   animation: fade 0.2s 0.4s ease-out backwards, spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .phrase {
-  columns: 2; margin: 0; padding: 14px 14px 14px 40px; border-radius: 12px; background: var(--fill);
+  columns: 2; margin: 0; padding: var(--s4) var(--s4) var(--s4) calc(var(--s6) + var(--s2)); border-radius: 12px; background: var(--fill);
   font-family: var(--mono); font-size: 1rem; line-height: 1.9;
 }
 

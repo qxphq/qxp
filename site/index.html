@@ -34,8 +34,7 @@
 </header>
 <main id="main">
 
-<section class="hero"><div class="wrap split"><div class="lead">
-<div class="eyebrow"><i></i>End-to-end encrypted &nbsp; / &nbsp; No emails, no phone numbers</div>
+<section class="hero"><div class="wrap split"><div>
 <h1>Private chat for<br><em>small circles.</em></h1>
 <p>qxp is a small messaging protocol for groups of people who trust each other. Clients own identity and chat state. Relays can be replaced; they store encrypted packets without knowing who sent them or who they are for.</p>
 <div class="actions"><a href="#protocol" class="btn"><b>Read the protocol</b> <span>↓</span></a><a href="https://qxp.chat/" class="btn plain">Open qxp <span>→</span></a></div>
@@ -46,17 +45,17 @@
 <h2>Dead simple.<br>Three properties.</h2>
 <p>There is no central server, account, or directory. Everything a client needs lives with the client.</p>
 <div class="routes">
-<article>
+<article class="card">
 <div class="card-number">01 / ANONYMITY</div>
 <h3>Anonymity</h3>
 <p>No emails, no phone numbers, no signup. A profile is a keypair derived from a 12-word recovery phrase, not an account anywhere. A relay sees metadata — IP addresses, timing, packet sizes — never content.</p>
 </article>
-<article>
+<article class="card">
 <div class="card-number">02 / ENCRYPTION</div>
 <h3>End-to-end encryption</h3>
 <p>Each message is encrypted on the sender's device to the recipient's key, and decrypted only on the recipient's device. Only the sender can sign an event, and only the recipient can decrypt a packet.</p>
 </article>
-<article>
+<article class="card">
 <div class="card-number">03 / RELAYS</div>
 <h3>Disposable relays</h3>
 <p>A relay is dumb and blind: it stores encrypted packets it cannot read, for a week, and does not know who sent them or who they are for. Losing one costs nothing permanent — identity and chat state live in the clients.</p>
@@ -81,7 +80,7 @@
 <p>Joining a relay needs an invite: a one-time provisioning record from its operator, or an invitation from someone already on it. Want to try qxp? Write to <a class="inline" href="mailto:qxp.twice316@passmail.net">qxp.twice316@passmail.net</a>.</p>
 <a class="textlink" href="#install">Install the app →</a>
 </div>
-<div class="panel">
+<div class="panel card">
 <div class="caption"><span><i></i>What a relay sees</span><span>Metadata only</span></div>
 <h3>Sees</h3>
 <ul>
@@ -105,7 +104,7 @@
 <h2>Install the app.</h2>
 <p>qxp is a progressive web app. Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> and install it: no app store, no account.</p>
 <div class="routes">
-<article>
+<article class="card">
 <div class="card-number">01 / IPHONE</div>
 <h3>iPhone and iPad</h3>
 <ol>
@@ -114,7 +113,7 @@
 <li>Open the installed app and create or restore your profile. It keeps its own storage, separate from Safari.</li>
 </ol>
 </article>
-<article>
+<article class="card">
 <div class="card-number">02 / ANDROID</div>
 <h3>Android</h3>
 <ol>
@@ -122,7 +121,7 @@
 <li>Tap the <strong>install button</strong> in the address bar.</li>
 </ol>
 </article>
-<article>
+<article class="card">
 <div class="card-number">03 / WEB</div>
 <h3>Web browser</h3>
 <ol>
@@ -130,7 +129,7 @@
 <li>Click the <strong>install button</strong> in the address bar.</li>
 </ol>
 </article>
-<article>
+<article class="card">
 <div class="card-number">04 / DESKTOP</div>
 <h3>Desktop app</h3>
 <p>A Linux app in a tray window, built from source. <a class="inline" href="https://github.com/qxphq/qxp/tree/main/crates/qxp-app">Installation instructions</a>.</p>
