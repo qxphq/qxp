@@ -7,7 +7,7 @@ and every reference points at something that exists.**
 
 Read first: `AGENTS.md` "Design principle", "Files" and "Writing style";
 then the documents in full — `SPEC.md`, `CLIENT-CONVENTIONS.md`,
-`ARCHITECTURE.md`, `NATIVE_APP_PLAN.md`, each crate's, `web/`, `assets/` and
+`ARCHITECTURE.md`, each crate's, `web/`, `assets/` and
 `deploy/`'s `README.md`, `.agents/skills/*/SKILL.md`, `reviews/progress.md`
 and the other review briefs. This review reads the documents against each
 other and against the tree; code is consulted only to decide which side of a
@@ -37,8 +37,8 @@ Verify with depth — walk each document, do not skim:
   candidate for a pointer when they agree. The SPEC §0.2 bounds table against
   every per-section limit; the §5.4 kind table against §5.1–§5.3 and §4; the
   conventions' optional keys and bounds against every client doc.
-- Normative vs non-normative: `CLIENT-CONVENTIONS.md`, `ARCHITECTURE.md`,
-  `NATIVE_APP_PLAN.md` and the READMEs must not restate a normative rule
+- Normative vs non-normative: `CLIENT-CONVENTIONS.md`, `ARCHITECTURE.md`
+  and the READMEs must not restate a normative rule
   differently, claim a protocol requirement the SPEC does not state, name a
   removed field or section, or describe as future work what already exists.
 - Completeness for an implementer: for each request in §2 and each event in
