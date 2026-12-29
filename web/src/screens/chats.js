@@ -211,28 +211,47 @@ function row(app, c, open, folded) {
 /** A chat on a phone: a tile that opens it, with a mic for a quick voice message. @param {App} app @param {Conversation} c */
 function tile(app, c) {
   // The link covers the tile; taps on the caption go through to it, but the mic's.
-  const pinMute = marks(app, c).filter(Boolean);
-  const el = h(
-    'div',
-    { class: 'chat-tile' },
-    h('a', { href: `#/chat/${c.id}`, 'aria-label': c.title }, avatar(c.title, c.peer?.profile ?? c.id, c.photo)),
-    // Pinned and muted top left, opposite the unread count.
-    pinMute.length > 0 && h('span', { class: 'tile-marks' }, ...pinMute),
-    c.unread > 0 ? h('span', { class: 'tile-badge' }, c.unread) : c.marked && h('span', { class: 'dot', role: 'img', 'aria-label': t('chats.unread') }),
-    h(
-      'div',
-      { class: 'caption' },
+  let current = c;
+  /** The picture and the name, as drawn. */
+  let avatarKey = JSON.stringify([c.title, c.peer?.profile ?? c.id, c.photo ?? null]);
+  let avatarEl = avatar(c.title, c.peer?.profile ?? c.id, c.photo);
+  const link = h('a', { href: `#/chat/${c.id}`, 'aria-label': c.title }, avatarEl);
+  /** Everything after the picture, rebuilt from the chat as last updated. */
+  const others = () => {
+    const c = current;
+    const pinMute = marks(app, c).filter(Boolean);
+    return [
+      // Pinned and muted top left, opposite the unread count.
+      pinMute.length > 0 && h('span', { class: 'tile-marks' }, ...pinMute),
+      c.unread > 0 ? h('span', { class: 'tile-badge' }, c.unread) : c.marked && h('span', { class: 'dot', role: 'img', 'aria-label': t('chats.unread') }),
       h(
         'div',
-        { class: 'line' },
-        h('span', { class: 'label' }, h('span', { class: 'name' }, c.title)),
-        canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': t('chats.voiceTo', { to: c.title }), onclick: () => quickVoice(app, c) }, icon('mic')),
+        { class: 'caption' },
+        h(
+          'div',
+          { class: 'line' },
+          h('span', { class: 'label' }, h('span', { class: 'name' }, c.title)),
+          canRecord() && !blockedReason(c) && h('button', { class: 'send', 'aria-label': t('chats.voiceTo', { to: c.title }), onclick: () => quickVoice(app, c) }, icon('mic')),
+        ),
+        preview(app, c),
+        c.last && h('span', { class: 'time' }, when(c.last.received_at)),
       ),
-      preview(app, c),
-      c.last && h('span', { class: 'time' }, when(c.last.received_at)),
-    ),
-  );
-  onHold(el, () => chatMenu(app, c, el));
+    ];
+  };
+  const el = h('div', { class: 'chat-tile' }, link);
+  place(el, link, ...others());
+  onHold(el, () => chatMenu(app, current, el));
+  /** Updates the tile in place, so the picture is not decoded again. @param {Conversation} c */
+  /** @type {any} */ (el).update = (/** @type {Conversation} */ c) => {
+    current = c;
+    link.setAttribute('aria-label', c.title);
+    const nextAvatar = JSON.stringify([c.title, c.peer?.profile ?? c.id, c.photo ?? null]);
+    if (avatarKey !== nextAvatar) {
+      avatarKey = nextAvatar;
+      avatarEl.replaceWith((avatarEl = avatar(c.title, c.peer?.profile ?? c.id, c.photo)));
+    }
+    place(el, link, ...others());
+  };
   return el;
 }
 
@@ -382,6 +401,11 @@ export function chats(app, archived = false) {
   // Rows keep their nodes across updates, so a tap in flight is not lost.
   /** @type {Map<string, HTMLElement & { update?: (c: Conversation, open: string | null, folded: boolean) => void }>} */
   const kept = new Map();
+  // The phone grid and its tiles, kept the same way, so a picture is not
+  // decoded again on every update.
+  const grid = h('div', { class: 'chat-grid' });
+  /** @type {Map<string, HTMLElement & { update?: (c: Conversation) => void }>} */
+  const tiles = new Map();
   /** @param {{ keys: string[], conversations: string[] } | null} [arg] */
   function update(arg = null) {
     const changed = arg && Array.isArray(arg.keys) ? arg : null;
@@ -437,6 +461,7 @@ export function chats(app, archived = false) {
     // Nodes of chats that left the list do not stay referenced.
     const shownIds = new Set(shown.map((c) => c.id));
     for (const k of kept.keys()) if (!shownIds.has(k)) kept.delete(k);
+    for (const k of tiles.keys()) if (!shownIds.has(k)) tiles.delete(k);
     const archivedCount = all.filter((c) => m.isArchived(c.id)).length;
     const invitations = archived ? [] : m.invitations();
     const requests = archived ? [] : m.requests();
@@ -446,6 +471,14 @@ export function chats(app, archived = false) {
       const node = old ?? row(app, c, open, folded);
       kept.set(c.id, node);
       if (old?.update) old.update(c, open, folded);
+      return node;
+    };
+    /** @param {Conversation} c */
+    const chatTile = (c) => {
+      const old = tiles.get(c.id);
+      const node = old ?? tile(app, c);
+      tiles.set(c.id, node);
+      old?.update?.(c);
       return node;
     };
     place(
@@ -476,7 +509,7 @@ export function chats(app, archived = false) {
           actionButton(app, t('chats.decline'), () => app.engine.leaveGroup(g.id), { class: 'button small' }),
         ),
       ),
-      PHONE.matches && !folded ? shown.length > 0 && h('div', { class: 'chat-grid' }, shown.map((c) => tile(app, c))) : shown.map(chatRow),
+      PHONE.matches && !folded ? shown.length > 0 && place(grid, shown.map(chatTile)) : shown.map(chatRow),
       !shown.length &&
         !invitations.length &&
         !requests.length &&
