@@ -44,18 +44,21 @@ in `SPEC.md`.
 
 The web app is a PWA, served by any deployment beside its relay — for
 example [qxp.chat](https://qxp.chat). Open it: on iPhone or iPad use Share →
-Add to Home Screen; on Android or desktop Chrome use the install button in
-the address bar.
+Add to Home Screen; in a Chromium-based browser on Android or desktop use the
+install button in the address bar.
 
-The others build from [stable Rust](https://rustup.rs) or Nix:
+The clients and the relay come from this repository, with [Nix](https://nixos.org) or [stable Rust](https://rustup.rs):
 
 ```sh
-cargo build --release -p qxp        # terminal client
-cargo build --release -p qxp-cli    # command line client
-cargo run -p qxp-app                # desktop app (WebKitGTK dev packages)
-nix build .#qxp                     # terminal client
-nix build .#qxp-cli                 # command line client
-nix profile add .                   # desktop app
+nix profile add github:qxphq/qxp#qxp        # terminal client
+nix profile add github:qxphq/qxp#qxp-cli    # command line client
+nix profile add github:qxphq/qxp#qxp-relay  # relay
+nix profile add github:qxphq/qxp            # desktop app
+
+cargo install --locked --git https://github.com/qxphq/qxp qxp
+cargo install --locked --git https://github.com/qxphq/qxp qxp-cli
+cargo install --locked --git https://github.com/qxphq/qxp qxp-relay
+cargo install --locked --git https://github.com/qxphq/qxp qxp-app    # WebKitGTK dev packages
 ```
 
 ## Relay

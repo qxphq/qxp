@@ -161,7 +161,8 @@ The relay is separate (`crates/qxp-relay`) and needs its own HTTPS proxy.
 - iPhone: open the app in Safari, Share, Add to Home Screen, then create
   or restore the profile in the installed app (it has its own storage,
   separate from Safari).
-- Android and desktop Chrome: the install button in the address bar.
+- Android and desktop Chromium-based browsers: the install button in the
+  address bar.
 
 Installed apps keep their data unless removed. In a plain browser tab the
 browser may delete it when space runs low; the app warns when the browser
