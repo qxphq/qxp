@@ -30,17 +30,18 @@ files stay plain, as in a browser. Without a keyring service the app logs
 that and the state is saved plain; a state saved encrypted whose key is
 gone does not open, and the recovery phrase restores the profile.
 
-## Install
+## Install and run
 
 Prebuilt downloads are distributed from a separate site; this repository
-does not host them. From a checkout, `nix profile add .` builds from
-source, and `crates/qxp-app/PKGBUILD` builds the Arch package.
-
-## Build
+does not host them. From a checkout:
 
 ```sh
+nix profile add .            # installs qxp-app
+nix build . && ./result/bin/qxp-app
 cargo run -p qxp-app
 ```
+
+`crates/qxp-app/PKGBUILD` builds the Arch package.
 
 Not built by a plain `cargo build` (`default-members`): it needs the
 WebKitGTK and tray development packages. On Ubuntu:

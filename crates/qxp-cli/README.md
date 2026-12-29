@@ -31,7 +31,13 @@ agents (save it as `~/.claude/skills/qxp/SKILL.md`, or wherever an agent
 loads skills from). `QXP_PLAIN_HTTP=1` sends `https://` origins over plain
 http, for a local relay.
 
-Built with `cargo build -p qxp-cli`.
+## Install and run
+
+```sh
+cargo build --release -p qxp-cli && ./target/release/qxp-cli --help
+nix build .#qxp-cli && ./result/bin/qxp-cli --help
+nix profile add .#qxp-cli       # then `qxp-cli`
+```
 
 **Tests:** `cargo test -p qxp-cli` runs two profiles with two devices each
 against a real relay: handshake, direct messages, recovery, a group, a

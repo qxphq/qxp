@@ -16,8 +16,20 @@ routes (`router`, each with its §); `src/push.rs` push (§6), its endpoints,
 the VAPID header and the `push` table's rules; `src/main.rs` the commands
 and the push sender.
 
+## Install and run
+
 ```sh
-qxp-relay serve --db relay.db --listen 127.0.0.1:8080
+cargo build --release -p qxp-relay
+./target/release/qxp-relay serve --db relay.db --listen 127.0.0.1:8080
+
+nix build .#qxp-relay
+./result/bin/qxp-relay serve --db relay.db --listen 127.0.0.1:8080
+nix profile add .#qxp-relay  # then `qxp-relay`
+```
+
+Any relay is yours to run; no instance is required or central.
+
+```sh
 QXP_PUSH_SUBJECT=https://relay.example qxp-relay serve --db relay.db --listen 127.0.0.1:8080
 qxp-relay provision --db relay.db --origin https://relay.example
 qxp-relay mailboxes --db relay.db

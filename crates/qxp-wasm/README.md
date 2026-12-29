@@ -20,6 +20,10 @@ requests, stores `save()` with the effects in one transaction, and renders.
 cargo test -p qxp-wasm  # the crate's own tests (seal, backup, history views)
 scripts/build-wasm.sh   # writes web/pkg/
 scripts/test-web.sh     # relay + bindings, tsc, Node and browser tests
+
+nix develop             # rustc, cargo, wasm-bindgen-cli at Cargo.lock's
+                        # version, nodejs, and the wasm32 target
+scripts/build-wasm.sh
 ```
 
 Prerequisites: see the headers of `scripts/build-wasm.sh` and

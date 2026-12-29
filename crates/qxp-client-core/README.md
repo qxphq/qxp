@@ -45,3 +45,10 @@ merge rules every client shares; `net.rs` — queued `Request`s and `Outcome`;
 **Tests:** `cargo test -p qxp-client-core` runs a deterministic simulator
 with several profiles and devices, in-memory relays behind the real HTTP
 router, and a controlled clock.
+
+## Build and test
+
+```sh
+cargo test -p qxp-client-core
+nix develop -c cargo test -p qxp-client-core   # Rust and the inputs from the flake
+```

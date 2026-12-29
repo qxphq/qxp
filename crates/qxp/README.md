@@ -17,10 +17,17 @@ desktop notifications.
 
 **Out of scope:** GIF search, recording voice, sharing places, push.
 
+## Install and run
+
 ```sh
-cargo build -p qxp
-./target/debug/qxp --help         # keys, config, setup (src/guide.txt)
+cargo build --release -p qxp && ./target/release/qxp   # --help: keys, config, setup (src/guide.txt)
+
+nix build .#qxp && ./result/bin/qxp
+nix profile add .#qxp        # then `qxp`
 ```
+
+Home Manager: `programs.qxp-tui.enable = true` from this flake's
+`homeManagerModules.qxp-tui` (`hm-module.nix`).
 
 ## Layout
 

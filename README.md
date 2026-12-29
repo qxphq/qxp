@@ -15,7 +15,8 @@
 
 <p align="center">
   <a href="#clients">Clients</a> &middot;
-  <a href="#run">Run</a> &middot;
+  <a href="#install">Install</a> &middot;
+  <a href="#relay">Relay</a> &middot;
   <a href="#design">Design</a> &middot;
   <a href="SPEC.md">Protocol</a> &middot;
   <a href="https://about.qxp.chat">Project page</a> &middot;
@@ -30,7 +31,8 @@ without knowing who sent them or who they are for.
 
 ## Clients
 
-- 🌐 **Web** — the PWA at [qxp.chat](https://qxp.chat), installable, no app store.
+- 🌐 **Web** — the PWA, installable, no app store; any deployment serves it
+  beside its relay ([qxp.chat](https://qxp.chat) is one).
 - 💻 **Desktop** — `qxp-app`, the same web client in a Linux tray window.
 - 🖥️ **Terminal** — `qxp`, a ratatui TUI.
 - 🤖 **Command line** — `qxp-cli`, one-shot commands for people and agents.
@@ -38,20 +40,40 @@ without knowing who sent them or who they are for.
 All clients share the state machine in `qxp-client-core` and the wire rules
 in `SPEC.md`.
 
-## Run
+## Install
 
-Open [qxp.chat](https://qxp.chat), create a profile, and pick a relay — or
-build from source:
+The web app is a PWA, served by any deployment beside its relay — for
+example [qxp.chat](https://qxp.chat). Open it: on iPhone or iPad use Share →
+Add to Home Screen; on Android or desktop Chrome use the install button in
+the address bar.
+
+The others build from [stable Rust](https://rustup.rs) or Nix:
 
 ```sh
-cargo build --release -p qxp        # TUI
-cargo build --release -p qxp-cli    # CLI
-cargo build --release -p qxp-relay  # relay
-nix build .#qxp                     # Nix package
+cargo build --release -p qxp        # terminal client
+cargo build --release -p qxp-cli    # command line client
+cargo run -p qxp-app                # desktop app (WebKitGTK dev packages)
+nix build .#qxp                     # terminal client
+nix build .#qxp-cli                 # command line client
+nix profile add .                   # desktop app
 ```
 
-A profile is a keypair derived from a 12-word recovery phrase, not an
-account.
+## Relay
+
+Run your own with one program; the protocol says nothing about who operates
+it. On an Ubuntu server behind Caddy at `https://<host>`:
+
+```sh
+scripts/deploy-relay.sh <host> <user>   # build, upload, harden, serve web + relay
+```
+
+Or run the binary by hand, TLS in front:
+
+```sh
+cargo build --release -p qxp-relay
+qxp-relay serve --db relay.db --listen 127.0.0.1:8080
+qxp-relay provision --db relay.db --origin https://relay.example   # first invite
+```
 
 ## Design
 

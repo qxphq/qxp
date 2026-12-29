@@ -28,3 +28,10 @@ in `qxp-client-core`.
 
 **Tests:** `cargo test -p qxp-protocol` reproduces `test-vectors.json`,
 including every `must_reject` input.
+
+## Build and test
+
+```sh
+cargo test -p qxp-protocol
+nix develop -c cargo test -p qxp-protocol   # Rust and the inputs from the flake
+```

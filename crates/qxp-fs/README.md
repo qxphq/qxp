@@ -10,4 +10,5 @@ clients.
 
 ```sh
 cargo test -p qxp-fs
+nix develop -c cargo test -p qxp-fs   # Rust from the flake
 ```
