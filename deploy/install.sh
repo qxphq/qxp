@@ -15,7 +15,6 @@ ADDR=127.0.0.1:8080
 DB=/var/lib/qxp-relay/relay.db
 BIN=/usr/local/bin/qxp-relay
 WWW=/var/www/qxp
-APP=/var/www/qxp-app
 
 # Copies $1 to $2 with mode $3 if the contents differ; sets UPDATED and
 # CHANGED. A failed write ends the script.
@@ -197,19 +196,6 @@ if ! { [ -d "$WWW" ] && diff -rq web "$WWW" >/dev/null 2>&1; }; then
     mv "$WWW.new" "$WWW"
     rm -rf "$WWW.old"
     echo "   updated $WWW"
-    CHANGED=1
-fi
-
-echo "== desktop app"
-# Only in the bundle when rebuilt; otherwise the server's copy stays.
-if [ -d desktop ]; then
-    rm -rf "$APP.new" "$APP.old"
-    cp -r desktop "$APP.new"
-    chmod -R u=rwX,go=rX "$APP.new"
-    [ -d "$APP" ] && mv "$APP" "$APP.old"
-    mv "$APP.new" "$APP"
-    rm -rf "$APP.old"
-    echo "   updated $APP ($(cat desktop/stamp))"
     CHANGED=1
 fi
 

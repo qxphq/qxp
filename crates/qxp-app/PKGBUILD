@@ -1,6 +1,5 @@
 # Arch Linux package of the qxp desktop app, built from the
-# checkout this file is in: scripts/build-app.sh runs it in an Arch
-# container and publishes the package. The libraries match runtime.nix.
+# checkout this file is in. The libraries match runtime.nix.
 pkgname=qxp-app
 pkgver=0.0.0
 pkgrel=1

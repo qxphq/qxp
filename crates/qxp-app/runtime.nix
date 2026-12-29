@@ -1,6 +1,5 @@
 # What qxp-app links and loads at run time: shared by flake.nix (built from
-# source) and the prebuilt flake scripts/build-app.sh publishes. PKGBUILD
-# lists the same as Arch packages.
+# source). PKGBUILD lists the same as Arch packages.
 pkgs: {
   buildInputs = [
     pkgs.webkitgtk_4_1

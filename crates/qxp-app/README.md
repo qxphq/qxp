@@ -32,29 +32,9 @@ gone does not open, and the recovery phrase restores the profile.
 
 ## Install
 
-Prebuilt for x86_64, from the relay's site:
-
-```sh
-nix profile add https://qxp.chat/app/nix.tar.gz       # any Linux with Nix
-```
-
-Arch (download first: pacman wants a signature for a URL, and the
-package is unsigned):
-
-```sh
-curl -LO https://qxp.chat/app/qxp-app-x86_64.pkg.tar.zst
-sudo pacman -U ./qxp-app-x86_64.pkg.tar.zst
-```
-
-The same commands again update (`nix profile upgrade --all` too). Both
-install `qxp-app`, a launcher entry (`qxp.desktop`) and its icon, so the app
-shows in the desktop's app menu. GNOME shows tray
-icons only with the AppIndicator extension; Waybar shows them.
-
-`scripts/deploy-relay.sh` builds and uploads these with
-`scripts/build-app.sh`, only when what goes into the app changed: the web
-client is not part of it. From a checkout, `nix profile add .` builds from
-source.
+Prebuilt downloads are distributed from a separate site; this repository
+does not host them. From a checkout, `nix profile add .` builds from
+source, and `crates/qxp-app/PKGBUILD` builds the Arch package.
 
 ## Build
 
