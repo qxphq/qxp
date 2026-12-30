@@ -21,7 +21,9 @@ const dir = mkdtempSync(join(tmpdir(), 'qxp-web-gate-'));
 const db = join(dir, 'relay.db');
 const port = 20000 + Math.floor(Math.random() * 20000);
 const origin = `https://127.0.0.1:${port}`;
-const relay = spawn(RELAY, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], { stdio: 'inherit' });
+// No rate limits: the tests make many mailboxes (§2.1, §2.3).
+const noLimits = { ...process.env, QXP_NEW_USERS_PER_HOUR: '0', QXP_MSGS_PER_HOUR: '0' };
+const relay = spawn(RELAY, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], { stdio: 'inherit', env: noLimits });
 after(() => relay.kill());
 
 /** The relay serves plain http locally; origins stay https (§2.1). */
@@ -641,7 +643,7 @@ test('relay migration across two real relays', async () => {
   const db2 = join(dir2, 'relay.db');
   const port2 = 20000 + Math.floor(Math.random() * 20000);
   const origin2 = `https://127.0.0.1:${port2}`;
-  const relay2 = spawn(RELAY, ['serve', '--db', db2, '--listen', `127.0.0.1:${port2}`], { stdio: 'inherit' });
+  const relay2 = spawn(RELAY, ['serve', '--db', db2, '--listen', `127.0.0.1:${port2}`], { stdio: 'inherit', env: noLimits });
   after(() => relay2.kill());
   await waitForRelay(origin2);
   const record2 = () => execFileSync(RELAY, ['provision', '--db', db2, '--origin', origin2]).toString().trim();

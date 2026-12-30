@@ -153,6 +153,17 @@ since it keeps no files.
   out those its own profile's receipts there mark as read; else it shows one
   without content.
 
+## Relay rate limits
+
+- A relay MAY rate-limit new mailboxes and packets per send token, an hour
+  each (`SPEC.md` §2.1, §2.3). Both answer 429.
+- A 429 is transient, like a 5xx: the request is kept where it is and sent
+  again later, not dropped, and the client backs off as it does for an
+  unreachable relay. Nothing is lost: a message waits in the outbox until
+  the hour turns, and an invitation is still good when creation is retried.
+- A 429 says nothing about the credentials. A send token that got 429 stays
+  registered and works when the hour turns.
+
 ## Sharing and input
 
 - How invitations and provisioning records are shared is out of scope

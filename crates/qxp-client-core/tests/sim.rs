@@ -24,7 +24,7 @@ use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::types::{Contact, Destination, Gif, GroupStatus, PeerInvite, ProvisioningRecord, TextBody};
 use qxp_protocol::{b64, cbor};
-use qxp_relay::{DEFAULT_LIMITS, Relay, router};
+use qxp_relay::{DEFAULT_LIMITS, Relay, Throttle, router};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -80,9 +80,14 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        Self::with_throttle(Throttle::OFF)
+    }
+
+    /// A world whose relays rate-limit as this says (§2.1, §2.3).
+    fn with_throttle(throttle: Throttle) -> Self {
         let mut w = World { now: Arc::new(AtomicU64::new(T0)), counter: 0, relays: BTreeMap::new(), devices: BTreeMap::new() };
-        w.add_relay(R1);
-        w.add_relay(R2);
+        w.add_relay_full(R1, DEFAULT_LIMITS, throttle);
+        w.add_relay_limits(R2, DEFAULT_LIMITS);
         w
     }
 
@@ -91,13 +96,17 @@ impl World {
     }
 
     fn add_relay_limits(&mut self, origin: &str, limits: qxp_protocol::types::Limits) {
+        self.add_relay_full(origin, limits, Throttle::OFF);
+    }
+
+    fn add_relay_full(&mut self, origin: &str, limits: qxp_protocol::types::Limits, throttle: Throttle) {
         static WORLDS: AtomicU64 = AtomicU64::new(0);
         let n = WORLDS.fetch_add(1, Ordering::SeqCst);
         let uri = format!("file:sim{n}?mode=memory&cache=shared");
         let open = || rusqlite::Connection::open(&uri).unwrap();
         let admin = open();
         let now = self.now.clone();
-        let relay = Relay::open(open(), limits, Arc::new(move || now.load(Ordering::SeqCst))).unwrap();
+        let relay = Relay::open(open(), limits, Arc::new(move || now.load(Ordering::SeqCst))).unwrap().with_throttle(throttle);
         self.relays.insert(origin.into(), SimRelay { relay: Arc::new(relay), admin });
     }
 
@@ -2605,4 +2614,30 @@ async fn rejoining_a_group_makes_its_messages_arrive_again() {
     w.send("a1", gid, "welcome back");
     w.settle().await;
     assert!(w.texts("b1").contains(&"welcome back".to_string()), "b1 hears the group again");
+}
+
+const HOUR: u64 = 3_600_000;
+
+/// §2.3: a send the relay rate-limits is no refusal. It waits at the head
+/// of its lane and goes once the hour turns.
+#[tokio::test]
+async fn a_rate_limited_send_waits_for_the_hour_to_turn() {
+    let mut w = World::with_throttle(Throttle { new_users_per_hour: 0, msgs_per_hour: 40 });
+    w.profile("a1", 1, R1, "Alice").await;
+    w.profile("b1", 2, R1, "Bob").await;
+    w.handshake("a1", "b1").await;
+    let conv = w.dm("a1", "b1");
+    for i in 0..60 {
+        w.send("b1", conv, &format!("m{i}"));
+    }
+    w.settle().await;
+    let delivered = w.texts("a1").len();
+    assert!(delivered > 0 && delivered < 60, "delivered {delivered}");
+    assert!(w.failed("b1").is_empty(), "429 is no refusal: {:?}", w.failed("b1"));
+    // Each hour, another 40 get through.
+    for _ in 0..3 {
+        w.advance(HOUR);
+        w.settle().await;
+    }
+    assert_eq!(w.texts("a1").len(), 60);
 }

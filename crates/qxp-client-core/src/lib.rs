@@ -346,7 +346,7 @@ impl Core {
 
     /// Applies the relay's answer to request `id`, the id `pending()` gave
     /// with it (§2.3). `Ok` runs its follow-ups (and a refused one is never
-    /// retried, §2); `Retry` (5xx, no answer) leaves it at the head of
+    /// retried, §2); `Retry` (5xx, 429, no answer) leaves it at the head of
     /// its lane for the next `pending()`; `Rejected` drops it and its
     /// follow-ups and emits `RequestFailed`.
     pub fn on_response(&mut self, env: &mut Env, id: u64, outcome: Outcome) {

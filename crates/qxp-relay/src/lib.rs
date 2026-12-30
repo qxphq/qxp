@@ -35,6 +35,25 @@ pub fn system_clock() -> Clock {
 
 pub const DEFAULT_LIMITS: Limits = Limits { max_ttl: 7 * DAY_MS, max_blob: bounds::BLOB as u64, max_packet: bounds::PACKET as u64 };
 
+const HOUR_MS: u64 = 3_600_000;
+
+/// The relay's rate limits (§2.1, §2.3): new mailboxes an hour, and packets
+/// an hour from one send token. 0 turns one off. The operator's, not on the
+/// wire. The new-mailbox cap is counted from `members.joined_at`, so it
+/// holds across a restart; the packet counts are in memory only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Throttle {
+    pub new_users_per_hour: u32,
+    pub msgs_per_hour: u32,
+}
+
+impl Throttle {
+    /// The relay's defaults: a family relay's pace.
+    pub const DEFAULT: Throttle = Throttle { new_users_per_hour: 5, msgs_per_hour: 120 };
+    /// No throttling: what `Relay::open` starts with.
+    pub const OFF: Throttle = Throttle { new_users_per_hour: 0, msgs_per_hour: 0 };
+}
+
 /// Read responses keep this much room for everything but the items.
 const READ_OVERHEAD: usize = 32;
 /// Upper bound on an item's encoding beyond its packet bytes.
@@ -49,6 +68,8 @@ pub enum Fail {
     NotFound,
     Conflict,
     TooLarge,
+    /// A rate limit was reached (§2.1, §2.3).
+    TooMany,
     /// The mailbox was deleted for inactivity (§2.5).
     Gone,
     Internal,
@@ -68,6 +89,7 @@ impl IntoResponse for Fail {
             Fail::NotFound => StatusCode::NOT_FOUND,
             Fail::Conflict => StatusCode::CONFLICT,
             Fail::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Fail::TooMany => StatusCode::TOO_MANY_REQUESTS,
             Fail::Gone => StatusCode::GONE,
             Fail::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -191,6 +213,10 @@ pub struct Relay {
     reading: Mutex<HashMap<(MailboxId, [u8; 32]), Reading>>,
     /// Reads waiting now, with or without a device ID.
     waits: std::sync::atomic::AtomicUsize,
+    throttle: Throttle,
+    /// Packets counted this hour, by send token hash: when its hour began,
+    /// and how many it took. In memory only: a restart forgets them.
+    sent: Mutex<HashMap<[u8; 32], (u64, u32)>>,
 }
 
 #[derive(Default)]
@@ -231,7 +257,42 @@ impl Relay {
         assert!(limits.max_ttl <= INACTIVE_MAX, "max_ttl above 365 days");
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
-        Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default(), waits: Default::default() })
+        Ok(Relay {
+            db: Mutex::new(conn),
+            limits,
+            clock,
+            appended: Notify::new(),
+            push: None,
+            reading: Mutex::default(),
+            waits: Default::default(),
+            throttle: Throttle::OFF,
+            sent: Mutex::default(),
+        })
+    }
+
+    /// Rate-limits this relay (§2.1, §2.3): `serve` sets it from its
+    /// environment.
+    pub fn with_throttle(mut self, throttle: Throttle) -> Self {
+        self.throttle = throttle;
+        self
+    }
+
+    /// Counts one packet against the send token's hour (`msgs_per_hour`);
+    /// the token is already known good.
+    fn count_send(&self, token_hash: [u8; 32], now: u64) -> R<()> {
+        if self.throttle.msgs_per_hour == 0 {
+            return Ok(());
+        }
+        let mut sent = self.sent.lock().unwrap_or_else(|e| e.into_inner());
+        let e = sent.entry(token_hash).or_insert((now, 0));
+        if now.saturating_sub(e.0) >= HOUR_MS {
+            *e = (now, 0);
+        }
+        if e.1 >= self.throttle.msgs_per_hour {
+            return Err(Fail::TooMany);
+        }
+        e.1 += 1;
+        Ok(())
     }
 
     /// How many reads are in progress now (§2.3, §6).
@@ -302,6 +363,14 @@ impl Relay {
                 let hash_used = tx.query_row("SELECT 1 FROM caps WHERE hash = ?1", [&req.owner_cap_hash], |_| Ok(())).optional()?.is_some();
                 if owner.is_some() || hash_used {
                     return Err(Fail::Conflict);
+                }
+                // New mailboxes this hour (§2.1): the operator's ceiling.
+                if self.throttle.new_users_per_hour > 0 {
+                    let now = (self.clock)();
+                    let recent: u64 = tx.query_row("SELECT count(*) FROM members WHERE joined_at > ?1", [now.saturating_sub(HOUR_MS)], |r| r.get(0))?;
+                    if recent >= self.throttle.new_users_per_hour as u64 {
+                        return Err(Fail::TooMany);
+                    }
                 }
                 tx.execute(
                     "INSERT INTO mailboxes (id, owner_hash, last, active_at) VALUES (?1, ?2, 0, ?3)",
@@ -448,17 +517,17 @@ impl Relay {
         if req.packet.len() as u64 > self.limits.max_packet {
             return Err(Fail::TooLarge);
         }
+        let token_hash = cap_hash(send_token);
+        let accepted_at = (self.clock)();
         let mut db = self.db();
         let tx = db.transaction()?;
-        tx.query_row(
-            "SELECT 1 FROM caps WHERE hash = ?1 AND kind = 'send' AND mailbox = ?2 AND active = 1",
-            params![cap_hash(send_token), mailbox],
-            |_| Ok(()),
-        )
-        .optional()?
-        .ok_or_else(|| Self::refused(&tx, mailbox))?;
+        tx.query_row("SELECT 1 FROM caps WHERE hash = ?1 AND kind = 'send' AND mailbox = ?2 AND active = 1", params![token_hash, mailbox], |_| Ok(()))
+            .optional()?
+            .ok_or_else(|| Self::refused(&tx, mailbox))?;
+        // Packets this hour from this send token (§2.3). A stranger's token
+        // is refused before it is counted.
+        self.count_send(token_hash, accepted_at)?;
         let last: u64 = tx.query_row("SELECT last FROM mailboxes WHERE id = ?1", [mailbox], |r| r.get(0))?;
-        let accepted_at = (self.clock)();
         let out = SubmitResponse { position: last + 1, accepted_at, expires_at: accepted_at + req.ttl.min(self.limits.max_ttl) };
         tx.execute(
             "INSERT INTO packets (mailbox, position, packet, accepted_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -641,6 +710,8 @@ impl Relay {
         let mut db = self.db();
         let now = (self.clock)();
         let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])? + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
+        // Send tokens whose hour is over start fresh when next seen.
+        self.sent.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, (started, _)| now.saturating_sub(*started) < HOUR_MS);
         let unused: Vec<Vec<u8>> = db
             // A removed mailbox stays removed (401, 409), not gone (410).
             .prepare(

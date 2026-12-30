@@ -365,6 +365,7 @@ shown. Failures have no defined body and use these statuses:
 | 409 | Idempotency conflict, capability hash already in use, request inbox full (§3.4), or the mailbox was removed by the operator (§2.1). | Do not retry unchanged; a full inbox MAY be retried later. |
 | 410 | The named mailbox was deleted for inactivity (§2.5). | Do not retry; the mailbox is gone for good. |
 | 413 | Body or packet exceeds a bound or `max_packet`. | Do not retry unchanged. |
+| 429 | A rate limit of the relay's was reached: too many new mailboxes or packets in an hour (§2.1, §2.3). | Do not retry unchanged; a sender MAY retry later. |
 | 5xx | Transient relay failure. | MAY retry. |
 
 Relays MUST serve web clients on any origin; capabilities travel in a header,
@@ -498,6 +499,11 @@ another invite; recovering there (§1.2) still works.
 A mailbox deleted for inactivity (§2.5) is not made again: its ID answers 410
 to every request, including one creating it again.
 
+A relay MAY cap how many mailboxes it creates in an hour (a rate limit, the
+operator's): past it, creation is refused with 429 until the hour is over. The
+cap is the relay's own and is not advertised; the counts it rests on MAY be
+lost on restart.
+
 An operator MAY remove a mailbox. Afterwards its `owner_cap` and send tokens
 fail with 401, invites it registered and nobody used yet are withdrawn (401),
 and its mailbox ID cannot be created again (409). Its blobs (§2.4) are not
@@ -580,6 +586,12 @@ returns:
 ```js
 { "position": uint, "accepted_at": uint, "expires_at": uint }
 ```
+
+A relay MAY cap how many packets one send token adds in an hour: past it, the
+token's packets are refused with 429 until the hour is over. The cap is the
+relay's own and is not advertised; the counts it rests on MAY be lost on
+restart. Each send token is counted on its own: one token being over the cap
+never refuses another's.
 
 `position` is the packet's place in the log: positions start at 1, increase
 with every accepted packet, and are never reused. `expires_at = accepted_at +

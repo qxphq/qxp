@@ -1455,8 +1455,8 @@ mod tests {
     }
 
     #[test]
-    fn retryable_matches_5xx() {
-        for s in [500, 503, 599] {
+    fn retryable_matches_5xx_and_429() {
+        for s in [429, 500, 503, 599] {
             assert!(retryable(s), "{s}");
         }
         for s in [200, 400, 404, 410] {

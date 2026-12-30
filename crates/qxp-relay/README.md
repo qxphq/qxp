@@ -67,9 +67,18 @@ ciphertext, from 49168 (a group picture) to 67108864 (§0.2). Unset, it is
 67108864. Clients read it when they create their mailbox and refuse to
 upload a larger file.
 
-The deploy writes both to `/etc/qxp-relay-limits.env` on the first run and
-reuses them after.
+`QXP_NEW_USERS_PER_HOUR` caps how many mailboxes the relay creates in an
+hour (429 past it, §2.1), default 5; `QXP_MSGS_PER_HOUR` caps how many
+packets one send token adds in an hour (429 past it, §2.3), default 120. `0`
+turns either off. The new-mailbox cap is counted from `members.joined_at`,
+so it holds across a restart; the packet counts live in memory only, and a
+restart forgets them.
+
+The deploy asks all four on the first run, writes them to
+`/etc/qxp-relay-limits.env` and reuses them after. A relay deployed before
+the rate limits have no such keys in its file and is not asked again: it
+runs with the defaults, 5 and 120, until they are added there.
 
 **Tests:** `cargo test -p qxp-relay` (`tests/relay.rs`, one test per area:
 mailboxes, invites, send tokens, positions and expiry, contact requests,
-bounds, long poll, CORS, push, blobs, inactivity, ban).
+bounds, long poll, CORS, push, blobs, inactivity, ban, rate limits).

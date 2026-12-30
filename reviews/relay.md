@@ -9,8 +9,9 @@ Read first: `SPEC.md` §2 (all of it), §3.4, §6, and §7 ("What a relay sees",
 observable", "Inactivity loses everything", "Silent loss", "Blobs"). Then
 `crates/qxp-relay/src/lib.rs` in full, `crates/qxp-relay/src/main.rs`
 (`serve`, `provision`, the purge loop, `push_worker`), and
-`crates/qxp-relay/tests/relay.rs`. Project rule: no rate limits or quotas;
-abuse is handled by removing people, not by machinery.
+`crates/qxp-relay/tests/relay.rs`. Project rule: no rate limits or quotas
+beyond the relay's own two (new mailboxes an hour, packets an hour per send
+token, §2.1, §2.3); abuse is handled by removing people, not by machinery.
 
 Verify with depth — one handler at a time, from request to row:
 

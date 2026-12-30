@@ -42,7 +42,8 @@ Verify with depth:
   `localStorage` flags; each must earn its place by a measured or user-
   visible need.
 - Relay mechanisms: rows, indexes, background jobs, and limits; the project
-  rule is no rate limits or quotas (abuse is handled by removing people).
+  rule is no rate limits or quotas beyond the relay's two (§2.1, §2.3;
+  abuse is handled by removing people).
 - Counter-check: a removal must not reintroduce a lasting loss. For every
   "remove" verdict, name the scenario that would still be safe.
 

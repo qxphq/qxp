@@ -101,7 +101,8 @@ export async function startRelay() {
   const bin = join(REPO, 'target/debug/qxp-relay');
   const proc = spawn(bin, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], {
     stdio: 'ignore',
-    env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example' },
+    // No rate limits: the journeys make many mailboxes (§2.1, §2.3).
+    env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example', QXP_NEW_USERS_PER_HOUR: '0', QXP_MSGS_PER_HOUR: '0' },
   });
   await waitForRelay(origin);
   return {

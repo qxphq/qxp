@@ -10,7 +10,7 @@ use qxp_protocol::relay::cap_hash;
 use qxp_protocol::types::*;
 use qxp_protocol::{b64, bounds, cbor};
 use qxp_relay::push::{PUSH_EVERY_MS, PUSH_GRACE_MS, PushJob, is_push_endpoint, vapid_header};
-use qxp_relay::{DEFAULT_LIMITS, Relay, router};
+use qxp_relay::{DEFAULT_LIMITS, Relay, Throttle, router};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -51,6 +51,15 @@ impl Harness {
         let mut relay = Relay::open(conn, limits, Arc::new(move || n.load(Ordering::SeqCst))).unwrap();
         let jobs = push.then(|| relay.enable_push([7; 32]).unwrap());
         (Harness { relay: Arc::new(relay), now }, jobs)
+    }
+
+    /// With these rate limits (§2.1, §2.3), pushes off.
+    fn throttled(throttle: Throttle) -> Self {
+        let now = Arc::new(AtomicU64::new(T0));
+        let n = now.clone();
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let relay = Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap().with_throttle(throttle);
+        Harness { relay: Arc::new(relay), now }
     }
 
     /// A relay whose `push` table has the wrong shape: using it fails in
@@ -924,4 +933,63 @@ async fn a_sql_failure_is_a_500() {
     let reg = PushRegistration { token: Some("https://fcm.googleapis.com/fcm/send/abc".into()), provider: Some("webpush".into()), device_id: [9; 32] };
     let path = format!("/v0/mailboxes/{}/push", b64::encode(&mb.id));
     assert_eq!(h.call("PUT", &path, Some(&mb.owner), cbor::to_vec(&reg)).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+const HOUR: u64 = 3_600_000;
+
+/// §2.1: new mailboxes an hour are capped, and a refusal uses up no invite.
+#[tokio::test]
+async fn new_mailboxes_are_capped_per_hour() {
+    let h = Harness::throttled(Throttle { new_users_per_hour: 2, msgs_per_hour: 0 });
+    let _a = h.mailbox(1).await;
+    let _b = h.mailbox(10).await;
+    let inv = h.invite(20);
+    let third = Mb { id: [21; 32], owner: [22; 32] };
+    assert_eq!(h.create(&inv, third.id, third.owner).await, StatusCode::TOO_MANY_REQUESTS);
+    // The invite is still good when the hour turns.
+    h.advance(HOUR);
+    assert_eq!(h.create(&inv, third.id, third.owner).await, StatusCode::OK);
+    // It counts as one of the next hour's two, which the window slides over.
+    let inv = h.invite(30);
+    assert_eq!(h.create(&inv, [31; 32], [32; 32]).await, StatusCode::OK);
+    let inv = h.invite(40);
+    assert_eq!(h.create(&inv, [41; 32], [42; 32]).await, StatusCode::TOO_MANY_REQUESTS);
+    h.advance(HOUR);
+    assert_eq!(h.create(&inv, [41; 32], [42; 32]).await, StatusCode::OK, "an hour after the third, room again");
+}
+
+/// §2.3: packets an hour are capped per send token, not per mailbox.
+#[tokio::test]
+async fn packets_are_capped_per_send_token_per_hour() {
+    let h = Harness::throttled(Throttle { new_users_per_hour: 0, msgs_per_hour: 3 });
+    let a = h.mailbox(1).await;
+    let (t1, t2) = ([100; 32], [101; 32]);
+    assert_eq!(h.token_op(&a, "", &a.owner, &t1).await, StatusCode::OK);
+    assert_eq!(h.token_op(&a, "", &a.owner, &t2).await, StatusCode::OK);
+    for _ in 0..3 {
+        assert!(h.submit(&a, &t1, vec![1], DAY).await.is_ok());
+    }
+    assert_eq!(h.submit(&a, &t1, vec![1], DAY).await, Err(StatusCode::TOO_MANY_REQUESTS));
+    // Another token on the same mailbox is counted on its own.
+    assert!(h.submit(&a, &t2, vec![1], DAY).await.is_ok());
+    // A token the mailbox never had is still 401.
+    assert_eq!(h.submit(&a, &[66; 32], vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
+    // The hour turns and the same token sends again.
+    h.advance(HOUR);
+    assert!(h.submit(&a, &t1, vec![1], DAY).await.is_ok());
+}
+
+/// A relay with neither cap set takes anything, as relays did before.
+#[tokio::test]
+async fn no_throttle_means_no_cap() {
+    let h = Harness::throttled(Throttle::OFF);
+    let a = h.mailbox(1).await;
+    let t = [100; 32];
+    assert_eq!(h.token_op(&a, "", &a.owner, &t).await, StatusCode::OK);
+    for _ in 0..121 {
+        assert!(h.submit(&a, &t, vec![1], DAY).await.is_ok());
+    }
+    for s in [10, 20, 30, 40, 50, 60] {
+        let _ = h.mailbox(s).await;
+    }
 }

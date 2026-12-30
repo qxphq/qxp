@@ -17,11 +17,14 @@
 #
 # The first deploy of a relay asks its limits, one by one: how long it keeps
 # packets added with a send token and blobs (QXP_MAX_TTL, a duration like 30s,
-# 1h or 7d, at most 365d; Enter keeps today's 7d), and the largest blob it
-# accepts (QXP_MAX_BLOB, in bytes; Enter keeps today's 67108864). It writes
-# them to /etc/qxp-relay-limits.env on the server, or the relay's own
-# /etc/qxp-relay-<id>-limits.env. Later deploys reuse that file as it is and
-# never ask again; edit it there and restart the relay to change it.
+# 1h or 7d, at most 365d; Enter keeps today's 7d), the largest blob it accepts
+# (QXP_MAX_BLOB, in bytes; Enter keeps today's 67108864), and its rate limits
+# (QXP_NEW_USERS_PER_HOUR, new mailboxes an hour, Enter keeps 5; and
+# QXP_MSGS_PER_HOUR, packets an hour from one send token, Enter keeps 120; 0
+# turns either off). It writes them to /etc/qxp-relay-limits.env on the
+# server, or the relay's own /etc/qxp-relay-<id>-limits.env. Later deploys
+# reuse that file as it is and never ask again; edit it there and restart the
+# relay to change it.
 #
 # Builds here, uploads, and installs only what differs from what is on the
 # server, so running it again for the same version changes nothing; a new
@@ -130,10 +133,25 @@ PROBE
     }
 fi
 
-# The relay's limits (§2.1): how long it keeps packets and blobs (max_ttl)
-# and the largest blob it accepts (max_blob). The operator sets them once, on
-# the relay's first deploy; later deploys reuse its file on the server, and
-# install.sh never overwrites it.
+# A whole number as the relay reads it: plain digits, 0 through 4294967295
+# (u32::MAX), leading zeros stripped. Prints nothing if it is not one.
+count_of() {
+    case $1 in
+    '' | *[!0-9]*) return 0 ;;
+    esac
+    n=$1
+    while [ "${n#0}" != "$n" ]; do n=${n#0}; done
+    n=${n:-0}
+    [ "${#n}" -le 10 ] || return 0
+    [ "$n" -le 4294967295 ] || return 0
+    printf '%s' "$n"
+}
+
+# The relay's limits (§2.1, §2.3): how long it keeps packets and blobs
+# (max_ttl), the largest blob it accepts (max_blob), and its rate limits
+# (new mailboxes and packets per send token, an hour each). The operator sets
+# them once, on the relay's first deploy; later deploys reuse its file on the
+# server, and install.sh never overwrites it.
 LIMITS=/etc/$NAME-limits.env
 # shellcheck disable=SC2086
 if ssh $SSH_OPTS "$USER_AT" "test -f $LIMITS"; then
@@ -181,7 +199,24 @@ else
         echo "invalid size: $MAX_BLOB (a byte count from 49168 to 67108864)" >&2
         exit 2
     fi
-    printf 'QXP_MAX_TTL=%s\nQXP_MAX_BLOB=%s\n' "$MAX_TTL" "$MAX_BLOB" > "$STAGE/$NAME-limits.env"
+    printf 'new mailboxes per hour [5], 0 turns it off: '
+    read -r NEW_USERS || NEW_USERS=
+    NEW_USERS=${NEW_USERS:-5}
+    NEW_USERS=$(count_of "$NEW_USERS") || NEW_USERS=
+    if [ -z "$NEW_USERS" ]; then
+        echo "invalid count: a whole number from 0 to 4294967295 (0 turns it off)" >&2
+        exit 2
+    fi
+    printf 'packets per hour from one send token [120], 0 turns it off: '
+    read -r MSGS_HOUR || MSGS_HOUR=
+    MSGS_HOUR=${MSGS_HOUR:-120}
+    MSGS_HOUR=$(count_of "$MSGS_HOUR") || MSGS_HOUR=
+    if [ -z "$MSGS_HOUR" ]; then
+        echo "invalid count: a whole number from 0 to 4294967295 (0 turns it off)" >&2
+        exit 2
+    fi
+    printf 'QXP_MAX_TTL=%s\nQXP_MAX_BLOB=%s\nQXP_NEW_USERS_PER_HOUR=%s\nQXP_MSGS_PER_HOUR=%s\n' \
+        "$MAX_TTL" "$MAX_BLOB" "$NEW_USERS" "$MSGS_HOUR" > "$STAGE/$NAME-limits.env"
 fi
 
 echo "== building"
