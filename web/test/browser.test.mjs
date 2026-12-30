@@ -2042,3 +2042,110 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await Promise.all([browser.close(), relay.close()]);
   }
 });
+
+// A relay that mints invites (`SPEC.md` §2.1) needs none from anyone: the
+// app takes one from it, when the user joins. The app is served over https
+// here, as deployed: it asks for an invite only on a secure origin, so a
+// record's origin is one.
+test('a profile at a relay that mints invites needs no invitation', { skip: !chrome && 'no Chromium found; set QXP_CHROME' }, async () => {
+  const relay = await startRelay({ openInvites: true });
+  const web = await serveWeb(relay, { tls: true });
+  relay.origin = web.origin;
+  const browser = await launch(chrome, { ignoreCertificateErrors: true });
+  const pages = [];
+  try {
+    const eve = await browser.page('eve', web.url);
+    pages.push(eve);
+    await eve.until(`document.body.innerText.includes('Create a profile')`);
+    // One way to make a profile, with no separate "join the demo" door.
+    assert.equal(await eve.eval(`/\\bdemo\\b|join/i.test([...document.querySelectorAll('main.onboarding button')].map((b) => b.textContent).join(' | '))`), false);
+    await spaced(eve);
+    await eve.click('button', 'Create a profile');
+    await eve.until(`document.querySelectorAll('.phrase li').length === 12`);
+    await eve.eval(`document.getElementById('wrote').click()`);
+    await eve.click('button', 'Continue');
+    // The paste box stays hidden once the relay says it mints invites, and
+    // no invite is minted until the user joins.
+    await eve.until(`document.querySelector('textarea')?.hidden && !document.querySelector('button.primary').disabled`);
+    assert.equal(await eve.eval(`document.body.innerText.includes('Paste the invitation')`), false);
+    await spaced(eve);
+    await eve.type('input[type=text]', 'Eve');
+    await eve.click('button', 'Join');
+    await eve.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
+    await eve.shot('12-open-invite-joined');
+
+    // An invitation link a phone scanned is used as it is: the relay's own
+    // invite is not asked for on top, and the inviter comes back as a contact.
+    await eve.go('#/invite');
+    await eve.until(`document.querySelector('textarea.key')?.value.length > 40`);
+    const invitation = await eve.eval(`document.querySelector('textarea.key').value`);
+    const frank = await browser.page('frank', inviteLink(web.url, invitation));
+    pages.push(frank);
+    await frank.click('button', 'Create a profile');
+    await frank.until(`document.querySelectorAll('.phrase li').length === 12`);
+    await frank.eval(`document.getElementById('wrote').click()`);
+    await frank.click('button', 'Continue');
+    await frank.until(`document.querySelector('textarea')?.value.length > 40 && !document.querySelector('textarea').hidden`);
+    assert.equal(await frank.eval(`document.querySelector('textarea').value`), invitation);
+    await frank.type('input[type=text]', 'Frank');
+    await frank.click('button', 'Join');
+    await frank.until(`[...document.querySelectorAll('a.row .name')].some((e) => e.textContent === 'Eve')`, 15000);
+    await eve.go('#/');
+    await eve.until(`[...document.querySelectorAll('a.row .name')].some((e) => e.textContent === 'Frank')`, 15000);
+    await frank.shot('12b-scanned-invite-on-open-relay');
+
+  } catch (e) {
+    for (const p of pages) console.log(p.logs.join('\n'));
+    throw e;
+  } finally {
+    web.close();
+    await Promise.all([browser.close(), relay.close()]);
+  }
+});
+
+// With the hour's new mailboxes used up, the relay refuses to mint an invite
+// (429, `SPEC.md` §2.1): the invitation is asked for by hand instead, with
+// the refusal on screen, and no second mint is tried.
+test('a relay that refuses to mint leaves the invitation to be pasted', { skip: !chrome && 'no Chromium found; set QXP_CHROME' }, async () => {
+  const relay = await startRelay({ openInvites: true, newUsersPerHour: 2 });
+  const web = await serveWeb(relay, { tls: true });
+  relay.origin = web.origin;
+  const browser = await launch(chrome, { ignoreCertificateErrors: true });
+  const pages = [];
+  try {
+    const eve = await browser.page('eve', web.url);
+    const pam = await browser.page('pam', web.url);
+    pages.push(eve, pam);
+    for (const p of [eve, pam]) {
+      await p.until(`document.body.innerText.includes('Create a profile')`);
+      await p.click('button', 'Create a profile');
+      await p.until(`document.querySelectorAll('.phrase li').length === 12`);
+      await p.eval(`document.getElementById('wrote').click()`);
+      await p.click('button', 'Continue');
+      await p.until(`document.querySelector('button.primary') && !document.querySelector('button.primary').disabled`);
+    }
+    // Eve's mint and her mailbox take the hour's two new users up.
+    await eve.type('input[type=text]', 'Eve');
+    await eve.click('button', 'Join');
+    await eve.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
+    // Pam's mint is refused: the refusal shows, and the paste box is back.
+    await pam.until(`document.querySelector('textarea').hidden`);
+    await pam.type('input[type=text]', 'Pam');
+    await pam.click('button', 'Join');
+    await pam.until(`document.querySelector('textarea') && !document.querySelector('textarea').hidden`);
+    assert.equal(await pam.eval(`document.querySelector('.status, .error')?.textContent`), 'This relay is full for now. Try again later.');
+    assert.equal(await pam.eval(`document.body.innerText.includes('Paste the invitation someone sent you.')`), true);
+    await spaced(pam);
+    // A provisioning record pasted then joins.
+    await pam.type('textarea', relay.record(web.origin));
+    await pam.click('button', 'Join');
+    await pam.until(`document.querySelector('.bar .title')?.textContent === 'Chats'`, 15000);
+    await pam.shot('13-mint-refused');
+  } catch (e) {
+    for (const p of pages) console.log(p.logs.join('\n'));
+    throw e;
+  } finally {
+    web.close();
+    await Promise.all([browser.close(), relay.close()]);
+  }
+});

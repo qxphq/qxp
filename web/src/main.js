@@ -562,8 +562,9 @@ async function main() {
   bootMark('idb');
   await core;
   bootMark('wasm-ready');
-  // Local development: a relay on this machine speaks plain http.
-  const opts = { plainHttp: ['localhost', '127.0.0.1'].includes(location.hostname), log: debugLog };
+  // Local development: a relay on this machine speaks plain http, when the
+  // app itself came over plain http too (a page on https keeps https).
+  const opts = { plainHttp: location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname), log: debugLog };
   // An invitation link a phone scanned (the QR on the invitation screen):
   // `#/join/<invitation>`. Out of the address bar, kept for the form.
   const scanned = inviteInHash(location.hash) ?? '';

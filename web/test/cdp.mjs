@@ -3,8 +3,9 @@
 // contexts (one per device, each with its own storage).
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { readFile, writeFile } from 'node:fs/promises';
-import { mkdtempSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -26,14 +27,34 @@ export function findChrome() {
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 
 /**
+ * An https server with a self-signed certificate for 127.0.0.1, made by
+ * openssl in a temporary directory (`launch(chrome, { ignoreCertificateErrors:
+ * true })` trusts it). The directory is removed on close.
+ * @param {import('node:http').RequestListener} handler
+ */
+function createHttpsServer(handler) {
+  const dir = mkdtempSync(join(tmpdir(), 'qxp-tls-'));
+  const key = join(dir, 'key.pem');
+  const cert = join(dir, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
+  const server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, handler);
+  server.on('close', () => rmSync(dir, { recursive: true, force: true }));
+  return server;
+}
+
+/**
  * Serves web/ and, like the deployed proxy, forwards /v0/ to the relay, so
  * the app and the relay share one origin (what the service worker sees).
+ * With `tls`, the app is served over https with a self-signed certificate,
+ * as a deployment is: a browser test of what needs a secure origin
+ * (minting an invite, `SPEC.md` §2.1) uses that.
  * @param {{ port: number }} relay
+ * @param {{ tls?: boolean }} [opts]
  */
-export async function serveWeb(relay) {
+export async function serveWeb(relay, { tls = false } = {}) {
   /** What /version.txt serves; none (404) while null, as in development. */
   const state = { version: /** @type {string | null} */ (null) };
-  const server = createServer(async (req, res) => {
+  const handler = async (req, res) => {
     if (req.url?.startsWith('/version.txt') && state.version) {
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end(state.version);
@@ -64,12 +85,13 @@ export async function serveWeb(relay) {
       res.writeHead(404);
       res.end();
     }
-  });
+  };
+  const server = tls ? createHttpsServer(handler) : createServer(handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   return {
     state,
-    url: `http://127.0.0.1:${port}/`,
+    url: `${tls ? 'https' : 'http'}://127.0.0.1:${port}/`,
     /** The relay origin through this server (the app sends it over http). */
     origin: `https://127.0.0.1:${port}`,
     close: () => {
@@ -93,7 +115,14 @@ export async function waitForRelay(origin) {
   throw new Error(`relay at ${origin} did not start`);
 }
 
-export async function startRelay() {
+/**
+ * A relay for the tests. With `openInvites`, it mints invites for anyone who
+ * asks (`QXP_OPEN_INVITES`, SPEC.md §2.1); with `newUsersPerHour`, that is
+ * the cap on new mailboxes and mints an hour (`QXP_NEW_USERS_PER_HOUR`, 0 is
+ * off, the relay's default 5).
+ * @param {{ openInvites?: boolean, newUsersPerHour?: number }} [opts]
+ */
+export async function startRelay({ openInvites = false, newUsersPerHour = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'qxp-e2e-'));
   const db = join(dir, 'relay.db');
   const port = 30000 + Math.floor(Math.random() * 20000);
@@ -101,8 +130,8 @@ export async function startRelay() {
   const bin = join(REPO, 'target/debug/qxp-relay');
   const proc = spawn(bin, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], {
     stdio: 'ignore',
-    // No rate limits: the journeys make many mailboxes (§2.1, §2.3).
-    env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example', QXP_NEW_USERS_PER_HOUR: '0', QXP_MSGS_PER_HOUR: '0' },
+    // No rate limits unless asked: the journeys make many mailboxes (§2.1, §2.3).
+    env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example', QXP_NEW_USERS_PER_HOUR: String(newUsersPerHour), QXP_MSGS_PER_HOUR: '0', QXP_OPEN_INVITES: openInvites ? '1' : '0' },
   });
   await waitForRelay(origin);
   return {
@@ -123,9 +152,17 @@ function stop(proc, dir) {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch(chrome) {
+/**
+ * Headless Chromium. `ignoreCertificateErrors` trusts serveWeb's self-signed
+ * certificate (`serveWeb(relay, { tls: true })`); left off, a certificate
+ * failure is one the test sees.
+ * @param {string} chrome
+ * @param {{ ignoreCertificateErrors?: boolean }} [opts]
+ */
+export async function launch(chrome, { ignoreCertificateErrors = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'qxp-chrome-'));
   const proc = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+    ...(ignoreCertificateErrors ? ['--ignore-certificate-errors'] : []),
     // A mouse, as on a desktop: headless Chromium reports no hover or pointer.
     '--blink-settings=primaryHoverType=2,primaryPointerType=4,availableHoverTypes=2,availablePointerTypes=4', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const wsUrl = await new Promise((resolve, reject) => {

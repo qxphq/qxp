@@ -133,9 +133,9 @@ python3 -m http.server -d web 8000
 
 Open `http://localhost:8000` and paste the provisioning record (later
 profiles can join with an invitation instead). Relay
-origins are always `https://`; when the page itself is served from
-`localhost` or `127.0.0.1`, the app reaches them over plain http instead,
-for a relay on the same machine. Each browser profile holds one qxp
+origins are always `https://`; when the page itself is served over plain
+http from `localhost` or `127.0.0.1`, the app reaches them over plain http
+instead, for a relay on the same machine. Each browser profile holds one qxp
 profile; a second tab of the same one is refused.
 
 ## Deploy

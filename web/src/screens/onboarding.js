@@ -3,7 +3,6 @@
 import { Engine } from '../engine.js';
 import { h, fill } from '../dom.js';
 import { explain, field, linkButton, token } from '../ui.js';
-import { inviteLink, qrSvg } from '../qr.js';
 import { t } from '../i18n.js';
 import { invite_record } from '../../pkg/qxp_wasm.js';
 
@@ -42,60 +41,9 @@ export function onboarding(root, store, opts) {
           linkButton(ABOUT, t('onboarding.readMore'), 'about small muted'),
         ),
       );
-      // A relay with open invites has the path (§2.1): it exists
-      // there, so a GET is answered 405, where another relay has none.
-      // Only over https: a record's origin must be (SPEC.md §2.1), and a
-      // mint cannot be taken back.
-      if (location.protocol !== 'https:') return;
-      fetch('/v0/invites').then(
-        (res) => {
-          if (res.status !== 405 || !createButton.isConnected) return;
-          createButton.className = 'button wide';
-          createButton.before(h('button', { class: 'button primary wide', onclick: openInvite }, t('onboarding.joinDemo')));
-        },
-        () => {},
-      );
     };
 
-    /** Asks the relay for an open invite and shows it; the profile here can
-     * use it, or another device scans it. */
-    async function openInvite() {
-      fill(root, h('main', { class: 'onboarding flow' }, h('p', { class: 'muted' }, t('onboarding.gettingInvite'))));
-      let record;
-      try {
-        const res = await fetch('/v0/invites', { method: 'POST' });
-        if (!res.ok) throw new Error(res.status === 429 ? t('onboarding.demoFull') : t('onboarding.demoFailed'));
-        record = invite_record(new Uint8Array(await res.arrayBuffer()), location.origin);
-      } catch (e) {
-        fill(
-          root,
-          h(
-            'main',
-            { class: 'onboarding flow' },
-            h('p', { class: 'error', role: 'alert' }, e instanceof Error ? e.message : String(e)),
-            h('button', { class: 'button wide', onclick: welcome }, t('common.back')),
-          ),
-        );
-        return;
-      }
-      const qr = qrSvg(inviteLink(location.origin, record), t('onboarding.demoQr'));
-      fill(
-        root,
-        h(
-          'main',
-          { class: 'onboarding flow' },
-          h('h1', null, t('onboarding.demoTitle')),
-          qr && h('div', { class: 'qr-box' }, qr),
-          h('p', { class: 'muted' }, t('onboarding.demoNote')),
-          h('button', { class: 'button primary wide', onclick: () => create(record) }, t('onboarding.demoContinue')),
-          h('button', { class: 'button wide', onclick: welcome }, t('common.back')),
-        ),
-      );
-    }
-
-    /** @param {string} [record] An open invite to join with once the
-     * profile exists. */
-    async function create(record = '') {
+    async function create() {
       const engine = await Engine.create(store, opts);
       const words = engine.recoveryPhrase().split(' ');
       const ok = h('input', { type: 'checkbox', id: 'wrote' });
@@ -104,7 +52,7 @@ export function onboarding(root, store, opts) {
         {
           class: 'button primary wide',
           disabled: true,
-          onclick: () => (record ? provision(root, engine, record).then(() => resolve(engine)) : resolve(engine)),
+          onclick: () => resolve(engine),
         },
         t('common.continue'),
       );
@@ -189,15 +137,19 @@ export function onboarding(root, store, opts) {
 
 /**
  * Asks for an invitation (or an operator's provisioning record) and a name
- * until the mailbox exists. An invitation also adds the inviter.
+ * until the mailbox exists. An invitation also adds the inviter. A relay that
+ * mints invites (`SPEC.md` §2.1) is asked for one instead, when the user
+ * joins: no invitation to paste.
  * @param {HTMLElement} root
  * @param {Engine} engine
- * @param {string} [scanned] An invitation from a link a phone scanned.
+ * @param {string} [given] An invitation already in hand: from a link a phone
+ * scanned.
  * @returns {Promise<void>}
  */
-export function provision(root, engine, scanned = '') {
+export function provision(root, engine, given = '') {
   return new Promise((resolve) => {
-    const record = h('textarea', { rows: 5, placeholder: t('onboarding.invitationPlaceholder'), 'aria-label': t('onboarding.invitationLabel'), autocapitalize: 'none', spellcheck: 'false', value: scanned });
+    const record = h('textarea', { rows: 5, placeholder: t('onboarding.invitationPlaceholder'), 'aria-label': t('onboarding.invitationLabel'), autocapitalize: 'none', spellcheck: 'false', value: given });
+    const hint = h('p', null, given ? t('onboarding.invited') : t('onboarding.pasteInvitation'));
     const name = h('input', { type: 'text', placeholder: t('onboarding.namePlaceholder'), maxlength: 64 });
     const status = h('p', { class: 'status', role: 'status' });
     /** Shows progress as a status, a refusal as an alert. */
@@ -213,6 +165,24 @@ export function provision(root, engine, scanned = '') {
     let invite = '';
     let joined = '';
     let finishing = false;
+    /** Whether this relay mints invites (§2.1): a `GET /v0/invites` is
+     * answered 405 where the path exists, 404 where it does not. Asked only
+     * with no invitation in hand, and only over https: a record's origin must
+     * be (§2.1). Until it answers, the paste box stays hidden: a relay that
+     * mints leaves nothing to paste. */
+    let mints = false;
+    if (!given && location.protocol === 'https:') {
+      record.hidden = hint.hidden = true;
+      go.disabled = true;
+      say(t('onboarding.gettingInvite'));
+      fetch('/v0/invites', { signal: AbortSignal.timeout(10_000) })
+        .then((res) => (mints = res.status === 405), () => {})
+        .then(() => {
+          if (!mints) record.hidden = hint.hidden = false;
+          go.disabled = false;
+          say('');
+        });
+    }
 
     /** Sets the name and accepts the invitation; an error stays on screen. */
     async function finish() {
@@ -250,6 +220,23 @@ export function provision(root, engine, scanned = '') {
       say('');
       go.disabled = true;
       say(t('onboarding.joining'));
+      // A relay that mints invites gives this profile one (§2.1). Each POST
+      // mints a new invite, counted at once against the hour's new mailboxes:
+      // it is made here, when the user joins, and never retried. Refused, the
+      // invitation is asked for by hand instead.
+      if (mints && !record.value) {
+        try {
+          const res = await fetch('/v0/invites', { method: 'POST', signal: AbortSignal.timeout(30_000) });
+          if (!res.ok) throw new Error(res.status === 429 ? t('onboarding.relayFull') : t('onboarding.relayFailed'));
+          record.value = invite_record(new Uint8Array(await res.arrayBuffer()), location.origin);
+        } catch (e) {
+          mints = false;
+          record.hidden = hint.hidden = false;
+          go.disabled = false;
+          say(e instanceof Error ? e.message : '', true);
+          return;
+        }
+      }
       const text = token(record.value);
       if (engine.state.relay?.ready) {
         // Retried after finish() failed: a newly pasted invitation replaces the old one.
@@ -276,7 +263,7 @@ export function provision(root, engine, scanned = '') {
         'main',
         { class: 'onboarding flow' },
         h('h1', null, t('onboarding.join')),
-        h('p', null, scanned ? t('onboarding.invited') : t('onboarding.pasteInvitation')),
+        hint,
         record,
         field(t('onboarding.nameLabel'), name),
         status,

@@ -171,11 +171,13 @@ since it keeps no files.
   and MUST keep secrets out of HTTP paths and query strings.
 - A client MAY lowercase a relay origin the user typed before checking it
   against `SPEC.md` §2.1.
-- A client at a relay that mints invites (`SPEC.md` §2.1) MAY offer them on
-  its welcome screen: it tells such a relay by a `GET /v0/invites` answered
-  405, where another answers 404, and shows the invite it gets from a `POST`
-  as a QR of the invitation link, to scan or to use in the same browser. It
-  MUST NOT retry the POST: each call mints and counts a new invite.
+- A client at a relay that mints invites (`SPEC.md` §2.1) MAY create a
+  profile without asking for an invitation and take one from the relay: it
+  tells such a relay by a `GET /v0/invites` answered 405, where another
+  answers 404, and mints with the `POST` when the user joins the relay — not
+  before, and not when an invitation is already in hand. Each `POST` mints
+  and counts a new invite and MUST NOT be retried; when it is refused, the
+  client asks for an invitation by hand instead.
 - The inactivity period (`SPEC.md` §2.5) is shown as 1, 3, 6, or 12 months.
 
 ## Outside services
