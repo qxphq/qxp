@@ -880,16 +880,20 @@ export class Engine {
 
   /**
    * Frees the files and GIFs shown so far (a chat was left): they are
-   * read from this device's store again when shown. Group pictures are
-   * read again now: a chat's header shows one at once.
+   * read from this device's store again when shown. Group pictures stay:
+   * the list and the next chat's header show them at once.
    */
   releaseMedia() {
-    for (const url of [...this.#fileUrls.values(), ...this.#gifUrls.values()]) URL.revokeObjectURL(url);
+    const avatars = new Set((this.state.groups ?? []).map((g) => g.avatar?.id));
+    for (const [id, url] of this.#fileUrls) {
+      if (avatars.has(id)) continue;
+      URL.revokeObjectURL(url);
+      this.#fileUrls.delete(id);
+    }
+    for (const url of this.#gifUrls.values()) URL.revokeObjectURL(url);
     for (const thumb of this.#thumbs.values()) thumb.then((url) => URL.revokeObjectURL(url), () => {});
-    this.#fileUrls.clear();
     this.#gifUrls.clear();
     this.#thumbs.clear();
-    this.#loadAvatars();
   }
 
   /** Forgets files no message uses any more, and their transcripts. @param {string[]} ids */
