@@ -172,7 +172,7 @@ export async function launch(chrome) {
         for (const r of msg.params.registrations) if (!r.isDeleted) workers.set(r.scopeURL, r.registrationId);
       if (msg.method === 'Runtime.consoleAPICalled') logs.push(`[${name}] console.${msg.params.type}: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`);
       if (msg.method === 'Runtime.exceptionThrown') logs.push(`[${name}] EXCEPTION: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
-      if (msg.method === 'Log.entryAdded') logs.push(`[${name}] log ${msg.params.entry.level}: ${msg.params.entry.text}`);
+      if (msg.method === 'Log.entryAdded') logs.push(`[${name}] log ${msg.params.entry.level}: ${msg.params.entry.text}${msg.params.entry.url ? ` ${msg.params.entry.url}` : ''}`);
     });
     await s('Runtime.enable');
     await s('Log.enable');
@@ -207,7 +207,8 @@ export async function launch(chrome) {
           await sleep(50);
         }
         await p.shot(`fail-${name}`);
-        throw new Error(`${name}: timed out waiting for ${expr}\n${logs.join('\n')}`);
+        const app = await p.eval(`localStorage.getItem('qxp.log') ?? ''`).catch(() => '');
+        throw new Error(`${name}: timed out waiting for ${expr}\n${logs.join('\n')}\n${app}`);
       },
       /** Clicks the first element matching `sel` whose text includes `text`. */
       async click(sel, text = '') {

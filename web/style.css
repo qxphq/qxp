@@ -254,12 +254,12 @@ a.row[aria-current='page'] { background: var(--fill); }
 }
 .badge.muted { background: var(--fill-2); color: var(--badge-muted); }
 /* While any chat on the list has new messages (chats.js), its badge
-   pulsates, slowly, and the other chats dim: their picture only, so text
-   keeps its contrast. */
+   pulsates, slowly, and the other chats dim, everything in them, in the
+   list and on a phone's grid alike. */
 .list .badge, .chat-tile .tile-badge { animation: pending 2.6s ease-in-out infinite; }
-@keyframes pending { 50% { opacity: 0.45; transform: scale(0.92); } }
-.list:has(.badge) > .row:not(.invitation):not(.subtle):not(:has(.badge, .dot)):not([aria-current='page']) .avatar,
-.list:has(.tile-badge) > .chat-grid > .chat-tile:not(:has(.tile-badge, .dot)) > a { opacity: 0.45; }
+@keyframes pending { 50% { transform: scale(1.12); filter: brightness(1.3); } }
+.list:has(.badge, .tile-badge) > .row:not(.invitation):not(.subtle):not(:has(.badge, .dot)):not([aria-current='page']),
+.list:has(.badge, .tile-badge) > .chat-grid > .chat-tile:not(:has(.tile-badge, .dot)) { opacity: 0.45; }
 /* A chat marked unread (chats.js): an empty badge on its avatar. */
 .avatar-wrap { position: relative; display: inline-grid; flex: none; }
 .avatar-wrap .dot, .chat-tile .dot { position: absolute; border-radius: 50%; background: var(--accent); pointer-events: none; }
