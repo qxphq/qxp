@@ -114,7 +114,13 @@ fn relay() {
     same(&PushRegistration { token: Some(endpoint.into()), provider: Some("webpush".into()), device_id: [9; 32] }, &r["push_register_body"]);
     same(&PushRegistration { token: None, provider: None, device_id: [9; 32] }, &r["push_remove_body"]);
     let created_at = v["direct_message"]["created_at"].as_u64().unwrap();
-    same(&CreateMailboxResponse { limits: Limits { max_ttl: 604_800_000, max_packet: 66_560 } }, &r["create_mailbox_response_body"]);
+    same(&CreateMailboxResponse { limits: Limits { max_ttl: 604_800_000, max_blob: 67_108_864, max_packet: 66_560 } }, &r["create_mailbox_response_body"]);
+    // A relay that predates `max_blob` leaves it out: the blob bound (§0.2).
+    let old = h(&r["create_mailbox_response_body_before_max_blob"]);
+    assert_eq!(
+        cbor::from_slice::<CreateMailboxResponse>(&old, usize::MAX).unwrap().limits,
+        Limits { max_ttl: 604_800_000, max_blob: 67_108_864, max_packet: 66_560 }
+    );
     let expires_at = created_at + 604_800_000;
     same(&SubmitResponse { position: 7, expires_at, accepted_at: created_at }, &r["submit_response_body"]);
     let item = ReadItem { packet: vec![1, 2, 3], request: true, position: 7, expires_at, accepted_at: created_at };

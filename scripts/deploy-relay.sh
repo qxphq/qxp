@@ -9,11 +9,13 @@
 # TLS certificate, so <host> must resolve to the server and ports 80 and 443
 # must be reachable. <user> logs in with SSH and needs sudo on the server.
 #
-# The first deploy asks how long the relay keeps packets added with a send
-# token and blobs (QXP_MAX_TTL, a duration like 30s, 1h or 7d, at most 365d;
-# Enter keeps today's 7d) and writes it to /etc/qxp-relay-limits.env on the
-# server. Later deploys reuse that file as it is and never ask again; edit it
-# there and restart the relay to change it.
+# The first deploy asks the relay's limits, one by one: how long it keeps
+# packets added with a send token and blobs (QXP_MAX_TTL, a duration like 30s,
+# 1h or 7d, at most 365d; Enter keeps today's 7d), and the largest blob it
+# accepts (QXP_MAX_BLOB, in bytes; Enter keeps today's 67108864). It writes
+# them to /etc/qxp-relay-limits.env on the server. Later deploys reuse that
+# file as it is and never ask again; edit it there and restart the relay to
+# change it.
 #
 # Builds here, uploads, and installs only what differs from what is on the
 # server, so running it again for the same version changes nothing; a new
@@ -81,16 +83,17 @@ if [ -n "$LOCAL_GLIBC" ] && [ -n "$SERVER_GLIBC" ] && [ "$LOCAL_GLIBC" != "$SERV
     exit 1
 fi
 
-# The relay keeps packets and blobs for its max_ttl (§2.1, §2.4). The
-# operator sets it once, on the first deploy; later deploys reuse
-# /etc/qxp-relay-limits.env on the server, and install.sh never overwrites it.
+# The relay's limits (§2.1): how long it keeps packets and blobs (max_ttl)
+# and the largest blob it accepts (max_blob). The operator sets them once, on
+# the first deploy; later deploys reuse /etc/qxp-relay-limits.env on the
+# server, and install.sh never overwrites it.
 LIMITS=/etc/qxp-relay-limits.env
 # shellcheck disable=SC2086
 if ssh $SSH_OPTS "$USER_AT" "test -f $LIMITS"; then
     echo "== reusing $LIMITS on $HOST"
 else
     echo "== setting the relay's limits (written to $LIMITS on $HOST, kept by later deploys)"
-    printf 'max_ttl [7d]: '
+    printf 'max_ttl [7d], a number and s, m, h or d, at most 365d: '
     read -r MAX_TTL || MAX_TTL=
     MAX_TTL=${MAX_TTL:-7d}
     # The same rules as the relay's parse_ttl: digits and s, m, h or d, from
@@ -116,7 +119,22 @@ else
         echo "invalid duration: $MAX_TTL (a number and s, m, h or d, at most 365d: 30s, 15m, 1h, 7d)" >&2
         exit 2
     fi
-    printf 'QXP_MAX_TTL=%s\n' "$MAX_TTL" > "$STAGE/qxp-relay-limits.env"
+    printf 'max_blob [67108864], a byte count, at least 49168 so a group picture fits: '
+    read -r MAX_BLOB || MAX_BLOB=
+    MAX_BLOB=${MAX_BLOB:-67108864}
+    # The same rules as the relay's QXP_MAX_BLOB: plain digits, from a group
+    # picture's ciphertext to the blob bound (§0.2, §5.3).
+    BLOB_NUM=$MAX_BLOB
+    case $BLOB_NUM in
+    '' | *[!0-9]*) BLOB_NUM= ;;
+    esac
+    while [ "${BLOB_NUM#0}" != "$BLOB_NUM" ]; do BLOB_NUM=${BLOB_NUM#0}; done
+    [ -n "$BLOB_NUM" ] && [ "${#BLOB_NUM}" -le 8 ] || BLOB_NUM=
+    if [ -z "$BLOB_NUM" ] || [ "$BLOB_NUM" -lt 49168 ] || [ "$BLOB_NUM" -gt 67108864 ]; then
+        echo "invalid size: $MAX_BLOB (a byte count from 49168 to 67108864)" >&2
+        exit 2
+    fi
+    printf 'QXP_MAX_TTL=%s\nQXP_MAX_BLOB=%s\n' "$MAX_TTL" "$MAX_BLOB" > "$STAGE/qxp-relay-limits.env"
 fi
 
 echo "== building"

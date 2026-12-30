@@ -478,12 +478,16 @@ Authorization: qxp <invite_cap>
 invite and returns:
 
 ```js
-{ "limits": { "max_packet": uint, "max_ttl": uint } }
+{ "limits": { "max_blob": uint, "max_packet": uint, "max_ttl": uint } }
 ```
 
-`max_packet` is a byte count and `max_ttl` is a duration in milliseconds. A
-relay MUST advertise `max_packet` of at least 66560, so every valid delivery
-packet fits. It MUST reject a mailbox ID that already exists under a different
+`max_packet` and `max_blob` are byte counts and `max_ttl` is a duration in
+milliseconds. A relay MUST advertise `max_packet` of at least 66560, so every
+valid delivery packet fits, and `max_blob` of at least 49168, so a group
+picture (§5.3) fits. `max_blob` counts a blob's ciphertext (§2.4): a relay MAY
+advertise less than the blob bound (§0.2), and MUST accept every blob up to
+its `max_blob`. A client that gets no `max_blob` MUST assume the blob bound.
+It MUST reject a mailbox ID that already exists under a different
 `owner_cap_hash`, a capability hash already in use, and malformed fields.
 Re-creating an existing mailbox with the same `owner_cap_hash` and the invite
 that created it is idempotent and returns success, even though the invite is
@@ -633,8 +637,9 @@ blob_id    = SHA-256("qxp-blob-id-v0" || ciphertext)
 ChaCha20-Poly1305 is the AEAD of RFC 8439; the ciphertext is the encrypted
 plaintext followed by the 16-byte tag. A key encrypts exactly one plaintext,
 so the zero nonce is safe; a key MUST NOT be used twice. The ciphertext
-obeys the blob bound (§0.2), and relays MUST accept every blob within it.
-The sender uploads it to its current relay:
+obeys the blob bound (§0.2), and a relay MUST accept every blob up to its
+`max_blob` (§2.1). A sender MUST NOT upload a blob larger than its relay's
+`max_blob`. The sender uploads it to its current relay:
 
 ```text
 PUT /v0/mailboxes/{mailbox_id}/blobs/{blob_id}
@@ -645,7 +650,7 @@ Content-Type: application/octet-stream
 ```
 
 `blob_id` appears in the path as unpadded base64url. The relay checks the
-capability, rejects a body over the bound (413) or one whose hash is not
+capability, rejects a body over its `max_blob` (413) or one whose hash is not
 `blob_id` (400), keeps the blob until `expires_at = now + max_ttl`, and
 returns:
 

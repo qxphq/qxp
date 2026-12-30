@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { b64_encode, initSync } from '../pkg/qxp_wasm.js';
+import { bounds, fileLimit } from '../src/engine.js';
 import { MemoryStore } from '../src/store.js';
 import { Model } from '../src/model.js';
 
@@ -247,4 +248,11 @@ test('a group picture arriving repaints its chat', async () => {
   send({ type: 'file', id: 'f1' });
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.ok(seen.at(-1)?.conversations.includes(gid), JSON.stringify(seen.at(-1)));
+});
+
+test('fileLimit follows the relay max_blob, else the blob bound', () => {
+  assert.equal(fileLimit(null), bounds().file);
+  assert.equal(fileLimit({}), bounds().file);
+  assert.equal(fileLimit({ max_blob: 49_168 }), 49_152);
+  assert.equal(fileLimit({ max_blob: bounds().file + 16 }), bounds().file);
 });

@@ -54,8 +54,15 @@ added with a send token, and blobs, a number with `s`, `m`, `h` or `d`
 (`1h`, `7d`), at most 365 days. Unset, it is 7 days. Contact requests keep
 `REQUEST_TTL`, 7 days, whatever it is (§3.4). A device offline longer misses
 packets without notice (§2.3), so keep it well above how long the group's
-devices are usually away. The deploy writes it to
-`/etc/qxp-relay-limits.env` on the first run and reuses it after.
+devices are usually away.
+
+`QXP_MAX_BLOB` sets its `max_blob`: the largest blob it accepts, in bytes of
+ciphertext, from 49168 (a group picture) to 67108864 (§0.2). Unset, it is
+67108864. Clients read it when they create their mailbox and refuse to
+upload a larger file.
+
+The deploy writes both to `/etc/qxp-relay-limits.env` on the first run and
+reuses them after.
 
 **Tests:** `cargo test -p qxp-relay` (`tests/relay.rs`, one test per area:
 mailboxes, invites, send tokens, positions and expiry, contact requests,

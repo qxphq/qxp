@@ -285,7 +285,7 @@ impl Core {
     pub fn recover(seed: [u8; 16], origin: &str) -> Result<Self> {
         let mut core = Core::create(seed);
         RelayCredentials::derive(&seed, origin)?;
-        core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: false, max_ttl: 0 });
+        core.state.relay = Some(RelayState { origin: origin.into(), cursor: 0, ready: false, max_ttl: 0, max_blob: 0 });
         core.state.needs_sync_request = true;
         core.state.me.profile_unknown = true;
         let creds = core.creds()?;
@@ -380,9 +380,11 @@ impl Core {
             if self.state.relay.as_ref().is_some_and(|r| r.origin == req.dest.url) {
                 if let Some(relay) = self.state.relay.as_mut() {
                     relay.max_ttl = res.limits.max_ttl;
+                    relay.max_blob = res.limits.max_blob;
                 }
             } else {
                 self.state.pending_relay_max_ttl = res.limits.max_ttl;
+                self.state.pending_relay_max_blob = res.limits.max_blob;
             }
         }
         // A 2xx for this profile's own mailbox proves the mailbox exists
@@ -683,6 +685,22 @@ impl Core {
         self.creds().ok().map(|c| c.destination())
     }
 
+    /// The largest blob this profile's relay accepts, in ciphertext bytes:
+    /// its `max_blob` from the creation answer (§2.1), or the blob bound
+    /// (§0.2) while it is unknown.
+    pub fn max_blob(&self) -> u64 {
+        match self.state.relay.as_ref().map_or(0, |r| r.max_blob) {
+            0 => qxp_protocol::bounds::BLOB as u64,
+            n => n.min(qxp_protocol::bounds::BLOB as u64),
+        }
+    }
+
+    /// The largest file plaintext whose blob this profile's relay accepts:
+    /// `max_blob` less the tag (§2.4), within the blob bound.
+    pub fn max_file(&self) -> u64 {
+        self.max_blob().saturating_sub(qxp_protocol::blob::TAG as u64).min(qxp_protocol::blob::MAX_PLAINTEXT as u64)
+    }
+
     fn me(&self) -> ProfileKey {
         self.keys.profile_key
     }
@@ -820,7 +838,7 @@ impl Core {
         }
         let creds = RelayCredentials::derive(&self.state.seed, &origin)?;
         let dest = creds.destination();
-        self.state.relay = Some(RelayState { origin, cursor: 0, ready: false, max_ttl: 0 });
+        self.state.relay = Some(RelayState { origin, cursor: 0, ready: false, max_ttl: 0, max_blob: 0 });
         (self.state.mailbox_gone, self.state.expiry) = (false, None);
         // Create first; only a created mailbox gets its token and sync, so a
         // refused invitation leaves nothing behind to 401.
@@ -872,6 +890,7 @@ impl Core {
         let mut chain = regs[..regs.len() - 1].to_vec();
         chain.push(last);
         self.state.pending_relay_max_ttl = 0;
+        self.state.pending_relay_max_blob = 0;
         self.enqueue(Request::new(dest, Op::CreateMailbox { invite_cap }).then_enqueue(chain));
         Ok(inviter)
     }
@@ -879,7 +898,8 @@ impl Core {
     fn switch_relay(&mut self, env: &mut Env, origin: String) {
         let Ok(old) = self.self_recipient() else { return };
         let max_ttl = std::mem::take(&mut self.state.pending_relay_max_ttl);
-        self.state.relay = Some(RelayState { origin, cursor: 0, ready: true, max_ttl });
+        let max_blob = std::mem::take(&mut self.state.pending_relay_max_blob);
+        self.state.relay = Some(RelayState { origin, cursor: 0, ready: true, max_ttl, max_blob });
         (self.state.mailbox_gone, self.state.expiry) = (false, None);
         self.state.me.relay_epoch += 1;
         self.state.me.updated_at = env.now;

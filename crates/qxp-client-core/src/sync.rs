@@ -194,7 +194,7 @@ impl Core {
                     {
                         self.state.me.relay_epoch = r.relay_epoch;
                         if self.state.relay.as_ref().is_none_or(|c| c.origin != d.url) {
-                            self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true, max_ttl: 0 });
+                            self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true, max_ttl: 0, max_blob: 0 });
                             (self.state.mailbox_gone, self.state.expiry) = (false, None);
                             self.state.invites.retain(|_, i| i.consumed);
                         }

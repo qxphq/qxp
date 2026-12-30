@@ -33,7 +33,7 @@ pub fn system_clock() -> Clock {
     Arc::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock after 1970").as_millis() as u64)
 }
 
-pub const DEFAULT_LIMITS: Limits = Limits { max_ttl: 7 * DAY_MS, max_packet: bounds::PACKET as u64 };
+pub const DEFAULT_LIMITS: Limits = Limits { max_ttl: 7 * DAY_MS, max_blob: bounds::BLOB as u64, max_packet: bounds::PACKET as u64 };
 
 /// Read responses keep this much room for everything but the items.
 const READ_OVERHEAD: usize = 32;
@@ -218,11 +218,15 @@ impl Drop for ReadGuard<'_> {
 
 impl Relay {
     /// `limits.max_packet` must be at least 66560 (§2.1) and small enough
-    /// that one item always fits in a read response. `max_ttl` must be
-    /// positive and small enough that `now + max_ttl` cannot overflow.
+    /// that one item always fits in a read response. `max_blob` must let a
+    /// group picture through (§5.3) and not exceed the blob bound (§0.2).
+    /// `max_ttl` must be positive and small enough that `now + max_ttl`
+    /// cannot overflow.
     pub fn open(conn: Connection, limits: Limits, clock: Clock) -> rusqlite::Result<Self> {
         assert!(limits.max_packet >= bounds::PACKET as u64, "max_packet below 66560");
         assert!(limits.max_packet as usize <= bounds::READ_BODY - READ_OVERHEAD - ITEM_OVERHEAD, "max_packet does not fit a read response");
+        assert!(limits.max_blob >= (bounds::AVATAR + blob::TAG) as u64, "max_blob below 49168");
+        assert!(limits.max_blob <= bounds::BLOB as u64, "max_blob above 67108864");
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
         assert!(limits.max_ttl <= INACTIVE_MAX, "max_ttl above 365 days");
         conn.execute_batch(SCHEMA)?;
@@ -607,7 +611,7 @@ impl Relay {
 
     /// The store, the owner already checked.
     fn store_blob(&self, db: &Connection, id: &BlobId, data: &[u8]) -> R<BlobResponse> {
-        if data.len() > bounds::BLOB {
+        if data.len() as u64 > self.limits.max_blob {
             return Err(Fail::TooLarge);
         }
         if blob::blob_id(data) != *id {
@@ -849,7 +853,7 @@ async fn put_blob(State(relay): State<Arc<Relay>>, Path((id, blob)): Path<(Strin
     let (mb, cap) = (mailbox(&id)?, auth(&headers)?);
     let blob = b64::decode32(&blob).ok_or(Fail::BadRequest)?;
     relay.owner_only(&mb, &cap)?;
-    let b = axum::body::to_bytes(body, bounds::BLOB).await.map_err(|_| Fail::TooLarge)?;
+    let b = axum::body::to_bytes(body, relay.limits.max_blob as usize).await.map_err(|_| Fail::TooLarge)?;
     Ok(ok(&relay.store_blob(&relay.db(), &blob, &b)?))
 }
 

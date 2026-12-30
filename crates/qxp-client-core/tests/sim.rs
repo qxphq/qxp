@@ -862,6 +862,27 @@ async fn a_device_offline_longer_than_the_relays_max_ttl_asks_for_a_sync() {
     assert!(w.peer("a1", "b1").is_some_and(|p| p.send_token.is_some()));
 }
 
+/// A relay advertises its `max_blob` (§2.1): a device clamps files to it,
+/// keeps the blob bound while it has not heard one, and takes the next
+/// relay's on a move.
+#[tokio::test]
+async fn a_relay_advertises_its_max_blob() {
+    let mut w = World::new();
+    w.add_relay_limits(R3, qxp_protocol::types::Limits { max_blob: 49_168, ..DEFAULT_LIMITS });
+    w.profile("a1", 1, R3, "Alice").await;
+    assert_eq!(w.devices["a1"].core.max_blob(), 49_168);
+    assert_eq!(w.devices["a1"].core.max_file(), 49_152);
+    // A device restored from the seed alone has not heard them yet.
+    w.recover("a2", 1, R3).await;
+    assert_eq!(w.devices["a2"].core.max_blob(), qxp_protocol::bounds::BLOB as u64);
+    // Moving takes the new relay's limit.
+    let rec = w.provision_record(R1);
+    w.counter += 1;
+    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+    assert_eq!(w.devices["a1"].core.max_blob(), DEFAULT_LIMITS.max_blob);
+}
+
 /// A sync answer with more records than one event holds arrives in two.
 #[tokio::test]
 async fn a_sync_answer_splits_by_count() {

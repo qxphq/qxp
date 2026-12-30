@@ -241,8 +241,10 @@ impl App {
         let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
         let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
         let (entries, _) = store::history_entries(p, since)?;
+        // A part's blob must fit this relay's max_blob (§2.1).
+        let max = qxp_client_core::HISTORY_PART.min(p.core.max_file() as usize);
         let mut parts = vec![];
-        for plain in qxp_client_core::pack_history(entries, &uploaded, &origin, qxp_client_core::HISTORY_PART).map_err(err)? {
+        for plain in qxp_client_core::pack_history(entries, &uploaded, &origin, max).map_err(err)? {
             let key = p.step(|_, env| (env.random)())?;
             let (id, ct) = qxp_protocol::blob::seal(&plain, &key).map_err(err)?;
             let (url, req) = p.core.blob_upload(&id).map_err(err)?;

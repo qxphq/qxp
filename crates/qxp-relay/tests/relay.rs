@@ -759,6 +759,31 @@ async fn blobs() {
     assert_eq!(fetch(format!("/v0/blobs/{}", b64::encode(&big_id))).await.0, StatusCode::NOT_FOUND);
 }
 
+/// §2.1, §2.4: a relay advertises its `max_blob` and answers 413 to a body
+/// over it.
+#[tokio::test]
+async fn a_relay_with_a_small_max_blob() {
+    use qxp_protocol::blob;
+    let limits = Limits { max_blob: 49_168, ..DEFAULT_LIMITS };
+    let h = Harness::limited(limits);
+    let inv = h.invite(1);
+    let mb = Mb { id: [2; 32], owner: [3; 32] };
+    let create = cbor::to_vec(&CreateMailbox { mailbox_id: mb.id, owner_cap_hash: cap_hash(&mb.owner) });
+    let (s, b) = h.call("POST", "/v0/mailboxes", Some(&inv), create).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cbor::from_slice::<CreateMailboxResponse>(&b, bounds::OBJECT).unwrap().limits, limits);
+
+    // A group picture fits exactly; one byte more is too large (§5.3).
+    let put = |plain: &[u8], key: [u8; 32]| {
+        let (id, ct) = blob::seal(plain, &key).unwrap();
+        let path = format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&mb.id), b64::encode(&id));
+        let h = &h;
+        async move { h.call("PUT", &path, Some(&mb.owner), ct).await.0 }
+    };
+    assert_eq!(put(&vec![1; bounds::AVATAR], [5; 32]).await, StatusCode::OK);
+    assert_eq!(put(&vec![1; bounds::AVATAR + 1], [6; 32]).await, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
 #[tokio::test]
 async fn unused_mailboxes_are_deleted() {
     let h = Harness::new();

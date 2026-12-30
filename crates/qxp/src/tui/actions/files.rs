@@ -109,12 +109,19 @@ pub(super) fn restore_backup(app: &mut App, path: std::path::PathBuf, passphrase
     }
     let p = app.p_mut();
     let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
+    // A file too large for this relay stays pointed at the relay it came
+    // from; uploading it would be refused (413) and its url would name a
+    // blob this relay does not hold (§2.1, §2.4).
+    let max_blob = p.core.max_blob();
     let mut jobs = vec![];
     for e in entries.iter_mut() {
         let Some(f) = e.body.file.as_mut() else { continue };
         let Some(size) = files.get(&f.id) else { continue };
         if *size != f.size {
             return Err(invalid());
+        }
+        if f.size.saturating_add(16) > max_blob {
+            continue;
         }
         if !jobs.iter().any(|(x, _): &(qxp_protocol::types::FileRef, _)| x.id == f.id) {
             let (_, req) = p.core.blob_upload(&f.id).map_err(err)?;

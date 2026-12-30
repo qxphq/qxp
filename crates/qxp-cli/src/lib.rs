@@ -447,8 +447,12 @@ impl App {
 
     /// Seals a file and makes its upload request (§2.4).
     pub fn seal(&mut self, data: &[u8], r#type: String, name: Option<String>, voice: bool) -> Res<Sealed> {
+        let max = self.core.max_file();
+        if data.len() as u64 > max {
+            return Err(format!("file larger than this relay accepts ({max} bytes)"));
+        }
         let key = self.step(|_, env| (env.random)())?;
-        let (id, sealed) = blob::seal(data, &key).map_err(|_| "file larger than 64 MiB")?;
+        let (id, sealed) = blob::seal(data, &key).map_err(|_| "file too large")?;
         let (origin, req) = self.core.blob_upload(&id).map_err(aerr)?;
         let file = FileRef { id, key, url: origin, name, size: data.len() as u64, r#type, thumb: None, voice, width: None, height: None, duration: None };
         file.validate().map_err(err)?;

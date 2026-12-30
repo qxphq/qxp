@@ -4,11 +4,11 @@
 
 import { h, fill, icon, loopVideo } from '../dom.js';
 import { locale, t } from '../i18n.js';
-import { bounds } from '../engine.js';
+import { bounds, fileLimit } from '../engine.js';
 import { fileKind, summary } from '../store.js';
 import { giphyKey, searchGifs } from '../giphy.js';
 import { canRecord, record, sendVoice, toText } from '../recorder.js';
-import { actionButton, allEmoji, ask, avatar, blockedReason, coords, explain, mapView, photo, recent, sentSound, sheet, tile, used } from '../ui.js';
+import { actionButton, allEmoji, ask, avatar, blockedReason, coords, explain, mapView, photo, recent, sentSound, sheet, size, tile, used } from '../ui.js';
 
 /** @typedef {import('../ui.js').App} App */
 /** @typedef {import('../store.js').Message} Message */
@@ -118,8 +118,8 @@ export function composer(app, id) {
   attachButton.addEventListener('mousedown', (e) => e.preventDefault());
   const micButton = h('button', { class: 'send', 'aria-label': t('composer.recordVoice'), onclick: () => recordVoice() }, icon('mic'));
   /** The files too large to send, if any. @param {File[]} files */
-  const tooBig = (files) => files.find((f) => f.size > bounds().file);
-  const sizeLimit = `${bounds().file / (1 << 20)} MiB`;
+  const tooBig = (files) => files.find((f) => f.size > fileLimit(app.engine.state.relay));
+  const sizeLimit = () => size(fileLimit(app.engine.state.relay));
   // One at a time: each photo is decoded whole, and only briefly.
   /** @param {File[]} picked */
   const photoFiles = async (picked) => {
@@ -134,7 +134,7 @@ export function composer(app, id) {
     shot.value = '';
     const photos = await photoFiles(picked);
     const big = tooBig(photos);
-    if (big) app.toast(t('composer.photoTooLarge', { limit: sizeLimit }));
+    if (big) app.toast(t('composer.photoTooLarge', { limit: sizeLimit() }));
     else sendFiles(photos);
   });
   // The button is found by its aria-label; `camera` is a test hook with no
@@ -532,7 +532,7 @@ export function composer(app, id) {
     const files = await photoFiles(picked);
     const big = tooBig(files);
     if (big) {
-      app.toast(t('composer.fileTooLarge', { name: big.name, limit: sizeLimit }));
+      app.toast(t('composer.fileTooLarge', { name: big.name, limit: sizeLimit() }));
       return;
     }
     for (const file of files) staged.push({ file, url: fileKind({ type: file.type }) === 'image' ? URL.createObjectURL(file) : null });

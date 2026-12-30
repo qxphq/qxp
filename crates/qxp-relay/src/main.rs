@@ -18,7 +18,9 @@ const USAGE: &str = "usage:
       sends Web Push wake-ups. QXP_MAX_TTL sets the relay's max_ttl (§2.1),
       how long it keeps packets added with a send token and blobs: a number
       with a unit, s, m, h or d (30s, 15m, 1h, 7d); default 7d, at most
-      365d. Contact requests keep 7 days regardless (§3.4).
+      365d. Contact requests keep 7 days regardless (§3.4). QXP_MAX_BLOB
+      sets its max_blob, the largest blob's ciphertext it accepts, in bytes
+      (65536); default 67108864, at least 49168, so a group picture fits.
   qxp-relay provision --db PATH --origin ORIGIN
       Create a one-time provisioning invite and print the provisioning record
       as unpadded base64url of its CBOR. Needed only for the first member:
@@ -70,12 +72,25 @@ fn parse_ttl(s: &str) -> Result<u64, String> {
     digits.parse::<u64>().ok().and_then(|n| n.checked_mul(unit)).ok_or(format!("{s}: too large"))
 }
 
-/// The limits `serve` runs with, from the value of `QXP_MAX_TTL`: unset
-/// keeps `DEFAULT_LIMITS`; a shorter `max_ttl` loses packets and blobs a
-/// device did not read in time (§2.3, §2.4). `max_packet` stays at its
-/// protocol minimum, which every valid packet meets (§0.2, §2.1). Contact
-/// requests keep `REQUEST_TTL` whatever this is (§3.4).
-fn limits_from(max_ttl: Option<&str>) -> Result<Limits, String> {
+/// A count of bytes: plain decimal digits (`65536`).
+fn parse_bytes(s: &str) -> Result<u64, String> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("{s}: not a byte count like 65536"));
+    }
+    s.parse::<u64>().ok().ok_or(format!("{s}: too large"))
+}
+
+/// The largest blob a relay must keep, its `max_blob`: a group picture's
+/// ciphertext (§2.1, §5.3).
+const MIN_BLOB: u64 = (qxp_protocol::bounds::AVATAR + qxp_protocol::blob::TAG) as u64;
+
+/// The limits `serve` runs with, from `QXP_MAX_TTL` and `QXP_MAX_BLOB`:
+/// unset keeps `DEFAULT_LIMITS`; a shorter `max_ttl` loses packets and
+/// blobs a device did not read in time (§2.3, §2.4), and a smaller
+/// `max_blob` refuses larger files (413). `max_packet` stays at its protocol
+/// minimum, which every valid packet meets (§0.2, §2.1). Contact requests
+/// keep `REQUEST_TTL` whatever this is (§3.4).
+fn limits_from(max_ttl: Option<&str>, max_blob: Option<&str>) -> Result<Limits, String> {
     let mut limits = DEFAULT_LIMITS;
     if let Some(s) = max_ttl {
         let ms = parse_ttl(s).map_err(|e| format!("QXP_MAX_TTL: {e}"))?;
@@ -87,23 +102,34 @@ fn limits_from(max_ttl: Option<&str>) -> Result<Limits, String> {
         }
         limits.max_ttl = ms;
     }
+    if let Some(s) = max_blob {
+        let n = parse_bytes(s).map_err(|e| format!("QXP_MAX_BLOB: {e}"))?;
+        if n < MIN_BLOB {
+            return Err(format!("QXP_MAX_BLOB: at least {MIN_BLOB}, so a group picture fits"));
+        }
+        if n > qxp_protocol::bounds::BLOB as u64 {
+            return Err(format!("QXP_MAX_BLOB: at most {}", qxp_protocol::bounds::BLOB));
+        }
+        limits.max_blob = n;
+    }
     Ok(limits)
 }
 
-fn limits_from_env() -> Result<Limits, String> {
-    limits_from_os(std::env::var_os("QXP_MAX_TTL"))
+/// An environment variable's value: absent and empty both mean unset.
+fn env_value(name: &str) -> Result<Option<String>, String> {
+    text_of(name, std::env::var_os(name))
 }
 
-fn limits_from_os(v: Option<std::ffi::OsString>) -> Result<Limits, String> {
-    match v {
-        None => limits_from(None),
-        // An empty value is how an operator clears the line.
-        Some(v) => match v.to_str() {
-            Some("") => limits_from(None),
-            Some(s) => limits_from(Some(s)),
-            None => Err("QXP_MAX_TTL: not valid UTF-8".into()),
-        },
+fn text_of(name: &str, v: Option<std::ffi::OsString>) -> Result<Option<String>, String> {
+    match v.as_deref().map(|v| v.to_str()) {
+        None | Some(Some("")) => Ok(None),
+        Some(Some(s)) => Ok(Some(s.to_owned())),
+        Some(None) => Err(format!("{name}: not valid UTF-8")),
     }
+}
+
+fn limits_from_env() -> Result<Limits, String> {
+    limits_from(env_value("QXP_MAX_TTL")?.as_deref(), env_value("QXP_MAX_BLOB")?.as_deref())
 }
 
 /// Sends pushes one by one: an empty Web Push (§6), so the push service
@@ -189,7 +215,7 @@ fn run() -> Result<(), String> {
             let listen = opt("--listen")?.to_owned();
             let limits = limits_from_env()?;
             let mut relay = open(limits)?;
-            eprintln!("qxp-relay keeps packets and blobs for {} ms", limits.max_ttl);
+            eprintln!("qxp-relay keeps packets and blobs for {} ms, blobs up to {} bytes", limits.max_ttl, limits.max_blob);
             let subject = std::env::var("QXP_PUSH_SUBJECT").ok().filter(|s| !s.is_empty());
             if let Some(s) = subject.as_ref().filter(|s| !(s.starts_with("https://") || s.starts_with("mailto:")) || s.contains(['"', '\\'])) {
                 return Err(format!("QXP_PUSH_SUBJECT must be https://... or mailto:..., not {s}"));
@@ -245,25 +271,39 @@ mod tests {
     }
 
     #[test]
-    fn the_limits_are_the_defaults_unless_max_ttl_is_set() {
-        assert_eq!(limits_from(None), Ok(DEFAULT_LIMITS));
-        assert_eq!(limits_from(Some("1h")), Ok(Limits { max_ttl: 3_600_000, ..DEFAULT_LIMITS }));
-        assert_eq!(limits_from(Some("365d")), Ok(Limits { max_ttl: 365 * 86_400_000, ..DEFAULT_LIMITS }));
+    fn a_byte_count_is_plain_digits() {
+        assert_eq!(parse_bytes("65536"), Ok(65_536));
+        assert_eq!(parse_bytes("0"), Ok(0));
+        for bad in ["", "64M", "64 MiB", "-1", " 1", "1 ", "0x10", "1.5", "é", "99999999999999999999"] {
+            assert!(parse_bytes(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_limits_are_the_defaults_unless_set() {
+        assert_eq!(limits_from(None, None), Ok(DEFAULT_LIMITS));
+        assert_eq!(limits_from(Some("1h"), None), Ok(Limits { max_ttl: 3_600_000, ..DEFAULT_LIMITS }));
+        assert_eq!(limits_from(Some("365d"), None), Ok(Limits { max_ttl: 365 * 86_400_000, ..DEFAULT_LIMITS }));
+        assert_eq!(limits_from(None, Some("49168")), Ok(Limits { max_blob: 49_168, ..DEFAULT_LIMITS }));
+        assert_eq!(limits_from(Some("1h"), Some("1048576")), Ok(Limits { max_ttl: 3_600_000, max_blob: 1_048_576, max_packet: 66_560 }));
         for bad in ["0s", "60", "", "366d", "18446744073709551s", "99999999999999999999d"] {
-            assert!(limits_from(Some(bad)).is_err(), "{bad:?}");
+            assert!(limits_from(Some(bad), None).is_err(), "{bad:?}");
+        }
+        for bad in ["", "0", "49167", "67108865", "64M", "1e6"] {
+            assert!(limits_from(None, Some(bad)).is_err(), "{bad:?}");
         }
     }
 
     #[test]
     fn an_empty_or_undecodable_env_value() {
         // Empty is how the line looks once cleared; it means the default.
-        assert_eq!(limits_from_os(Some("".into())), Ok(DEFAULT_LIMITS));
-        assert_eq!(limits_from_os(Some("1h".into())), Ok(Limits { max_ttl: 3_600_000, ..DEFAULT_LIMITS }));
+        assert_eq!(text_of("QXP_MAX_TTL", None), Ok(None));
+        assert_eq!(text_of("QXP_MAX_TTL", Some("".into())), Ok(None));
+        assert_eq!(text_of("QXP_MAX_TTL", Some("1h".into())), Ok(Some("1h".into())));
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStringExt;
-            let bad = std::ffi::OsString::from_vec(vec![b'1', b'h', 0xff]);
-            assert!(limits_from_os(Some(bad)).is_err());
+            assert!(text_of("QXP_MAX_TTL", Some(std::ffi::OsString::from_vec(vec![b'1', b'h', 0xff]))).is_err());
         }
     }
 }

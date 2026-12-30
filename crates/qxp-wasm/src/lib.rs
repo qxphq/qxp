@@ -294,6 +294,9 @@ struct RelayView {
     ready: bool,
     /// Deleted for inactivity (§2.5): the profile can no longer be reached.
     gone: bool,
+    /// The largest blob it accepts, in ciphertext bytes (§2.1); 0 until it
+    /// answered.
+    max_blob: u64,
     /// Milliseconds the mailbox may go unused, and when it was last used,
     /// as the relay last said (§2.5); absent until asked.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -393,6 +396,7 @@ impl Client {
                 mailbox: self.core.own_destination().map(|d| key(&d.mailbox_id)).unwrap_or_default(),
                 ready: r.ready,
                 gone: s.mailbox_gone,
+                max_blob: r.max_blob,
                 inactive_after: s.expiry.as_ref().map(|e| e.inactive_after),
                 active_at: s.expiry.as_ref().map(|e| e.active_at),
             }),
@@ -975,15 +979,17 @@ pub fn check_backup_file(id: &str, key: &str, plaintext: &[u8]) -> Result<(), Js
 }
 
 /// History part plaintexts (§5.5) for stored messages (a JSON array of
-/// `HistoryView`), with the IDs of files uploaded again and this profile's
-/// relay origin. Fails on an invalid message.
+/// `HistoryView`), with the IDs of files uploaded again, this profile's relay
+/// origin, and the largest part plaintext the relay accepts (§2.1). Fails on
+/// an invalid message.
 #[wasm_bindgen]
-pub fn history_pack(messages: &str, uploaded: Vec<String>, origin: &str) -> Result<js_sys::Array, JsError> {
+pub fn history_pack(messages: &str, uploaded: Vec<String>, origin: &str, max: u32) -> Result<js_sys::Array, JsError> {
     let views: Vec<HistoryView> = serde_json::from_str(messages).map_err(err)?;
     let entries = views.into_iter().map(HistoryView::into_entry).collect::<Result<Vec<_>, _>>().map_err(err)?;
     let uploaded: std::collections::HashSet<[u8; 32]> = uploaded.iter().map(|id| decode32(id)).collect::<Result<_, _>>()?;
     let out = js_sys::Array::new();
-    for part in qxp_client_core::pack_history(entries, &uploaded, origin, qxp_client_core::HISTORY_PART).map_err(err)? {
+    let max = qxp_client_core::HISTORY_PART.min(max as usize);
+    for part in qxp_client_core::pack_history(entries, &uploaded, origin, max).map_err(err)? {
         out.push(&js_sys::Uint8Array::from(&part[..]));
     }
     Ok(out)

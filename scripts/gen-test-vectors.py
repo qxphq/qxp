@@ -566,7 +566,9 @@ def main():
     }
     # §2.1, §2.3, §2.5, §6: response bodies and the expiry request.
     v["relay"].update({
-        "create_mailbox_response_body": hx(cbor({"limits": {"max_packet": 66560, "max_ttl": 604800000}})),
+        "create_mailbox_response_body": hx(cbor({"limits": {"max_packet": 66560, "max_ttl": 604800000, "max_blob": 67108864}})),
+        # A relay that predates max_blob leaves it out: the blob bound (§0.2).
+        "create_mailbox_response_body_before_max_blob": hx(cbor({"limits": {"max_packet": 66560, "max_ttl": 604800000}})),
         "submit_response_body": hx(cbor({"position": position, "accepted_at": created_at,
                                          "expires_at": created_at + 604800000})),
         "read_response_body": hx(cbor({"items": [read_item], "last": position})),

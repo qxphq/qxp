@@ -51,6 +51,9 @@ pub struct RelayState {
     /// The relay's `max_ttl` (§2.1), once it answered; 0: unknown.
     #[serde(default)]
     pub max_ttl: u64,
+    /// The relay's `max_blob` (§2.1), once it answered; 0: unknown.
+    #[serde(default)]
+    pub max_blob: u64,
 }
 
 /// Peer record (§3).
@@ -211,6 +214,9 @@ pub struct State {
     /// applied once the switch completes (§2.1).
     #[serde(default)]
     pub pending_relay_max_ttl: u64,
+    /// `max_blob` from the same answer, applied with it (§2.1).
+    #[serde(default)]
+    pub pending_relay_max_blob: u64,
     /// This device's ID in device records (§5.2), once `start_device` ran.
     #[serde(default)]
     pub device: Option<Id>,

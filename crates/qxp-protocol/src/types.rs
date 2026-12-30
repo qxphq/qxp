@@ -175,10 +175,19 @@ pub struct CreateMailbox {
     pub owner_cap_hash: B32,
 }
 
+/// A relay's limits, as its creation answer carries them (§2.1).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub max_ttl: u64,
+    /// The largest blob's ciphertext the relay accepts (§2.4). Absent from a
+    /// relay that predates it: the blob bound (§0.2).
+    #[serde(default = "max_blob_default")]
+    pub max_blob: u64,
     pub max_packet: u64,
+}
+
+fn max_blob_default() -> u64 {
+    bounds::BLOB as u64
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

@@ -55,9 +55,10 @@ import { measure } from './metrics.js';
  * @property {string | null} bio
  * @property {string | null} avatar This profile's picture, base64url.
  * @property {Record<string, string>} settings For the user's own devices (§5.2).
- * @property {{ origin: string, mailbox: string, ready: boolean, gone: boolean, inactive_after?: number, active_at?: number } | null} relay
- *   `gone`: deleted for inactivity (§2.5); `inactive_after` and `active_at`
- *   once asked with `fetchExpiry`.
+ * @property {{ origin: string, mailbox: string, ready: boolean, gone: boolean, max_blob: number, inactive_after?: number, active_at?: number } | null} relay
+ *   `gone`: deleted for inactivity (§2.5); `max_blob`: the largest blob the
+ *   relay accepts (§2.1); `inactive_after` and `active_at` once asked with
+ *   `fetchExpiry`.
  * @property {Peer[]} peers
  * @property {Group[]} groups
  * @property {ContactRequest[]} requests Waiting for the user's answer (§3.4).
@@ -171,6 +172,17 @@ let known = null;
  * the largest file. Call once the WASM module is initialized.
  */
 export const bounds = () => (known ??= JSON.parse(coreBounds()));
+
+/**
+ * The largest file this device may send, in bytes: the blob bound (§0.2),
+ * or the relay's `max_blob` less the tag (§2.1, §2.4) when that is smaller.
+ * @param {{ max_blob?: number } | null | undefined} relay
+ */
+export const fileLimit = (relay) => {
+  const max = bounds().file;
+  const relayMax = relay?.max_blob ? relay.max_blob - 16 : 0;
+  return relayMax > 0 ? Math.min(max, relayMax) : max;
+};
 
 /**
  * @typedef {object} Options
@@ -466,7 +478,7 @@ export class Engine {
    * @param {boolean} [forwarded] passed on from another chat (§5.4)
    */
   async sendFile(conversation, data, info, caption = '', replyTo = null, forwarded = false) {
-    if (data.size > bounds().file) throw new Error(`Files can be at most ${bounds().file / (1 << 20)} MiB.`);
+    if (data.size > fileLimit(this.state.relay)) throw new Error('This file is too large for the relay.');
     // Cut before the upload: the core refuses a longer name only after it.
     if (info.name) info = { ...info, name: fit_file_name(info.name) };
     const sealed = await sealBlob(new Uint8Array(await data.arrayBuffer()));
@@ -1276,14 +1288,18 @@ export class Engine {
     const origin = this.state.relay?.origin;
     if (!ask || !origin) throw new Error('This request is gone.');
     const messages = (await this.store.allMessages()).filter((m) => !m.notice && m.created_at >= ask.since).sort((a, b) => a.created_at - b.created_at);
+    // Only files this relay takes: a larger one would be refused (413) and
+    // the whole transfer would stop half-way (§2.1).
+    const limit = fileLimit(this.state.relay);
     /** @type {Map<string, { file: FileRef, data: Blob }>} */
     const files = new Map();
     for (const m of messages) {
       if (!m.file || m.deleted || files.has(m.file.id)) continue;
+      if (m.file.size + 16 > limit) continue;
       const data = await this.store.getFile(m.file.id);
       if (data) files.set(m.file.id, { file: m.file, data });
     }
-    const parts = /** @type {Uint8Array[]} */ (history_pack(JSON.stringify(messages), [...files.keys()], origin));
+    const parts = /** @type {Uint8Array[]} */ (history_pack(JSON.stringify(messages), [...files.keys()], origin, limit));
     const sizes = [...files.values()].map((f) => f.file.size + 16);
     const total = parts.reduce((n, p) => n + p.length + 16, 0) + sizes.reduce((n, s) => n + s, 0);
     await this.#act((c) => c.answer_history(request, true, total, files.size));

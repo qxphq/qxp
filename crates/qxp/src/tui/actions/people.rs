@@ -15,7 +15,9 @@ pub(super) fn send_history(app: &mut App, request: Id) -> Res<()> {
     let p = app.p();
     let since = p.core.state().history_requests.get(&request).ok_or("This request is gone.")?.since;
     let (entries, dropped) = store::history_entries(p, since)?;
-    let files = files_of(&entries);
+    // Only files this relay takes: a larger blob would be refused (§2.1).
+    let max_blob = p.core.max_blob();
+    let files: Vec<_> = files_of(&entries).into_iter().filter(|f| f.size.saturating_add(16) <= max_blob).collect();
     let total = entries.iter().map(|e| qxp_protocol::cbor::to_vec(e).len() as u64).sum::<u64>() + files.iter().map(|f| f.size + 16).sum::<u64>();
     let jobs = files.iter().map(|f| p.core.blob_upload(&f.id).map(|(_, req)| (f.clone(), req)).map_err(err)).collect::<Res<Vec<_>>>()?;
     let n = files.len() as u64;
