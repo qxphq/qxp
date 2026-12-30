@@ -1,7 +1,7 @@
 # The qxp project page
 
 What `about.qxp.chat` serves: a static page that explains the qxp protocol,
-says what `qxp.chat` is, and shows how to install the app. Plain HTML and CSS,
+how to run or join a relay, and how to install the app. Plain HTML and CSS,
 no scripts, no build step, no relay.
 
 ```text

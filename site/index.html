@@ -30,7 +30,7 @@
       <a href="#developers">Developers</a>
       <a href="https://github.com/qxphq/qxp">Source<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
     </nav>
-    <a href="https://qxp.chat/" class="btn sm">Open qxp<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 8h13M9 2.5 14.5 8 9 13.5"/></svg></a>
+    <a href="https://demo.qxp.chat/" class="btn sm">Try now<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 8h13M9 2.5 14.5 8 9 13.5"/></svg></a>
   </div>
 </header>
 <main id="main">
@@ -38,13 +38,13 @@
 <section class="hero"><div class="wrap split"><div>
 <h1>Private chat for<br><em>small circles.</em></h1>
 <p>qxp is an open messaging protocol for small groups that already trust each other. Identity is a keypair derived from a 12-word recovery phrase and kept in your devices. Messages are end-to-end encrypted. Relays store encrypted packets and can be swapped: no accounts, no directory.</p>
-<div class="actions"><a href="#protocol" class="btn"><b>Read the protocol</b> <span>↓</span></a><a href="https://qxp.chat/" class="btn plain">Open qxp <span>→</span></a></div>
+<div class="actions"><a href="#protocol" class="btn"><b>Read the protocol</b> <span>↓</span></a><a href="https://demo.qxp.chat/" class="btn plain">Try now <span>→</span></a></div>
 </div><img class="hero-icon" src="icon.svg" alt="The qxp logomark."></div></section>
 
 <section class="slice" id="protocol"><div class="wrap">
 <div class="eyebrow">The protocol &nbsp; / &nbsp; Version 0</div>
 <h2>Dead simple.<br>Four properties.</h2>
-<p>qxp is an open protocol, defined by <a class="inline" href="https://github.com/qxphq/qxp/blob/main/SPEC.md"><code>SPEC.md</code></a> and its normative test vectors. <a class="inline" href="https://qxp.chat/">qxp.chat</a> is one application that implements it, and its relay is replaceable infrastructure. Anyone can write a compatible client or relay. There is no central server, account, or directory: everything a client needs lives with the client.</p>
+<p>qxp is an open protocol, defined by <a class="inline" href="https://github.com/qxphq/qxp/blob/main/SPEC.md"><code>SPEC.md</code></a> and its normative test vectors. <a class="inline" href="https://demo.qxp.chat/">demo.qxp.chat</a> is one deployment that implements it, and its relay is replaceable infrastructure. Anyone can write a compatible client or relay. There is no central server, account, or directory: everything a client needs lives with the client.</p>
 <div class="routes">
 <article class="card">
 <div class="card-number">01 / NO KYC</div>
@@ -123,11 +123,11 @@
 </div></section>
 
 <section class="slice" id="relay"><div class="wrap split"><div>
-<div class="eyebrow">This deployment</div>
-<h2>qxp.chat is the app, and a relay.</h2>
-<p>The protocol is defined by <code>SPEC.md</code>; <a class="inline" href="https://qxp.chat/">qxp.chat</a> is one application that implements it, and one operator runs a relay for it under <code>/v0/</code>. Open the app, create a profile, and pick that relay — or run your own. The relay is one small program, and the protocol says nothing about who operates it.</p>
+<div class="eyebrow">Relays</div>
+<h2>Run your own relay.</h2>
+<p>The protocol is defined by <code>SPEC.md</code>; a relay is one small program, <code>crates/qxp-relay</code>. There is no official relay and no operator you have to go through. On an Ubuntu server, <code>scripts/deploy-relay.sh &lt;host&gt; &lt;user&gt;</code> installs the relay and the web app behind Caddy. By hand: <code>qxp-relay serve --db relay.db --listen 127.0.0.1:8080</code>, then <code>qxp-relay provision --db relay.db --origin https://relay.example</code> for the first invite. Put an HTTPS proxy in front — clients accept only <code>https://</code> origins. <code>QXP_OPEN_INVITES=1</code> makes a relay hand out invites from its front page, as the demo does.</p>
+<p><a class="inline" href="https://demo.qxp.chat/">demo.qxp.chat</a> is one relay anyone can try: it has open invites, so its front page hands out an invite — no invitation from anyone, no email. A relay without open invites needs a one-time provisioning record from its operator, or an invitation from someone already on it.</p>
 <p>A profile uses one relay at a time. Relays are replaceable by design: identity and chat state live in your clients, not at a relay.</p>
-<p>Joining a relay needs an invite: a one-time provisioning record from its operator, or an invitation from someone already on it. <a class="inline" href="#invite">How to get one ↓</a></p>
 <a class="textlink" href="#install">Install the app →</a>
 </div>
 <div class="panel card">
@@ -153,13 +153,13 @@
 <section class="slice" id="install"><div class="wrap">
 <div class="eyebrow">Get started</div>
 <h2>Install the app.</h2>
-<p>qxp is a progressive web app. Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> and install it: no app store, no account.</p>
+<p>qxp is a progressive web app. Open <a class="inline" href="https://demo.qxp.chat/">demo.qxp.chat</a> and install it: no app store, no account.</p>
 <div class="routes">
 <article class="card">
 <div class="card-number">01 / IPHONE</div>
 <h3>iPhone and iPad</h3>
 <ol>
-<li>Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> in <strong>Safari</strong>.</li>
+<li>Open <a class="inline" href="https://demo.qxp.chat/">demo.qxp.chat</a> in <strong>Safari</strong>.</li>
 <li>Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</li>
 <li>Open the installed app and create or restore your profile. It keeps its own storage, separate from Safari.</li>
 </ol>
@@ -168,7 +168,7 @@
 <div class="card-number">02 / ANDROID</div>
 <h3>Android</h3>
 <ol>
-<li>Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> in a <strong>Chromium-based browser</strong>.</li>
+<li>Open <a class="inline" href="https://demo.qxp.chat/">demo.qxp.chat</a> in a <strong>Chromium-based browser</strong>.</li>
 <li>Tap the <strong>install button</strong> in the address bar.</li>
 </ol>
 </article>
@@ -176,7 +176,7 @@
 <div class="card-number">03 / WEB</div>
 <h3>Web browser</h3>
 <ol>
-<li>Open <a class="inline" href="https://qxp.chat/">qxp.chat</a> in a <strong>Chromium-based browser</strong>.</li>
+<li>Open <a class="inline" href="https://demo.qxp.chat/">demo.qxp.chat</a> in a <strong>Chromium-based browser</strong>.</li>
 <li>Click the <strong>install button</strong> in the address bar.</li>
 </ol>
 </article>
@@ -188,12 +188,11 @@
 </div>
 
 <div class="card invite" id="invite">
-<h3>Joining a relay needs an invitation</h3>
+<h3>Getting on a relay</h3>
 <ul>
-<li><strong>What it is.</strong> A one-time relay invite: either a provisioning record handed out by the relay's operator, or an invitation from someone already on the relay. From it and your recovery phrase the client derives your mailbox and its owner capability, then creates the mailbox.</li>
-<li><strong>Why.</strong> A relay only creates a mailbox for someone holding an invite capability. Nobody needs an email or a name — just an invite.</li>
-<li><strong>How to get one.</strong> Ask someone already on the relay for an invitation — every member can bring in new people — or write to <a class="inline" href="mailto:qxp.twice316@passmail.net">qxp.twice316@passmail.net</a> for a provisioning record on <code>qxp.chat</code>. Then open the app and enter the phrase and the relay address.</li>
-<li><strong>Run your own relay.</strong> The relay is one program (<code>crates/qxp-relay</code>): <code>qxp-relay serve --db relay.db --listen 127.0.0.1:8080</code>, then <code>qxp-relay provision --db relay.db --origin https://relay.example</code> for the first member; every member's invitation lets one more person join. Put an HTTPS proxy in front — clients accept only <code>https://</code> origins. <code>scripts/deploy-relay.sh &lt;host&gt; &lt;user&gt;</code> installs the relay and the web app on an Ubuntu server.</li>
+<li><strong>On the demo.</strong> <code>demo.qxp.chat</code> hands out its own invite from its front page. Create or restore a profile, take the invite, and the client derives your mailbox and its owner capability from it and your recovery phrase. No email, no name.</li>
+<li><strong>On a private relay.</strong> Ask someone already on it for an invitation — every member can bring in new people — or get a one-time provisioning record from its operator. Then open the app and enter the phrase and the relay address.</li>
+<li><strong>Why.</strong> A relay only creates a mailbox for someone holding an invite capability, unless it has open invites, as the demo does.</li>
 </ul>
 </div>
 
@@ -203,13 +202,13 @@
 <section class="slice" id="developers"><div class="wrap">
 <div class="eyebrow">Developers</div>
 <h2>An open protocol,<br>not just an app.</h2>
-<p>qxp is defined by its specification and normative test vectors, not by any one client. Anyone can implement a compatible client or relay; <a class="inline" href="https://qxp.chat/">qxp.chat</a> is one implementation, under MIT OR Apache-2.0.</p>
+<p>qxp is defined by its specification and normative test vectors, not by any one client. Anyone can implement a compatible client or relay; <a class="inline" href="https://demo.qxp.chat/">demo.qxp.chat</a> is one implementation, under MIT OR Apache-2.0.</p>
 <ul class="resources">
 <li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md">Protocol specification<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span><code>SPEC.md</code>, protocol version 0</span></li>
 <li><a href="https://github.com/qxphq/qxp/blob/main/test-vectors.json">Normative test vectors<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span><code>test-vectors.json</code>, what every client must reproduce byte for byte</span></li>
 <li><a href="https://github.com/qxphq/qxp">Source repository<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span>clients, relay, web app and this page</span></li>
 <li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md#2-relay">Relay API<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span><code>SPEC.md</code> §2 — mailboxes, capabilities, blobs, status codes</span></li>
-<li><a href="https://qxp.chat/version.txt">Version information<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span>the version of the relay and web client at <code>qxp.chat</code></span></li>
+<li><a href="https://demo.qxp.chat/version.txt">Version information<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a><span>the version of the relay and web client at <code>demo.qxp.chat</code></span></li>
 </ul>
 </div></section>
 
@@ -231,9 +230,9 @@
     </div>
     <div><h2>qxp</h2>
       <ul>
-        <li><a href="https://qxp.chat/">Web app</a></li>
+        <li><a href="https://demo.qxp.chat/">Web app</a></li>
         <li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md#2-relay">Relay API</a></li>
-        <li><a href="https://qxp.chat/version.txt">Version</a></li>
+        <li><a href="https://demo.qxp.chat/version.txt">Version</a></li>
         <li><a href="https://github.com/qxphq/qxp">Source code</a></li>
         <li><a href="https://github.com/qxphq/qxp/blob/main/SPEC.md">SPEC.md</a></li>
         <li><a href="https://github.com/qxphq/qxp/blob/main/test-vectors.json">Test vectors</a></li>
