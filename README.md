@@ -95,7 +95,7 @@ qxp-relay provision --db relay.db --origin https://relay.example   # first invit
 ## Design
 
 - 🔐 **End-to-end encrypted** — only the sender signs, only the recipient decrypts.
-- 🪪 **Anonymous** — no emails, no phone numbers, no directory.
+- 🪪 **Anonymous** — no emails, no phone numbers, no user lookup.
 - 🔁 **Replaceable relays** — one small program; the protocol says nothing
   about who operates it.
 - 🪶 **Dead simple** — permanent integrity over transient polish; byte-exact
