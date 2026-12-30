@@ -193,6 +193,9 @@ export function summary(m) {
  * @property {(conversation: string) => Promise<Message[]>} messages
  *   A conversation's messages, oldest first.
  * @property {() => Promise<Message[]>} allMessages
+ * @property {(conversations: string[]) => Promise<Map<string, { count: number, since: number }>>} stats
+ *   Each conversation's message count and its oldest message's time, from
+ *   the index keys alone.
  * @property {() => Promise<string[]>} conversations
  *   The IDs of conversations that have messages.
  * @property {(conversations: string[], me: string, lastRead: (conversation: string) => number) => Promise<Map<string, { last: Message | null, unread: number }>>} summaries
@@ -301,6 +304,22 @@ export class MemoryStore {
 
   async allMessages() {
     return [...this.all.values()];
+  }
+
+  /** @param {string[]} conversations @returns {Promise<Map<string, { count: number, since: number }>>} */
+  async stats(conversations) {
+    const want = new Set(conversations);
+    /** @type {Map<string, { count: number, since: number }>} */
+    const out = new Map();
+    for (const m of this.all.values()) {
+      if (!want.has(m.conversation)) continue;
+      const s = out.get(m.conversation);
+      if (s) {
+        s.count++;
+        if (m.created_at < s.since) s.since = m.created_at;
+      } else out.set(m.conversation, { count: 1, since: m.created_at });
+    }
+    return out;
   }
 
   async conversations() {
@@ -603,6 +622,38 @@ export class IdbStore {
 
   async allMessages() {
     return result(this.db.transaction('messages').objectStore('messages').getAll());
+  }
+
+  /**
+   * Each chat's message count and oldest message's time, read from the
+   * conversation index's keys: nothing else is loaded.
+   * @param {string[]} conversations @returns {Promise<Map<string, { count: number, since: number }>>}
+   */
+  async stats(conversations) {
+    /** @type {Map<string, { count: number, since: number }>} */
+    const out = new Map();
+    await Promise.all(
+      conversations.map((id) => {
+        const index = this.db.transaction('messages').objectStore('messages').index('conversation');
+        const range = IDBKeyRange.bound([id, -Infinity], [id, Infinity]);
+        /** @type {Promise<number>} */
+        const count = result(index.count(range));
+        /** @type {Promise<number>} */
+        const first = new Promise((resolve, reject) => {
+          const req = index.openKeyCursor(range);
+          req.onerror = () => reject(req.error);
+          // The first key of the range: the oldest message's `created_at`.
+          req.onsuccess = () => {
+            const cur = req.result;
+            resolve(cur ? /** @type {[string, number]} */ (cur.key)[1] : NaN);
+          };
+        });
+        return Promise.all([count, first]).then(([n, since]) => {
+          if (n) out.set(id, { count: n, since });
+        });
+      }),
+    );
+    return out;
   }
 
   /** The distinct conversation IDs with messages: one index key per chat. */

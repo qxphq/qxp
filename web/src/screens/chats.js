@@ -342,7 +342,6 @@ export function chats(app, archived = false) {
             item(t('chats.inviteSomeone'), 'personAdd', '#/invite'),
             item(t('chats.addFromInvitation'), 'paste', '#/add'),
             item(t('chats.newGroup'), 'group', '#/new-group'),
-            item(t('chats.contacts'), 'person', '#/contacts'),
           );
         }, { anchor: fab, label: t('chats.new') }),
     },
@@ -388,6 +387,7 @@ export function chats(app, archived = false) {
       : header(t('chats.title'), {
           actions: [
             fold,
+            h('a', { class: 'icon', href: '#/contacts', 'aria-label': t('chats.contacts') }, icon('person')),
             h('a', { class: 'icon', href: '#/search', 'aria-label': t('chats.search') }, icon('search')),
             h('a', { class: 'icon', href: '#/settings', 'aria-label': t('chats.settings') }, icon('settings')),
           ],

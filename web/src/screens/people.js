@@ -3,7 +3,7 @@
 import { h, fill } from '../dom.js';
 import { bounds } from '../engine.js';
 import { inviteLink, qrSvg } from '../qr.js';
-import { actionButton, avatar, avatarFrom, bigAvatar, copy, disclosure, explain, field, header, linkButton, token, goBack, replaceRoute } from '../ui.js';
+import { actionButton, avatar, avatarFrom, bigAvatar, copy, disclosure, explain, field, header, linkButton, monthYear, seen as lastSeen, sharesPresence, token, goBack, replaceRoute } from '../ui.js';
 import { locale, t } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -13,29 +13,63 @@ import { locale, t } from '../i18n.js';
 export function contacts(app) {
   const list = h('div', { class: 'list' });
   const el = h('div', { class: 'screen' }, header(t('people.contactsTitle'), { back: '#/' }), h('main', { class: 'scroll' }, list));
-  function update() {
+  /** @type {Map<string, { count: number, since: number }>} */
+  let stats = new Map();
+  let timer = 0;
+  /** Bumped by each count and by dispose: a late answer is dropped. */
+  let gen = 0;
+  let failed = false;
+  // Message count and first message's time per chat, from the store's keys.
+  async function count() {
+    timer = 0;
+    const g = ++gen;
+    try {
+      const next = await app.model.store.stats(app.model.state.peers.map((p) => p.conversation));
+      if (g !== gen) return;
+      stats = next;
+      failed = false;
+      draw();
+    } catch (e) {
+      if (g === gen && !failed) app.toast(explain(e));
+      failed = true;
+    }
+  }
+  function draw() {
     const m = app.model;
+    const presence = sharesPresence(m.state);
     const peers = m.state.peers.filter((p) => !p.removed).sort((a, b) => m.name(a.profile).localeCompare(m.name(b.profile), locale()));
     fill(
       list,
-      peers.map((p) =>
-        h(
+      peers.map((p) => {
+        const s = stats.get(p.conversation);
+        /** @type {string[]} */
+        const parts = [];
+        if (!p.blocked && p.can_send) {
+          const seen = presence ? lastSeen(m.meta(p.conversation).presence) : '';
+          if (seen) parts.push(seen);
+          if (s) {
+            parts.push(t('chat.messageCount', { n: s.count.toLocaleString(locale()) }));
+            parts.push(t('people.chattingSince', { when: monthYear(s.since) }));
+          }
+        }
+        const line = p.blocked ? t('people.blocked') : !p.can_send ? t('people.waitingAccept') : parts.join(' · ');
+        return h(
           'a',
           { class: 'row', href: `#/chat/${p.conversation}` },
           avatar(m.name(p.profile), p.profile, p.avatar),
-          h(
-            'div',
-            { class: 'grow' },
-            h('div', { class: 'name' }, m.name(p.profile)),
-            h('div', { class: 'preview' }, p.blocked ? t('people.blocked') : !p.can_send ? t('people.waitingAccept') : (p.bio ?? '')),
-          ),
-        ),
-      ),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, m.name(p.profile)), h('div', { class: 'preview' }, line)),
+        );
+      }),
       !peers.length && h('div', { class: 'empty' }, h('p', null, t('people.noContacts')), linkButton('#/invite', t('people.inviteSomeone'), 'button primary')),
     );
   }
+  function update() {
+    draw();
+    clearTimeout(timer);
+    timer = setTimeout(count, 500);
+  }
   update();
-  return { el, update };
+  return { el, update, dispose: () => (clearTimeout(timer), gen++) };
 }
 
 /** Creates an invitation and shows it once the relay has it. @param {App} app @returns {Screen} */

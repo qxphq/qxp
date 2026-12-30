@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadLabels } from '../src/i18n.js';
-import { emojiOnly, explain, historyHtml, progressLine } from '../src/ui.js';
+import { MemoryStore } from '../src/store.js';
+import { emojiOnly, explain, historyHtml, monthYear, progressLine } from '../src/ui.js';
 
 await loadLabels(['en-US']);
 
@@ -60,4 +61,20 @@ test('historyHtml escapes foreign text', () => {
   assert.ok(html.includes('&lt;script&gt;') && html.includes('&lt;b&gt;Bob&lt;/b&gt;'), 'the peer name is escaped too');
   // The reaction emoji as well (reactions come from a peer).
   assert.ok(!html.includes('<img src=x') && html.includes('&lt;img src=x&gt;'), html);
+});
+
+test('monthYear is a month and a year', () => {
+  // 2024-03-05 UTC in a fixed month; the label carries both.
+  const out = monthYear(Date.UTC(2024, 2, 5));
+  assert.match(out, /2024/);
+  assert.match(out, /Mar|Mär/);
+});
+
+test('MemoryStore.stats counts and dates each chat from its messages', async () => {
+  const store = new MemoryStore();
+  store.all.set('a/1', { conversation: 'a', sender: 'a', message_id: '1', created_at: 100, received_at: 100, text: 'x' });
+  store.all.set('a/2', { conversation: 'a', sender: 'b', message_id: '2', created_at: 300, received_at: 300, text: 'y' });
+  store.all.set('c/3', { conversation: 'c', sender: 'c', message_id: '3', created_at: 50, received_at: 50, text: 'z' });
+  const stats = await store.stats(['a', 'b']);
+  assert.deepEqual([...stats], [['a', { count: 2, since: 100 }]]);
 });

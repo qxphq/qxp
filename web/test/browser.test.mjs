@@ -146,7 +146,10 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('button', 'Add');
     await bob.until(`location.hash === '#/contacts'`);
     await bob.until(`document.body.innerText.includes('Alice') && !document.body.innerText.includes('Waiting')`, 15000);
-    await alice.go('#/contacts');
+    // Contacts is an icon in the chat list's header, not under +.
+    await alice.go('#/');
+    await alice.click('.bar .actions a[href="#/contacts"]');
+    await alice.until(`location.hash === '#/contacts'`);
     await alice.until(`document.body.innerText.includes('Bob')`, 15000);
     await alice.shot('04-contacts');
 
@@ -1698,6 +1701,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.go('#/contacts');
     await alice.until(`document.body.innerText.includes('Bob')`);
     assert.ok(!(await alice.eval(`document.querySelector('.main').innerText.includes('Carol')`)));
+    // The second line is the stats, not a bio: messages, and since when.
+    await alice.until(`[...document.querySelectorAll('.list .row .preview')].some((el) => /\\d+ messages/.test(el.textContent))`, 5000);
     await alice.go('#/');
 
     // Old messages go after the period this device keeps them, by when

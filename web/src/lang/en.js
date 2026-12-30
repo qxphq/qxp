@@ -294,6 +294,7 @@ export const lang = {
   "people.addFirst": "Add contacts first.",
   "people.alreadyConnected": "You're already connected to {name}.",
   "people.blocked": "Blocked",
+  "people.chattingSince": "since {when}",
   "people.clipboardFailed": "Couldn't read the clipboard; paste into the box instead.",
   "people.contactsTitle": "Contacts",
   "people.copyInvitation": "Copy invitation",

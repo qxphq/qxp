@@ -294,6 +294,7 @@ export const lang = {
   "people.addFirst": "Сначала добавь контакты.",
   "people.alreadyConnected": "У тебя уже есть связь с {name}.",
   "people.blocked": "Заблокирован",
+  "people.chattingSince": "с {when}",
   "people.clipboardFailed": "Не удалось прочитать буфер обмена; вставь в поле вручную.",
   "people.contactsTitle": "Контакты",
   "people.copyInvitation": "Копировать приглашение",

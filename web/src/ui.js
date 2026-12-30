@@ -379,6 +379,10 @@ export const time = (ms) => clockFmt().format(ms);
 const longDay = (ms) => (longDayFmt ??= new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' })).format(ms);
 /** @param {number | Date} ms */
 const shortDate = (ms) => (shortDateFmt ??= new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', year: 'numeric' })).format(ms);
+/** @type {Intl.DateTimeFormat | null} */
+let monthYearFmt = null;
+/** A month and a year, as in "chatting since". @param {number | Date} ms */
+export const monthYear = (ms) => (monthYearFmt ??= new Intl.DateTimeFormat(locale(), { month: 'short', year: 'numeric' })).format(ms);
 
 /**
  * A message's time: "now" under a minute, "5 min" under an hour, else the
