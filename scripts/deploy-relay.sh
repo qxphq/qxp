@@ -32,8 +32,12 @@
 # relay to change it.
 #
 # Builds here, uploads, and installs only what differs from what is on the
-# server, so running it again for the same version changes nothing; a new
-# version replaces the binary or files and restarts only what uses them.
+# server. When the server already has this exact version, and the relay's
+# open-invites argument matches, the deploy changes nothing, so it is skipped
+# before the build, the limits questions and the host hardening: remove
+# /usr/local/share/$NAME.version on the server to force a full run. A dirty
+# tree (VERSION-dirty) is never skipped. A new version replaces the binary or
+# files and restarts only what uses them.
 # The relay database is never touched. The previous binary is kept as
 # /usr/local/bin/qxp-relay.prev; if the new one does not start, go back with
 #   ssh -t <user>@<host> 'sudo cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && sudo systemctl restart qxp-relay'
@@ -85,6 +89,19 @@ esac
 cd "$(dirname "$0")/.."
 REPO=$(pwd)
 
+# The app version: the workspace version in Cargo.toml, the one number the
+# crates, the flake and the web client all read. An uncommitted change, new
+# or modified, makes it -dirty: that build is nobody else's.
+VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml)
+[ -n "$VERSION" ] || {
+    echo "no version in [workspace.package] of Cargo.toml" >&2
+    exit 1
+}
+case $(git -C "$REPO" status --porcelain) in
+'') ;;
+*) VERSION="$VERSION-dirty" ;;
+esac
+
 STAGE=$(mktemp -d)
 # One SSH connection for all steps: the firewall limits new ones.
 SSH_OPTS="-o ControlMaster=auto -o ControlPath=$STAGE.ssh -o ControlPersist=120"
@@ -107,6 +124,30 @@ SERVER_GLIBC=$(ssh $SSH_OPTS "$USER_AT" "ldd --version 2>/dev/null | head -1 | a
 if [ -n "$LOCAL_GLIBC" ] && [ -n "$SERVER_GLIBC" ] && [ "$LOCAL_GLIBC" != "$SERVER_GLIBC" ] && [ "$(printf '%s\n%s\n' "$SERVER_GLIBC" "$LOCAL_GLIBC" | sort -V | tail -1)" = "$LOCAL_GLIBC" ]; then
     echo "the local glibc $LOCAL_GLIBC is newer than the server's $SERVER_GLIBC; build on a matching host" >&2
     exit 1
+fi
+
+# What the server has of this relay now: the version install.sh recorded and
+# whether it hands out invites (- when the relay is not there). The same
+# version and the same open-invites argument: this deploy would change
+# nothing, so it does not run. A -dirty tree never skips.
+# shellcheck disable=SC2086
+STATE=$(ssh $SSH_OPTS "$USER_AT" sh -s -- "$NAME" <<'PROBE'
+v=-
+[ -f "/usr/local/share/$1.version" ] && v=$(cat "/usr/local/share/$1.version")
+o=-
+if [ -f "/etc/$1.env" ]; then
+    o=0
+    grep -q '^QXP_OPEN_INVITES=1$' "/etc/$1.env" && o=1
+fi
+printf '%s %s\n' "$v" "$o"
+PROBE
+)
+SERVER_VERSION=${STATE%% *}
+SERVER_OPEN=${STATE##* }
+OPEN_BIT=$([ -n "$OPEN" ] && echo 1 || echo 0)
+if [ "$VERSION" = "$SERVER_VERSION" ] && [ "${VERSION%-dirty}" = "$VERSION" ] && [ "$OPEN_BIT" = "$SERVER_OPEN" ]; then
+    echo "== $NAME on $HOST is at $VERSION already; nothing to deploy"
+    exit 0
 fi
 
 # Where the relay listens. The main relay is 127.0.0.1:8080. A relay with an
@@ -275,14 +316,7 @@ grep -q "v/$APP_HASH/style.css" "$STAGE/web/index.html" && grep -q "v/$APP_HASH/
 # The GIPHY key (§5.4) from the git-ignored .env; without one, no GIFs.
 GIPHY_KEY=$(sed -n 's/^GIPHY_KEY=//p' .env 2>/dev/null | tail -n 1)
 [ -n "$GIPHY_KEY" ] && printf '{"giphy_key":"%s"}\n' "$GIPHY_KEY" > "$STAGE/web/config.json"
-# The app version: the workspace version in Cargo.toml, the one number the
-# crates, the flake and the web client all read.
-VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml)
-[ -n "$VERSION" ] || {
-    echo "no version in [workspace.package] of Cargo.toml" >&2
-    exit 1
-}
-git -C "$REPO" diff --quiet HEAD || VERSION="$VERSION-dirty"
+# The app version: the workspace version in Cargo.toml, read above.
 echo "$VERSION" > "$STAGE/VERSION"
 # Shown in the web client's Settings, and compared to offer a reload after a
 # deploy.

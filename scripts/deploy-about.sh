@@ -14,8 +14,11 @@
 # qxp Caddyfile: the package's default and any other unmanaged file is kept
 # as /etc/caddy/Caddyfile.before-qxp-about, as deploy-relay.sh does.
 #
-# It uploads and installs only what differs, so running it again for the same
-# files changes nothing. Nothing here touches the relay or its database.
+# It uploads and installs only what differs. When the server already serves
+# these exact files and this exact site block, the deploy would change
+# nothing, so it is skipped before the upload: delete the block file
+# /etc/caddy/sites.d/about.qxp.chat.Caddyfile on the server to force a full
+# run. Nothing here touches the relay or its database.
 set -eu
 
 usage() {
@@ -51,6 +54,8 @@ STAGE=$(mktemp -d)
 # One SSH connection for all steps: the firewall limits new ones (ufw limit
 # 22/tcp, 6 in 30 s), as deploy-relay.sh notes.
 SSH_OPTS="-o ControlMaster=auto -o ControlPath=$STAGE.ssh -o ControlPersist=120"
+REMOTE_DIR=
+trap 'ssh $SSH_OPTS -O exit "$USER_AT" 2>/dev/null; rm -rf "$STAGE" "$STAGE.tgz"' EXIT
 
 echo "== checking $USER_AT"
 # shellcheck disable=SC2086
@@ -63,6 +68,48 @@ mkdir -p "$STAGE/site"
 cp -r site/. "$STAGE/site/"
 # Only what the site is: its own notes stay out of the public folder.
 rm -f "$STAGE/site/README.md"
+
+# The Caddy site block; the install checks it before replacing the one on the
+# server, so a bad file here never gets that far.
+cat > "$STAGE/$NAME.Caddyfile" <<EOF
+# Managed by qxp scripts/deploy-about.sh.
+$NAME {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'none'; script-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'"
+		-Server
+	}
+	encode zstd gzip
+	root * $WWW
+	file_server
+}
+EOF
+
+# One hash over a folder's files: their paths and their contents, in path
+# order. The same tree gives the same hash here and on the server.
+tree_hash() {
+    (cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2 | sha256sum | cut -c1-64)
+}
+
+# What the server serves now: the hash of the files, the hash of its site
+# block, and 1 when its Caddyfile is one qxp wrote that imports sites.d.
+# shellcheck disable=SC2086
+STATE=$(ssh $SSH_OPTS "$USER_AT" sh -s -- "$WWW" "$SITES/$NAME.Caddyfile" /etc/caddy/Caddyfile "$SITES" <<'PROBE'
+h=-
+[ -d "$1" ] && h=$(cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2 | sha256sum | cut -c1-64)
+b=-
+[ -f "$2" ] && b=$(sha256sum < "$2" | cut -c1-64)
+c=0
+grep -q 'Managed by qxp' "$3" 2>/dev/null && grep -q "import $4/" "$3" && c=1
+printf '%s %s %s\n' "$h" "$b" "$c"
+PROBE
+)
+if [ "$STATE" = "$(tree_hash "$STAGE/site") $(sha256sum < "$STAGE/$NAME.Caddyfile" | cut -c1-64) 1" ]; then
+    echo "== $NAME on $HOST serves these files already; nothing to deploy"
+    exit 0
+fi
 
 # Runs on the server as root, in the bundle uploaded below.
 cat > "$STAGE/install.sh" <<'REMOTE'
@@ -104,22 +151,6 @@ echo "== caddy"
 CADDY=/etc/caddy/Caddyfile
 BLOCKFILE="$SITES/$NAME.Caddyfile"
 mkdir -p "$SITES"
-BLOCK=$(mktemp)
-cat > "$BLOCK" <<EOF
-# Managed by qxp scripts/deploy-about.sh.
-$NAME {
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		Content-Security-Policy "default-src 'none'; script-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'"
-		-Server
-	}
-	encode zstd gzip
-	root * $WWW
-	file_server
-}
-EOF
 
 # Staged and validated before it counts, as deploy/install.sh does: a bad
 # config here would break the relay's site too at its next restart. On a
@@ -130,12 +161,11 @@ OLD=$(mktemp -d)
 rollback() {
     if [ -f "$OLD/Caddyfile" ]; then cp -p "$OLD/Caddyfile" "$CADDY"; else rm -f "$CADDY"; fi
     if [ -f "$OLD/block" ]; then cp -p "$OLD/block" "$BLOCKFILE"; else rm -f "$BLOCKFILE"; fi
-    rm -rf "$OLD" "$BLOCK"
+    rm -rf "$OLD"
 }
 CHANGED_BEFORE=$CHANGED
 
-put "$BLOCK" "$BLOCKFILE" 0644
-rm -f "$BLOCK"
+put "$NAME.Caddyfile" "$BLOCKFILE" 0644
 
 if [ ! -f "$CADDY" ] || ! grep -q 'Managed by qxp' "$CADDY"; then
     # No Caddyfile yet, or one qxp did not write (the package's default, with
@@ -198,11 +228,8 @@ else
     echo "== deployed"
 fi
 REMOTE
-
-REMOTE_DIR=
 # shellcheck disable=SC2086
 REMOTE_DIR=$(ssh $SSH_OPTS "$USER_AT" mktemp -d)
-trap 'ssh $SSH_OPTS -O exit "$USER_AT" 2>/dev/null; rm -rf "$STAGE" "$STAGE.tgz"' EXIT
 
 echo "== uploading"
 tar -C "$STAGE" -czf "$STAGE.tgz" .
