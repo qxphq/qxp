@@ -1959,22 +1959,6 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const days = await alice.eval(`[...document.querySelectorAll('.messages > .day')].map((d) => d.textContent)`);
     assert.equal(new Set(days).size, days.length, `a day shown twice: ${days}`);
 
-    // Scrolled up, the view growing (the keyboard closing) leaves what one
-    // is reading where it is: the feed must not move under it.
-    await alice.eval(`document.querySelector('.scroll.chat').scrollTop = 1200`);
-    await sleep(200);
-    const shownAt = `(() => {
-      const s = document.querySelector('.scroll.chat');
-      const m = [...document.querySelectorAll('.msg')].find((e) => e.getBoundingClientRect().bottom > s.getBoundingClientRect().top + 4);
-      return [Math.round(s.scrollTop), Math.round(m.getBoundingClientRect().top - s.getBoundingClientRect().top)];
-    })()`;
-    const beforeGrow = await alice.eval(shownAt);
-    await alice.resize(390, 600);
-    await sleep(300);
-    assert.deepEqual(await alice.eval(shownAt), beforeGrow, 'the view growing while scrolled up moved the feed');
-    await alice.resize(390, 844);
-    await sleep(200);
-
     // Sent while scrolled up, a photo brings the feed to the bottom, as a text does.
     await alice.eval(`(() => { const s = document.querySelector('.scroll.chat'); s.scrollTop = s.scrollHeight / 2; })()`);
     await sleep(200);

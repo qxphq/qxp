@@ -587,10 +587,8 @@ export function chat(app, id, focus) {
   /** Own rows growing in (rise) now: the feed stays at the bottom meanwhile. */
   let rising = 0;
   const keep = new ResizeObserver(() => {
-    // At the bottom the feed stays at its bottom, through its own growth
-    // and the view's; scrolled up, what one is reading stays where it is:
-    // the keyboard closing must not carry the view past it.
-    if (rising || below < 2) scroller.scrollTop = scroller.scrollHeight;
+    if (rising) scroller.scrollTop = scroller.scrollHeight;
+    else if (scroller.clientHeight !== height || below < 2) scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - below;
     height = scroller.clientHeight;
     seen = scroller.scrollHeight;
   });
