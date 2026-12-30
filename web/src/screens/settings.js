@@ -7,7 +7,7 @@ import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';
 import { metricsJson } from '../metrics.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
-import { ACCENTS, avatarFrom, bigAvatar, progressLine, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, switchRow, textSize, when } from '../ui.js';
+import { ACCENTS, avatarFrom, bigAvatar, progressLine, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, sheet, switchRow, textSize, when } from '../ui.js';
 import { t, locale } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -77,10 +77,47 @@ export function settings(app) {
     backupStatus.hidden = false;
     backupStatus.textContent = progressLine(what, p);
   };
+  /** Asks for a backup passphrase; a second field confirms a new one. */
+  /** @param {boolean} confirm @returns {Promise<string | null>} */
+  function passphrase(confirm) {
+    return new Promise((resolve) => {
+      /** @type {string | null} */
+      let value = null;
+      const first = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': t('settings.backup.passphrase') });
+      const second = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': t('settings.backup.confirm') });
+      const error = h('p', { class: 'muted small' });
+      const submit = () => {
+        if (!first.value) {
+          error.textContent = t('settings.backup.required');
+          return;
+        }
+        if (confirm && first.value !== second.value) {
+          error.textContent = t('settings.backup.mismatch');
+          return;
+        }
+        value = first.value;
+        close();
+      };
+      const close = sheet((closeSheet) => [
+        h('h3', { class: 'section-title' }, t(confirm ? 'settings.backup.newTitle' : 'settings.backup.title')),
+        field(t('settings.backup.passphrase'), first),
+        confirm && field(t('settings.backup.confirm'), second),
+        error,
+        h('div', { class: 'row' },
+          h('button', { class: 'button grow', onclick: closeSheet }, t('common.cancel')),
+          h('button', { class: 'button grow primary', onclick: submit }, t(confirm ? 'settings.backup.make' : 'settings.backup.restore')),
+        ),
+      ], { center: true, onClose: () => resolve(value) });
+      first.addEventListener('keydown', (e) => e.key === 'Enter' && (confirm ? second.focus() : submit()));
+      second.addEventListener('keydown', (e) => e.key === 'Enter' && submit());
+    });
+  }
   async function backup() {
+    const phrase = await passphrase(true);
+    if (phrase === null) return;
     try {
-      const tar = await app.model.backup(progress(t('settings.backup.fetching')));
-      const name = `qxp-backup-${new Date().toISOString().slice(0, 10)}.tar`;
+      const tar = await app.model.backup(phrase, progress(t('settings.backup.fetching')));
+      const name = `qxp-backup-${new Date().toISOString().slice(0, 10)}.qxp-backup`;
       const url = URL.createObjectURL(tar);
       h('a', { href: url, download: name }).click();
       // Long enough for gigabytes to be written.
@@ -91,13 +128,15 @@ export function settings(app) {
       backupStatus.hidden = true;
     }
   }
-  const restoreInput = h('input', { type: 'file', accept: '.tar,application/x-tar', hidden: true });
+  const restoreInput = h('input', { type: 'file', accept: '.qxp-backup,application/octet-stream', hidden: true });
   restoreInput.addEventListener('change', async () => {
     const file = /** @type {HTMLInputElement} */ (restoreInput).files?.[0];
     /** @type {HTMLInputElement} */ (restoreInput).value = '';
     if (!file) return;
+    const phrase = await passphrase(false);
+    if (phrase === null) return;
     try {
-      const added = await app.model.restore(file, progress(t('settings.backup.restoring')));
+      const added = await app.model.restore(file, phrase, progress(t('settings.backup.restoring')));
       app.toast(added ? t(added === 1 ? 'settings.restore.one' : 'settings.restore.many', { n: added }) : t('settings.restore.nothing'));
     } catch (e) {
       app.toast(explain(e));

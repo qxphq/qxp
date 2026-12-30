@@ -163,8 +163,8 @@ fn settings(app: &App) -> Vec<Entry> {
         Entry::Header("Chats and storage".into()),
         item("Keep messages", label(KEEPS, app.keep_ms().unwrap_or_default()), "on this device", Target::Keep),
         item("Export all chats", "", "as text, to the download folder", Target::Export),
-        item("Back up", "", "all messages and files, a plain .tar anyone who has it can read", Target::Backup),
-        item("Restore a backup", "", "from any qxp app", Target::RestoreBackup),
+        item("Back up", "", "all messages and files, encrypted with a passphrase, to a .qxp-backup", Target::Backup),
+        item("Restore a backup", "", "an encrypted .qxp-backup from any qxp app", Target::RestoreBackup),
         Entry::Blank,
         Entry::Header("Transcription".into()),
         item(

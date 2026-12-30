@@ -45,7 +45,7 @@ pub enum Done {
     /// A backup is written: where, files in it, files no relay had.
     Backup(Res<(PathBuf, usize, usize)>),
     /// A backup's files are on this profile's relay again: how many.
-    Restored(usize, usize),
+    Restored(Res<(usize, usize)>),
 }
 
 pub struct Net {
@@ -232,35 +232,30 @@ impl Net {
         });
     }
 
-    /// Writes a backup (qxp_client_core::backup) to `dest`: `doc`, then each
-    /// file a relay still has.
-    pub fn backup(&self, dest: PathBuf, doc: String, files: Vec<FileRef>) {
+    /// Writes an encrypted backup (qxp_client_core::backup) to `dest`: `doc`,
+    /// then each file a relay still has. One downloaded file is in memory at
+    /// a time, and its bytes go straight into the encrypted stream.
+    pub fn backup(&self, dest: PathBuf, doc: String, files: Vec<FileRef>, passphrase: String, salt: [u8; 16], nonce: [u8; 12]) {
         use qxp_client_core::backup;
-        use std::io::Write;
         let (http, tx) = (self.http.clone(), self.tx.clone());
         thread::spawn(move || {
             let run = || -> Res<(PathBuf, usize, usize)> {
-                let part = dest.with_extension("tar.part");
-                let mut out = std::io::BufWriter::new(std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?);
-                let now = qxp_cli::now_ms() / 1000;
-                let mut put = |name: &str, data: &[u8]| -> Res<()> {
-                    out.write_all(&backup::tar_header(name, data.len() as u64, now)).map_err(err)?;
-                    out.write_all(data).map_err(err)?;
-                    out.write_all(&vec![0; backup::tar_padding(data.len() as u64)]).map_err(err)
-                };
-                put(backup::MESSAGES, doc.as_bytes())?;
+                let part = dest.with_extension("qxp-backup.part");
+                let file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+                let mut out = backup::Writer::new(std::io::BufWriter::new(file), &passphrase, &salt, &nonce).map_err(err)?;
+                out.entry_data(backup::MESSAGES, doc.as_bytes()).map_err(err)?;
                 let (mut ok, mut missing) = (0, 0);
                 for f in files {
                     match http.download(&f) {
                         Ok(data) => {
-                            put(&backup::file_path(&f.id, f.name.as_deref()), &data)?;
+                            out.entry_data(&backup::file_path(&f.id, f.name.as_deref()), &data).map_err(err)?;
                             ok += 1;
                         }
                         Err(_) => missing += 1,
                     }
                 }
-                out.write_all(&backup::TAR_END).map_err(err)?;
-                out.into_inner().map_err(err)?.sync_all().map_err(err)?;
+                out.finish().map_err(err)?;
+                out.into_inner().into_inner().map_err(err)?.sync_all().map_err(err)?;
                 std::fs::rename(&part, &dest).map_err(err)?;
                 Ok((dest, ok, missing))
             };
@@ -268,28 +263,50 @@ impl Net {
         });
     }
 
-    /// Restoring a backup: puts its files on this profile's relay, each read
-    /// from `path` at its offset.
-    pub fn restore_files(&self, path: PathBuf, files: Vec<(FileRef, u64, HttpRequest)>) {
-        use std::io::{Read, Seek, SeekFrom};
+    /// Restoring an authenticated backup: decrypts each requested file in a
+    /// second pass and puts it on this profile's relay. One file is in memory
+    /// at a time; the first pass already rejected damage and wrong passphrases.
+    pub fn restore_files(&self, path: PathBuf, passphrase: String, files: Vec<(FileRef, HttpRequest)>) {
+        use qxp_client_core::backup::{self, Reader};
+        use std::io::Read;
         let (http, tx) = (self.http.clone(), self.tx.clone());
         thread::spawn(move || {
             let n = files.len();
             let mut ok = 0;
-            if let Ok(mut tar) = std::fs::File::open(&path) {
-                for (f, at, req) in files {
-                    let mut data = vec![0; f.size as usize];
-                    let read = tar.seek(SeekFrom::Start(at)).and_then(|_| tar.read_exact(&mut data));
-                    let sealed = read.ok().and_then(|_| qxp_protocol::blob::seal(&data, &f.key).ok());
-                    if let Some((id, ct)) = sealed
-                        && id == f.id
-                        && http.put_blob(&req, &ct).is_ok()
-                    {
-                        ok += 1;
+            let run = || -> Res<()> {
+                let input = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                let mut reader = Reader::new(input, &passphrase).map_err(err)?;
+                let mut jobs = files;
+                while let Some(mut entry) = reader.entry().map_err(err)? {
+                    let id = backup::file_id(&entry.name);
+                    if let Some(at) = jobs.iter().position(|(f, _)| Some(f.id) == id) {
+                        let (f, req) = jobs.remove(at);
+                        if f.size > qxp_protocol::blob::MAX_PLAINTEXT as u64 {
+                            return Err("the backup file is too large".into());
+                        }
+                        let mut data = Vec::with_capacity(f.size as usize);
+                        entry.take(f.size + 1).read_to_end(&mut data).map_err(err)?;
+                        if data.len() as u64 != f.size {
+                            return Err("the backup file has the wrong size".into());
+                        }
+                        let (sealed_id, ct) = qxp_protocol::blob::seal(&data, &f.key).map_err(err)?;
+                        if sealed_id != f.id {
+                            return Err("the backup file does not match its blob ID".into());
+                        }
+                        if http.put_blob(&req, &ct).is_ok() {
+                            ok += 1;
+                        }
+                    } else {
+                        std::io::copy(&mut entry, &mut std::io::sink()).map_err(err)?;
                     }
                 }
-            }
-            let _ = tx.send(Done::Restored(ok, n));
+                if !jobs.is_empty() {
+                    return Err("the backup file is missing".into());
+                }
+                Ok(())
+            };
+            let res = run().map(|()| (ok, n));
+            let _ = tx.send(Done::Restored(res));
         });
     }
 }

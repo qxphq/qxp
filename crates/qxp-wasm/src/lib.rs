@@ -7,7 +7,7 @@
 //! transaction after every call that changes state.
 //!
 //! Exceptions, each for size: the saved state and its seal, response and
-//! read bodies, blobs, avatars, history parts, tar headers and push keys
+//! read bodies, blobs, avatars, history parts, backup records and push keys
 //! cross as raw bytes (`Uint8Array`); request IDs and file sizes as `f64`;
 //! large integers (`set_expiry`'s durations) as BigInt; small counts and
 //! statuses as numbers; coordinates as `f64`. The saved state's local format
@@ -960,6 +960,13 @@ pub fn open_blob(ciphertext: &[u8], key: &str, size: f64) -> Result<Vec<u8>, JsE
     blob::open(ciphertext, &decode32(key)?, size as u64).map_err(err)
 }
 
+/// Checks that plaintext is exactly the file named by `id` and `key` (§2.4).
+/// Used when restoring a backup before its bytes are kept locally.
+#[wasm_bindgen]
+pub fn check_backup_file(id: &str, key: &str, plaintext: &[u8]) -> Result<(), JsError> {
+    qxp_client_core::backup::check_file(&decode32(id)?, &decode32(key)?, plaintext).map_err(err)
+}
+
 /// History part plaintexts (§5.5) for stored messages (a JSON array of
 /// `HistoryView`), with the IDs of files uploaded again and this profile's
 /// relay origin. Fails on an invalid message.
@@ -1116,7 +1123,7 @@ pub fn backup_read(json_text: &str) -> Result<String, JsError> {
     Ok(json(&entries.into_iter().map(HistoryView::from_entry).collect::<Vec<_>>()))
 }
 
-/// Where a file goes in a backup's tar.
+/// Where a file goes in a decrypted backup.
 #[wasm_bindgen]
 pub fn backup_file_path(id: &str, name: Option<String>) -> Result<String, JsError> {
     backup_file_path_plain(id, name.as_deref()).map_err(|e| JsError::new(&e))
@@ -1128,32 +1135,182 @@ fn backup_file_path_plain(id: &str, name: Option<&str>) -> Result<String, String
     Ok(qxp_client_core::backup::file_path(&id, name))
 }
 
-/// The blob ID (base64url) of a file in a backup's tar, from its path.
+/// The blob ID (base64url) of a file in a decrypted backup, from its name.
 #[wasm_bindgen]
 pub fn backup_file_id(path: &str) -> Option<String> {
     qxp_client_core::backup::file_id(path).map(|id| b64::encode(&id))
 }
 
-/// A tar entry's 512-byte header.
+/// The encrypted backup framing constants for the JS streaming adapter:
+/// `{ header, tag, chunk, dataChunk }`, all byte counts.
 #[wasm_bindgen]
-pub fn tar_header(name: &str, size: f64, mtime_secs: f64) -> Vec<u8> {
-    qxp_client_core::backup::tar_header(name, size as u64, mtime_secs as u64).to_vec()
+pub fn backup_format() -> String {
+    json(&serde_json::json!({
+        "header": qxp_client_core::backup::HEADER_SIZE,
+        "tag": qxp_client_core::backup::TAG_SIZE,
+        "chunk": qxp_client_core::backup::CHUNK,
+        "dataChunk": qxp_client_core::backup::DATA_CHUNK,
+    }))
 }
 
-/// A tar header read: null at the end, else `{ name, size, file }`; fails
-/// if it is not valid.
+/// Shared restore entry policy for the web adapter: messages first, unique
+/// files referenced by a live message, matching sizes.
 #[wasm_bindgen]
-pub fn tar_read(header: &[u8]) -> Result<Option<String>, JsError> {
-    tar_read_plain(header).map_err(|e| JsError::new(&e))
+pub struct BackupIndex {
+    inner: qxp_client_core::backup::Index,
 }
 
-/// `tar_read`, as plain Rust for the native tests.
-fn tar_read_plain(header: &[u8]) -> Result<Option<String>, String> {
-    use qxp_client_core::backup::TarItem;
-    Ok(match qxp_client_core::backup::tar_read(header).map_err(|e| format!("{e:?}"))? {
-        TarItem::End => None,
-        TarItem::Entry { name, size, file } => Some(json(&serde_json::json!({ "name": name, "size": size, "file": file }))),
-    })
+#[wasm_bindgen]
+#[allow(clippy::new_without_default)]
+impl BackupIndex {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> BackupIndex {
+        BackupIndex { inner: qxp_client_core::backup::Index::new() }
+    }
+
+    /// Checks and registers the messages document; returns its messages JSON.
+    pub fn messages(&mut self, json_text: &str) -> Result<String, JsError> {
+        let entries = qxp_client_core::backup::read_messages(json_text).map_err(err)?;
+        self.inner.messages(&entries).map_err(err)?;
+        Ok(json(&entries.into_iter().map(HistoryView::from_entry).collect::<Vec<_>>()))
+    }
+
+    /// Registers the next entry: `"messages"` or its blob ID (base64url).
+    pub fn entry(&mut self, name: &str, size: f64) -> Result<String, JsError> {
+        if !size.is_finite() || size < 0.0 || size.fract() != 0.0 || size > 9_007_199_254_740_991.0 {
+            return Err(JsError::new("invalid backup entry size"));
+        }
+        match self.inner.entry(name, size as u64).map_err(err)? {
+            qxp_client_core::backup::EntryRole::Messages => Ok("messages".into()),
+            qxp_client_core::backup::EntryRole::File(id) => Ok(b64::encode(&id)),
+        }
+    }
+
+    pub fn seen(&self, id: &str) -> bool {
+        decode32(id).is_ok_and(|id| self.inner.seen(&id))
+    }
+}
+
+/// Incremental encrypted backup reader. Feed Blob chunks, then take parsed
+/// records; `next()` is `undefined` until a record is ready, `null` at the
+/// authenticated end, or an entry/data object.
+#[wasm_bindgen]
+pub struct BackupStream {
+    inner: qxp_client_core::backup::StreamReader,
+}
+
+#[wasm_bindgen]
+impl BackupStream {
+    #[wasm_bindgen(constructor)]
+    pub fn new(passphrase: &str) -> BackupStream {
+        BackupStream { inner: qxp_client_core::backup::StreamReader::new(passphrase) }
+    }
+
+    pub fn feed(&mut self, bytes: &[u8]) -> Result<(), JsError> {
+        self.inner.feed(bytes).map_err(err)
+    }
+
+    pub fn finish(&mut self) -> Result<(), JsError> {
+        self.inner.finish().map_err(err)
+    }
+
+    pub fn take(&mut self) -> Result<JsValue, JsError> {
+        use qxp_client_core::backup::Record;
+        match self.inner.take() {
+            None => Ok(JsValue::UNDEFINED),
+            Some(Record::End) => Ok(JsValue::NULL),
+            Some(Record::Entry { name, size }) => {
+                if size > 9_007_199_254_740_991 {
+                    return Err(JsError::new("backup entry is too large"));
+                }
+                js_sys::JSON::parse(&json(&serde_json::json!({ "name": name, "size": size }))).map_err(|e| JsError::new(&format!("{e:?}")))
+            }
+            Some(Record::Data(data)) => {
+                let out = js_sys::Object::new();
+                js_sys::Reflect::set(&out, &"data".into(), &js_sys::Uint8Array::from(&data[..])).map_err(|e| JsError::new(&format!("{e:?}")))?;
+                Ok(out.into())
+            }
+        }
+    }
+}
+
+/// An encrypted backup writer. Write `header`, then each record returned by
+/// `entry`, `data`, and `finish`. Salt and nonce are fresh random bytes from
+/// `crypto.getRandomValues`.
+#[wasm_bindgen]
+pub struct BackupEncoder {
+    inner: qxp_client_core::backup::Encoder,
+    header: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl BackupEncoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(passphrase: &str, salt: &[u8], nonce: &[u8]) -> Result<BackupEncoder, JsError> {
+        let salt: &[u8; 16] = salt.try_into().map_err(|_| JsError::new("a backup salt is 16 bytes"))?;
+        let nonce: &[u8; 12] = nonce.try_into().map_err(|_| JsError::new("a backup nonce is 12 bytes"))?;
+        let (inner, header) = qxp_client_core::backup::Encoder::new(passphrase, salt, nonce).map_err(err)?;
+        Ok(Self { inner, header: header.to_vec() })
+    }
+
+    /// The 64-byte header to write first.
+    #[wasm_bindgen(getter)]
+    pub fn header(&self) -> Vec<u8> {
+        self.header.clone()
+    }
+
+    /// Encodes an entry's name and plaintext size. Sizes are safe JS integers.
+    pub fn entry(&mut self, name: &str, size: f64) -> Result<Vec<u8>, JsError> {
+        if !size.is_finite() || size < 0.0 || size.fract() != 0.0 || size > 9_007_199_254_740_991.0 {
+            return Err(JsError::new("invalid backup entry size"));
+        }
+        self.inner.entry(name, size as u64).map_err(err)
+    }
+
+    /// Encodes data bytes, splitting them into records as needed.
+    pub fn data(&mut self, data: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.inner.data(data).map_err(err)
+    }
+
+    /// Encodes the authenticated end record.
+    pub fn finish(&mut self) -> Result<Vec<u8>, JsError> {
+        self.inner.finish().map_err(err)
+    }
+}
+
+/// Starts decrypting a backup from its 64-byte header.
+#[wasm_bindgen]
+pub struct BackupDecoder {
+    inner: qxp_client_core::backup::Decoder,
+}
+
+#[wasm_bindgen]
+impl BackupDecoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(header: &[u8], passphrase: &str) -> Result<BackupDecoder, JsError> {
+        Ok(Self { inner: qxp_client_core::backup::Decoder::new(header, passphrase).map_err(err)? })
+    }
+
+    /// Decodes one complete record. Returns `null` at the authenticated end,
+    /// `{ name, size }` for an entry, or `{ data: Uint8Array }` for file data.
+    pub fn decode(&mut self, record: &[u8]) -> Result<JsValue, JsError> {
+        use qxp_client_core::backup::Record;
+        let out = match self.inner.decode(record).map_err(err)? {
+            Record::End => JsValue::NULL,
+            Record::Entry { name, size } => {
+                if size > 9_007_199_254_740_991 {
+                    return Err(JsError::new("backup entry is too large"));
+                }
+                js_sys::JSON::parse(&json(&serde_json::json!({ "name": name, "size": size }))).map_err(|e| JsError::new(&format!("{e:?}")))?
+            }
+            Record::Data(data) => {
+                let out = js_sys::Object::new();
+                js_sys::Reflect::set(&out, &"data".into(), &js_sys::Uint8Array::from(&data[..])).map_err(|e| JsError::new(&format!("{e:?}")))?;
+                out.into()
+            }
+        };
+        Ok(out)
+    }
 }
 
 /// The messages in a history part's plaintext (§5.5), as a JSON array of
@@ -1277,13 +1434,7 @@ mod tests {
     }
 
     #[test]
-    fn tar_headers_and_backup_paths_round_trip() {
-        let header = tar_header("messages.json", 12.0, 1_700_000_000.0);
-        let read: serde_json::Value = serde_json::from_str(&tar_read_plain(&header).unwrap().unwrap()).unwrap();
-        assert_eq!(read["name"], "messages.json");
-        assert_eq!(read["size"], 12);
-        assert_eq!(tar_read_plain(&[0u8; 512]).unwrap(), None, "the end of the archive");
-        assert!(tar_read_plain(&[1u8; 512]).is_err(), "not a header");
+    fn backup_paths_round_trip() {
         let id = b64::encode(&[9u8; 32]);
         let path = backup_file_path_plain(&id, Some("photo.jpg")).unwrap();
         assert_eq!(backup_file_id(&path).as_deref(), Some(id.as_str()));

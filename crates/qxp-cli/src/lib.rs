@@ -107,6 +107,7 @@ pub fn aerr(e: qxp_client_core::ActionError) -> String {
         ActionError::IsOwner => "the owner cannot leave — hand the group to another member first".into(),
         ActionError::NotMember => "you are not a member of that group".into(),
         ActionError::Invalid(what) => format!("not allowed: {what}"),
+        ActionError::Io(what) => format!("i/o error: {what}"),
         ActionError::Protocol(e) => err(e),
     }
 }

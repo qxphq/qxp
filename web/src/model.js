@@ -1,7 +1,7 @@
 // What the UI shows: the engine's state plus the stored messages and local
 // conversation settings, cached in memory and kept current from engine events.
 
-import { backup_file_id, backup_file_path, backup_json, backup_read, chat_list_set, chat_value_set, message_change, message_history, tar_header, tar_read } from '../pkg/qxp_wasm.js';
+import { BackupEncoder, BackupIndex, BackupStream, backup_file_id, backup_file_path, backup_format, backup_json, chat_list_set, chat_value_set, check_backup_file, message_change, message_history } from '../pkg/qxp_wasm.js';
 import { fileKind, isMuted, listed, valueOf } from './store.js';
 import { t } from './i18n.js';
 import { measure } from './metrics.js';
@@ -1032,62 +1032,190 @@ export class Model {
   }
 
   /**
-   * A backup of every message and file on this device as a plain tar
-   * (Settings, desktop app): `messages.json` and the files under `files/`.
-   * Files not here yet are fetched first, while their blobs may still be on
-   * the relay (§2.4). Readable by anyone who has it: not encrypted.
-   * @param {(p: Progress) => void} onProgress @returns {Promise<Blob>}
+   * An encrypted backup of every message and file on this device (Settings,
+   * desktop app). Files not here yet are fetched first, while their blobs may
+   * still be on the relay (§2.4). The passphrase is required; names and contents
+   * are encrypted, and version 1 plaintext tars are not readable.
+   * @param {string} passphrase @param {(p: Progress) => void} onProgress @returns {Promise<Blob>}
    */
-  async backup(onProgress) {
-    const messages = (await this.store.allMessages()).filter((m) => !m.notice).sort((a, b) => a.created_at - b.created_at);
-    const refs = new Map(messages.flatMap((m) => (m.file && !m.deleted ? [[m.file.id, m.file]] : [])));
-    const missing = [];
-    for (const f of refs.values()) if (!(await this.store.getFile(f.id))) missing.push(f);
-    await this.engine.fetchFiles(missing, onProgress);
-    const chats = [...new Set(messages.map((m) => m.conversation))].map((id) => ({ id, title: this.conversation(id)?.title ?? '' }));
-    const doc = backup_json(JSON.stringify(messages), JSON.stringify(chats), Date.now());
-    const parts = tarEntry('messages.json', new Blob([doc]));
-    for (const f of refs.values()) {
-      const data = await this.store.getFile(f.id);
-      if (data) parts.push(...tarEntry(backup_file_path(f.id, f.name ?? undefined), data));
+  async backup(passphrase, onProgress) {
+    const format = backupFormat();
+    const random = crypto.getRandomValues(new Uint8Array(28));
+    const encoder = new BackupEncoder(passphrase, random.slice(0, 16), random.slice(16));
+    const parts = /** @type {BlobPart[]} */ ([encoder.header]);
+    const add = (/** @type {Uint8Array} */ bytes) => {
+      if (bytes.length) parts.push(/** @type {Uint8Array<ArrayBuffer>} */ (bytes));
+    };
+    const entry = async (/** @type {string} */ name, /** @type {Blob} */ data) => {
+      add(encoder.entry(name, data.size));
+      for (let at = 0; at < data.size; at += format.dataChunk) {
+        const bytes = new Uint8Array(await data.slice(at, Math.min(at + format.dataChunk, data.size)).arrayBuffer());
+        add(encoder.data(bytes));
+      }
+    };
+    try {
+      const messages = (await this.store.allMessages()).filter((m) => !m.notice).sort((a, b) => a.created_at - b.created_at);
+      const refs = new Map(messages.flatMap((m) => (m.file && !m.deleted ? [[m.file.id, m.file]] : [])));
+      const missing = [];
+      for (const f of refs.values()) if (!(await this.store.getFile(f.id))) missing.push(f);
+      await this.engine.fetchFiles(missing, onProgress);
+      const chats = [...new Set(messages.map((m) => m.conversation))].map((id) => ({ id, title: this.conversation(id)?.title ?? '' }));
+      const doc = backup_json(JSON.stringify(messages), JSON.stringify(chats), Date.now());
+      await entry('messages.json', new Blob([doc]));
+      for (const f of refs.values()) {
+        const data = await this.store.getFile(f.id);
+        if (data) await entry(backup_file_path(f.id, f.name ?? undefined), data);
+      }
+      add(encoder.finish());
+      return new Blob(parts, { type: 'application/octet-stream' });
+    } finally {
+      encoder.free();
     }
-    // A tar ends with two empty blocks.
-    return new Blob([...parts, new Uint8Array(1024)], { type: 'application/x-tar' });
   }
 
   /**
-   * Restores a backup (backup()): its messages merge like history from
-   * another device (§5.5), checked first, then its files this device does
-   * not have are kept. Returns how many messages were new.
-   * @param {Blob} tar @param {(p: Progress) => void} onProgress
+   * Restores an encrypted backup (backup()): its messages merge like history
+   * from another device (§5.5), and its files this device does not have are
+   * kept locally. The whole stream is authenticated before messages merge.
+   * Returns how many messages were new. Plaintext version 1 tars are refused.
+   * @param {Blob} tar @param {string} passphrase @param {(p: Progress) => void} onProgress
    */
-  async restore(tar, onProgress) {
-    const entries = await readTar(tar);
-    /** @type {Message[]} */
-    let messages;
-    try {
-      messages = JSON.parse(backup_read((await entries.get('messages.json')?.text()) ?? ''));
-    } catch {
-      throw new Error('This is not a qxp backup.');
-    }
-    const added = await this.importHistory(messages);
-    /** @type {Map<string, Blob>} */
-    const files = new Map();
-    for (const [name, data] of entries) {
-      const id = backup_file_id(name);
-      if (id) files.set(id, data);
-    }
-    const refs = [...new Map(messages.flatMap((m) => (m.file && !m.deleted && files.has(m.file.id) ? [[m.file.id, m.file]] : []))).values()];
-    const total = refs.reduce((n, f) => n + f.size, 0);
+  async restore(tar, passphrase, onProgress) {
+    const format = backupFormat();
+    if (tar.size < format.header + 4 + format.tag + 1) throw new Error('This is not an encrypted qxp backup.');
+    const fail = () => new Error('This is not an encrypted qxp backup or the passphrase is wrong.');
+    /** @type {Map<string, import('./store.js').FileRef>} */
+    const refs = new Map();
+    let total = 0;
     let done = 0;
-    for (const [i, f] of refs.entries()) {
-      onProgress({ done, total, file: i, files: refs.length });
-      const data = /** @type {Blob} */ (files.get(f.id));
-      if (data.size === f.size && !(await this.store.getFile(f.id))) await this.engine.storeFile(f, data);
-      done += f.size;
-    }
-    onProgress({ done, total, file: refs.length, files: refs.length });
-    return added;
+    let file = 0;
+    let filesTotal = 0;
+
+    // Pass one authenticates everything and reads only the messages document
+    // and file metadata. Pass two keeps at most one decrypted file in memory.
+    // Nothing is written locally until the first pass has reached the end.
+    const scan = async (/** @type {boolean} */ writeFiles) => {
+      const stream = new BackupStream(passphrase);
+      const index = new BackupIndex();
+      let cursor = 0;
+      /** @type {Message[] | null} */
+      let messages = null;
+      /** @type {Set<string>} */
+      const seen = new Set();
+      /** @type {{ name: string, size: number, done: number, id: string | null, parts: Uint8Array<ArrayBuffer>[] } | null} */
+      let current = null;
+      let gotMessages = false;
+      const nextRecord = async () => {
+        for (;;) {
+          let value;
+          try {
+            value = stream.take();
+          } catch {
+            throw fail();
+          }
+          if (value !== undefined) return value;
+          if (cursor >= tar.size) {
+            try {
+              stream.finish();
+            } catch {
+              throw fail();
+            }
+            return null;
+          }
+          const size = Math.min(format.chunk, tar.size - cursor);
+          const bytes = new Uint8Array(await tar.slice(cursor, cursor + size).arrayBuffer());
+          cursor += size;
+          try {
+            stream.feed(bytes);
+          } catch {
+            throw fail();
+          }
+        }
+      };
+      const finishEntry = async () => {
+        if (!current || current.done !== current.size) throw fail();
+        const messagesEntry = current.name === 'messages.json';
+        const keep = messagesEntry || writeFiles;
+        const data = keep ? new Blob(current.parts) : null;
+        if (messagesEntry) {
+          if (gotMessages) throw fail();
+          gotMessages = true;
+          try {
+            const parsed = JSON.parse(index.messages(await /** @type {Blob} */ (data).text()));
+            if (!writeFiles) {
+              messages = parsed;
+              for (const m of /** @type {Message[]} */ (parsed)) if (m.file && !m.deleted) refs.set(m.file.id, m.file);
+            }
+          } catch {
+            throw fail();
+          }
+        } else {
+          const id = current.id;
+          const ref = id && refs.get(id);
+          if (!gotMessages || !id || !ref || seen.has(id)) throw fail();
+          seen.add(id);
+          if (writeFiles) {
+            try {
+              check_backup_file(id, ref.key, new Uint8Array(await /** @type {Blob} */ (data).arrayBuffer()));
+            } catch {
+              throw fail();
+            }
+            if (!(await this.store.getFile(id))) await this.engine.storeFile(ref, /** @type {Blob} */ (data));
+            done += current.size;
+            file += 1;
+            onProgress({ done, total, file: Math.max(0, file - 1), files: filesTotal });
+          }
+        }
+        current = null;
+      };
+      try {
+        for (;;) {
+          const value = await nextRecord();
+          if (value === null) {
+            try {
+              stream.finish();
+            } catch {
+              throw fail();
+            }
+            if (cursor !== tar.size || current || !gotMessages) throw fail();
+            break;
+          }
+          if (value.name !== undefined) {
+            if (current) await finishEntry();
+            if (value.size > Number.MAX_SAFE_INTEGER) throw fail();
+            let role;
+            try {
+              role = index.entry(value.name, value.size);
+            } catch {
+              throw fail();
+            }
+            current = { name: value.name, size: value.size, done: 0, id: role === 'messages' ? null : role, parts: [] };
+            if (current.size === 0) await finishEntry();
+          } else if (value.data instanceof Uint8Array) {
+            if (!current || current.done + value.data.length > current.size) throw fail();
+            if (writeFiles || current.name === 'messages.json') {
+              current.parts.push(/** @type {Uint8Array<ArrayBuffer>} */ (value.data));
+            }
+            current.done += value.data.length;
+            if (current.done === current.size) await finishEntry();
+          } else throw fail();
+        }
+        const present = [...refs.keys()].filter((id) => index.seen(id));
+        return { messages, present };
+      } finally {
+        stream.free();
+        index.free();
+      }
+    };
+
+    const first = await scan(false);
+    if (!first.messages) throw fail();
+    const present = new Set(first.present);
+    filesTotal = present.size;
+    total = [...refs.values()].filter((f) => present.has(f.id)).reduce((n, f) => n + f.size, 0);
+    await scan(true);
+    onProgress({ done, total, file: filesTotal, files: filesTotal });
+    return await this.importHistory(/** @type {Message[]} */ (first.messages));
   }
 
   /**
@@ -1163,35 +1291,8 @@ export function rows(msgs, hidden = () => false) {
   return out;
 }
 
-/**
- * One file of a tar: its header (the core's, `tar_header`), then its data
- * padded to a whole block. `name` is ASCII, at most 100 bytes.
- * @param {string} name @param {Blob} data @returns {BlobPart[]}
- */
-function tarEntry(name, data) {
-  return [/** @type {Uint8Array<ArrayBuffer>} */ (tar_header(name, data.size, Math.floor(Date.now() / 1000))), data, new Uint8Array((512 - (data.size % 512)) % 512)];
-}
-
-/**
- * The regular files in a tar, by name, as slices of it (nothing is read
- * but the headers, through the core's `tar_read`). Fails on a header that
- * is not valid.
- * @param {Blob} tar @returns {Promise<Map<string, Blob>>}
- */
-async function readTar(tar) {
-  /** @type {Map<string, Blob>} */
-  const out = new Map();
-  for (let at = 0; at + 512 <= tar.size; ) {
-    let head;
-    try {
-      head = tar_read(new Uint8Array(await tar.slice(at, at + 512).arrayBuffer()));
-    } catch {
-      throw new Error('This is not a qxp backup.');
-    }
-    if (!head) break;
-    const { name, size, file } = JSON.parse(head);
-    if (file) out.set(name, tar.slice(at + 512, at + 512 + size));
-    at += 512 + Math.ceil(size / 512) * 512;
-  }
-  return out;
+/** The shared encrypted-backup framing, read lazily after WASM is initialized. */
+let backupFormatCache;
+function backupFormat() {
+  return (backupFormatCache ??= JSON.parse(backup_format()));
 }

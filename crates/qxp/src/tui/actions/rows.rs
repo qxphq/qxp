@@ -1,7 +1,7 @@
 //! Enter and the letter keys on a People, Settings, or setup row.
 
 use super::chat::open_chat;
-use super::files::{backup, restore_backup};
+use super::files::{ask_restore, backup};
 use super::people::{ask_history, decline_group, join_group, pick_people, remove_contact, remove_device, rename_device, send_history, toggle_block};
 use super::settings::{avatar_from, set_keep};
 use super::setup::{create, restore};
@@ -104,7 +104,7 @@ pub fn page_enter(app: &mut App) -> Res<()> {
             app.info(format!("Exported to {}", path.display()));
         }
         Target::Backup => backup(app)?,
-        Target::RestoreBackup => input_path(app, "Restore a backup", "the .tar file", restore_backup),
+        Target::RestoreBackup => ask_restore(app),
         Target::SttUrl => {
             let cur = app.pref(crate::tui::prefs::PREF_STT_URL)?.unwrap_or_default();
             input(app, "Transcription server", "such as llm.example.ts.net or localhost:8000 · empty removes it", &cur, |app, url| {

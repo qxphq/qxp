@@ -215,9 +215,17 @@ impl App {
                 let gone = if missing > 0 { format!(" ({missing} no relay has any more)") } else { String::new() };
                 self.info(format!("Backed up with {files} files{gone} to {}", path.display()));
             }
-            Done::Restored(ok, n) => {
+            Done::Restored(res) => {
                 self.jobs -= 1;
-                self.info(format!("{ok} of {n} files of the backup are on your relay again"));
+                let pending = self.pending_restore.take();
+                let (ok, n) = res?;
+                if let Some(entries) = pending {
+                    let added = store::merge_history(self.p_mut(), entries)?;
+                    self.refresh();
+                    self.info(format!("{added} messages restored; {ok} of {n} files are on your relay again"));
+                } else {
+                    self.info(format!("{ok} of {n} files of the backup are on your relay again"));
+                }
             }
         }
         Ok(())

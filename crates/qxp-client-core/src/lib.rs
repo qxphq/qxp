@@ -221,6 +221,8 @@ pub enum ActionError {
     Unsynced,
     /// The user's input is not allowed; the clause names why.
     Invalid(&'static str),
+    /// Local storage or stream I/O failed; the clause is the OS error.
+    Io(String),
     /// A protocol (§0.2) rule refused the input; its `Display` says which.
     Protocol(qxp_protocol::Error),
 }
@@ -246,6 +248,7 @@ impl std::fmt::Display for ActionError {
             ActionError::NotMember => write!(f, "not a member of that group"),
             ActionError::Unsynced => write!(f, "this device has no profile data yet"),
             ActionError::Invalid(what) => write!(f, "invalid: {what}"),
+            ActionError::Io(what) => write!(f, "i/o error: {what}"),
             ActionError::Protocol(e) => write!(f, "{e}"),
         }
     }

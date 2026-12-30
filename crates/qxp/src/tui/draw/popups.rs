@@ -61,7 +61,7 @@ pub(super) fn draw_popup(f: &mut Frame, app: &mut App, area: Rect) {
                 for c in i.text.chars() {
                     let cw = width(&c.to_string());
                     if col >= skip && width(&out) + cw <= iw {
-                        out.push(c);
+                        out.push(if i.secret { '•' } else { c });
                     }
                     col += cw;
                 }

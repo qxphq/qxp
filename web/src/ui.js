@@ -353,6 +353,7 @@ export function explain(e) {
   if (big === 'avatar' || big === 'thumb') return t('ui.error.pictureTooLarge');
   if (s.includes('TooLarge')) return t('ui.error.tooLong');
   if (s.includes('own contact')) return t('ui.error.ownContact');
+  if (s.includes('encrypted qxp backup') || s.includes('backup passphrase')) return t('settings.backup.invalid');
   if (s.includes('base64url') || s.includes('Decode') || s.includes('Invalid')) return t('ui.error.badToken');
   return s;
 }

@@ -123,6 +123,8 @@ pub struct Input {
     pub cursor: usize,
     /// A path: Tab completes it.
     pub path: bool,
+    /// Hide the text, for a passphrase.
+    pub secret: bool,
     pub then: Then,
     /// Esc: what to do instead of closing, where closing would skip a step.
     pub cancel: Option<Act>,
@@ -197,6 +199,8 @@ pub struct App {
     pub(super) receipts: Vec<(Id, ProfileKey, Id, bool)>,
     /// Background jobs running: uploads, saves, history.
     pub jobs: usize,
+    /// A backup restore waiting for its files before merging its messages.
+    pub pending_restore: Option<Vec<qxp_protocol::types::HistoryEntry>>,
     /// When old messages were last deleted (`cleanup`).
     cleaned: Instant,
     /// Voice messages waiting for a transcript, in order (`want_transcript`).
@@ -280,6 +284,7 @@ impl App {
             selection: None,
             selected_text: String::new(),
             jobs: 0,
+            pending_restore: None,
             cleaned: Instant::now(),
             stt_queue: Default::default(),
             transcribing: Default::default(),

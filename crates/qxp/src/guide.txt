@@ -132,10 +132,15 @@ SETTINGS
   Chats and storage
                  how long this device keeps messages (shortening it asks
                  before deleting older ones); export all chats as text;
-                 back up all messages and files to a .tar, and restore one
-                 made by any qxp app. This device keeps no files: a backup
-                 fetches each one a relay still has, and a restore puts the
-                 backup's files on your relay again.
+                 back up all messages and files to an encrypted .qxp-backup,
+                 and restore one made by any qxp app. Backup asks for a
+                 nonempty passphrase and its confirmation; keep it safe:
+                 without it the backup cannot be read. Restore asks for the
+                 file and passphrase, checks the whole backup before merging
+                 anything, and refuses wrong passphrases and old plaintext
+                 .tar backups. This device keeps no files: a backup fetches
+                 each one a relay still has, and a restore puts the backup's
+                 files on your relay again.
   Transcription  your own OpenAI-compatible speech to text server (address,
                  optional API key, model: Enter loads its models). Voice
                  messages go to it by themselves, on arrival or when

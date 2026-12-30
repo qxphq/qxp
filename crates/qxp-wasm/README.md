@@ -7,7 +7,7 @@ the outbox and read requests, effects, and a state view; and the free
 functions the web client calls instead of keeping its own copy of a rule:
 blob seal/open, `blob_url` and `gif_url`, history pack/unpack, the message
 change and history views (`message_change`, `message_history`), per-chat
-settings, backup tar headers, paths and `messages.json`, the saved state's
+settings, encrypted backup records, paths and `messages.json`, the saved state's
 seal/open, file-name cutting (`fit_file_name`), the push key, `retryable`,
 bounds, and base64. Keys, IDs, invitations, and records cross as base64url
 strings; views and effects as JSON. Time and randomness come from the

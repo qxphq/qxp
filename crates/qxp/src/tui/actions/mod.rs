@@ -23,8 +23,24 @@ use qxp_client_core::state::Id;
 
 pub fn input(app: &mut App, title: &str, hint: &str, text: &str, then: impl FnOnce(&mut App, String) -> Res<()> + 'static) {
     let then: Then = Box::new(then);
-    app.popup =
-        Some(Popup::Input(Input { title: title.into(), hint: hint.into(), text: text.into(), cursor: text.chars().count(), path: false, then, cancel: None }));
+    app.popup = Some(Popup::Input(Input {
+        title: title.into(),
+        hint: hint.into(),
+        text: text.into(),
+        cursor: text.chars().count(),
+        path: false,
+        secret: false,
+        then,
+        cancel: None,
+    }));
+}
+
+/// Asks for a passphrase without displaying it.
+pub fn input_secret(app: &mut App, title: &str, hint: &str, then: impl FnOnce(&mut App, String) -> Res<()> + 'static) {
+    input(app, title, hint, "", then);
+    if let Some(Popup::Input(i)) = app.popup.as_mut() {
+        i.secret = true;
+    }
 }
 
 /// Asks for a path, which Tab completes; `~/` is expanded.

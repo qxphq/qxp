@@ -67,8 +67,8 @@ another reads.
 - **One copy of every shared format.** What one device writes and another
   reads lives in `qxp-client-core`, never in a client: the protocol's
   objects, the shared settings, history parts (`pack_history`),
-  messages as JSON (`views`), and backups (`backup`: a plain tar of
-  `messages.json` and the files, which any client restores).
+  messages as JSON (`views`), and backups (`backup`: a passphrase-encrypted
+  stream of `messages.json` and the files, which any client restores).
   The web client reaches them through `qxp-wasm`. Each is pinned by a
   vector (`SPEC.md` §8) or a core test.
 - **What is left to each client** is how it shows things: unread counts,

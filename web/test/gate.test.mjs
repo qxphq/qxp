@@ -4,11 +4,11 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { b64_encode, initSync, seal_blob } from '../pkg/qxp_wasm.js';
+import { BackupEncoder, b64_encode, initSync, seal_blob } from '../pkg/qxp_wasm.js';
 import { Engine } from '../src/engine.js';
 import { MemoryStore } from '../src/store.js';
 import { KEEP, Model } from '../src/model.js';
@@ -544,7 +544,7 @@ test('history moves from one device to another, with files, merged and not unrea
   delete globalThis.localStorage;
 });
 
-test('a backup is a plain tar that restores messages and files on another device', async () => {
+test('an encrypted backup restores messages and files on another device', async () => {
   globalThis.localStorage = memoryStorage();
   const [a1, b1, dm] = await pair();
   const bob = b1.state.profile;
@@ -566,18 +566,15 @@ test('a backup is a plain tar that restores messages and files on another device
   ]);
   const m1 = await Model.load(a1.engine);
   const ticks = [];
-  const tar = await m1.backup((p) => ticks.push(p));
+  const passphrase = 'correct horse battery staple';
+  const tar = await m1.backup(passphrase, (p) => ticks.push(p));
 
-  // Standard tools read it: the messages as JSON, the file under its ID.
-  const dir = mkdtempSync(join(tmpdir(), 'qxp-backup-'));
-  const path = join(dir, 'backup.tar');
-  writeFileSync(path, new Uint8Array(await tar.arrayBuffer()));
-  const names = execFileSync('tar', ['-tf', path], { encoding: 'utf8' }).trim().split('\n');
-  assert.deepEqual(names, ['messages.json', `files/${file.id}-holiday_photo.png`]);
-  const doc = JSON.parse(execFileSync('tar', ['-xOf', path, 'messages.json'], { encoding: 'utf8' }));
-  assert.equal(doc.qxp_backup, 1);
-  assert.deepEqual(doc.messages.map((m) => m.text), ['old text', 'old photo', 'from the mailbox']);
-  assert.deepEqual(new Uint8Array(execFileSync('tar', ['-xOf', path, names[1]])), plain);
+  // The file is not a tar and exposes neither names nor message plaintext.
+  const bytes = new Uint8Array(await tar.arrayBuffer());
+  assert.equal(new TextDecoder().decode(bytes.slice(0, 8)), 'qxpback\0');
+  const exposed = new TextDecoder().decode(bytes);
+  assert.ok(!exposed.includes('old text') && !exposed.includes('holiday photo') && !exposed.includes('messages.json'));
+  assert.throws(() => execFileSync('tar', ['-tf', '-'], { input: bytes, stdio: ['pipe', 'pipe', 'pipe'] }));
 
   // A new device restores it: everything, once, nothing unread.
   const a2 = await Device.recover(a1.engine.recoveryPhrase());
@@ -585,16 +582,53 @@ test('a backup is a plain tar that restores messages and files on another device
   const m2 = await Model.load(a2.engine);
   const unread = m2.conversation(dm)?.unread;
   const restored = [];
-  assert.equal(await m2.restore(tar, (p) => restored.push(p)), 2);
+  assert.equal(await m2.restore(tar, passphrase, (p) => restored.push(p)), 2);
   assert.deepEqual((await a2.store.messages(dm)).map((m) => m.text), ['old text', 'old photo', 'from the mailbox']);
   assert.deepEqual(new Uint8Array(await (await a2.store.getFile(file.id)).arrayBuffer()), plain);
   assert.deepEqual(restored.at(-1), { done: plain.length, total: plain.length, file: 1, files: 1 });
   assert.equal(m2.conversation(dm)?.unread, unread, 'a restore is not unread');
-  assert.equal(await m2.restore(tar, () => {}), 0);
+  assert.equal(await m2.restore(tar, passphrase, () => {}), 0);
 
-  // Anything else is refused, and so is a message that is not valid.
-  await assert.rejects(m2.restore(new Blob(['not a tar']), () => {}), /not a qxp backup/);
-  assert.throws(() => a2.engine.checkHistory([{ ...doc.messages[0], sender: 'nobody' }]));
+  // Wrong passphrases, damage, truncation and old plaintext tars are refused.
+  await assert.rejects(m2.restore(tar, 'wrong', () => {}), /encrypted qxp backup/);
+  const bent = bytes.slice();
+  bent[bent.length - 1] ^= 1;
+  await assert.rejects(m2.restore(new Blob([bent]), passphrase, () => {}), /encrypted qxp backup/);
+  await assert.rejects(m2.restore(new Blob([bytes.slice(0, -1)]), passphrase, () => {}), /encrypted qxp backup/);
+  await assert.rejects(m2.restore(new Blob(['not a tar']), passphrase, () => {}), /encrypted qxp backup/);
+  await assert.rejects(m2.restore(tar, '', () => {}), /passphrase|encrypted qxp backup/);
+
+  // A late failure commits neither messages nor files on a fresh device.
+  const a3 = await Device.recover(a1.engine.recoveryPhrase());
+  const m3 = await Model.load(a3.engine);
+  await assert.rejects(m3.restore(new Blob([bytes.slice(0, -1)]), passphrase, () => {}), /encrypted qxp backup/);
+  assert.equal(await a3.store.getFile(file.id), undefined);
+  assert.deepEqual(await a3.store.allMessages(), []);
+
+  // A valid container with an invalid message or an unreferenced file is refused.
+  const craft = async (doc, extra = []) => {
+    const encoder = new BackupEncoder(passphrase, new Uint8Array(16), new Uint8Array(12));
+    const parts = [encoder.header];
+    const add = (b) => b.length && parts.push(b);
+    const addEntry = (name, data) => {
+      add(encoder.entry(name, data.length));
+      if (data.length) add(encoder.data(data));
+    };
+    addEntry('messages.json', new TextEncoder().encode(doc));
+    for (const [name, data] of extra) addEntry(name, data);
+    add(encoder.finish());
+    encoder.free();
+    return new Blob(parts, { type: 'application/octet-stream' });
+  };
+  const invalidDoc = JSON.stringify({
+    qxp_backup: 2,
+    exported_at: 0,
+    messages: [{ conversation: id(), sender: 'nobody', message_id: id(), created_at: 1, received_at: 1, text: 'bad' }],
+  });
+  await assert.rejects(m3.restore(await craft(invalidDoc), passphrase, () => {}), /encrypted qxp backup/);
+  const extra = await craft('{"qxp_backup":2,"exported_at":0,"messages":[]}', [[`files/${id()}-x.bin`, new Uint8Array([1, 2])]]);
+  await assert.rejects(m3.restore(extra, passphrase, () => {}), /encrypted qxp backup/);
+  assert.deepEqual(await a3.store.allMessages(), []);
   delete globalThis.localStorage;
 });
 

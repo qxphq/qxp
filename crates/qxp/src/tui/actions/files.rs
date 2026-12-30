@@ -1,7 +1,7 @@
 //! Files: sending, saving, backups (`qxp_client_core::backup`), and path entry.
 
 use super::message::text_body;
-use super::{input_path, selected};
+use super::{input_path, input_secret, selected};
 use crate::config::expand;
 use crate::store::{self};
 use crate::tui::{App, View};
@@ -9,19 +9,39 @@ use qxp_cli::{Res, err, now_ms};
 use qxp_protocol::b64;
 use qxp_protocol::types::TextBody;
 
-/// Backs up every message, and every file a relay still has, to the
-/// download folder (qxp_client_core::backup); files are fetched first,
-/// as this device keeps none.
+/// Backs up every message, and every file a relay still has, encrypted with
+/// a passphrase, to the download folder (qxp_client_core::backup); files are
+/// fetched first, as this device keeps none.
 pub(super) fn backup(app: &mut App) -> Res<()> {
+    input_secret(app, "Back up", "a nonempty passphrase; you need it to restore", move |app, passphrase| {
+        if passphrase.is_empty() {
+            return Err("A backup passphrase is required.".into());
+        }
+        input_secret(app, "Confirm passphrase", "the same passphrase again", move |app, confirmation| {
+            if confirmation != passphrase {
+                return Err("The passphrases do not match.".into());
+            }
+            start_backup(app, passphrase)
+        });
+        Ok(())
+    });
+    Ok(())
+}
+
+fn start_backup(app: &mut App, passphrase: String) -> Res<()> {
     let (entries, dropped) = store::history_entries(app.p(), 0)?;
     let files = files_of(&entries);
     let chats = app.chats.iter().map(|c| qxp_client_core::backup::ChatTitle { id: b64::encode(&c.id), title: c.name.clone() }).collect();
     let n = entries.len();
     let doc = qxp_client_core::backup::messages_json(entries, chats, now_ms());
+    let mut random = [0u8; 28];
+    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").map_err(err)?, &mut random).map_err(err)?;
+    let salt: [u8; 16] = random[..16].try_into().expect("16");
+    let nonce: [u8; 12] = random[16..].try_into().expect("12");
     std::fs::create_dir_all(&app.cfg.download_dir).map_err(err)?;
-    let dest = app.cfg.download_dir.join(format!("qxp-backup-{}.tar", chrono::Local::now().format("%Y-%m-%d")));
+    let dest = app.cfg.download_dir.join(format!("qxp-backup-{}.qxp-backup", chrono::Local::now().format("%Y-%m-%d")));
     app.jobs += 1;
-    app.net.backup(dest, doc, files.clone());
+    app.net.backup(dest, doc, files.clone(), passphrase, salt, nonce);
     let skipped = if dropped > 0 { format!(" ({dropped} skipped)") } else { String::new() };
     app.info(format!("Backing up {n} messages{skipped} and fetching {} files…", files.len()));
     Ok(())
@@ -34,57 +54,84 @@ pub(super) fn files_of(entries: &[qxp_protocol::types::HistoryEntry]) -> Vec<qxp
     entries.iter().filter_map(|e| e.body.file.clone()).filter(|f| seen.insert(f.id)).collect()
 }
 
-/// Restores a backup from any qxp app: merges its messages like history
-/// (§5.5), then puts its files on this profile's relay, pointing the
-/// messages there, as this device keeps no files.
-pub(super) fn restore_backup(app: &mut App, path: std::path::PathBuf) -> Res<()> {
-    use qxp_client_core::backup::{self, TarItem};
-    use std::io::{Read, Seek, SeekFrom};
-    let mut tar = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (mut doc, mut files) = (None, std::collections::HashMap::new());
-    let mut at = 0u64;
-    loop {
-        let mut head = [0u8; 512];
-        if let Err(e) = tar.read_exact(&mut head) {
-            if e.kind() == std::io::ErrorKind::UnexpectedEof {
-                return Err("This is not a qxp backup.".into());
+/// Asks for an encrypted backup's path, then its passphrase.
+pub(super) fn ask_restore(app: &mut App) {
+    input_path(app, "Restore a backup", "the .qxp-backup file", move |app, path| {
+        input_secret(app, "Backup passphrase", "the passphrase chosen when it was made", move |app, passphrase| restore_backup(app, path, passphrase));
+        Ok(())
+    });
+}
+
+/// Restores a backup from any qxp app: authenticates the whole encrypted
+/// stream before merging its messages like history (§5.5), then puts its
+/// files on this profile's relay, pointing the messages there, as this
+/// device keeps no files. Plaintext tars and wrong passphrases are refused.
+pub(super) fn restore_backup(app: &mut App, path: std::path::PathBuf, passphrase: String) -> Res<()> {
+    use qxp_client_core::backup::{self, Index, Reader};
+    use std::io::Read;
+    let invalid = || "This is not an encrypted qxp backup, or the passphrase is wrong.".to_string();
+    let input = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut reader = Reader::new(input, &passphrase).map_err(|_| invalid())?;
+    let (mut entries, mut files) = (Vec::new(), std::collections::HashMap::new());
+    let mut index = Index::new();
+    let mut got_messages = false;
+    while let Some(mut entry) = reader.entry().map_err(|_| invalid())? {
+        let role = index.entry(&entry.name, entry.size).map_err(|_| invalid())?;
+        match role {
+            backup::EntryRole::Messages => {
+                if got_messages {
+                    return Err(invalid());
+                }
+                let mut text = String::new();
+                entry.read_to_string(&mut text).map_err(|_| invalid())?;
+                entries = backup::read_messages(&text).map_err(|_| invalid())?;
+                for e in &entries {
+                    e.validate().map_err(|_| invalid())?;
+                }
+                index.messages(&entries).map_err(|_| invalid())?;
+                got_messages = true;
             }
-            return Err(err(e));
+            backup::EntryRole::File(id) => {
+                let key = entries
+                    .iter()
+                    .find_map(|e| (!e.deleted).then_some(e.body.file.as_ref()).flatten().filter(|f| f.id == id))
+                    .map(|f| f.key)
+                    .ok_or_else(invalid)?;
+                let mut data = Vec::new();
+                entry.read_to_end(&mut data).map_err(|_| invalid())?;
+                backup::check_file(&id, &key, &data).map_err(|_| invalid())?;
+                files.insert(id, entry.size);
+            }
         }
-        let TarItem::Entry { name, size, file } = backup::tar_read(&head).map_err(|_| "This is not a qxp backup.")? else { break };
-        if file && name == backup::MESSAGES {
-            let mut text = String::new();
-            (&mut tar).take(size).read_to_string(&mut text).map_err(|_| "This is not a qxp backup.")?;
-            doc = Some(text);
-        } else if let Some(id) = backup::file_id(&name).filter(|_| file) {
-            files.insert(id, (at + 512, size));
-        }
-        at += 512 + size + backup::tar_padding(size) as u64;
-        tar.seek(SeekFrom::Start(at)).map_err(err)?;
     }
-    let mut entries = backup::read_messages(&doc.ok_or("This is not a qxp backup.")?).map_err(|_| "This is not a qxp backup.")?;
-    for e in &entries {
-        e.validate().map_err(|_| "This is not a qxp backup.")?;
+    if !got_messages {
+        return Err(invalid());
     }
     let p = app.p_mut();
     let origin = p.core.state().relay.as_ref().ok_or("no relay")?.origin.clone();
     let mut jobs = vec![];
     for e in entries.iter_mut() {
         let Some(f) = e.body.file.as_mut() else { continue };
-        let Some(&(offset, _)) = files.get(&f.id).filter(|(_, size)| *size == f.size) else { continue };
-        if !jobs.iter().any(|(x, _, _): &(qxp_protocol::types::FileRef, u64, _)| x.id == f.id) {
+        let Some(size) = files.get(&f.id) else { continue };
+        if *size != f.size {
+            return Err(invalid());
+        }
+        if !jobs.iter().any(|(x, _): &(qxp_protocol::types::FileRef, _)| x.id == f.id) {
             let (_, req) = p.core.blob_upload(&f.id).map_err(err)?;
-            jobs.push((f.clone(), offset, req));
+            jobs.push((f.clone(), req));
         }
         f.url = origin.clone();
     }
-    let n = store::merge_history(p, entries)?;
-    app.refresh();
-    if !jobs.is_empty() {
+    if jobs.is_empty() {
+        let n = store::merge_history(p, entries)?;
+        app.refresh();
+        app.info(format!("{n} messages restored"));
+    } else {
+        app.pending_restore = Some(entries);
         app.jobs += 1;
-        app.net.restore_files(path, jobs);
+        app.net.restore_files(path, passphrase, jobs);
+        app.info("Restoring files…".into());
     }
-    app.info(format!("{n} messages restored"));
     Ok(())
 }
 

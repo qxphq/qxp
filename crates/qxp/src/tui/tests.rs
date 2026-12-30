@@ -450,24 +450,165 @@ fn export_writes_the_chats_as_text() {
     assert!(text.contains("# Alice") && text.contains("You: hi Alice (edited)") && text.contains("Alice: are you around?"), "{text}");
 }
 
+const PASS: &str = "correct horse battery staple";
+
+fn make_backup(app: &mut App, passphrase: &str, confirmation: &str) {
+    open_settings(app);
+    select_row(app, "Back up");
+    press(app, KeyCode::Enter);
+    typed(app, passphrase);
+    press(app, KeyCode::Enter);
+    typed(app, confirmation);
+    press(app, KeyCode::Enter);
+}
+
+fn restore(app: &mut App, path: &std::path::Path, passphrase: &str) {
+    open_settings(app);
+    select_row(app, "Restore a backup");
+    press(app, KeyCode::Enter);
+    typed(app, path.to_str().unwrap());
+    press(app, KeyCode::Enter);
+    let Popup::Input(input) = app.popup.as_ref().expect("passphrase prompt") else { panic!("passphrase prompt") };
+    assert!(input.secret && input.title == "Backup passphrase");
+    typed(app, passphrase);
+    press(app, KeyCode::Enter);
+}
+
 #[test]
-fn a_backup_restores_on_another_device() {
+fn backup_asks_for_a_nonempty_confirmed_masked_passphrase() {
     let mut f = fixture();
     open_settings(&mut f.app);
     select_row(&mut f.app, "Back up");
     press(&mut f.app, KeyCode::Enter);
+    let Popup::Input(input) = f.app.popup.as_ref().unwrap() else { panic!("passphrase prompt") };
+    assert!(input.secret && input.title == "Back up");
+    press(&mut f.app, KeyCode::Enter);
+    assert!(f.app.status.as_ref().is_some_and(|s| s.1 && s.0.contains("passphrase is required")));
+    assert!(std::fs::read_dir(&f.app.cfg.download_dir).is_err(), "nothing written");
+    make_backup(&mut f.app, PASS, "different");
+    assert!(f.app.status.as_ref().is_some_and(|s| s.1 && s.0.contains("do not match")));
+    assert!(f.app.jobs == 0, "no backup started");
+    open_settings(&mut f.app);
+    select_row(&mut f.app, "Back up");
+    press(&mut f.app, KeyCode::Enter);
+    typed(&mut f.app, PASS);
+    press(&mut f.app, KeyCode::Enter);
+    let Popup::Input(input) = f.app.popup.as_ref().unwrap() else { panic!("confirmation prompt") };
+    assert!(input.secret);
+    typed(&mut f.app, PASS);
+    assert!(!screen(&mut f.app, 110, 30).contains(PASS), "passphrase is masked");
+    press(&mut f.app, KeyCode::Enter);
     wait_jobs(&mut f.app);
-    let tar = std::fs::read_dir(&f.app.cfg.download_dir).unwrap().next().unwrap().unwrap().path();
+    let path = std::fs::read_dir(&f.app.cfg.download_dir).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(path.extension().unwrap(), "qxp-backup");
+    let bytes = std::fs::read(path).unwrap();
+    assert!(!bytes.windows(PASS.len()).any(|w| w == PASS.as_bytes()));
+    assert!(!bytes.windows(b"hello there".len()).any(|w| w == b"hello there"));
+}
+
+#[test]
+fn an_encrypted_backup_restores_on_another_device() {
+    let mut f = fixture();
+    make_backup(&mut f.app, PASS, PASS);
+    wait_jobs(&mut f.app);
+    let path = std::fs::read_dir(&f.app.cfg.download_dir).unwrap().next().unwrap().unwrap().path();
     let mut g = fixture();
     g.app.p().db.execute("DELETE FROM messages", []).unwrap();
-    open_settings(&mut g.app);
-    select_row(&mut g.app, "Restore a backup");
-    press(&mut g.app, KeyCode::Enter);
-    typed(&mut g.app, tar.to_str().unwrap());
-    press(&mut g.app, KeyCode::Enter);
+    restore(&mut g.app, &path, PASS);
     let texts: Vec<String> = g.app.p().rows("ORDER BY created_at", []).unwrap().into_iter().map(|r| r.body.text).collect();
     assert_eq!(texts, ["hello there", "hi Alice", "are you around?"]);
     assert!(g.app.status.as_ref().is_some_and(|s| s.0 == "3 messages restored"));
+}
+
+#[test]
+fn restore_rejects_wrong_passphrases_and_plaintext_backups() {
+    let mut f = fixture();
+    make_backup(&mut f.app, PASS, PASS);
+    wait_jobs(&mut f.app);
+    let path = std::fs::read_dir(&f.app.cfg.download_dir).unwrap().next().unwrap().unwrap().path();
+    let valid = std::fs::read(&path).unwrap();
+    let mut tampered = valid.clone();
+    *tampered.last_mut().unwrap() ^= 1;
+    let truncated = valid[..valid.len() - 1].to_vec();
+    for (name, bytes, passphrase) in [
+        ("wrong", valid.clone(), "wrong passphrase"),
+        ("tampered", tampered, PASS),
+        ("truncated", truncated, PASS),
+        ("plain", br#"{"qxp_backup":1,"exported_at":0,"messages":[]}"#.to_vec(), PASS),
+    ] {
+        let mut g = fixture();
+        let plain = g.app.cfg.download_dir.join(format!("{name}.qxp-backup"));
+        std::fs::create_dir_all(plain.parent().unwrap()).unwrap();
+        std::fs::write(&plain, bytes).unwrap();
+        restore(&mut g.app, &plain, passphrase);
+        assert!(g.app.p().rows("", []).unwrap().len() == 3, "nothing merged for {name}");
+        assert!(g.app.status.as_ref().is_some_and(|s| s.1 && s.0.contains("not an encrypted qxp backup")), "{name}: {:?}", g.app.status);
+        assert_eq!(g.app.jobs, 0);
+    }
+}
+
+/// A local relay that saves one uploaded blob.
+fn blob_upload() -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (mut line, mut first, mut len) = (String::new(), String::new(), 0);
+        while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+            if first.is_empty() {
+                first = line.clone();
+            }
+            if let Some(v) = line.to_lowercase().strip_prefix("content-length:") {
+                len = v.trim().parse().unwrap();
+            }
+            line.clear();
+        }
+        assert!(first.starts_with("PUT "), "{first}");
+        let mut body = vec![0; len];
+        reader.read_exact(&mut body).unwrap();
+        tx.send(body).unwrap();
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+    });
+    (format!("http://{addr}"), rx)
+}
+
+#[test]
+fn restore_files_decrypts_multiple_records_and_uploads_the_same_blob() {
+    // Over three encrypted data records, so the second pass really streams it.
+    let data: Vec<u8> = (0..200_000).map(|n| (n % 251) as u8).collect();
+    let key = [5; 32];
+    let (id, sealed) = qxp_protocol::blob::seal(&data, &key).unwrap();
+    let file = qxp_protocol::types::FileRef {
+        id,
+        key,
+        url: ORIGIN.into(),
+        name: Some("notes.bin".into()),
+        size: data.len() as u64,
+        r#type: "application/octet-stream".into(),
+        thumb: None,
+        voice: false,
+        width: None,
+        height: None,
+        duration: None,
+    };
+    let mut writer = qxp_client_core::backup::Writer::new(vec![], PASS, &[1; 16], &[2; 12]).unwrap();
+    writer.entry_data(qxp_client_core::backup::MESSAGES, b"{\"qxp_backup\":2,\"exported_at\":0,\"messages\":[]}").unwrap();
+    writer.entry_data(&qxp_client_core::backup::file_path(&id, file.name.as_deref()), &data).unwrap();
+    writer.finish().unwrap();
+    let mut f = fixture();
+    std::fs::create_dir_all(&f.app.cfg.download_dir).unwrap();
+    let path = f.app.cfg.download_dir.join("file.qxp-backup");
+    std::fs::write(&path, writer.into_inner()).unwrap();
+    let (url, uploaded) = blob_upload();
+    let req = qxp_client_core::net::HttpRequest { method: "PUT", url, authorization: None, body: None };
+    f.app.jobs += 1;
+    f.app.net.restore_files(path, PASS.into(), vec![(file, req)]);
+    wait_jobs(&mut f.app);
+    assert_eq!(uploaded.recv_timeout(Duration::from_secs(10)).unwrap(), sealed, "the same sealed file went back");
+    assert!(f.app.status.as_ref().is_some_and(|s| s.0 == "1 of 1 files of the backup are on your relay again"));
 }
 
 #[test]
