@@ -280,7 +280,19 @@ export async function launch(chrome, { ignoreCertificateErrors = false } = {}) {
         const { data } = await s('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(SHOTS, `${file}.png`), Buffer.from(data, 'base64'));
       },
-      go: (hash) => p.eval(`location.hash = ${JSON.stringify(hash)}`),
+      /**
+       * Goes to a hash route, returning after the app has handled the
+       * hashchange (its handler draws the screen): a click or a query right
+       * after `go` finds it. Setting the hash alone leaves the event to a
+       * later task, which a raw query can beat.
+       */
+      go: (hash) =>
+        p.eval(`new Promise((r) => {
+          const to = ${JSON.stringify(hash)};
+          if (location.hash === to) return r();
+          addEventListener('hashchange', () => setTimeout(r, 0), { once: true });
+          location.hash = to;
+        })`),
       /** Resizes the viewport; wide ones are desktop-like. */
       resize: (width, height) => s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: width > 600 ? 1 : 2, mobile: width <= 600 }),
       /** Emulates a touch screen, (pointer: coarse), or not. */

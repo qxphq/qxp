@@ -19,7 +19,7 @@ initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.u
 const RELAY = new URL('../../target/debug/qxp-relay', import.meta.url).pathname;
 const dir = mkdtempSync(join(tmpdir(), 'qxp-web-gate-'));
 const db = join(dir, 'relay.db');
-const port = 20000 + Math.floor(Math.random() * 20000);
+const port = 20000 + Math.floor(Math.random() * 10000);
 const origin = `https://127.0.0.1:${port}`;
 // No rate limits: the tests make many mailboxes (§2.1, §2.3).
 const noLimits = { ...process.env, QXP_NEW_USERS_PER_HOUR: '0', QXP_MSGS_PER_HOUR: '0' };
@@ -641,7 +641,7 @@ test('relay migration across two real relays', async () => {
   // A second relay with its own database, reached through plain http locally.
   const dir2 = mkdtempSync(join(tmpdir(), 'qxp-web-gate-2-'));
   const db2 = join(dir2, 'relay.db');
-  const port2 = 20000 + Math.floor(Math.random() * 20000);
+  const port2 = 20000 + Math.floor(Math.random() * 10000);
   const origin2 = `https://127.0.0.1:${port2}`;
   const relay2 = spawn(RELAY, ['serve', '--db', db2, '--listen', `127.0.0.1:${port2}`], { stdio: 'inherit', env: noLimits });
   after(() => relay2.kill());
@@ -722,7 +722,7 @@ test('a message and its reaction in one batch both apply', async () => {
 test('a relay with open invites hands one out, and the engine joins with it', async () => {
   await waitForRelay(origin);
   const dir = mkdtempSync(join(tmpdir(), 'qxp-web-gate-open-'));
-  const port2 = 20000 + Math.floor(Math.random() * 20000);
+  const port2 = 20000 + Math.floor(Math.random() * 10000);
   const origin2 = `https://127.0.0.1:${port2}`;
   const relay2 = spawn(RELAY, ['serve', '--db', join(dir, 'relay.db'), '--listen', `127.0.0.1:${port2}`], {
     stdio: 'inherit',

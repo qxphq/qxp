@@ -14,6 +14,12 @@ initSync({ module: readFileSync(new URL('../pkg/qxp_wasm_bg.wasm', import.meta.u
 
 /** A valid 32-byte profile key, as base64url. */
 const profileKey = () => b64_encode(new Uint8Array(generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32)));
+/** Waits until `f()` is true, for at most `ms`. */
+async function until(f, ms = 2000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (await f()) return;
+  throw new Error(`timed out: ${f}`);
+}
+
 const ME = profileKey();
 const PEER = profileKey();
 
@@ -235,6 +241,8 @@ test('a burst of media redraws once, not once per file', async () => {
   send({ type: 'file', id: 'f1' });
   send({ type: 'file', id: 'f2' });
   assert.equal(redraws, 0, 'nothing is drawn before the burst settles');
+  await until(() => redraws > 0);
+  // One more tick, to see whether a second redraw follows.
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(redraws, 1, 'one redraw for the burst');
 });
@@ -246,8 +254,7 @@ test('a group picture arriving repaints its chat', async () => {
   const seen = [];
   m.onChange((changed) => seen.push(changed));
   send({ type: 'file', id: 'f1' });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.ok(seen.at(-1)?.conversations.includes(gid), JSON.stringify(seen.at(-1)));
+  await until(() => seen.at(-1)?.conversations.includes(gid));
 });
 
 test('fileLimit follows the relay max_blob, else the blob bound', () => {

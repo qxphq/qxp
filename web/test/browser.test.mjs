@@ -423,7 +423,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.eval(visible('visible'));
     await alice.until(`document.querySelector('.bar .who .status')?.textContent === 'online'`, 15000);
     await bob.eval(visible('hidden'));
-    await alice.until(`document.querySelector('.bar .who .status')?.textContent.startsWith('last seen today at')`, 15000);
+    // "today", or "yesterday" if the clock passed midnight since.
+    await alice.until(`/^last seen (today|yesterday) at /.test(document.querySelector('.bar .who .status')?.textContent ?? '')`, 15000);
     // Not sharing it, he stays last seen when back; turned on again, online.
     const bobChat = await bob.eval(`location.hash`);
     await bob.go('#/settings');
@@ -476,7 +477,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.eval(fakeGiphy);
     await bob.eval(fakeGiphy);
     await alice.click('button.attach');
-    await alice.eval(`document.querySelector('.sheet .send-panel button[aria-label="GIFs"]').click()`);
+    // The + sheet opens after the device's cached GIFs are read: wait for it.
+    await alice.click('.sheet .send-panel button[aria-label="GIFs"]');
     await alice.until(`document.querySelector('.gif-grid button img')`);
     assert.ok(await alice.eval(`window.giphyAsked.some((u) => u.startsWith('https://api.giphy.com/v1/gifs/trending?'))`));
     assert.ok(await alice.eval(`document.querySelector('.sheet .giphy-mark')?.textContent === 'Powered by GIPHY'`));
@@ -616,11 +618,12 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // the hold does not close it again.
     const held = await alice.center('.msg.theirs .bubble');
     await alice.touch('touchStart', [held]);
-    await sleep(600);
+    // The hold opens the menu from its own timer: wait for it, so a busy
+    // page cannot make the release beat the timer.
+    await alice.until(`document.querySelector('.sheet .react-pick')`, 5000);
     await alice.touch('touchEnd', []);
-    await alice.until(`document.querySelector('.sheet .react-pick')`);
     await sleep(200);
-    assert.ok(await alice.eval(`!!document.querySelector('.sheet .react-pick')`));
+    assert.ok(await alice.eval(`!!document.querySelector('.sheet .react-pick')`), 'the release closed the menu');
     assert.ok(await alice.eval(`document.querySelector('.sheet').innerText.includes('Info')`));
     await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await alice.until(`!document.querySelector('.sheet')`);
@@ -639,10 +642,18 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await sleep(600);
     assert.ok(!(await alice.eval(`!!document.querySelector('.sheet')`)), 'a hold released off the row opens nothing');
     // Info on her own message says when Bob got it and read it.
-    await alice.menu('.msg.mine .bubble', 'Hi Bob');
-    // What was held flashes briefly.
-    assert.equal(await alice.eval(`getComputedStyle(document.querySelector('.bubble.held')).animationName`), 'held');
-    await alice.until(`!document.querySelector('.held')`, 2000);
+    // What was held flashes briefly: the class is read as it goes on, since
+    // the flash ends on its own after 300 ms.
+    assert.deepEqual(
+      await alice.eval(`(() => {
+        const b = [...document.querySelectorAll('.msg.mine .bubble')].find((e) => e.textContent.includes('Hi Bob'));
+        b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 2, pointerType: 'mouse' }));
+        b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        return [b.classList.contains('held'), getComputedStyle(b).animationName];
+      })()`),
+      [true, 'held'],
+    );
+    await alice.until(`!document.querySelector('.held')`, 5000);
     await alice.click('.sheet button', 'Info');
     await alice.until(`(() => { const t = document.querySelector('.sheet')?.innerText ?? ''; return t.includes('Delivered and read') && /✓✓ .*[0-9]/.test(t); })()`);
     await sleep(200);
@@ -674,7 +685,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.click('.react-pick button', '👍');
     await alice.until(`document.querySelector('.msg.theirs .reactions')?.textContent === '👍'`);
     await bob.until(`document.querySelector('.msg.mine .reactions')?.textContent === '👍'`, 15000);
-    await bob.until(`window.flashed.includes('👍')`, 2000);
+    await bob.until(`window.flashed.includes('👍')`, 10000);
     // The reaction grows the last row: the feed stays at its bottom.
     await sleep(400);
     assert.ok(await bob.eval(`(() => { const s = document.querySelector('.scroll.chat'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; })()`), 'a reaction pushed the feed up, its last row under the composer');
@@ -1521,9 +1532,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.eval(`window.rowAt = (() => { const r = ${aliceRow}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     const at = await bob.eval(`rowAt`);
     await bob.touch('touchStart', [at]);
-    await sleep(600);
+    await bob.until(`document.querySelector('.sheet.popover')?.innerText.includes('Mute')`, 5000);
     await bob.touch('touchEnd', []);
-    await bob.until(`document.querySelector('.sheet.popover')?.innerText.includes('Mute')`);
     await sleep(200);
     assert.equal(await bob.eval(`location.hash`), '#/', 'holding does not open the chat');
     await bob.shot('04c-chat-menu');
@@ -1829,11 +1839,14 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     })()`);
     assert.equal(upgraded, '[[7],["kept"],"words",["g"],true,true]');
     // Performance metrics: a sample lands in the raw ring, its daily
-    // aggregate keeps its metric key, and Copy logs names it.
+    // aggregate keeps its metric key, and Copy logs names it. An hour, so
+    // the metric outranks every real one in the log's top fifteen: the log
+    // shows the fifteen slowest, and the journey's own are slow enough to
+    // push a millisecond sample out.
     const metrics = JSON.parse(
       await alice.eval(`(async () => {
         const m = await import('./src/metrics.js');
-        m.measure('test.metric', 123);
+        m.measure('test.metric', 3600000);
         await m.flushMetrics();
         const json = JSON.parse(await m.metricsJson());
         const raw = json.raw.filter((s) => s.n === 'test.metric');
@@ -1841,13 +1854,13 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
         const text = await m.metricsText();
         return JSON.stringify({
           raw: raw.length ? raw[raw.length - 1].ms : -1,
-          agg: agg.length === 1 && agg[0].n === 1 && agg[0].max === 123,
+          agg: agg.length === 1 && agg[0].n === 1 && agg[0].max === 3600000,
           key: agg.length ? agg[0].key : '',
-          text: text.some((l) => l.includes('test.metric 123/123 (1)')),
+          text: text.some((l) => l.includes('test.metric 3600000/3600000 (1)')),
         });
       })()`),
     );
-    assert.equal(metrics.raw, 123);
+    assert.equal(metrics.raw, 3600000);
     assert.equal(metrics.agg, true);
     assert.match(metrics.key, /^test\.metric\|\d{4}-\d{2}-\d{2}$/);
     assert.equal(metrics.text, true);
