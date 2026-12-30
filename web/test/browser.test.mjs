@@ -351,6 +351,31 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     assert.equal(await alice.eval(composerHeight), oneLine);
     await bob.go('#/');
     await bob.until(`document.querySelector('.badge')?.textContent === '1'`, 15000);
+    // New messages: the badge pulsates, slowly, and the other chats dim
+    // (their picture, so text keeps its contrast); with "reduce motion",
+    // the badge is still and the dimming stays. The same on a phone's grid.
+    const pulse = `(() => {
+      const rows = [...document.querySelectorAll('.list > .row')];
+      const cs = getComputedStyle(rows.map((r) => r.querySelector('.badge')).find(Boolean));
+      return [cs.animationName, cs.animationDuration, rows.filter((r) => !r.querySelector('.badge')).map((r) => getComputedStyle(r.querySelector('.avatar')).opacity)];
+    })()`;
+    assert.deepEqual(await bob.eval(pulse), ['pending', '2.6s', ['0.45']]);
+    await bob.reduceMotion(true);
+    assert.deepEqual(await bob.eval(pulse), ['none', '0s', ['0.45']]);
+    await bob.reduceMotion(false);
+    const tilePulse = `(() => {
+      const tiles = [...document.querySelectorAll('.chat-grid .chat-tile')];
+      const cs = getComputedStyle(tiles.map((t) => t.querySelector('.tile-badge')).find(Boolean));
+      return [cs.animationName, cs.animationDuration, tiles.filter((t) => !t.querySelector('.tile-badge')).map((t) => getComputedStyle(t.querySelector(':scope > a')).opacity)];
+    })()`;
+    await bob.touchScreen(true);
+    await bob.until(`document.querySelector('.chat-grid .tile-badge')`);
+    assert.deepEqual(await bob.eval(tilePulse), ['pending', '2.6s', ['0.45']]);
+    await bob.reduceMotion(true);
+    assert.deepEqual(await bob.eval(tilePulse), ['none', '0s', ['0.45']]);
+    await bob.reduceMotion(false);
+    await bob.touchScreen(false);
+    await bob.until(`document.querySelector('.list > .row .badge')`);
     // A red dot on the tab icon while there are unread messages.
     await bob.until(`document.querySelector('link[rel=icon]').href.startsWith('data:image/png')`);
     await bob.shot('05-unread');
