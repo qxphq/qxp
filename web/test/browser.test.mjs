@@ -767,8 +767,17 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.click('.composer .send');
     await bob.until(`!document.querySelector('.tray-item') && document.querySelector('.composer textarea').value === ''`);
     await bob.until(`document.querySelector('.msg.mine img.media')?.naturalWidth === 64`, 15000);
-    await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.querySelector('img.media')?.naturalWidth === 64 && m.textContent.includes('red'))`, 15000);
+    // The caption goes on the last picture sent: the first would stand
+    // between the pictures and the rest of the run.
+    await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.querySelector('img.media')?.naturalWidth === 30 && m.textContent.includes('red'))`, 15000);
     await alice.until(`document.querySelector('.msg.theirs .file-row')?.textContent.includes('page.html')`, 15000);
+    // The message's info says the file's size.
+    await alice.menu('.msg.theirs .bubble', 'red');
+    await alice.click('.sheet button', 'Info');
+    await alice.until(`document.querySelector('.sheet')?.textContent.includes('Size')`);
+    assert.match(await alice.eval(`[...document.querySelectorAll('.sheet .info-row')].find((r) => r.textContent.startsWith('Size')).querySelector('.value').textContent`), /^[0-9.]+ (KB|MB|GB)$/);
+    await alice.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await alice.until(`!document.querySelector('.sheet')`);
     assert.equal(await alice.eval(`document.querySelectorAll('.msg iframe, .msg object, .msg embed').length`), 0);
     // At least half the chat's width, keeping the shape; portrait cropped
     // to a square; without a caption the picture is the whole bubble.
@@ -888,6 +897,27 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     const [across, ...tiles] = await alice.eval(`[document.querySelector('.msg.theirs .gallery.g5'), ...document.querySelectorAll('.msg.theirs .gallery.g5 .shot')].map((e) => { const r = e.getBoundingClientRect(); return e.classList.contains('shot') ? [r.width, r.height] : r.width; })`);
     assert.ok(tiles.slice(0, 4).every(([w, h]) => Math.abs(w - h) < 1), `the first four are square: ${JSON.stringify(tiles)}`);
     assert.ok(Math.abs(tiles[3][0] + tiles[4][0] + 4 - across) < 2, `the last row fills its width: ${JSON.stringify(tiles)} in ${across}`);
+    // Captioned, the pictures are still one gallery, the text under the tiles.
+    await bob.type('.composer textarea', 'a line before the captioned pair');
+    await bob.click('.composer .send');
+    await alice.until(`[...document.querySelectorAll('.msg.theirs')].some((m) => m.textContent.includes('a line before the captioned pair'))`, 15000);
+    await bob.type('.composer textarea', 'two with a caption');
+    await bob.eval(`(async () => {
+      const c = document.createElement('canvas');
+      c.width = 48; c.height = 48;
+      const g = c.getContext('2d');
+      const dt = new DataTransfer();
+      for (const color of ['orange', 'teal']) {
+        g.fillStyle = color; g.fillRect(0, 0, 48, 48);
+        dt.items.add(new File([await new Promise((r) => c.toBlob(r, 'image/png'))], color + '.png', { type: 'image/png' }));
+      }
+      const input = document.querySelector('.composer input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await bob.until(`document.querySelectorAll('.tray-item').length === 2`);
+    await bob.click('.composer .send');
+    await alice.until(`document.querySelectorAll('.msg.theirs .bubble.gallery.g2 .shot').length === 2 && [...document.querySelectorAll('.msg.theirs .bubble.gallery.g2')].some((b) => b.textContent.includes('two with a caption'))`, 15000);
     // A picture the viewer has to read first shows once it is read.
     await alice.eval(`(async () => {
       const { viewer } = await import('./src/viewer.js');

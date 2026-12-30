@@ -19,7 +19,7 @@ import { clock } from '../recorder.js';
 import { viewer } from '../viewer.js';
 import { renderMarkdown } from '../md-dom.js';
 import { composer } from './composer.js';
-import { ACCENTS, actionButton, allEmoji, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
+import { ACCENTS, downLabel, actionButton, allEmoji, bigAvatar, debugLog, coords, mapView, osmUrl, recent, used, blockedReason, logAudio, actionRow, avatar, chatActions, copy, seen as lastSeen, sharesPresence, menuItem, muteMenu, onHold, day, emojiOnly, explain, exportHistory, header, hue, linkButton, photoUrl, goBack, reactionSound, size, section, sentSound, sheet, stampEl, switchRow, tile } from '../ui.js';
 import { locale, t } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -676,6 +676,7 @@ export function chat(app, id, focus) {
         infoRow(t('chat.sent'), full(msg.created_at)),
         infoRow(t('chat.received'), full(msg.received_at)),
         msg.edited_at && !msg.deleted && infoRow(t('chat.edited'), full(msg.edited_at)),
+        msg.file && !msg.deleted && infoRow(t('chat.size'), size(msg.file.size)),
         msg.deleted && infoRow(t('chat.status'), t('chat.deleted')),
       ),
       msg.sender === m.me && !msg.deleted && receiptRows(msg),
@@ -1067,6 +1068,9 @@ export function chat(app, id, focus) {
     const first = msgs[0];
     const key = msgKey(first);
     const mine = first.sender === m.me;
+    // A caption goes on the last picture of the run (composer.js).
+    const caption = msgs[msgs.length - 1].text;
+    const emoji = caption ? emojiOnly(caption) : 0;
     for (const msg of msgs) revs.set(msgKey(msg), version(msg));
     const files = msgs.map((msg) => /** @type {FileRef} */ (msg.file));
     // Any tile opens the gallery: every picture of the row, read or not
@@ -1104,9 +1108,10 @@ export function chat(app, id, focus) {
         { class: 'msg-body' },
         h(
           'div',
-          { class: `bubble has-media media-only gallery g${Math.min(msgs.length, 5)}` },
+          { class: `bubble has-media${caption ? '' : ' media-only'} gallery g${Math.min(msgs.length, 5)}` },
           c.group && !mine && h('div', { class: `sender ${hue(first.sender)}` }, m.name(first.sender)),
           h('div', { class: 'shots' }, msgs.map(tile)),
+          caption && h('div', { class: emoji ? `text emoji e${emoji}` : 'text md' }, emoji ? caption : renderMarkdown(caption)),
           // `when` has no CSS rule: the browser test selects it (test hook).
           h('div', { class: 'meta' }, h('span', { class: 'when' }, stampEl(first.created_at), mine && ticks(first))),
         ),
@@ -1485,7 +1490,7 @@ export function chat(app, id, focus) {
         actionButton(app, t('chat.decline'), () => app.engine.leaveGroup(id), { class: 'button small' }),
       ],
       !pending && reason,
-      !pending && !reason && app.engine.down && h('span', null, t('chat.notConnected')),
+      !pending && !reason && app.engine.down && h('span', null, downLabel(app, 'chat.notConnected')),
     );
     banner.hidden = !banner.childNodes.length;
     compose.el.hidden = !!reason || !!selected;
@@ -1519,6 +1524,10 @@ export function chat(app, id, focus) {
       const tail = listRows.slice(listRows.length - rendered.length);
       if (rendered.length && tail.length === rendered.length && tail.every((r, i) => r.key === rendered[i])) {
         const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+        // WebKit resets a scroller's position when a row in it is replaced:
+        // with the last row briefly gone the feed looks shorter and the
+        // view clamps to where it then ends. Put the reader back.
+        const before = scroller.scrollTop;
         for (const k of keys) {
           const r = listRows.find((x) => x.msgs.some((msg) => msgKey(msg) === k));
           if (r) redraw(r.key, r);
@@ -1526,6 +1535,7 @@ export function chat(app, id, focus) {
         // A reaction or an edit on the last rows must not leave them under
         // the composer when the reader was at the bottom.
         if (atBottom) toBottom();
+        else scroller.scrollTop = before;
         showTyping(c);
         first = false;
         if (document.visibilityState === 'visible') m.markRead(id);

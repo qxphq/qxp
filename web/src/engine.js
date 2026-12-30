@@ -248,12 +248,24 @@ export class Engine {
   #gifErrors = new Set();
   /** Whether the relay failed last, so the log notes changes only. */
   #down = false;
+  /** The status of the last failed relay answer, 0 for none (no answer). */
+  #downStatus = 0;
+  /** The origin of the relay that answer (or none) came from. */
+  #downOrigin = '';
   /** The core state last written to the store, to skip no-op saves. @type {Uint8Array | null} */
   #saved = null;
 
   /** Whether the last relay answer failed in a way worth retrying. */
   get down() {
     return this.#down;
+  }
+  /** The HTTP status of the last answer that set `down`; 0 when none came. */
+  get downStatus() {
+    return this.#downStatus;
+  }
+  /** The origin of the relay that last set `down`. */
+  get downOrigin() {
+    return this.#downOrigin;
   }
   /** GIFs' still first frames, as object URLs, by GIPHY ID. @type {Map<string, Promise<string>>} */
   #thumbs = new Map();
@@ -1164,10 +1176,14 @@ export class Engine {
   /** Logs the relay going down or coming back. @param {number} status @param {string} url */
   #note(status, url) {
     const down = retryable(status);
-    if (down === this.#down) return;
+    const origin = new URL(url).origin;
+    if (down === this.#down && (!down || (status === this.#downStatus && origin === this.#downOrigin))) return;
+    const was = this.#downOrigin;
     this.#down = down;
+    this.#downStatus = down ? status : 0;
+    this.#downOrigin = down ? origin : '';
     this.#emit({ type: 'down', down });
-    this.opts.log?.(down ? `relay down: ${status || 'no answer'} on /${new URL(url).pathname.split('/')[1]}` : 'relay back');
+    this.opts.log?.(down ? `relay down: ${status || 'no answer'} from ${origin} on /${new URL(url).pathname.split('/')[1]}` : `relay back: ${was}`);
   }
 
   /**

@@ -16,6 +16,8 @@
   --held: brightness(0.85);
   --line: #e5e5e5;
   --danger: #d92c2c;
+  /* A relay answer, or none, in the "not connected" lines (ui.js downLabel). */
+  --warn: #c2410c;
   --quote: rgba(0, 0, 0, 0.06);
   --hover: rgba(0, 0, 0, 0.07);
   --avatar-l: 90%;
@@ -54,6 +56,7 @@ input, textarea, .msg .text { -webkit-user-select: text; user-select: text; -web
     --held: brightness(1.6);
     --line: #2c2c2e;
     --danger: #ff5c5c;
+    --warn: #fb923c;
     --quote: rgba(255, 255, 255, 0.08);
     --hover: rgba(255, 255, 255, 0.1);
     --avatar-l: 24%;
@@ -510,6 +513,9 @@ textarea.key { font-family: var(--mono); font-size: 0.8125rem; }
   border-radius: 12px; background: var(--fill); color: var(--muted); font-size: 0.9375rem;
 }
 .banner span { flex: 1; }
+/* The status code or "no answer", and the relay it came from, in a not-connected label. */
+.down-code { color: var(--warn); font-weight: 600; }
+.down-origin { font-weight: 600; }
 .composer { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) var(--s3) calc(env(safe-area-inset-bottom) + var(--s2)); }
 /* On desktop the window's edge is right below it: more room. */
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) { .composer { padding-bottom: var(--s4); } }
@@ -578,6 +584,8 @@ img.media { cursor: zoom-in; }
 /* The picture fills its tile and takes no room in the grid: a tall one
    would otherwise stretch the rows past the square tiles beside it. */
 .bubble.gallery .shot img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Captioned, the bubble is a caption under the tiles, as a single picture's. */
+.bubble.gallery:not(.media-only) .shots { margin: -7px -12px 4px; }
 .bubble.gallery.g2 .shots { grid-template-columns: repeat(2, 1fr); }
 .bubble.gallery.g3 .shots { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
 .bubble.gallery.g3 .shot:first-child { grid-row: span 2; aspect-ratio: auto; }

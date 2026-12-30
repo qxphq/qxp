@@ -580,7 +580,8 @@ export function composer(app, id) {
 
   /**
    * Uploads and sends files, the composer's text as the caption of the
-   * first. @param {File[]} files
+   * last: pictures sent together are one gallery, and a caption on the
+   * first would stand between it and the rest. @param {File[]} files
    */
   async function sendFiles(files) {
     if (!files.length) return;
@@ -595,12 +596,11 @@ export function composer(app, id) {
       m.setMeta(id, { draft: '' });
     }
     let reply = takeReply();
-    for (const file of files) {
+    for (const [i, file] of files.entries()) {
       /** @type {import('../engine.js').FileInfo | undefined} */
       let info;
-      const [c, r] = [caption, reply];
-      await retrying(async () => app.engine.sendFile(id, file, (info ??= await describe(file)), c, r));
-      caption = '';
+      const c = i === files.length - 1 ? caption : '';
+      await retrying(async () => app.engine.sendFile(id, file, (info ??= await describe(file)), c, reply));
       reply = null;
     }
   }

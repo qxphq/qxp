@@ -2,7 +2,7 @@
 
 import { h, fill, icon } from '../dom.js';
 import { locale, t } from '../i18n.js';
-import { NOTIFY, actionButton, avatar, blockedReason, chatActions, chatPath, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, parseRoute, progressLine, sentSound, setNotifications, sheet, size, when } from '../ui.js';
+import { NOTIFY, downLabel, actionButton, avatar, blockedReason, chatActions, chatPath, explain, exportHistory, header, linkButton, menuItem, muteMenu, onHold, parseRoute, progressLine, sentSound, setNotifications, sheet, size, when } from '../ui.js';
 import { summary } from '../store.js';
 import { bounds } from '../engine.js';
 import { msgKey } from '../model.js';
@@ -428,7 +428,7 @@ export function chats(app, archived = false) {
       relay?.gone
         ? h('span', { class: 'grow' }, t('chats.accountGone'))
         : app.engine.down
-        ? h('span', { class: 'grow' }, t('chats.offline'))
+        ? h('span', { class: 'grow' }, downLabel(app, 'chats.offline'))
         : !relay?.ready
         ? h('span', { class: 'grow' }, t('chats.connecting'))
         : history

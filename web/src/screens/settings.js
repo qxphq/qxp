@@ -7,7 +7,7 @@ import { h, fill } from '../dom.js';
 import { KEEP, READ_RECEIPTS } from '../model.js';
 import { metricsJson } from '../metrics.js';
 import { listModels, setSttConfig, sttSaved } from '../stt.js';
-import { ACCENTS, avatarFrom, bigAvatar, progressLine, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, sheet, switchRow, textSize, when } from '../ui.js';
+import { ACCENTS, downLabel, avatarFrom, bigAvatar, progressLine, debugLogs, NOTIFY, sharesPresence, NOTIFY_TEXT, SOUNDS, TEXT_SIZES, actionButton, ask, actionRow, avatar, copy, explain, exportHistory, fetchVersion, field, header, pushable, setNotifications, setTextSize, sheet, switchRow, textSize, when } from '../ui.js';
 import { t, locale } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
@@ -623,13 +623,13 @@ export function settings(app) {
           }),
       );
     }
-    const relayKey = JSON.stringify([s.relay?.origin, s.relay?.mailbox, s.relay?.ready, s.queued, app.engine.down]);
+    const relayKey = JSON.stringify([s.relay?.origin, s.relay?.mailbox, s.relay?.ready, s.queued, app.engine.down, app.engine.downStatus, app.engine.downOrigin]);
     if (relayKey !== lastRelay) {
       lastRelay = relayKey;
       fill(
         relay,
         h('div', { class: 'grow' }, h('code', { class: 'key' }, s.relay?.origin ?? t('settings.relay.none')), s.relay && h('div', { class: 'muted small' }, h('code', null, t('settings.relay.mailbox', { mailbox: s.relay.mailbox })))),
-        h('span', { class: 'muted small' }, !s.relay?.ready ? t('settings.relay.settingUp') : app.engine.down ? t('settings.relay.down') : s.queued ? t('settings.relay.waiting', { n: s.queued }) : t('settings.relay.connected')),
+        h('span', { class: 'muted small' }, !s.relay?.ready ? t('settings.relay.settingUp') : app.engine.down ? downLabel(app, 'settings.relay.down') : s.queued ? t('settings.relay.waiting', { n: s.queued }) : t('settings.relay.connected')),
       );
     }
   }

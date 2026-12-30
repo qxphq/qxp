@@ -42,19 +42,33 @@ test('anything in between breaks the run', () => {
   const other = photo('x', 1000, { sender: 'bob' });
   const video = msg('v', 1000, { file: { id: 'fv', type: 'video/mp4', size: 10 } });
   const file = msg('f', 1000, { file: { id: 'ff', type: 'application/pdf', size: 10 } });
-  const caption = photo('c', 1000, { text: 'look' });
   const reply = photo('r', 1000, { reply_to: 'a' });
   const forwarded = photo('w', 1000, { forwarded: true });
   const gif = photo('g', 1000, { gif: { id: 'g1', width: 1, height: 1 } });
   const reacted = photo('e', 1000, { reactions: { bob: { emoji: '❤️', at: 1000 } } });
   const deleted = photo('d', 1000, { deleted: true });
-  for (const mid of [text, other, video, file, caption, reply, forwarded, gif, reacted, deleted]) {
+  for (const mid of [text, other, video, file, reply, forwarded, gif, reacted, deleted]) {
     assert.deepEqual(
       shape([photo('a', 0), mid, photo('b', 2000)]).map(([, n]) => n),
       [1, 1, 1],
       `${mid.message_id} should break the run`,
     );
   }
+});
+
+test('a caption ends the run: the picture carrying it is the last tile', () => {
+  const caption = photo('c', 1000, { text: 'look' });
+  assert.deepEqual(shape([photo('a', 0), photo('b', 500), caption]), [['alice.a', 3]]);
+  // On a picture in the middle it closes the run there and opens the next.
+  assert.deepEqual(shape([photo('a', 0), caption, photo('b', 1500)]), [
+    ['alice.a', 2],
+    ['alice.b', 1],
+  ]);
+  // A caption stops a later picture joining; the run starts afresh.
+  assert.deepEqual(shape([caption, photo('b', 1500)]), [
+    ['alice.c', 1],
+    ['alice.b', 1],
+  ]);
 });
 
 test('a picture hidden on this device breaks the run instead of showing', () => {

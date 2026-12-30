@@ -325,6 +325,32 @@ function place(panel, anchor) {
   panel.style.left = `${left}px`;
 }
 
+/** The status of the failed relay answer, or "no answer". @param {{ engine: { downStatus: number } }} app */
+export const downCode = (app) => (app.engine.downStatus ? String(app.engine.downStatus) : t('ui.noAnswer'));
+
+/** The host of the relay that failed: a peer's relay may be the one down. @param {{ engine: { downOrigin: string } }} app */
+export const downHost = (app) => {
+  try {
+    return new URL(app.engine.downOrigin).host;
+  } catch {
+    return app.engine.downOrigin;
+  }
+};
+
+/**
+ * A label whose `{code}` and `{origin}` are shown apart: the relay's answer
+ * or that none came, and the relay it came from (§5.4).
+ * @param {import('./i18n.js').Key} key @param {{ engine: { downStatus: number, downOrigin: string } }} app
+ */
+export const downLabel = (app, key) => {
+  const text = t(key, { code: '\u0000', origin: '\u0001' });
+  return text.split(/(\u0000|\u0001)/).filter(Boolean).map((part) => {
+    if (part === '\u0000') return h('span', { class: 'down-code' }, downCode(app));
+    if (part === '\u0001') return h('span', { class: 'down-origin' }, downHost(app));
+    return part;
+  });
+};
+
 /** A short user-facing reason for a failed action. @param {unknown} e */
 export function explain(e) {
   const s = e instanceof Error ? e.message : String(e);

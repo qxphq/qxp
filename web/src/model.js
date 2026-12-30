@@ -1244,8 +1244,9 @@ export const msgKey = (m) => `${m.sender}.${m.message_id}`;
 export const GALLERY_GAP = 60_000;
 
 /**
- * Whether a message is one picture of a gallery: a picture with nothing
- * else on it — no caption, reply, forward, reaction, or the like.
+ * Whether a message is a picture a gallery can hold: a picture with nothing
+ * else on it — no reply, forward, reaction, or the like. A caption may sit
+ * on the last picture of the run, and on no other (`rows`).
  * @param {Message} msg
  */
 const galleryPhoto = (msg) =>
@@ -1253,7 +1254,6 @@ const galleryPhoto = (msg) =>
   !msg.deleted &&
   !!msg.file &&
   fileKind(msg.file) === 'image' &&
-  !msg.text &&
   !msg.reply_to &&
   !msg.forwarded &&
   !msg.contact &&
@@ -1265,8 +1265,9 @@ const galleryPhoto = (msg) =>
 
 /**
  * A chat's messages as the rows to show: a message, or the pictures one
- * person sent one after another within a minute, as one gallery. `hidden`
- * marks pictures kept behind frost; they break a run instead of showing.
+ * person sent one after another within a minute, as one gallery. A caption
+ * ends the run, so only the last picture may have one. `hidden` marks
+ * pictures kept behind frost; they break a run instead of showing.
  * @param {Message[]} msgs @param {(msg: Message) => boolean} [hidden]
  * @returns {Row[]}
  */
@@ -1281,6 +1282,7 @@ export function rows(msgs, hidden = () => false) {
       prev.sender === msg.sender &&
       msg.created_at - prev.created_at <= GALLERY_GAP &&
       galleryPhoto(prev) &&
+      !prev.text &&
       galleryPhoto(msg) &&
       !hidden(prev) &&
       !hidden(msg)
