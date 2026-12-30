@@ -44,10 +44,30 @@ qxp has two numbers (see AGENTS.md, "Versioning"):
    ```
    When code exposes an ambiguity in the spec, fix `SPEC.md` first. A new
    top-level key also needs the table in §8.
-4. The gate: `cargo fmt`, then `cargo clippy --all-targets -- -D warnings`,
-   then `cargo test --locked`, then `scripts/test-web.sh`. That is the gate.
+4. The gate has two legs, and only the ones the change can break run:
 
-   The gate may be skipped when it already passed on exactly this tree. A
+   - **rust**: `cargo fmt`, then `cargo clippy --all-targets -- -D warnings`,
+     then `cargo test --locked` — when a path under `crates/` a `*.rs` file
+     changed, or `Cargo.toml` lost more than the version line.
+
+   - **web**: `scripts/test-web.sh` — when a path under `web/`, or
+     `scripts/test-web.sh`, `scripts/build-wasm.sh` changed, or the rust leg
+     runs (the script builds the relay and the WASM from the crates).
+
+   Pick them from the tree the commit would carry:
+   ```sh
+   paths=$(git diff --name-only HEAD; git ls-files -o --exclude-standard)
+   rust=$(printf '%s\n' "$paths" | grep -E '^crates/|\.rs$' | head -1)
+   web=$(printf '%s\n' "$paths" | grep -E '^(web/|scripts/(test-web|build-wasm)\.sh$)' | head -1)
+   [ -z "$rust" ] && ! git diff HEAD -- Cargo.toml | grep '^[-+][^-+]' \
+     | grep -qv '^[-+]version = ' && rust=:  # a bare version bump is not a code change
+   ```
+   A change to nothing there — `reviews/`, skills, `*.md`, `site/`,
+   `deploy/` — has no leg: skip the gate and say so. A stray `cargo fmt` or
+   clippy run over that tree buys nothing. `Cargo.lock` follows the version
+   bump, so it is not a leg either.
+
+   A leg may also be skipped when it already passed on exactly this tree. A
    passing run leaves its stamp in `target/.ship-gate` (under `target/`, so
    git-ignored and outside the hash):
 
@@ -56,11 +76,11 @@ qxp has two numbers (see AGENTS.md, "Versioning"):
    stamp() { { git diff HEAD; git ls-files -o --exclude-standard -z | xargs -0 -r sha256sum; } | git hash-object --stdin; }
    ```
 
-   Run `cargo fmt` first, always — it may rewrite files, so the stamp is
-   taken after it. Then `[ "$(stamp)" = "$(cat target/.ship-gate)" ]`: if
-   equal, the gate already ran on this exact tree and nothing changed since,
-   so skip clippy and both test suites. Otherwise run them all and, on
-   success, `stamp > target/.ship-gate`.
+   Run `cargo fmt` first, always, before taking the stamp — it may rewrite
+   files. Then `[ "$(stamp)" = "$(cat target/.ship-gate)" ]`: if equal, the
+   gate legs already ran on this exact tree and nothing changed since, so
+   skip them. Otherwise run the selected legs and, on success,
+   `stamp > target/.ship-gate`.
 
    The stamp covers the diff against `HEAD` and every untracked, unignored
    file, so any edit, any new file, or the bump in step 1–3 invalidates it.
