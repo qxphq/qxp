@@ -9,7 +9,7 @@
 # TLS certificate, so <host> must resolve to the server and ports 80 and 443
 # must be reachable. <user> logs in with SSH and needs sudo on the server.
 #
-# <relay-id> runs a second relay on the same server, for a demo: the binary,
+# <relay-id> runs a second relay on the same server: the binary,
 # the qxp-relay user and the web app are shared, and the relay gets its own
 # unit (qxp-relay-<id>), database, listening port (from 8081 up), limits and
 # Caddy site block in /etc/caddy/sites.d/. Without an id the deploy is the
