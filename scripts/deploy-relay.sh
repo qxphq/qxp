@@ -2,7 +2,7 @@
 # Deploys the qxp relay and the web app to an Ubuntu server (26.04 LTS,
 # x86_64) over SSH:
 #
-#   scripts/deploy-relay.sh <host> <user> [relay-id]
+#   scripts/deploy-relay.sh <host> <user> [relay-id [open-invites]]
 #
 # https://<host>/ then serves the web app, and https://<host>/v0/ the relay;
 # the relay origin to provision is https://<host>. Caddy gets and renews the
@@ -14,6 +14,11 @@
 # unit (qxp-relay-<id>), database, listening port (from 8081 up), limits and
 # Caddy site block in /etc/caddy/sites.d/. Without an id the deploy is the
 # server's main relay, qxp-relay. Deploy the main relay first.
+#
+# open-invites, with a relay id, writes QXP_OPEN_INVITES=1 into the relay's
+# /etc/$NAME.env, so its front page hands out invites to anyone; they count
+# against its hourly new-mailbox limit. Without it the env file has no
+# QXP_OPEN_INVITES, on a re-deploy too: the arguments say what a relay is.
 #
 # The first deploy of a relay asks its limits, one by one: how long it keeps
 # packets added with a send token and blobs (QXP_MAX_TTL, a duration like 30s,
@@ -41,13 +46,14 @@
 set -eu
 
 usage() {
-    echo "usage: $0 <host> <user> [relay-id]" >&2
+    echo "usage: $0 <host> <user> [relay-id [open-invites]]" >&2
     exit 2
 }
-[ $# -eq 2 ] || [ $# -eq 3 ] || usage
+[ $# -ge 2 ] && [ $# -le 4 ] || usage
 HOST=$1
 USER_AT="$2@$1"
 ID=${3:-}
+OPEN=${4:-}
 # Where the relay listens and keeps its files, as deploy/install.sh and the
 # generated unit name them. One relay per id; the binary and the web root
 # are shared, the database, environment, limits and unit are per relay.
@@ -66,6 +72,11 @@ echo "$2" | grep -Eq '^[a-z_][a-z0-9_-]*$' || {
     echo "invalid user: $2" >&2
     exit 2
 }
+case $OPEN in
+'') ;;
+open-invites) [ -n "$ID" ] || { echo "open-invites needs a relay id" >&2; exit 2; } ;;
+*) echo "invalid option: $OPEN (only open-invites)" >&2; exit 2 ;;
+esac
 [ -z "$ID" ] || echo "$ID" | grep -Eq '^[a-z][a-z0-9-]{0,15}$' || {
     echo "invalid relay id: $ID (lowercase letters, digits and inner hyphens, up to 16, starting with a letter)" >&2
     exit 2
@@ -361,9 +372,30 @@ scp -q $SSH_OPTS "$STAGE.tgz" "$USER_AT:$REMOTE/bundle.tgz"
 
 echo "== installing on $HOST"
 # shellcheck disable=SC2086
-ssh -t $SSH_OPTS "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh install.sh $HOST $2 $ID; status=\$?; rm -rf $REMOTE; exit \$status"
+ssh -t $SSH_OPTS "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh install.sh $HOST $2 $ID $OPEN; status=\$?; rm -rf $REMOTE; exit \$status"
 
-cat <<EOF
+if [ -n "$OPEN" ]; then
+    cat <<EOF
+
+This relay (https://$HOST/) hands out invites on its front page: scan the
+code or continue in the browser. Its hourly new-mailbox limit caps how many
+can join meanwhile (QXP_NEW_USERS_PER_HOUR in /etc/$NAME-limits.env).
+List members, or ban one (mailbox ID from the contact's info in the app):
+  ssh -t $USER_AT sudo -u qxp-relay $BIN mailboxes --db $DB
+  ssh -t $USER_AT sudo -u qxp-relay $BIN ban --db $DB <mailbox-id>
+EOF
+elif [ -n "$ID" ]; then
+    cat <<EOF
+
+Members join with an invitation from a member, or with a provisioning record
+from the operator:
+  ssh -t $USER_AT sudo -u qxp-relay $BIN provision --db $DB --origin https://$HOST
+List members, or ban one:
+  ssh -t $USER_AT sudo -u qxp-relay $BIN mailboxes --db $DB
+  ssh -t $USER_AT sudo -u qxp-relay $BIN ban --db $DB <mailbox-id>
+EOF
+else
+    cat <<EOF
 
 The first member joins with a provisioning record; everyone after that joins
 with an invitation from a member:
@@ -372,3 +404,4 @@ List members, or ban one (mailbox ID from the contact's info in the app):
   ssh -t $USER_AT sudo -u qxp-relay $BIN mailboxes --db $DB
   ssh -t $USER_AT sudo -u qxp-relay $BIN ban --db $DB <mailbox-id>
 EOF
+fi

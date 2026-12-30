@@ -132,6 +132,7 @@ fn relay() {
         &ProvisioningRecord { v: 0, r#type: ProvisioningRecord::TYPE.into(), origin: r["origin"].as_str().unwrap().into(), invite_cap: [0x55; 32] },
         &r["provisioning_record_body"],
     );
+    same(&InviteResponse { invite_cap: [0x66; 32] }, &r["invite_response_body"]);
     let bare: SubmitPacket = cbor::from_slice(&h(&r["submit_body_bare"]), usize::MAX).unwrap();
     assert_eq!(bare, SubmitPacket { ttl: 604_800_000, quiet: false, packet: vec![1, 2, 3] });
 }

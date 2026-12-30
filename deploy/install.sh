@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs on the server as root, in the bundle scripts/deploy-relay.sh uploads:
 #
-#   sh install.sh <host> <ssh user> [relay-id]
+#   sh install.sh <host> <ssh user> [relay-id [open-invites]]
 #
 # Without a relay id this is the server's main relay, qxp-relay. With one it
 # is a second relay on the same host: the binary, the qxp-relay user, the web
@@ -12,6 +12,12 @@ set -eu
 HOST=$1
 ADMIN=$2
 ID=${3:-}
+OPEN=${4:-}
+case $OPEN in
+'') ;;
+open-invites) [ -n "$ID" ] || { echo "open-invites needs a relay id" >&2; exit 2; } ;;
+*) echo "invalid option: $OPEN (only open-invites)" >&2; exit 2 ;;
+esac
 CHANGED=0
 RESTART_CADDY=0
 # Where the relay listens and keeps its files, as scripts/deploy-relay.sh and
@@ -188,7 +194,11 @@ put qxp-relay "$BIN" 0755
 [ $UPDATED = 0 ] || { RESTART_RELAY=1; NEW_BIN=1; }
 put "$NAME.service" "$UNIT" 0644
 [ $UPDATED = 0 ] || RESTART_RELAY=1
-printf 'QXP_PUSH_SUBJECT=https://%s\n' "$HOST" > "$NAME.env"
+# open-invites: the relay hands out invites to anyone (§2.1 of SPEC.md).
+{
+    printf 'QXP_PUSH_SUBJECT=https://%s\n' "$HOST"
+    [ -z "$OPEN" ] || printf 'QXP_OPEN_INVITES=1\n'
+} > "$NAME.env"
 put "$NAME.env" "$ENVF" 0644
 [ $UPDATED = 0 ] || RESTART_RELAY=1
 # The relay's limits are the operator's: written by the relay's first deploy

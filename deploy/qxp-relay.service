@@ -5,7 +5,8 @@ After=network.target
 [Service]
 User=qxp-relay
 Group=qxp-relay
-# QXP_PUSH_SUBJECT (install.sh) turns on Web Push.
+# QXP_PUSH_SUBJECT (install.sh) turns on Web Push; QXP_OPEN_INVITES=1 makes
+# a relay that hands out invites to anyone.
 EnvironmentFile=-/etc/qxp-relay.env
 # The relay's limits (QXP_MAX_TTL, QXP_MAX_BLOB) and rate limits
 # (QXP_NEW_USERS_PER_HOUR, QXP_MSGS_PER_HOUR), the operator's: written by the

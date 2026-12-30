@@ -24,14 +24,17 @@ const USAGE: &str = "usage:
       QXP_NEW_USERS_PER_HOUR caps new mailboxes an hour (default 5) and
       QXP_MSGS_PER_HOUR caps packets an hour from one send token (default
       120); 0 turns either off. Both refuse with 429. The packet counts
-      live in memory only: a restart forgets them.
+      live in memory only: a restart forgets them. QXP_OPEN_INVITES=1
+      (1 or 0) hands out invites to anyone who asks (POST /v0/invites,
+      §2.1): they count against the hour's new mailboxes.
   qxp-relay provision --db PATH --origin ORIGIN
       Create a one-time provisioning invite and print the provisioning record
       as unpadded base64url of its CBOR. Needed only for the first member:
       every invitation a member makes also lets one new person join.
   qxp-relay mailboxes --db PATH
       List every mailbox: when it joined, whose invitation brought it in
-      (\"operator\" for a provisioning record), and whether it is banned.
+      (\"operator\" for a provisioning record, \"open invite\" for one the
+      relay minted), and whether it is banned.
   qxp-relay ban --db PATH MAILBOX_ID
       Remove a mailbox for good: its messages, its access, and invitations
       it made that nobody used yet. The app shows a contact's mailbox ID in
@@ -122,6 +125,16 @@ fn limits_from(max_ttl: Option<&str>, max_blob: Option<&str>) -> Result<Limits, 
         limits.max_blob = n;
     }
     Ok(limits)
+}
+
+/// A flag as the relay's environment reads it: unset or `0` is off, `1`
+/// on, anything else an error.
+fn flag_from(name: &str, v: Option<&str>) -> Result<bool, String> {
+    match v {
+        None | Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(s) => Err(format!("{name}: {s}: must be 1 or 0")),
+    }
 }
 
 /// An environment variable's value: absent and empty both mean unset.
@@ -219,10 +232,11 @@ fn run() -> Result<(), String> {
         "mailboxes" => {
             for m in open(DEFAULT_LIMITS)?.members().map_err(|e| format!("{e:?}"))? {
                 let joined = m.joined_at.map_or("joined before records".into(), |t| format!("joined {}", utc(t)));
-                let by = match (m.joined_at, m.invited_by) {
-                    (_, Some(b)) => format!("invited by {}", b64::encode(&b)),
-                    (Some(_), None) => "invited by operator".into(),
-                    (None, None) => String::new(),
+                let by = match (m.joined_at, m.invited_by, m.minted) {
+                    (_, Some(b), _) => format!("invited by {}", b64::encode(&b)),
+                    (Some(_), None, true) => "invited by open invite".into(),
+                    (Some(_), None, false) => "invited by operator".into(),
+                    (None, None, _) => String::new(),
                 };
                 let banned = if m.banned { "  BANNED" } else { "" };
                 println!("{}  {joined}  {by}{banned}", b64::encode(&m.mailbox));
@@ -242,12 +256,16 @@ fn run() -> Result<(), String> {
             let listen = opt("--listen")?.to_owned();
             let limits = limits_from_env()?;
             let throttle = throttle_from_env()?;
-            let mut relay = open(limits)?.with_throttle(throttle);
+            let open_invites = flag_from("QXP_OPEN_INVITES", env_value("QXP_OPEN_INVITES")?.as_deref())?;
+            let mut relay = open(limits)?.with_throttle(throttle).with_open_invites(open_invites);
             eprintln!("qxp-relay keeps packets and blobs for {} ms, blobs up to {} bytes", limits.max_ttl, limits.max_blob);
             eprintln!(
                 "qxp-relay throttle: {} new mailboxes an hour, {} packets an hour per send token (0: off)",
                 throttle.new_users_per_hour, throttle.msgs_per_hour
             );
+            if open_invites {
+                eprintln!("qxp-relay hands out invites to anyone: POST /v0/invites");
+            }
             let subject = std::env::var("QXP_PUSH_SUBJECT").ok().filter(|s| !s.is_empty());
             if let Some(s) = subject.as_ref().filter(|s| !(s.starts_with("https://") || s.starts_with("mailto:")) || s.contains(['"', '\\'])) {
                 return Err(format!("QXP_PUSH_SUBJECT must be https://... or mailto:..., not {s}"));
@@ -336,6 +354,17 @@ mod tests {
         }
         for bad in ["", "0", "49167", "67108865", "64M", "1e6"] {
             assert!(limits_from(None, Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_open_invites_flag_is_1_or_0() {
+        assert_eq!(flag_from("QXP_OPEN_INVITES", None), Ok(false));
+        assert_eq!(flag_from("QXP_OPEN_INVITES", Some("0")), Ok(false));
+        assert_eq!(flag_from("QXP_OPEN_INVITES", Some("1")), Ok(true));
+        // Not "anything non-empty": a 0-like spelling must not turn it on.
+        for bad in ["false", "no", "2", " 1", "1 ", "yes", "1\n"] {
+            assert!(flag_from("QXP_OPEN_INVITES", Some(bad)).is_err(), "{bad:?}");
         }
     }
 

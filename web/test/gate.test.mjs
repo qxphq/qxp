@@ -8,7 +8,7 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BackupEncoder, b64_encode, initSync, seal_blob } from '../pkg/qxp_wasm.js';
+import { BackupEncoder, b64_encode, initSync, invite_record, seal_blob } from '../pkg/qxp_wasm.js';
 import { Engine } from '../src/engine.js';
 import { MemoryStore } from '../src/store.js';
 import { KEEP, Model } from '../src/model.js';
@@ -717,4 +717,32 @@ test('a message and its reaction in one batch both apply', async () => {
   assert.equal(model.replied(dm, id)?.reactions?.[bob]?.emoji, '👍');
   engine.close();
   delete globalThis.localStorage;
+});
+
+test('a relay with open invites hands one out, and the engine joins with it', async () => {
+  await waitForRelay(origin);
+  const dir = mkdtempSync(join(tmpdir(), 'qxp-web-gate-open-'));
+  const port2 = 20000 + Math.floor(Math.random() * 20000);
+  const origin2 = `https://127.0.0.1:${port2}`;
+  const relay2 = spawn(RELAY, ['serve', '--db', join(dir, 'relay.db'), '--listen', `127.0.0.1:${port2}`], {
+    stdio: 'inherit',
+    env: { ...process.env, QXP_OPEN_INVITES: '1', QXP_NEW_USERS_PER_HOUR: '2', QXP_MSGS_PER_HOUR: '0' },
+  });
+  after(() => relay2.kill());
+  await waitForRelay(origin2);
+  const url = `${local(origin2)}/v0/invites`;
+  // A GET says whether the relay mints at all (SPEC.md §2.1).
+  assert.equal((await fetch(url)).status, 405);
+  const mint = async () => {
+    const res = await fetch(url, { method: 'POST' });
+    assert.equal(res.status, 200);
+    return invite_record(new Uint8Array(await res.arrayBuffer()), origin2);
+  };
+  const d = await Device.create();
+  await d.engine.provision(await mint());
+  await d.sync();
+  assert.equal(d.state.relay.ready, true);
+  assert.equal(d.state.relay.origin, origin2);
+  // One mint and the mailbox it made use up the hour's two.
+  assert.equal((await fetch(url, { method: 'POST' })).status, 429);
 });

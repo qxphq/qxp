@@ -3,7 +3,9 @@
 import { Engine } from '../engine.js';
 import { h, fill } from '../dom.js';
 import { explain, field, linkButton, token } from '../ui.js';
+import { inviteLink, qrSvg } from '../qr.js';
 import { t } from '../i18n.js';
+import { invite_record } from '../../pkg/qxp_wasm.js';
 
 /** @typedef {import('../store.js').Store} Store */
 /** @typedef {import('../engine.js').Options} Options */
@@ -25,7 +27,8 @@ export function onboarding(root, store, opts) {
     /** @param {unknown} e */
     const fail = (e) => (error.textContent = explain(e));
 
-    const welcome = () =>
+    const welcome = () => {
+      const createButton = h('button', { class: 'button primary wide', onclick: () => create() }, t('onboarding.createProfile'));
       fill(
         root,
         h(
@@ -34,17 +37,77 @@ export function onboarding(root, store, opts) {
           h('div', { class: 'logo', 'aria-hidden': 'true' }),
           h('h1', null, 'qxp'),
           h('p', { class: 'muted' }, t('onboarding.tagline')),
-          h('button', { class: 'button primary wide', onclick: create }, t('onboarding.createProfile')),
+          createButton,
           h('button', { class: 'button wide', onclick: restore }, t('onboarding.restoreWithPhrase')),
           linkButton(ABOUT, t('onboarding.readMore'), 'about small muted'),
         ),
       );
+      // A relay with open invites has the path (§2.1): it exists
+      // there, so a GET is answered 405, where another relay has none.
+      // Only over https: a record's origin must be (SPEC.md §2.1), and a
+      // mint cannot be taken back.
+      if (location.protocol !== 'https:') return;
+      fetch('/v0/invites').then(
+        (res) => {
+          if (res.status !== 405 || !createButton.isConnected) return;
+          createButton.className = 'button wide';
+          createButton.before(h('button', { class: 'button primary wide', onclick: openInvite }, t('onboarding.joinDemo')));
+        },
+        () => {},
+      );
+    };
 
-    async function create() {
+    /** Asks the relay for an open invite and shows it; the profile here can
+     * use it, or another device scans it. */
+    async function openInvite() {
+      fill(root, h('main', { class: 'onboarding flow' }, h('p', { class: 'muted' }, t('onboarding.gettingInvite'))));
+      let record;
+      try {
+        const res = await fetch('/v0/invites', { method: 'POST' });
+        if (!res.ok) throw new Error(res.status === 429 ? t('onboarding.demoFull') : t('onboarding.demoFailed'));
+        record = invite_record(new Uint8Array(await res.arrayBuffer()), location.origin);
+      } catch (e) {
+        fill(
+          root,
+          h(
+            'main',
+            { class: 'onboarding flow' },
+            h('p', { class: 'error', role: 'alert' }, e instanceof Error ? e.message : String(e)),
+            h('button', { class: 'button wide', onclick: welcome }, t('common.back')),
+          ),
+        );
+        return;
+      }
+      const qr = qrSvg(inviteLink(location.origin, record), t('onboarding.demoQr'));
+      fill(
+        root,
+        h(
+          'main',
+          { class: 'onboarding flow' },
+          h('h1', null, t('onboarding.demoTitle')),
+          qr && h('div', { class: 'qr-box' }, qr),
+          h('p', { class: 'muted' }, t('onboarding.demoNote')),
+          h('button', { class: 'button primary wide', onclick: () => create(record) }, t('onboarding.demoContinue')),
+          h('button', { class: 'button wide', onclick: welcome }, t('common.back')),
+        ),
+      );
+    }
+
+    /** @param {string} [record] An open invite to join with once the
+     * profile exists. */
+    async function create(record = '') {
       const engine = await Engine.create(store, opts);
       const words = engine.recoveryPhrase().split(' ');
       const ok = h('input', { type: 'checkbox', id: 'wrote' });
-      const next = h('button', { class: 'button primary wide', disabled: true, onclick: () => resolve(engine) }, t('common.continue'));
+      const next = h(
+        'button',
+        {
+          class: 'button primary wide',
+          disabled: true,
+          onclick: () => (record ? provision(root, engine, record).then(() => resolve(engine)) : resolve(engine)),
+        },
+        t('common.continue'),
+      );
       ok.addEventListener('change', () => (next.disabled = !ok.checked));
       // For a password manager. No toasts yet here: the button answers.
       const copyButton = h('button', {

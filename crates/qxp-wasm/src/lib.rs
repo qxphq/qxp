@@ -31,7 +31,7 @@ use qxp_client_core::views::{AvatarView, ContactView, FileView, GifView, History
 use qxp_client_core::{ChangeKind, Core, Effect, Env, GroupChange};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::{ProfileKey, parse_recovery_phrase};
-use qxp_protocol::types::{Gif, GroupStatus, HistoryFile, HistoryPart, Location, TextBody};
+use qxp_protocol::types::{Gif, GroupStatus, HistoryFile, HistoryPart, InviteResponse, Location, ProvisioningRecord, TextBody};
 use qxp_protocol::{b64, blob};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -927,6 +927,23 @@ pub fn push_key(body: &[u8]) -> Result<String, JsError> {
     Ok(b64::encode(&k.key))
 }
 
+/// The provisioning record for a relay's open invite: the body of a
+/// `POST /v0/invites` answer (§2.1) and the relay's origin, as base64url for
+/// the provision screen.
+#[wasm_bindgen]
+pub fn invite_record(body: &[u8], origin: &str) -> Result<String, JsError> {
+    invite_record_of(body, origin).map_err(|e| JsError::new(&e))
+}
+
+/// `invite_record`'s work, without the wasm boundary.
+fn invite_record_of(body: &[u8], origin: &str) -> Result<String, String> {
+    let invite: InviteResponse = qxp_protocol::cbor::from_slice(body, 1024).map_err(|e| format!("{e:?}"))?;
+    if !qxp_protocol::origin::is_valid_origin(origin) {
+        return Err("the relay's address is not a valid origin".into());
+    }
+    Ok(b64::encode(&qxp_protocol::cbor::to_vec(&ProvisioningRecord::new(origin.to_owned(), invite.invite_cap))))
+}
+
 /// A file sealed for upload (§2.4).
 #[wasm_bindgen]
 pub struct SealedBlob {
@@ -1452,6 +1469,20 @@ mod tests {
         let path = backup_file_path_plain(&id, Some("photo.jpg")).unwrap();
         assert_eq!(backup_file_id(&path).as_deref(), Some(id.as_str()));
         assert_eq!(backup_file_id("messages.json"), None);
+    }
+
+    #[test]
+    fn an_open_invite_becomes_a_provisioning_record() {
+        let body = qxp_protocol::cbor::to_vec(&InviteResponse { invite_cap: [0x66; 32] });
+        let record = invite_record_of(&body, "https://relay.example").unwrap();
+        let rec = ProvisioningRecord::decode(&b64::decode(&record).unwrap()).unwrap();
+        assert_eq!((rec.origin.as_str(), rec.invite_cap), ("https://relay.example", [0x66; 32]));
+        // Only an https origin makes a usable record (SPEC.md §2.1).
+        for bad in ["http://relay.example", "https://Relay.example", "https://relay.example/", ""] {
+            assert!(invite_record_of(&body, bad).is_err(), "{bad:?}");
+        }
+        // Not an InviteResponse body: refused, not wrapped.
+        assert!(invite_record_of(&[0xff], "https://relay.example").is_err());
     }
 
     #[test]

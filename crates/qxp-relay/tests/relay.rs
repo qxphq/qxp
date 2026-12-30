@@ -55,10 +55,16 @@ impl Harness {
 
     /// With these rate limits (§2.1, §2.3), pushes off.
     fn throttled(throttle: Throttle) -> Self {
+        Self::throttle_open(throttle, false)
+    }
+
+    /// With these rate limits, and open invites if `open_invites`.
+    fn throttle_open(throttle: Throttle, open_invites: bool) -> Self {
         let now = Arc::new(AtomicU64::new(T0));
         let n = now.clone();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        let relay = Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap().with_throttle(throttle);
+        let relay =
+            Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap().with_throttle(throttle).with_open_invites(open_invites);
         Harness { relay: Arc::new(relay), now }
     }
 
@@ -933,6 +939,59 @@ async fn a_sql_failure_is_a_500() {
     let reg = PushRegistration { token: Some("https://fcm.googleapis.com/fcm/send/abc".into()), provider: Some("webpush".into()), device_id: [9; 32] };
     let path = format!("/v0/mailboxes/{}/push", b64::encode(&mb.id));
     assert_eq!(h.call("PUT", &path, Some(&mb.owner), cbor::to_vec(&reg)).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+/// §2.1: a relay with open invites mints one for anyone; the mints and
+/// the mailboxes they create share the hour's new-user cap.
+#[tokio::test]
+async fn open_invites_are_minted_for_anyone() {
+    let throttle = Throttle { new_users_per_hour: 2, msgs_per_hour: 0 };
+    // Off, the path does not exist. A client tells by a GET: 404 here, 405
+    // where the relay mints.
+    let h = Harness::throttled(throttle);
+    assert_eq!(h.raw("POST", "/v0/invites", None, vec![]).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(h.raw("GET", "/v0/invites", None, vec![]).await.0, StatusCode::NOT_FOUND);
+
+    let h = Harness::throttle_open(throttle, true);
+    assert_eq!(h.raw("GET", "/v0/invites", None, vec![]).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    let (s, b) = h.raw("POST", "/v0/invites", None, vec![]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(cbor::is_deterministic(&b));
+    let one: InviteResponse = cbor::from_slice(&b, bounds::OBJECT).unwrap();
+    // Each request is a fresh invite, and it creates a mailbox like any other.
+    let (_, b2) = h.raw("POST", "/v0/invites", None, vec![]).await;
+    let two: InviteResponse = cbor::from_slice(&b2, bounds::OBJECT).unwrap();
+    assert_ne!(one.invite_cap, two.invite_cap);
+    // Two mints used up the hour's two, even before any mailbox exists.
+    assert_eq!(h.raw("POST", "/v0/invites", None, vec![]).await.0, StatusCode::TOO_MANY_REQUESTS);
+    // The invites already handed out still create mailboxes, up to the cap.
+    assert_eq!(h.create(&one.invite_cap, [1; 32], [2; 32]).await, StatusCode::OK);
+    assert_eq!(h.create(&two.invite_cap, [3; 32], [4; 32]).await, StatusCode::OK);
+    // The hour turns: minting and joining start over.
+    h.advance(HOUR);
+    let (s, b) = h.raw("POST", "/v0/invites", None, vec![]).await;
+    assert_eq!(s, StatusCode::OK);
+    let three: InviteResponse = cbor::from_slice(&b, bounds::OBJECT).unwrap();
+    assert_eq!(h.create(&three.invite_cap, [5; 32], [6; 32]).await, StatusCode::OK);
+
+    // With no cap, it mints without end.
+    let h = Harness::throttle_open(Throttle::OFF, true);
+    for _ in 0..10 {
+        assert_eq!(h.raw("POST", "/v0/invites", None, vec![]).await.0, StatusCode::OK);
+    }
+
+    // The operator's listing tells a minted invite's mailbox from one the
+    // operator provisioned.
+    let h = Harness::throttle_open(Throttle::OFF, true);
+    let (_, b) = h.raw("POST", "/v0/invites", None, vec![]).await;
+    let minted: InviteResponse = cbor::from_slice(&b, bounds::OBJECT).unwrap();
+    assert_eq!(h.create(&minted.invite_cap, [7; 32], [8; 32]).await, StatusCode::OK);
+    let inv = h.invite(9);
+    assert_eq!(h.create(&inv, [10; 32], [11; 32]).await, StatusCode::OK);
+    let members = h.relay.members().unwrap();
+    let by = |id: [u8; 32]| members.iter().find(|m| m.mailbox == id).unwrap();
+    assert_eq!((by([7; 32]).invited_by, by([7; 32]).minted), (None, true));
+    assert_eq!((by([10; 32]).invited_by, by([10; 32]).minted), (None, false));
 }
 
 const HOUR: u64 = 3_600_000;

@@ -22,6 +22,7 @@ use qxp_protocol::types::*;
 use qxp_protocol::{VERSION, b64, bounds, cbor};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -148,6 +149,11 @@ CREATE TABLE IF NOT EXISTS invites_issued (
   hash   BLOB PRIMARY KEY,
   issuer BLOB NOT NULL
 );
+-- Invites a relay with open invites minted for anyone (`POST /v0/invites`,
+-- §2.1), for the operator: a mailbox created with one has no inviter.
+CREATE TABLE IF NOT EXISTS minted_invites (
+  hash BLOB PRIMARY KEY
+);
 -- Push (§6): each device's push endpoint, and when it was last pushed
 -- (`push.rs`).
 CREATE TABLE IF NOT EXISTS push (
@@ -198,6 +204,8 @@ pub struct Member {
     /// None for mailboxes created before the relay recorded it.
     pub joined_at: Option<u64>,
     pub invited_by: Option<MailboxId>,
+    /// Joined with an invite the relay minted (`POST /v0/invites`, §2.1).
+    pub minted: bool,
     pub banned: bool,
 }
 
@@ -217,6 +225,11 @@ pub struct Relay {
     /// Packets counted this hour, by send token hash: when its hour began,
     /// and how many it took. In memory only: a restart forgets them.
     sent: Mutex<HashMap<[u8; 32], (u64, u32)>>,
+    /// Anyone may mint an invite (`QXP_OPEN_INVITES`, §2.1).
+    open_invites: bool,
+    /// Invites minted this hour: when its hour began, and how many. In
+    /// memory only: a restart forgets them.
+    minted: Mutex<(u64, u32)>,
 }
 
 #[derive(Default)]
@@ -267,6 +280,8 @@ impl Relay {
             waits: Default::default(),
             throttle: Throttle::OFF,
             sent: Mutex::default(),
+            open_invites: false,
+            minted: Mutex::default(),
         })
     }
 
@@ -274,6 +289,13 @@ impl Relay {
     /// environment.
     pub fn with_throttle(mut self, throttle: Throttle) -> Self {
         self.throttle = throttle;
+        self
+    }
+
+    /// Hands out invites to anyone who asks (§2.1): `serve` sets it from
+    /// `QXP_OPEN_INVITES`.
+    pub fn with_open_invites(mut self, open_invites: bool) -> Self {
+        self.open_invites = open_invites;
         self
     }
 
@@ -314,6 +336,35 @@ impl Relay {
     pub fn add_invite(&self, invite_cap: &Capability) -> R<()> {
         let n = self.db().execute("INSERT OR IGNORE INTO caps (hash, kind, mailbox, active) VALUES (?1, 'invite', NULL, 1)", params![cap_hash(invite_cap)])?;
         if n == 0 { Err(Fail::Conflict) } else { Ok(()) }
+    }
+
+    /// `POST /v0/invites` (§2.1): a relay run with `QXP_OPEN_INVITES` mints an
+    /// invite for anyone who asks. Mints and mailboxes created share the
+    /// hour's new-user cap (`new_users_per_hour`; 0 turns both off).
+    pub fn mint_invite(&self, invite_cap: &Capability) -> R<()> {
+        if !self.open_invites {
+            return Err(Fail::NotFound);
+        }
+        if self.throttle.new_users_per_hour > 0 {
+            let now = (self.clock)();
+            let mut minted = self.minted.lock().unwrap_or_else(|e| e.into_inner());
+            if now.saturating_sub(minted.0) >= HOUR_MS {
+                *minted = (now, 0);
+            }
+            let used = Self::joined_since(&self.db(), now.saturating_sub(HOUR_MS))? + u64::from(minted.1);
+            if used >= u64::from(self.throttle.new_users_per_hour) {
+                return Err(Fail::TooMany);
+            }
+            minted.1 += 1;
+        }
+        self.add_invite(invite_cap)?;
+        self.db().execute("INSERT OR IGNORE INTO minted_invites (hash) VALUES (?1)", [cap_hash(invite_cap)])?;
+        Ok(())
+    }
+
+    /// How many mailboxes joined after `since`.
+    fn joined_since(db: &Connection, since: u64) -> R<u64> {
+        Ok(db.query_row("SELECT count(*) FROM members WHERE joined_at > ?1", [since], |r| r.get(0))?)
     }
 
     /// `POST .../invites` (§2.1): a mailbox owner adds an invite, known by its
@@ -366,9 +417,8 @@ impl Relay {
                 }
                 // New mailboxes this hour (§2.1): the operator's ceiling.
                 if self.throttle.new_users_per_hour > 0 {
-                    let now = (self.clock)();
-                    let recent: u64 = tx.query_row("SELECT count(*) FROM members WHERE joined_at > ?1", [now.saturating_sub(HOUR_MS)], |r| r.get(0))?;
-                    if recent >= self.throttle.new_users_per_hour as u64 {
+                    let recent = Self::joined_since(&tx, (self.clock)().saturating_sub(HOUR_MS))?;
+                    if recent >= u64::from(self.throttle.new_users_per_hour) {
                         return Err(Fail::TooMany);
                     }
                 }
@@ -393,7 +443,9 @@ impl Relay {
         let mut stmt = db.prepare(
             "SELECT m.id, s.joined_at, COALESCE(s.banned, 0),
                     (SELECT i.issuer FROM caps c JOIN invites_issued i ON i.hash = c.hash
-                     WHERE c.mailbox = m.id AND c.kind = 'invite')
+                     WHERE c.mailbox = m.id AND c.kind = 'invite'),
+                    EXISTS (SELECT 1 FROM caps c JOIN minted_invites i ON i.hash = c.hash
+                            WHERE c.mailbox = m.id AND c.kind = 'invite')
              FROM mailboxes m LEFT JOIN members s ON s.mailbox = m.id
              ORDER BY COALESCE(s.joined_at, 0), m.id",
         )?;
@@ -404,6 +456,7 @@ impl Relay {
                 mailbox: id.try_into().expect("mailbox IDs are 32 bytes"),
                 joined_at: r.get(1)?,
                 invited_by: by.map(|b| b.try_into().expect("mailbox IDs are 32 bytes")),
+                minted: r.get(4)?,
                 banned: r.get(2)?,
             })
         })?;
@@ -742,7 +795,7 @@ fn path(s: &str) -> String {
 }
 
 pub fn router(relay: Arc<Relay>) -> Router {
-    Router::new()
+    let mut r = Router::new()
         // §2.1: an invite capability creates; the owner capability adds invites.
         .route(&path("/mailboxes"), post(create_mailbox))
         .route(&path("/mailboxes/{id}/invites"), post(add_member_invite))
@@ -761,11 +814,14 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route(&path("/mailboxes/{id}/expiry"), put(set_expiry).get(get_expiry))
         // §2.4: the owner capability uploads; fetching needs none.
         .route(&path("/mailboxes/{id}/blobs/{blob}"), put(put_blob))
-        .route(&path("/blobs/{blob}"), get(get_blob))
-        .fallback(|| async { Fail::NotFound })
-        .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
-        .layer(middleware::from_fn(cors))
-        .with_state(relay)
+        .route(&path("/blobs/{blob}"), get(get_blob));
+    // §2.1: a relay that hands out invites has it. Elsewhere the path does
+    // not exist, so a GET that gets 405 is how a client tells one from the
+    // other.
+    if relay.open_invites {
+        r = r.route(&path("/invites"), post(mint_invite));
+    }
+    r.fallback(|| async { Fail::NotFound }).layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY)).layer(middleware::from_fn(cors)).with_state(relay)
 }
 
 /// §2: any web origin may call the relay; preflights need no capability.
@@ -844,6 +900,20 @@ fn read_params(query: Option<&str>) -> R<(u64, u64, Option<[u8; 32]>)> {
 async fn create_mailbox(State(relay): State<Arc<Relay>>, headers: HeaderMap, b: Bytes) -> R<Response> {
     let req: CreateMailbox = body(&b, bounds::OBJECT)?;
     Ok(ok(&relay.create_mailbox(&auth(&headers)?, &req)?))
+}
+
+/// `POST /v0/invites` (§2.1): no capability, a fresh random invite.
+async fn mint_invite(State(relay): State<Arc<Relay>>) -> R<Response> {
+    let invite_cap = random32()?;
+    relay.mint_invite(&invite_cap)?;
+    Ok(ok(&InviteResponse { invite_cap }))
+}
+
+/// Random bytes from the system's pool: an invite no one can guess.
+fn random32() -> R<[u8; 32]> {
+    let mut b = [0u8; 32];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|_| Fail::Internal)?;
+    Ok(b)
 }
 
 async fn add_member_invite(State(relay): State<Arc<Relay>>, Path(id): Path<String>, headers: HeaderMap, b: Bytes) -> R<Response> {

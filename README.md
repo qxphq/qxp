@@ -70,11 +70,18 @@ it. On an Ubuntu server behind Caddy at `https://<host>`:
 scripts/deploy-relay.sh <host> <user>   # build, upload, harden, serve web + relay
 ```
 
-A second relay on the same server, for a demo — same binary, user and web
-app, its own database, port, limits and Caddy site block:
+A second relay on the same server — same binary, user and web app, its own
+database, port, limits and Caddy site block:
 
 ```sh
 scripts/deploy-relay.sh <host> <user> <relay-id>
+```
+
+Adding `open-invites` makes its front page hand out invites, as a QR code or
+right in the browser:
+
+```sh
+scripts/deploy-relay.sh <host> <user> demo open-invites
 ```
 
 Or run the binary by hand, TLS in front:

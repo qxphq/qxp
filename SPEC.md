@@ -382,7 +382,8 @@ Access-Control-Max-Age: 86400
 Network failures are also transient; clients MAY retry any request after one.
 Every write defined here is idempotent under retry, except that a retried
 packet submission or contact request may store the packet twice (§2.3,
-§3.4).
+§3.4) and that every minted invite is a new one (§2.1): a client MUST NOT
+retry a mint.
 
 ### 2.1 Origin and capabilities
 
@@ -441,13 +442,27 @@ owner_cap    = HKDF-SHA256("", relay_root, "qxp-relay-owner-v0", 32)
 A profile therefore has exactly one possible mailbox per relay origin, and a
 relay never learns credentials that work at another relay.
 
-An `invite_cap` comes from one of two places. An administrator supplies a
+An `invite_cap` comes from one of three places. An administrator supplies a
 provisioning record outside qxp:
 
 ```js
 { "v": 0, "type": "relay-provisioning", "origin": "https://relay.example",
   "invite_cap": h'32 random bytes' }
 ```
+
+Or a relay that offers public invites, as a demo does, mints one for anyone
+who asks. A relay that does not offer them has no such path.
+
+```text
+POST /v0/invites
+
+{ "invite_cap": h'32 random bytes' }
+```
+
+The invite works like an administrator's. Each call mints a fresh invite,
+so it is not idempotent: a client that loses the answer MUST NOT retry it. A
+mint counts against the hour's new mailboxes (§2.1) as soon as it is made,
+so the cap also limits how many are handed out.
 
 Or a member of the relay gives someone an invitation (§3.1), so every member
 can bring in new people. Its invite is derived from the invitation's
@@ -500,9 +515,11 @@ A mailbox deleted for inactivity (§2.5) is not made again: its ID answers 410
 to every request, including one creating it again.
 
 A relay MAY cap how many mailboxes it creates in an hour (a rate limit, the
-operator's): past it, creation is refused with 429 until the hour is over. The
-cap is the relay's own and is not advertised; the counts it rests on MAY be
-lost on restart.
+operator's): past it, creation is refused with 429 until the hour is over. A
+relay that mints invites counts its mints in the same cap, and refuses a
+mint (429) once mints and mailboxes created this hour reach it. The cap is
+the relay's own and is not advertised; the counts it rests on MAY be lost on
+restart.
 
 An operator MAY remove a mailbox. Afterwards its `owner_cap` and send tokens
 fail with 401, invites it registered and nobody used yet are withdrawn (401),
@@ -1387,7 +1404,9 @@ manage its tokens. Derived tokens cannot be rotated: a peer's token is the
 same until revoked. An invitation leaked before use lets its finder race the
 intended peer; after a completed handshake the invitation token is revoked
 (§3.1). An invitation also lets one new profile join the inviter's relay;
-the operator can remove a mailbox that misuses this (§2.1).
+the operator can remove a mailbox that misuses this (§2.1). A relay that
+mints invites for anyone (§2.1) admits whoever reaches it, up to its hourly
+cap: run one only as a demo.
 
 **One key for signing and encryption.** The profile's Ed25519 key is also used,
 converted, for X25519 encryption (§1.1). This combination is analyzed in the

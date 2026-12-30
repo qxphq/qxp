@@ -45,12 +45,14 @@ their own TTL, §2.4).
 `scripts/deploy-relay.sh <host> <user>` installs or upgrades the relay and
 the web app on an Ubuntu server, behind Caddy at `https://<host>`, and
 hardens the host; the installed files are in `deploy/`. A third argument, a
-relay id, adds a second relay on the same server for a demo: its own unit
+relay id, adds a second relay on the same server: its own unit
 `qxp-relay-<id>`, database `/var/lib/qxp-relay-<id>/`, port from 8081 up,
 limits file `/etc/qxp-relay-<id>-limits.env` and Caddy site block in
 `/etc/caddy/sites.d/`, sharing the binary, the `qxp-relay` user and the web
-app. There is no uninstall; remove the unit, `systemctl disable --now` it,
-and delete its database directory, env files and site block.
+app. A fourth argument, `open-invites`, writes `QXP_OPEN_INVITES=1` into its
+`/etc/qxp-relay-<id>.env`, so its front page hands out invites. There is no
+uninstall; remove the unit, `systemctl disable --now` it, and delete its
+database directory, env files and site block.
 
 Push is on when `QXP_PUSH_SUBJECT` names a contact for push services
 (`https://<host>` or `mailto:...`); the relay keeps its own signing key.
@@ -71,14 +73,25 @@ upload a larger file.
 hour (429 past it, §2.1), default 5; `QXP_MSGS_PER_HOUR` caps how many
 packets one send token adds in an hour (429 past it, §2.3), default 120. `0`
 turns either off. The new-mailbox cap is counted from `members.joined_at`,
-so it holds across a restart; the packet counts live in memory only, and a
-restart forgets them.
+so it holds across a restart; the packet and mint counts live in memory
+only, and a restart forgets them.
 
 The deploy asks all four on the first run, writes them to
 `/etc/qxp-relay-limits.env` and reuses them after. A relay deployed before
 the rate limits have no such keys in its file and is not asked again: it
 runs with the defaults, 5 and 120, until they are added there.
 
+`QXP_OPEN_INVITES=1` (1 or 0) has the relay hand out invites to anyone: a
+visitor asks at `POST /v0/invites` (§2.1), and the web client's welcome
+screen offers one, as a QR to scan or to use right there.
+`scripts/deploy-relay.sh` writes it for a relay deployed with `open-invites`,
+and for no other. Each mint counts against `QXP_NEW_USERS_PER_HOUR` as a new
+mailbox does: a mint is refused (429) once the hour's mints and new
+mailboxes together reach the cap, and a mailbox creation once the hour's
+mailboxes do. A deploy with `open-invites` sets it; that relay's front page
+is where people join.
+
 **Tests:** `cargo test -p qxp-relay` (`tests/relay.rs`, one test per area:
 mailboxes, invites, send tokens, positions and expiry, contact requests,
-bounds, long poll, CORS, push, blobs, inactivity, ban, rate limits).
+bounds, long poll, CORS, push, blobs, inactivity, ban, rate limits, open
+invites).

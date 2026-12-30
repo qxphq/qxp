@@ -202,6 +202,14 @@ pub struct InviteBody {
     pub invite_cap_hash: B32,
 }
 
+/// `POST /v0/invites` (§2.1): the invite a relay that hands out invites
+/// without a capability answers with.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct InviteResponse {
+    #[serde(with = "serde_bytes")]
+    pub invite_cap: Capability,
+}
+
 /// Body of register and revoke requests (§2.2).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SendTokenBody {

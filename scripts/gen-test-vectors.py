@@ -576,6 +576,7 @@ def main():
         "expiry_response_body": hx(cbor({"active_at": created_at, "inactive_after": 15552000000})),
         "push_key_response_body": hx(cbor({"key": bytes([4]) + bytes(range(64))})),
         "provisioning_record_body": hx(cbor({"v": 0, "type": "relay-provisioning", "origin": origin, "invite_cap": bytes([0x55]) * 32})),
+        "invite_response_body": hx(cbor({"invite_cap": bytes([0x66]) * 32})),
         "submit_body_bare": hx(cbor({"ttl": 604800000, "packet": bytes([1, 2, 3])})),
     })
 

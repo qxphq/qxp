@@ -93,6 +93,7 @@ Features by client (`-`: left out on purpose):
 | GIF search, places | yes | - | - |
 | Contact cards, requests | yes | yes | yes |
 | Invitation QR, scanned by a phone | yes | - | - |
+| Join a relay that hands out invites (open invites) | yes | - | - |
 | Groups | yes | yes, no picture | yes |
 | Receipts and typing | yes | yes | send only |
 | Presence | yes | yes | - |
