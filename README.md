@@ -70,6 +70,13 @@ it. On an Ubuntu server behind Caddy at `https://<host>`:
 scripts/deploy-relay.sh <host> <user>   # build, upload, harden, serve web + relay
 ```
 
+A second relay on the same server, for a demo — same binary, user and web
+app, its own database, port, limits and Caddy site block:
+
+```sh
+scripts/deploy-relay.sh <host> <user> <relay-id>
+```
+
 Or run the binary by hand, TLS in front:
 
 ```sh

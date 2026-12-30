@@ -44,7 +44,13 @@ their own TTL, §2.4).
 
 `scripts/deploy-relay.sh <host> <user>` installs or upgrades the relay and
 the web app on an Ubuntu server, behind Caddy at `https://<host>`, and
-hardens the host; the installed files are in `deploy/`.
+hardens the host; the installed files are in `deploy/`. A third argument, a
+relay id, adds a second relay on the same server for a demo: its own unit
+`qxp-relay-<id>`, database `/var/lib/qxp-relay-<id>/`, port from 8081 up,
+limits file `/etc/qxp-relay-<id>-limits.env` and Caddy site block in
+`/etc/caddy/sites.d/`, sharing the binary, the `qxp-relay` user and the web
+app. There is no uninstall; remove the unit, `systemctl disable --now` it,
+and delete its database directory, env files and site block.
 
 Push is on when `QXP_PUSH_SUBJECT` names a contact for push services
 (`https://<host>` or `mailto:...`); the relay keeps its own signing key.

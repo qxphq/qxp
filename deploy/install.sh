@@ -1,20 +1,35 @@
 #!/bin/sh
 # Runs on the server as root, in the bundle scripts/deploy-relay.sh uploads:
 #
-#   sh install.sh <host> <ssh user>
+#   sh install.sh <host> <ssh user> [relay-id]
 #
+# Without a relay id this is the server's main relay, qxp-relay. With one it
+# is a second relay on the same host: the binary, the qxp-relay user, the web
+# app and the host hardening are shared, and the relay gets its own unit,
+# database, environment, limits and Caddy site block in /etc/caddy/sites.d/.
 # Every step changes only what differs, so a second run changes nothing.
 set -eu
 HOST=$1
 ADMIN=$2
+ID=${3:-}
 CHANGED=0
 RESTART_CADDY=0
-# Where the relay listens and keeps its files; deploy/qxp-relay.service
-# names the same ones.
-ADDR=127.0.0.1:8080
-DB=/var/lib/qxp-relay/relay.db
+# Where the relay listens and keeps its files, as scripts/deploy-relay.sh and
+# the staged unit name them. One relay per id.
+NAME=qxp-relay${ID:+-$ID}
+DB=/var/lib/$NAME/relay.db
 BIN=/usr/local/bin/qxp-relay
 WWW=/var/www/qxp
+LIMITS=/etc/$NAME-limits.env
+ENVF=/etc/$NAME.env
+UNIT=/etc/systemd/system/$NAME.service
+
+# A relay with an id hangs its site block off the main relay's Caddyfile, so
+# refuse before touching anything.
+if [ -n "$ID" ] && ! grep -q 'import /etc/caddy/sites.d/' /etc/caddy/Caddyfile 2>/dev/null; then
+    echo "/etc/caddy/Caddyfile does not import /etc/caddy/sites.d/; deploy the main relay first" >&2
+    exit 2
+fi
 
 # Copies $1 to $2 with mode $3 if the contents differ; sets UPDATED and
 # CHANGED. A failed write ends the script.
@@ -157,61 +172,98 @@ if ! id qxp-relay >/dev/null 2>&1; then
 fi
 
 echo "== relay"
-# The unit names the same relay paths this script does.
-grep -q "serve --db $DB --listen $ADDR" qxp-relay.service || {
-    echo "qxp-relay.service and install.sh disagree on the relay paths" >&2
+# The unit names the same relay paths this script does; the listen address is
+# the one thing only the unit has, so it is read from there.
+ADDR=$(sed -n 's/.*--listen \([^ ]*\).*/\1/p' "$NAME.service" | head -n 1)
+[ -n "$ADDR" ] && grep -q "serve --db $DB --listen $ADDR" "$NAME.service" || {
+    echo "$NAME.service and install.sh disagree on the relay paths" >&2
     exit 2
 }
 RESTART_RELAY=0
+NEW_BIN=0
 if [ -f "$BIN" ] && ! cmp -s qxp-relay "$BIN"; then
     cp -f "$BIN" "$BIN.prev"
 fi
 put qxp-relay "$BIN" 0755
+[ $UPDATED = 0 ] || { RESTART_RELAY=1; NEW_BIN=1; }
+put "$NAME.service" "$UNIT" 0644
 [ $UPDATED = 0 ] || RESTART_RELAY=1
-put qxp-relay.service /etc/systemd/system/qxp-relay.service 0644
+printf 'QXP_PUSH_SUBJECT=https://%s\n' "$HOST" > "$NAME.env"
+put "$NAME.env" "$ENVF" 0644
 [ $UPDATED = 0 ] || RESTART_RELAY=1
-printf 'QXP_PUSH_SUBJECT=https://%s\n' "$HOST" > qxp-relay.env
-put qxp-relay.env /etc/qxp-relay.env 0644
-[ $UPDATED = 0 ] || RESTART_RELAY=1
-# The relay's limits are the operator's: written by the first deploy only.
-if [ -f qxp-relay-limits.env ] && [ ! -f /etc/qxp-relay-limits.env ]; then
-    put qxp-relay-limits.env /etc/qxp-relay-limits.env 0644
+# The relay's limits are the operator's: written by the relay's first deploy
+# only.
+if [ -f "$NAME-limits.env" ] && [ ! -f "$LIMITS" ]; then
+    put "$NAME-limits.env" "$LIMITS" 0644
     [ $UPDATED = 0 ] || RESTART_RELAY=1
 fi
 put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644
 [ $UPDATED = 0 ] || RESTART_CADDY=1
 systemctl daemon-reload
-systemctl enable -q qxp-relay
+systemctl enable -q "$NAME.service"
 if [ $RESTART_RELAY = 1 ] && [ -f "$BIN.prev" ]; then
-    echo "   rollback: cp $BIN.prev $BIN && systemctl restart qxp-relay" >&2
+    echo "   rollback: cp $BIN.prev $BIN && systemctl restart $NAME.service" >&2
 fi
-if [ $RESTART_RELAY = 1 ]; then
-    systemctl restart qxp-relay
+# The binary is shared by every relay on this host, so a new one restarts
+# them all: a relay left alone would keep the old program in memory.
+if [ $NEW_BIN = 1 ]; then
+    for u in /etc/systemd/system/qxp-relay*.service; do
+        [ -f "$u" ] || continue
+        u=${u##*/}
+        echo "   restarting $u"
+        systemctl restart "$u"
+    done
+elif [ $RESTART_RELAY = 1 ]; then
+    systemctl restart "$NAME.service"
 else
-    systemctl start qxp-relay
+    systemctl start "$NAME.service"
 fi
 
-echo "== web app"
-if ! { [ -d "$WWW" ] && diff -rq web "$WWW" >/dev/null 2>&1; }; then
-    mkdir -p "$(dirname "$WWW")"
-    rm -rf "$WWW.new" "$WWW.old"
-    cp -r web "$WWW.new"
-    chmod -R u=rwX,go=rX "$WWW.new"
-    [ -d "$WWW" ] && mv "$WWW" "$WWW.old"
-    mv "$WWW.new" "$WWW"
-    rm -rf "$WWW.old"
-    echo "   updated $WWW"
-    CHANGED=1
+if [ -z "$ID" ]; then
+    echo "== web app"
+    if ! { [ -d "$WWW" ] && diff -rq web "$WWW" >/dev/null 2>&1; }; then
+        mkdir -p "$(dirname "$WWW")"
+        rm -rf "$WWW.new" "$WWW.old"
+        cp -r web "$WWW.new"
+        chmod -R u=rwX,go=rX "$WWW.new"
+        [ -d "$WWW" ] && mv "$WWW" "$WWW.old"
+        mv "$WWW.new" "$WWW"
+        rm -rf "$WWW.old"
+        echo "   updated $WWW"
+        CHANGED=1
+    fi
 fi
 
 echo "== caddy"
-if ! grep -q 'Managed by qxp' /etc/caddy/Caddyfile 2>/dev/null && [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.before-qxp ]; then
-    cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-qxp
-    echo "   kept the previous Caddyfile as /etc/caddy/Caddyfile.before-qxp"
+CADDYFILE=/etc/caddy/Caddyfile
+if [ -n "$ID" ]; then
+    # A second relay on the host: its site block goes to sites.d/, which the
+    # main Caddyfile imports (scripts/deploy-relay.sh without an id writes it).
+    if ! grep -q 'import /etc/caddy/sites.d/' "$CADDYFILE" 2>/dev/null; then
+        echo "   $CADDYFILE does not import /etc/caddy/sites.d/; deploy the main relay first" >&2
+        exit 2
+    fi
+    BLOCK=/etc/caddy/sites.d/$HOST.Caddyfile
+    OLD=$(mktemp -d)
+    [ -f "$BLOCK" ] && cp -p "$BLOCK" "$OLD/block"
+    put "$HOST.Caddyfile" "$BLOCK" 0644
+    [ $UPDATED = 0 ] || RESTART_CADDY=1
+    if ! caddy validate --adapter caddyfile --config "$CADDYFILE" >/dev/null; then
+        if [ -f "$OLD/block" ]; then cp -p "$OLD/block" "$BLOCK"; else rm -f "$BLOCK"; fi
+        rm -rf "$OLD"
+        echo "   caddy rejected the configuration; nothing changed" >&2
+        exit 2
+    fi
+    rm -rf "$OLD"
+else
+    if ! grep -q 'Managed by qxp' "$CADDYFILE" 2>/dev/null && [ -f "$CADDYFILE" ] && [ ! -f "$CADDYFILE.before-qxp" ]; then
+        cp "$CADDYFILE" "$CADDYFILE.before-qxp"
+        echo "   kept the previous Caddyfile as $CADDYFILE.before-qxp"
+    fi
+    caddy validate --adapter caddyfile --config Caddyfile >/dev/null
+    put Caddyfile "$CADDYFILE" 0644
+    [ $UPDATED = 0 ] || RESTART_CADDY=1
 fi
-caddy validate --adapter caddyfile --config Caddyfile >/dev/null
-put Caddyfile /etc/caddy/Caddyfile 0644
-[ $UPDATED = 0 ] || RESTART_CADDY=1
 systemctl enable -q caddy
 # The admin API is off, so a new config needs a restart, not a reload.
 if [ $RESTART_CADDY = 1 ]; then
@@ -230,8 +282,8 @@ for _ in $(seq 1 50); do
     sleep 0.2
 done
 if [ $ok = 1 ]; then echo "   relay answers"; else
-    echo "   relay does not answer; see: journalctl -u qxp-relay" >&2
-    echo "   back to the previous binary: cp $BIN.prev $BIN && systemctl restart qxp-relay" >&2
+    echo "   relay does not answer; see: journalctl -u $NAME" >&2
+    echo "   back to the previous binary: cp $BIN.prev $BIN && systemctl restart $NAME.service" >&2
     exit 1
 fi
 if curl -fsS -o /dev/null --max-time 20 "https://$HOST/"; then
@@ -246,7 +298,7 @@ else
     echo "   https://$HOST/v0/ answered $code (expected 204); see: journalctl -u caddy" >&2
 fi
 
-install -m 0644 VERSION /usr/local/share/qxp-relay.version
+install -m 0644 VERSION "/usr/local/share/$NAME.version"
 if [ $CHANGED = 0 ]; then
     echo "== up to date ($(cat VERSION))"
 else

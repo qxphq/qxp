@@ -2,20 +2,26 @@
 # Deploys the qxp relay and the web app to an Ubuntu server (26.04 LTS,
 # x86_64) over SSH:
 #
-#   scripts/deploy-relay.sh <host> <user>
+#   scripts/deploy-relay.sh <host> <user> [relay-id]
 #
 # https://<host>/ then serves the web app, and https://<host>/v0/ the relay;
 # the relay origin to provision is https://<host>. Caddy gets and renews the
 # TLS certificate, so <host> must resolve to the server and ports 80 and 443
 # must be reachable. <user> logs in with SSH and needs sudo on the server.
 #
-# The first deploy asks the relay's limits, one by one: how long it keeps
+# <relay-id> runs a second relay on the same server, for a demo: the binary,
+# the qxp-relay user and the web app are shared, and the relay gets its own
+# unit (qxp-relay-<id>), database, listening port (from 8081 up), limits and
+# Caddy site block in /etc/caddy/sites.d/. Without an id the deploy is the
+# server's main relay, qxp-relay. Deploy the main relay first.
+#
+# The first deploy of a relay asks its limits, one by one: how long it keeps
 # packets added with a send token and blobs (QXP_MAX_TTL, a duration like 30s,
 # 1h or 7d, at most 365d; Enter keeps today's 7d), and the largest blob it
 # accepts (QXP_MAX_BLOB, in bytes; Enter keeps today's 67108864). It writes
-# them to /etc/qxp-relay-limits.env on the server. Later deploys reuse that
-# file as it is and never ask again; edit it there and restart the relay to
-# change it.
+# them to /etc/qxp-relay-limits.env on the server, or the relay's own
+# /etc/qxp-relay-<id>-limits.env. Later deploys reuse that file as it is and
+# never ask again; edit it there and restart the relay to change it.
 #
 # Builds here, uploads, and installs only what differs from what is on the
 # server, so running it again for the same version changes nothing; a new
@@ -32,17 +38,19 @@
 set -eu
 
 usage() {
-    echo "usage: $0 <host> <user>" >&2
+    echo "usage: $0 <host> <user> [relay-id]" >&2
     exit 2
 }
-[ $# -eq 2 ] || usage
+[ $# -eq 2 ] || [ $# -eq 3 ] || usage
 HOST=$1
 USER_AT="$2@$1"
-# Where the relay listens and keeps its files; deploy/qxp-relay.service and
-# deploy/install.sh name the same ones.
-ADDR=127.0.0.1:8080
+ID=${3:-}
+# Where the relay listens and keeps its files, as deploy/install.sh and the
+# generated unit name them. One relay per id; the binary and the web root
+# are shared, the database, environment, limits and unit are per relay.
+NAME=qxp-relay${ID:+-$ID}
 BIN=/usr/local/bin/qxp-relay
-DB=/var/lib/qxp-relay/relay.db
+DB=/var/lib/$NAME/relay.db
 WWW=/var/www/qxp
 
 # The relay origin is https://<host>; it must be a valid origin (§2.1):
@@ -53,6 +61,10 @@ echo "$HOST" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-
 }
 echo "$2" | grep -Eq '^[a-z_][a-z0-9_-]*$' || {
     echo "invalid user: $2" >&2
+    exit 2
+}
+[ -z "$ID" ] || echo "$ID" | grep -Eq '^[a-z][a-z0-9-]{0,15}$' || {
+    echo "invalid relay id: $ID (lowercase letters, digits and inner hyphens, up to 16, starting with a letter)" >&2
     exit 2
 }
 
@@ -83,11 +95,46 @@ if [ -n "$LOCAL_GLIBC" ] && [ -n "$SERVER_GLIBC" ] && [ "$LOCAL_GLIBC" != "$SERV
     exit 1
 fi
 
+# Where the relay listens. The main relay is 127.0.0.1:8080. A relay with an
+# id keeps the address its unit already names; a new one takes the lowest
+# port from 8081 up that no relay unit names and nothing listens on.
+if [ -z "$ID" ]; then
+    ADDR=127.0.0.1:8080
+else
+    # shellcheck disable=SC2086
+    ADDR=$(ssh $SSH_OPTS "$USER_AT" sh -s -- "$NAME" <<'PROBE'
+unit=/etc/systemd/system/$1.service
+if [ -f "$unit" ]; then
+    sed -n 's/.*--listen \([^ ]*\).*/\1/p' "$unit" | head -n 1
+    exit 0
+fi
+for p in $(seq 8081 8180); do
+    grep -qsE -- "--listen 127\.0\.0\.1:$p\$" /etc/systemd/system/*.service && continue
+    ss -ltnH "sport = :$p" 2>/dev/null | grep -q . && continue
+    echo "127.0.0.1:$p"
+    exit 0
+done
+exit 1
+PROBE
+) || ADDR=
+    [ -n "$ADDR" ] || {
+        echo "could not pick a port for $NAME: no free one in 8081-8180" >&2
+        exit 1
+    }
+    # The relay's Caddy site block is imported by the main relay's Caddyfile,
+    # so refuse before the build if that one is not there.
+    # shellcheck disable=SC2086
+    ssh $SSH_OPTS "$USER_AT" "grep -q 'import /etc/caddy/sites.d/' /etc/caddy/Caddyfile" || {
+        echo "deploy the main relay first: /etc/caddy/Caddyfile on $HOST does not import /etc/caddy/sites.d/" >&2
+        exit 1
+    }
+fi
+
 # The relay's limits (§2.1): how long it keeps packets and blobs (max_ttl)
 # and the largest blob it accepts (max_blob). The operator sets them once, on
-# the first deploy; later deploys reuse /etc/qxp-relay-limits.env on the
-# server, and install.sh never overwrites it.
-LIMITS=/etc/qxp-relay-limits.env
+# the relay's first deploy; later deploys reuse its file on the server, and
+# install.sh never overwrites it.
+LIMITS=/etc/$NAME-limits.env
 # shellcheck disable=SC2086
 if ssh $SSH_OPTS "$USER_AT" "test -f $LIMITS"; then
     echo "== reusing $LIMITS on $HOST"
@@ -134,7 +181,7 @@ else
         echo "invalid size: $MAX_BLOB (a byte count from 49168 to 67108864)" >&2
         exit 2
     fi
-    printf 'QXP_MAX_TTL=%s\nQXP_MAX_BLOB=%s\n' "$MAX_TTL" "$MAX_BLOB" > "$STAGE/qxp-relay-limits.env"
+    printf 'QXP_MAX_TTL=%s\nQXP_MAX_BLOB=%s\n' "$MAX_TTL" "$MAX_BLOB" > "$STAGE/$NAME-limits.env"
 fi
 
 echo "== building"
@@ -144,6 +191,19 @@ cargo build --locked --release -p qxp-relay
 cp deploy/* "$STAGE/"
 
 cp target/release/qxp-relay "$STAGE/"
+# The unit is deploy/qxp-relay.service with this relay's own name, paths and
+# listen address: the same file for the main relay, which changes nothing.
+rm -f "$STAGE/qxp-relay.service"
+sed -e "s#/etc/qxp-relay\.env#/etc/$NAME.env#" \
+    -e "s#/etc/qxp-relay-limits\.env#/etc/$NAME-limits.env#" \
+    -e "s#^ExecStart=.*#ExecStart=$BIN serve --db $DB --listen $ADDR#" \
+    -e "s#^StateDirectory=.*#StateDirectory=$NAME#" \
+    -e "s#^Description=.*#Description=qxp relay${ID:+ ($ID)}#" \
+    deploy/qxp-relay.service > "$STAGE/$NAME.service"
+grep -q "serve --db $DB --listen $ADDR" "$STAGE/$NAME.service" || {
+    echo "could not write the unit for $NAME" >&2
+    exit 1
+}
 # Only the files the app serves. The code and styles go under v/<hash of
 # their content>/, cached for good: a cold start then asks the server only
 # for index.html. A new version is a new folder, which index.html and sw.js
@@ -189,15 +249,11 @@ CSP=$(sed -n 's/.*http-equiv="Content-Security-Policy" content="\([^"]*\)".*/\1/
     exit 1
 }
 
-cat > "$STAGE/Caddyfile" <<EOF
-# Managed by qxp scripts/deploy-relay.sh; changes here are overwritten.
-# No access log: request paths name mailboxes.
-{
-	# Nothing local may reconfigure Caddy; changes need a restart.
-	admin off
-	persist_config off
-}
-
+# The site block: the relay under /v0/ and the web app. Every relay gets the
+# same one; the first one's Caddyfile adds the global options and the
+# sites.d import, a later relay writes its block to sites.d/ as
+# scripts/deploy-about.sh does.
+cat > "$STAGE/site.Caddyfile" <<EOF
 $HOST {
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -234,11 +290,32 @@ $HOST {
 		}
 	}
 }
+EOF
+if [ -n "$ID" ]; then
+    mv "$STAGE/site.Caddyfile" "$STAGE/$HOST.Caddyfile"
+else
+    {
+        cat <<'EOF'
+# Managed by qxp scripts/deploy-relay.sh; changes here are overwritten.
+# No access log: request paths name mailboxes.
+{
+	# Nothing local may reconfigure Caddy; changes need a restart.
+	admin off
+	persist_config off
+}
+
+EOF
+        cat "$STAGE/site.Caddyfile"
+        cat <<'EOF'
 
 # Other sites on this server, each in its own file: scripts/deploy-about.sh
-# writes one here. A folder that is empty or missing is only a warning.
+# and a relay deployed with a relay id write one here. A folder that is empty
+# or missing is only a warning.
 import /etc/caddy/sites.d/*.Caddyfile
 EOF
+    } > "$STAGE/Caddyfile"
+    rm -f "$STAGE/site.Caddyfile"
+fi
 
 echo "== uploading"
 tar -C "$STAGE" -czf "$STAGE.tgz" .
@@ -249,7 +326,7 @@ scp -q $SSH_OPTS "$STAGE.tgz" "$USER_AT:$REMOTE/bundle.tgz"
 
 echo "== installing on $HOST"
 # shellcheck disable=SC2086
-ssh -t $SSH_OPTS "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh install.sh $HOST $2; status=\$?; rm -rf $REMOTE; exit \$status"
+ssh -t $SSH_OPTS "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh install.sh $HOST $2 $ID; status=\$?; rm -rf $REMOTE; exit \$status"
 
 cat <<EOF
 
