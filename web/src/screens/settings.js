@@ -122,8 +122,9 @@ export function settings(app) {
       h('a', { href: url, download: name }).click();
       // Long enough for gigabytes to be written.
       setTimeout(() => URL.revokeObjectURL(url), 600_000);
-      // The app opens its folder once it is saved.
-      app.toast(t('settings.backup.saving', { name }));
+      // The app asks where to save it, then toasts the path and opens its
+      // folder; the browser saves to its Downloads folder and says the name.
+      if (!native) app.toast(t('settings.backup.saving', { name }));
     } finally {
       backupStatus.hidden = true;
     }

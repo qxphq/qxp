@@ -225,6 +225,7 @@ export const lang = {
   "composer.takePhoto": "Сделать фото",
   "composer.tryAgain": "Попробовать снова",
   "composer.voiceInstead": "{error} Отправить голосовым сообщением?",
+  "download.saved": "Сохранено в {path}",
   "giphy.notSetUp": "GIF здесь не настроены.",
   "giphy.unreachable": "Не удалось связаться с GIPHY.",
   "main.anotherDevice": "Другое устройство",

@@ -9,10 +9,12 @@
 //! The site is the user's relay, asked for on first start
 //! (`~/.config/chat.qxp.app/origin`); it serves the web client too.
 
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::webview::{DownloadEvent, NewWindowResponse, PermissionKind, PermissionResponse};
+use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use webkit2gtk::{LoadEvent, NotificationExt, SecurityOrigin, SettingsExt, WebContextExt, WebViewExt};
 
@@ -108,22 +110,6 @@ fn open_window(app: &AppHandle, origin: Option<&str>) -> tauri::Result<WebviewWi
             open_in_browser(url.as_str());
             NewWindowResponse::Deny
         })
-        // A download (a backup, an exported chat) goes to the Downloads
-        // folder; its folder opens once it is saved.
-        .on_download(|webview, event| {
-            match event {
-                DownloadEvent::Requested { destination, .. } => {
-                    let name = destination.file_name().map(PathBuf::from).unwrap_or_else(|| "download".into());
-                    *destination = qxp_fs::free_path(&downloads(&webview.app_handle().path().download_dir().ok()), &name.to_string_lossy());
-                }
-                DownloadEvent::Finished { path, success, .. } => match (success, path.as_deref().and_then(Path::parent)) {
-                    (true, Some(dir)) => open_folder(dir),
-                    _ => eprintln!("qxp: a download failed: {path:?}"),
-                },
-                _ => {}
-            }
-            true
-        })
         .on_permission_request(|_, kind| match kind {
             // Voice messages need the microphone.
             PermissionKind::Notifications | PermissionKind::Microphone => PermissionResponse::Allow,
@@ -132,6 +118,7 @@ fn open_window(app: &AppHandle, origin: Option<&str>) -> tauri::Result<WebviewWi
         .build()?;
 
     let shown = window.clone();
+    let downloads_app = app.clone();
     let uri = origin.to_string();
     window.with_webview(move |platform| {
         let view = platform.inner();
@@ -143,6 +130,9 @@ fn open_window(app: &AppHandle, origin: Option<&str>) -> tauri::Result<WebviewWi
         // stays "granted".
         if let Some(context) = view.context() {
             context.initialize_notification_permissions(&[&SecurityOrigin::for_uri(&uri)], &[]);
+            // Downloads (a backup, an exported chat, a saved file) ask where
+            // to save them: Tauri's own download handling is not used.
+            connect_downloads(&context, downloads_app);
         }
         // A click on a notification brings the window back; the page then
         // opens the chat. False: WebKitGTK still shows the notification.
@@ -378,7 +368,114 @@ fn present(window: &WebviewWindow) {
     let _ = window.set_focus();
 }
 
-/// Where downloads go: the desktop's Downloads folder (XDG) if it exists,
+/// A download's state, from the save dialog to the finished file.
+#[derive(Default)]
+struct Save {
+    /// Where the user chose to save it; None while unanswered and once
+    /// cancelled.
+    path: Option<PathBuf>,
+    /// Set when nothing is to be reported: cancelled by the user, or by a
+    /// dialog already open for another download.
+    cancelled: bool,
+    /// Set when WebKitGTK reports the download failed.
+    failed: bool,
+}
+
+/// Handles downloads on `context` itself rather than through Tauri: each
+/// asks where to save it in a save dialog, then the page is told the path
+/// for its toast and the folder opens.
+fn connect_downloads(context: &webkit2gtk::WebContext, app: AppHandle) {
+    use webkit2gtk::{DownloadExt, WebContextExt};
+    context.connect_download_started(move |_, download| {
+        // The dialog confirms the overwrite itself; WebKitGTK refuses one
+        // unless told to allow it.
+        download.set_allow_overwrite(true);
+        let save = Rc::new(RefCell::new(Save::default()));
+        {
+            let (app, save) = (app.clone(), save.clone());
+            download.connect_decide_destination(move |download, suggested| match ask_where(&app, suggested) {
+                Some(path) => {
+                    download.set_destination(&path.to_string_lossy());
+                    save.borrow_mut().path = Some(path);
+                    true
+                }
+                None => {
+                    save.borrow_mut().cancelled = true;
+                    download.cancel();
+                    false
+                }
+            });
+        }
+        {
+            let save = save.clone();
+            download.connect_failed(move |_, error| {
+                let mut save = save.borrow_mut();
+                save.failed = true;
+                if !save.cancelled {
+                    eprintln!("qxp: a download failed: {error}");
+                }
+            });
+        }
+        let app_handle = app.clone();
+        download.connect_finished(move |_| {
+            let save = save.borrow();
+            if save.cancelled || save.failed {
+                return;
+            }
+            let Some(path) = save.path.as_deref() else { return };
+            if let Some(window) = app_handle.get_webview_window("main") {
+                let _ = window.eval(saved_event(path));
+            }
+            if let Some(dir) = path.parent() {
+                open_folder(dir);
+            }
+        });
+    });
+}
+
+thread_local! {
+    /// False while a save dialog is up: a second download's destination is
+    /// decided inside that dialog's nested main loop, and would open a
+    /// dialog of its own, so it is cancelled instead.
+    static DIALOG_FREE: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Asks where to save a file named `suggested`, in the Downloads folder.
+/// None when cancelled, or when another download's dialog is up.
+fn ask_where(app: &AppHandle, suggested: &str) -> Option<PathBuf> {
+    use gtk::prelude::*;
+    if !DIALOG_FREE.with(|free| free.replace(false)) {
+        return None;
+    }
+    let chooser = gtk::FileChooserNative::builder().title("Save file").action(gtk::FileChooserAction::Save).modal(true).do_overwrite_confirmation(true).build();
+    chooser.set_current_folder(downloads(&app.path().download_dir().ok()));
+    chooser.set_current_name(suggested);
+    if let Some(parent) = app.get_webview_window("main").and_then(|w| w.gtk_window().ok()) {
+        chooser.set_transient_for(Some(&parent));
+    }
+    let saved = chooser.run() == gtk::ResponseType::Accept;
+    let path = if saved { chooser.filename() } else { None };
+    chooser.destroy();
+    DIALOG_FREE.with(|free| free.set(true));
+    path
+}
+
+/// The page's toast for a saved download: a `qxp-download` event on
+/// `window`, its `detail` the path (`web/src/main.js`).
+fn saved_event(path: &Path) -> String {
+    let mut js = String::new();
+    for c in path.to_string_lossy().chars() {
+        match c {
+            '\\' => js.push_str("\\\\"),
+            '"' => js.push_str("\\\""),
+            c if (c as u32) < 0x20 => js.push_str(&format!("\\u{:04x}", c as u32)),
+            c => js.push(c),
+        }
+    }
+    format!("window.dispatchEvent(new CustomEvent('qxp-download', {{ detail: \"{js}\" }}))")
+}
+
+/// Where downloads start: the desktop's Downloads folder (XDG) if it exists,
 /// else ~/Downloads if it exists, else the home folder. Never the folder the
 /// app was started in, wry's fallback.
 fn downloads(xdg: &Option<PathBuf>) -> PathBuf {
@@ -449,5 +546,14 @@ mod tests {
     #[test]
     fn the_offered_relay_is_a_valid_origin() {
         assert_eq!(valid_origin(DEFAULT_ORIGIN.into()).as_deref(), Some(DEFAULT_ORIGIN));
+    }
+
+    #[test]
+    fn a_saved_path_is_escaped_for_the_pages_script() {
+        let plain = saved_event(Path::new("/home/anon/Downloads/qxp-backup-2026-01-01.qxp-backup"));
+        assert_eq!(plain, r#"window.dispatchEvent(new CustomEvent('qxp-download', { detail: "/home/anon/Downloads/qxp-backup-2026-01-01.qxp-backup" }))"#);
+        // Quotes, backslashes and control characters would end or break the JS string.
+        let odd = saved_event(Path::new("/home/a\"b\\c\nd"));
+        assert_eq!(odd, r#"window.dispatchEvent(new CustomEvent('qxp-download', { detail: "/home/a\"b\\c\u000ad" }))"#);
     }
 }

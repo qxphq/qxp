@@ -35,6 +35,12 @@ function toast(message) {
   setTimeout(() => el.remove(), 4000);
 }
 
+// The desktop app tells where a download was saved (crates/qxp-app): the
+// path in a toast, as the browser cannot show it.
+if (/** @type {{ qxpApp?: boolean }} */ (globalThis).qxpApp) {
+  window.addEventListener('qxp-download', (e) => toast(t('download.saved', { path: /** @type {CustomEvent<string>} */ (e).detail })));
+}
+
 /** Errors shown in the last minute. @type {Set<string>} */
 const reported = new Set();
 

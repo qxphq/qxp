@@ -8,8 +8,9 @@ notifications.
 and Ctrl+Q (quit), one running copy, and
 what the page needs from the webview: notifications that stay allowed
 across starts, the microphone for voice messages, and other sites opened in
-the browser, downloads saved to the Downloads folder (backups and exported
-chats), a key from the system keyring, and `window.qxpApp`, so the page
+the browser, downloads saved where the user picks in a save dialog (a backup,
+an exported chat, a saved file), the saved path in a toast, a key from the
+system keyring, and `window.qxpApp`, so the page
 names this device "qxp app" in the device list (`CLIENT-CONVENTIONS.md`) and offers
 backups in Settings. The
 page runs as in a browser, with no bridge to native code beyond those.
@@ -60,4 +61,5 @@ sudo apt install pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 `runtime.nix` (for both Nix flakes) and `PKGBUILD` must list the same libraries.
 
 **Tests:** `cargo test -p qxp-app` — what the setup page takes as a relay
-address, what it refuses, and that the page itself loads.
+address, what it refuses, that the page itself loads, and that a saved
+path is escaped for the page's toast.
