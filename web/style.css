@@ -238,6 +238,8 @@ a.row[aria-current='page'] { background: var(--fill); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); }
 .name { font-weight: 600; }
 .preview { color: var(--muted); font-size: 0.9375rem; }
+/* Values in a muted line (the contacts stats) read as text. */
+.preview .stat { color: var(--text); }
 .preview.typing { color: var(--accent-text); }
 /* In a list, up to two lines of preview, and always room for two: a
    shorter one (a draft, "typing…") must not change the row's height. */

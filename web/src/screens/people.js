@@ -7,7 +7,18 @@ import { actionButton, avatar, avatarFrom, bigAvatar, copy, disclosure, explain,
 import { locale, t } from '../i18n.js';
 
 /** @typedef {import('../ui.js').App} App */
+/** @typedef {import('../dom.js').Child} Child */
 /** @typedef {import('../ui.js').Screen} Screen */
+
+/**
+ * A label with its value in white: "since Mar 2025" has the date as text.
+ * @param {string} text @param {string} value @returns {Child[]}
+ */
+function withValue(text, value) {
+  const at = value ? text.indexOf(value) : -1;
+  if (at < 0) return [text];
+  return [text.slice(0, at), h('span', { class: 'stat' }, value), text.slice(at + value.length)];
+}
 
 /** @param {App} app @returns {Screen} */
 export function contacts(app) {
@@ -42,17 +53,22 @@ export function contacts(app) {
       list,
       peers.map((p) => {
         const s = stats.get(p.conversation);
-        /** @type {string[]} */
-        const parts = [];
+        /** @type {Child[][]} */
+        const lines = [];
         if (!p.blocked && p.can_send) {
           const seen = presence ? lastSeen(m.meta(p.conversation).presence) : '';
-          if (seen) parts.push(seen);
+          if (seen) lines.push([seen]);
           if (s) {
-            parts.push(t('chat.messageCount', { n: s.count.toLocaleString(locale()) }));
-            parts.push(t('people.chattingSince', { when: monthYear(s.since) }));
+            const count = s.count.toLocaleString(locale());
+            const since = monthYear(s.since);
+            lines.push([
+              withValue(t('chat.messageCount', { n: count }), count),
+              ' · ',
+              withValue(t('people.chattingSince', { when: since }), since),
+            ]);
           }
         }
-        const line = p.blocked ? t('people.blocked') : !p.can_send ? t('people.waitingAccept') : parts.join(' · ');
+        const line = p.blocked ? t('people.blocked') : !p.can_send ? t('people.waitingAccept') : lines.flatMap((part, i) => (i ? [h('br'), ...part] : part));
         return h(
           'a',
           { class: 'row', href: `#/chat/${p.conversation}` },
