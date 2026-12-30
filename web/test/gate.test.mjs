@@ -22,7 +22,7 @@ const db = join(dir, 'relay.db');
 const port = 20000 + Math.floor(Math.random() * 10000);
 const origin = `https://127.0.0.1:${port}`;
 // No rate limits: the tests make many mailboxes (§2.1, §2.3).
-const noLimits = { ...process.env, QXP_NEW_USERS_PER_HOUR: '0', QXP_MSGS_PER_HOUR: '0' };
+const noLimits = { ...process.env, QXP_NEW_USERS_PER_HOUR: '0', QXP_MSGS_PER_MINUTE: '0' };
 const relay = spawn(RELAY, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], { stdio: 'inherit', env: noLimits });
 after(() => relay.kill());
 
@@ -726,7 +726,7 @@ test('a relay with open invites hands one out, and the engine joins with it', as
   const origin2 = `https://127.0.0.1:${port2}`;
   const relay2 = spawn(RELAY, ['serve', '--db', join(dir, 'relay.db'), '--listen', `127.0.0.1:${port2}`], {
     stdio: 'inherit',
-    env: { ...process.env, QXP_OPEN_INVITES: '1', QXP_NEW_USERS_PER_HOUR: '2', QXP_MSGS_PER_HOUR: '0' },
+    env: { ...process.env, QXP_OPEN_INVITES: '1', QXP_NEW_USERS_PER_HOUR: '2', QXP_MSGS_PER_MINUTE: '0' },
   });
   after(() => relay2.kill());
   await waitForRelay(origin2);

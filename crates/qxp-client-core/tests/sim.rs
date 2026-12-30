@@ -2616,13 +2616,13 @@ async fn rejoining_a_group_makes_its_messages_arrive_again() {
     assert!(w.texts("b1").contains(&"welcome back".to_string()), "b1 hears the group again");
 }
 
-const HOUR: u64 = 3_600_000;
+const MINUTE: u64 = 60_000;
 
 /// §2.3: a send the relay rate-limits is no refusal. It waits at the head
-/// of its lane and goes once the hour turns.
+/// of its lane and goes once the minute turns.
 #[tokio::test]
-async fn a_rate_limited_send_waits_for_the_hour_to_turn() {
-    let mut w = World::with_throttle(Throttle { new_users_per_hour: 0, msgs_per_hour: 40 });
+async fn a_rate_limited_send_waits_for_the_minute_to_turn() {
+    let mut w = World::with_throttle(Throttle { new_users_per_hour: 0, msgs_per_minute: 40 });
     w.profile("a1", 1, R1, "Alice").await;
     w.profile("b1", 2, R1, "Bob").await;
     w.handshake("a1", "b1").await;
@@ -2634,9 +2634,9 @@ async fn a_rate_limited_send_waits_for_the_hour_to_turn() {
     let delivered = w.texts("a1").len();
     assert!(delivered > 0 && delivered < 60, "delivered {delivered}");
     assert!(w.failed("b1").is_empty(), "429 is no refusal: {:?}", w.failed("b1"));
-    // Each hour, another 40 get through.
+    // Each minute, another 40 get through.
     for _ in 0..3 {
-        w.advance(HOUR);
+        w.advance(MINUTE);
         w.settle().await;
     }
     assert_eq!(w.texts("a1").len(), 60);

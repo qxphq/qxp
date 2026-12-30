@@ -604,8 +604,8 @@ returns:
 { "position": uint, "accepted_at": uint, "expires_at": uint }
 ```
 
-A relay MAY cap how many packets one send token adds in an hour: past it, the
-token's packets are refused with 429 until the hour is over. The cap is the
+A relay MAY cap how many packets one send token adds in a minute: past it, the
+token's packets are refused with 429 until the minute is over. The cap is the
 relay's own and is not advertised; the counts it rests on MAY be lost on
 restart. Each send token is counted on its own: one token being over the cap
 never refuses another's.

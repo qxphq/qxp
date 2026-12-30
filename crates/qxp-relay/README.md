@@ -70,8 +70,8 @@ ciphertext, from 49168 (a group picture) to 67108864 (§0.2). Unset, it is
 upload a larger file.
 
 `QXP_NEW_USERS_PER_HOUR` caps how many mailboxes the relay creates in an
-hour (429 past it, §2.1), default 5; `QXP_MSGS_PER_HOUR` caps how many
-packets one send token adds in an hour (429 past it, §2.3), default 120. `0`
+hour (429 past it, §2.1), default 5; `QXP_MSGS_PER_MINUTE` caps how many
+packets one send token adds in a minute (429 past it, §2.3), default 60. `0`
 turns either off. The new-mailbox cap is counted from `members.joined_at`,
 so it holds across a restart; the packet and mint counts live in memory
 only, and a restart forgets them.

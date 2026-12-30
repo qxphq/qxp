@@ -37,22 +37,23 @@ pub fn system_clock() -> Clock {
 pub const DEFAULT_LIMITS: Limits = Limits { max_ttl: 7 * DAY_MS, max_blob: bounds::BLOB as u64, max_packet: bounds::PACKET as u64 };
 
 const HOUR_MS: u64 = 3_600_000;
+const MINUTE_MS: u64 = 60_000;
 
 /// The relay's rate limits (§2.1, §2.3): new mailboxes an hour, and packets
-/// an hour from one send token. 0 turns one off. The operator's, not on the
+/// a minute from one send token. 0 turns one off. The operator's, not on the
 /// wire. The new-mailbox cap is counted from `members.joined_at`, so it
 /// holds across a restart; the packet counts are in memory only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Throttle {
     pub new_users_per_hour: u32,
-    pub msgs_per_hour: u32,
+    pub msgs_per_minute: u32,
 }
 
 impl Throttle {
     /// The relay's defaults: a family relay's pace.
-    pub const DEFAULT: Throttle = Throttle { new_users_per_hour: 5, msgs_per_hour: 120 };
+    pub const DEFAULT: Throttle = Throttle { new_users_per_hour: 5, msgs_per_minute: 60 };
     /// No throttling: what `Relay::open` starts with.
-    pub const OFF: Throttle = Throttle { new_users_per_hour: 0, msgs_per_hour: 0 };
+    pub const OFF: Throttle = Throttle { new_users_per_hour: 0, msgs_per_minute: 0 };
 }
 
 /// Read responses keep this much room for everything but the items.
@@ -299,18 +300,18 @@ impl Relay {
         self
     }
 
-    /// Counts one packet against the send token's hour (`msgs_per_hour`);
+    /// Counts one packet against the send token's minute (`msgs_per_minute`);
     /// the token is already known good.
     fn count_send(&self, token_hash: [u8; 32], now: u64) -> R<()> {
-        if self.throttle.msgs_per_hour == 0 {
+        if self.throttle.msgs_per_minute == 0 {
             return Ok(());
         }
         let mut sent = self.sent.lock().unwrap_or_else(|e| e.into_inner());
         let e = sent.entry(token_hash).or_insert((now, 0));
-        if now.saturating_sub(e.0) >= HOUR_MS {
+        if now.saturating_sub(e.0) >= MINUTE_MS {
             *e = (now, 0);
         }
-        if e.1 >= self.throttle.msgs_per_hour {
+        if e.1 >= self.throttle.msgs_per_minute {
             return Err(Fail::TooMany);
         }
         e.1 += 1;
@@ -763,8 +764,8 @@ impl Relay {
         let mut db = self.db();
         let now = (self.clock)();
         let n = db.execute("DELETE FROM packets WHERE expires_at <= ?1", [now])? + db.execute("DELETE FROM blobs WHERE expires_at <= ?1", [now])?;
-        // Send tokens whose hour is over start fresh when next seen.
-        self.sent.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, (started, _)| now.saturating_sub(*started) < HOUR_MS);
+        // Send tokens whose minute is over start fresh when next seen.
+        self.sent.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, (started, _)| now.saturating_sub(*started) < MINUTE_MS);
         let unused: Vec<Vec<u8>> = db
             // A removed mailbox stays removed (401, 409), not gone (410).
             .prepare(

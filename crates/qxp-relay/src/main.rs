@@ -22,8 +22,8 @@ const USAGE: &str = "usage:
       sets its max_blob, the largest blob's ciphertext it accepts, in bytes
       (65536); default 67108864, at least 49168, so a group picture fits.
       QXP_NEW_USERS_PER_HOUR caps new mailboxes an hour (default 5) and
-      QXP_MSGS_PER_HOUR caps packets an hour from one send token (default
-      120); 0 turns either off. Both refuse with 429. The packet counts
+      QXP_MSGS_PER_MINUTE caps packets a minute from one send token
+      (default 60); 0 turns either off. Both refuse with 429. The packet counts
       live in memory only: a restart forgets them. QXP_OPEN_INVITES=1
       (1 or 0) hands out invites to anyone who asks (POST /v0/invites,
       §2.1): they count against the hour's new mailboxes.
@@ -155,7 +155,7 @@ fn limits_from_env() -> Result<Limits, String> {
 }
 
 /// The rate limits `serve` runs with, from `QXP_NEW_USERS_PER_HOUR` and
-/// `QXP_MSGS_PER_HOUR` (§2.1, §2.3): unset keeps `Throttle::DEFAULT`, `0`
+/// `QXP_MSGS_PER_MINUTE` (§2.1, §2.3): unset keeps `Throttle::DEFAULT`, `0`
 /// turns one off.
 fn throttle_from(new_users: Option<&str>, msgs: Option<&str>) -> Result<Throttle, String> {
     let mut t = Throttle::DEFAULT;
@@ -163,13 +163,13 @@ fn throttle_from(new_users: Option<&str>, msgs: Option<&str>) -> Result<Throttle
         t.new_users_per_hour = parse_count(s).and_then(|n| u32::try_from(n).ok()).ok_or_else(|| format!("QXP_NEW_USERS_PER_HOUR: {s}: not a count like 5"))?;
     }
     if let Some(s) = msgs {
-        t.msgs_per_hour = parse_count(s).and_then(|n| u32::try_from(n).ok()).ok_or_else(|| format!("QXP_MSGS_PER_HOUR: {s}: not a count like 120"))?;
+        t.msgs_per_minute = parse_count(s).and_then(|n| u32::try_from(n).ok()).ok_or_else(|| format!("QXP_MSGS_PER_MINUTE: {s}: not a count like 60"))?;
     }
     Ok(t)
 }
 
 fn throttle_from_env() -> Result<Throttle, String> {
-    throttle_from(env_value("QXP_NEW_USERS_PER_HOUR")?.as_deref(), env_value("QXP_MSGS_PER_HOUR")?.as_deref())
+    throttle_from(env_value("QXP_NEW_USERS_PER_HOUR")?.as_deref(), env_value("QXP_MSGS_PER_MINUTE")?.as_deref())
 }
 
 /// Sends pushes one by one: an empty Web Push (§6), so the push service
@@ -260,8 +260,8 @@ fn run() -> Result<(), String> {
             let mut relay = open(limits)?.with_throttle(throttle).with_open_invites(open_invites);
             eprintln!("qxp-relay keeps packets and blobs for {} ms, blobs up to {} bytes", limits.max_ttl, limits.max_blob);
             eprintln!(
-                "qxp-relay throttle: {} new mailboxes an hour, {} packets an hour per send token (0: off)",
-                throttle.new_users_per_hour, throttle.msgs_per_hour
+                "qxp-relay throttle: {} new mailboxes an hour, {} packets a minute per send token (0: off)",
+                throttle.new_users_per_hour, throttle.msgs_per_minute
             );
             if open_invites {
                 eprintln!("qxp-relay hands out invites to anyone: POST /v0/invites");
@@ -333,8 +333,8 @@ mod tests {
     fn the_rate_limits_are_the_defaults_unless_set() {
         assert_eq!(throttle_from(None, None), Ok(Throttle::DEFAULT));
         assert_eq!(throttle_from(Some("2"), None), Ok(Throttle { new_users_per_hour: 2, ..Throttle::DEFAULT }));
-        assert_eq!(throttle_from(None, Some("0")), Ok(Throttle { msgs_per_hour: 0, ..Throttle::DEFAULT }));
-        assert_eq!(throttle_from(Some("0"), Some("60")), Ok(Throttle { new_users_per_hour: 0, msgs_per_hour: 60 }));
+        assert_eq!(throttle_from(None, Some("0")), Ok(Throttle { msgs_per_minute: 0, ..Throttle::DEFAULT }));
+        assert_eq!(throttle_from(Some("0"), Some("30")), Ok(Throttle { new_users_per_hour: 0, msgs_per_minute: 30 }));
         assert_eq!(throttle_from(Some("4294967295"), None).map(|t| t.new_users_per_hour), Ok(u32::MAX));
         for bad in ["", "5k", "-1", " 5", "1.5", "4294967296", "99999999999999999999"] {
             assert!(throttle_from(Some(bad), None).is_err(), "{bad:?}");

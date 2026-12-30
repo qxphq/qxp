@@ -131,7 +131,7 @@ export async function startRelay({ openInvites = false, newUsersPerHour = 0 } = 
   const proc = spawn(bin, ['serve', '--db', db, '--listen', `127.0.0.1:${port}`], {
     stdio: 'ignore',
     // No rate limits unless asked: the journeys make many mailboxes (§2.1, §2.3).
-    env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example', QXP_NEW_USERS_PER_HOUR: String(newUsersPerHour), QXP_MSGS_PER_HOUR: '0', QXP_OPEN_INVITES: openInvites ? '1' : '0' },
+    env: { ...process.env, QXP_PUSH_SUBJECT: 'https://qxp.example', QXP_NEW_USERS_PER_HOUR: String(newUsersPerHour), QXP_MSGS_PER_MINUTE: '0', QXP_OPEN_INVITES: openInvites ? '1' : '0' },
   });
   await waitForRelay(origin);
   return {

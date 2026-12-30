@@ -945,7 +945,7 @@ async fn a_sql_failure_is_a_500() {
 /// the mailboxes they create share the hour's new-user cap.
 #[tokio::test]
 async fn open_invites_are_minted_for_anyone() {
-    let throttle = Throttle { new_users_per_hour: 2, msgs_per_hour: 0 };
+    let throttle = Throttle { new_users_per_hour: 2, msgs_per_minute: 0 };
     // Off, the path does not exist. A client tells by a GET: 404 here, 405
     // where the relay mints.
     let h = Harness::throttled(throttle);
@@ -995,11 +995,12 @@ async fn open_invites_are_minted_for_anyone() {
 }
 
 const HOUR: u64 = 3_600_000;
+const MINUTE: u64 = 60_000;
 
 /// §2.1: new mailboxes an hour are capped, and a refusal uses up no invite.
 #[tokio::test]
 async fn new_mailboxes_are_capped_per_hour() {
-    let h = Harness::throttled(Throttle { new_users_per_hour: 2, msgs_per_hour: 0 });
+    let h = Harness::throttled(Throttle { new_users_per_hour: 2, msgs_per_minute: 0 });
     let _a = h.mailbox(1).await;
     let _b = h.mailbox(10).await;
     let inv = h.invite(20);
@@ -1017,10 +1018,10 @@ async fn new_mailboxes_are_capped_per_hour() {
     assert_eq!(h.create(&inv, [41; 32], [42; 32]).await, StatusCode::OK, "an hour after the third, room again");
 }
 
-/// §2.3: packets an hour are capped per send token, not per mailbox.
+/// §2.3: packets a minute are capped per send token, not per mailbox.
 #[tokio::test]
-async fn packets_are_capped_per_send_token_per_hour() {
-    let h = Harness::throttled(Throttle { new_users_per_hour: 0, msgs_per_hour: 3 });
+async fn packets_are_capped_per_send_token_per_minute() {
+    let h = Harness::throttled(Throttle { new_users_per_hour: 0, msgs_per_minute: 3 });
     let a = h.mailbox(1).await;
     let (t1, t2) = ([100; 32], [101; 32]);
     assert_eq!(h.token_op(&a, "", &a.owner, &t1).await, StatusCode::OK);
@@ -1033,8 +1034,8 @@ async fn packets_are_capped_per_send_token_per_hour() {
     assert!(h.submit(&a, &t2, vec![1], DAY).await.is_ok());
     // A token the mailbox never had is still 401.
     assert_eq!(h.submit(&a, &[66; 32], vec![1], DAY).await, Err(StatusCode::UNAUTHORIZED));
-    // The hour turns and the same token sends again.
-    h.advance(HOUR);
+    // The minute turns and the same token sends again.
+    h.advance(MINUTE);
     assert!(h.submit(&a, &t1, vec![1], DAY).await.is_ok());
 }
 

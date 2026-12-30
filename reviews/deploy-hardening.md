@@ -11,7 +11,7 @@ Then every file in `deploy/` (`qxp-relay.service`, `caddy.conf`,
 `modprobe.conf`, `journald.conf`, `apt.conf`), `scripts/build-wasm.sh`, and
 `crates/qxp-relay/src/main.rs` (flags, listen address, database path, and the
 environment variables `QXP_MAX_TTL`, `QXP_MAX_BLOB`, `QXP_NEW_USERS_PER_HOUR`,
-`QXP_MSGS_PER_HOUR`, `QXP_OPEN_INVITES`, `QXP_PUSH_SUBJECT`).
+`QXP_MSGS_PER_MINUTE`, `QXP_OPEN_INVITES`, `QXP_PUSH_SUBJECT`).
 
 Verify with depth — read as the attacker and as the operator:
 

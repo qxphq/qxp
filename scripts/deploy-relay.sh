@@ -25,7 +25,7 @@
 # 1h or 7d, at most 365d; Enter keeps today's 7d), the largest blob it accepts
 # (QXP_MAX_BLOB, in bytes; Enter keeps today's 67108864), and its rate limits
 # (QXP_NEW_USERS_PER_HOUR, new mailboxes an hour, Enter keeps 5; and
-# QXP_MSGS_PER_HOUR, packets an hour from one send token, Enter keeps 120; 0
+# QXP_MSGS_PER_MINUTE, packets a minute from one send token, Enter keeps 60; 0
 # turns either off). It writes them to /etc/qxp-relay-limits.env on the
 # server, or the relay's own /etc/qxp-relay-<id>-limits.env. Later deploys
 # reuse that file as it is and never ask again; edit it there and restart the
@@ -259,16 +259,16 @@ else
         echo "invalid count: a whole number from 0 to 4294967295 (0 turns it off)" >&2
         exit 2
     fi
-    printf 'packets per hour from one send token [120], 0 turns it off: '
-    read -r MSGS_HOUR || MSGS_HOUR=
-    MSGS_HOUR=${MSGS_HOUR:-120}
-    MSGS_HOUR=$(count_of "$MSGS_HOUR") || MSGS_HOUR=
-    if [ -z "$MSGS_HOUR" ]; then
+    printf 'packets per minute from one send token [60], 0 turns it off: '
+    read -r MSGS_MINUTE || MSGS_MINUTE=
+    MSGS_MINUTE=${MSGS_MINUTE:-60}
+    MSGS_MINUTE=$(count_of "$MSGS_MINUTE") || MSGS_MINUTE=
+    if [ -z "$MSGS_MINUTE" ]; then
         echo "invalid count: a whole number from 0 to 4294967295 (0 turns it off)" >&2
         exit 2
     fi
-    printf 'QXP_MAX_TTL=%s\nQXP_MAX_BLOB=%s\nQXP_NEW_USERS_PER_HOUR=%s\nQXP_MSGS_PER_HOUR=%s\n' \
-        "$MAX_TTL" "$MAX_BLOB" "$NEW_USERS" "$MSGS_HOUR" > "$STAGE/$NAME-limits.env"
+    printf 'QXP_MAX_TTL=%s\nQXP_MAX_BLOB=%s\nQXP_NEW_USERS_PER_HOUR=%s\nQXP_MSGS_PER_MINUTE=%s\n' \
+        "$MAX_TTL" "$MAX_BLOB" "$NEW_USERS" "$MSGS_MINUTE" > "$STAGE/$NAME-limits.env"
 fi
 
 echo "== building"
