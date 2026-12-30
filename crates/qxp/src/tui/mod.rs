@@ -195,6 +195,8 @@ pub struct App {
     /// The invitation a new profile was made with: its inviter is added
     /// once the mailbox exists.
     pub invite: Option<Vec<u8>>,
+    /// For a relay move invitation, the origin that must become ready first.
+    pub invite_origin: Option<String>,
     /// Delivery receipts to send after this step's effects (§5.4).
     pub(super) receipts: Vec<(Id, ProfileKey, Id, bool)>,
     /// Background jobs running: uploads, saves, history.
@@ -279,6 +281,7 @@ impl App {
             editor: None,
             typing_sent: None,
             invite: None,
+            invite_origin: None,
             receipts: vec![],
             hits: Default::default(),
             selection: None,

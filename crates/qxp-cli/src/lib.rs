@@ -76,7 +76,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
 ];
 
 /// Long enough for a sync to settle, short enough to stop on a stuck relay.
-const MAX_ROUNDS: usize = 100;
+const MAX_ROUNDS: usize = 1000;
 /// The longest a relay holds a read (SPEC.md §2.3: `wait` up to 25).
 pub const LONG_POLL_SECS: u64 = 25;
 /// The remedy when this profile's mailbox does not exist yet.

@@ -189,12 +189,12 @@ fn group() {
         name: Some("Example Group".into()),
         owner: c.alice.profile_key,
         avatar: None,
-        members: members.iter().map(|(k, _)| Member { relay: None, profile: k.profile_key, send_token: None }).collect(),
+        members: members.iter().map(|(k, _)| Member { relay: None, profile: k.profile_key, send_token: None, relay_epoch: 0 }).collect(),
         group_id: c.group_id,
     };
     state0.validate().unwrap();
     same(&state0, &g["initial_state"]);
-    let join = GroupJoin { relay: Some(c.b_relay.destination()), send_token: Some(c.b_relay.group_token(&c.group_id)) };
+    let join = GroupJoin { relay: Some(c.b_relay.destination()), send_token: Some(c.b_relay.group_token(&c.group_id)), relay_epoch: 0 };
     join.validate().unwrap();
     assert!(!join.is_leave());
     same(&join, &g["bob_group_join_body"]);
@@ -203,7 +203,7 @@ fn group() {
     let state1 = GroupState {
         members: members
             .iter()
-            .map(|(k, r)| Member { relay: Some(r.destination()), profile: k.profile_key, send_token: Some(r.group_token(&c.group_id)) })
+            .map(|(k, r)| Member { relay: Some(r.destination()), profile: k.profile_key, send_token: Some(r.group_token(&c.group_id)), relay_epoch: 0 })
             .collect(),
         ..state0
     };
@@ -263,6 +263,7 @@ fn handshake() {
         avatar: None,
         secret: Some(inv.secret),
         send_token: c.b_relay.peer_token(&c.alice.profile_key),
+        relay_epoch: 0,
     };
     hello.validate().unwrap();
     assert!(hello.matches(&inv));
@@ -273,6 +274,7 @@ fn handshake() {
         relay: c.a_relay.destination(),
         avatar: None,
         send_token: c.a_relay.peer_token(&c.bob.profile_key),
+        relay_epoch: 0,
     };
     accept.validate().unwrap();
     same(&accept, &hs["peer_accept_body"]);
@@ -300,6 +302,7 @@ fn contact_request() {
         avatar: None,
         secret: None,
         send_token: c.b_relay.peer_token(&c.alice.profile_key),
+        relay_epoch: 0,
     };
     hello.validate().unwrap();
     assert!(!hello.matches(&invite(&c)), "a request matches no invitation");
@@ -343,9 +346,13 @@ fn message_changes() {
 fn profile_update_and_self() {
     let v = vectors();
     let c = ctx(&v);
-    let up = ProfileUpdate { bio: None, name: Some("Alice".into()), avatar: None };
+    let up = ProfileUpdate { bio: None, name: Some("Alice".into()), relay: None, avatar: None, send_token: None, relay_epoch: 0 };
     up.validate().unwrap();
     same(&up, &v["profile_update"]["profile_update_body"]);
+    let moved =
+        ProfileUpdate { relay: Some(c.a_relay.destination()), send_token: Some(c.a_relay.peer_token(&c.bob.profile_key)), relay_epoch: 1, ..up.clone() };
+    moved.validate().unwrap();
+    same(&moved, &v["profile_update"]["profile_update_move_body"]);
     // With a picture: only the first bytes of a JPEG, enough for the format.
     let with = ProfileUpdate { avatar: Some(h(&v["profile_update"]["avatar"])), ..up.clone() };
     with.validate().unwrap();
@@ -436,6 +443,8 @@ fn device_sync() {
             bio: None,
             name: Some("Alice".into()),
             r#type: SelfRecord::TYPE.into(),
+            relay: Some(c.a_relay.destination()),
+            relay_epoch: 1,
             avatar: None,
             settings: Some(h(&d["self_settings"])),
             updated_at: created_at,
@@ -454,6 +463,7 @@ fn device_sync() {
             removed_at: 0,
             send_token: Some(c.b_relay.peer_token(&c.alice.profile_key)),
             updated_at: created_at,
+            relay_epoch: 0,
         }),
         SyncRecord::Invite(InviteRecord { r#type: InviteRecord::TYPE.into(), invite: invite(&c), consumed: true, consumed_by: Some(c.bob.profile_key) }),
         SyncRecord::Group(group(GroupStatus::Joined)),

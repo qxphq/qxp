@@ -26,6 +26,7 @@ pub(super) fn create(app: &mut App) {
         if app.step(|c, env| c.provision(env, &rec))?.map_err(err)?.is_some() {
             // An invitation also adds the inviter, once the mailbox exists.
             app.invite = Some(rec);
+            app.invite_origin = None;
         }
         input(app, "Your name", "your contacts see it · empty leaves it blank", "", |app, name| {
             let name = name.trim();

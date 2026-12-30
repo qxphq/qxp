@@ -373,18 +373,24 @@ impl Core {
                 Err(_) => self.effects.push(Effect::RequestFailed { kind: req.kind, request: req.clone(), status: 200, body: body.clone() }),
             }
         }
+        // The creation answer carries the relay's limits (§2.1).
+        if matches!(req.op, Op::CreateMailbox { .. })
+            && let Ok(res) = cbor::from_slice::<CreateMailboxResponse>(&body, bounds::OBJECT)
+        {
+            if self.state.relay.as_ref().is_some_and(|r| r.origin == req.dest.url) {
+                if let Some(relay) = self.state.relay.as_mut() {
+                    relay.max_ttl = res.limits.max_ttl;
+                }
+            } else {
+                self.state.pending_relay_max_ttl = res.limits.max_ttl;
+            }
+        }
         // A 2xx for this profile's own mailbox proves the mailbox exists
         // (§2.1: an unknown mailbox answers 401).
         if self.is_own_mailbox(&req.dest)
             && let Some(relay) = self.state.relay.as_mut().filter(|r| r.origin == req.dest.url)
         {
             relay.ready = true;
-            // The creation answer carries the relay's limits (§2.1).
-            if matches!(req.op, Op::CreateMailbox { .. })
-                && let Ok(res) = cbor::from_slice::<CreateMailboxResponse>(&body, bounds::OBJECT)
-            {
-                relay.max_ttl = res.limits.max_ttl;
-            }
         }
         for f in req.then {
             match f {
@@ -394,6 +400,7 @@ impl Core {
                         self.effects.push(Effect::InviteReady(cbor::to_vec(&inv.invite)));
                     }
                 }
+                Followup::SwitchRelay(origin) => self.switch_relay(env, origin),
             }
         }
     }
@@ -790,7 +797,7 @@ impl Core {
     /// accept the same invitation to add them.
     pub fn provision(&mut self, env: &mut Env, record: &[u8]) -> Result<Option<ProfileKey>> {
         if self.state.relay.as_ref().is_some_and(|r| r.ready) {
-            return Err(ActionError::AlreadyProvisioned);
+            return self.move_relay(env, record);
         }
         let (origin, invite_cap, inviter) = Self::relay_invite(record)?;
         let mut kept = vec![];
@@ -837,21 +844,81 @@ impl Core {
         Ok((rec.origin, rec.invite_cap, None))
     }
 
+    /// §3.3: create the new mailbox, register every token in use there, then
+    /// switch and tell the other devices, peers, and group owners. If any
+    /// step before the switch is refused, the profile stays on its old relay.
+    pub fn move_relay(&mut self, _env: &mut Env, record: &[u8]) -> Result<Option<ProfileKey>> {
+        self.ready_creds()?;
+        if !self.knows_profile() {
+            return Err(ActionError::Unsynced);
+        }
+        let (origin, invite_cap, inviter) = Self::relay_invite(record)?;
+        if self.state.relay.as_ref().is_some_and(|r| r.origin == origin) {
+            return Err(ActionError::AlreadyProvisioned);
+        }
+        if self.state.outbox.iter().any(|r| matches!(r.op, Op::CreateMailbox { .. })) {
+            return Err(ActionError::Invalid("relay move in progress"));
+        }
+        let new = RelayCredentials::derive(&self.state.seed, &origin)?;
+        let dest = new.destination();
+        let mut tokens = vec![new.self_token()];
+        tokens.extend(self.state.peers.iter().filter(|(_, p)| p.is_active()).map(|(k, _)| new.peer_token(k)));
+        tokens.extend(self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(_, g)| new.group_token(&g.state.group_id)));
+        // Keep the request order deterministic and switch only after every
+        // registration succeeded: `then` runs in order in `on_response`.
+        let regs: Vec<Request> = tokens.into_iter().map(|token| Request::new(dest.clone(), Op::Register { token })).collect();
+        let mut last = regs.last().expect("self_token is always registered").clone();
+        last = last.then(Followup::SwitchRelay(origin.clone()));
+        let mut chain = regs[..regs.len() - 1].to_vec();
+        chain.push(last);
+        self.state.pending_relay_max_ttl = 0;
+        self.enqueue(Request::new(dest, Op::CreateMailbox { invite_cap }).then_enqueue(chain));
+        Ok(inviter)
+    }
+
+    fn switch_relay(&mut self, env: &mut Env, origin: String) {
+        let Ok(old) = self.self_recipient() else { return };
+        let max_ttl = std::mem::take(&mut self.state.pending_relay_max_ttl);
+        self.state.relay = Some(RelayState { origin, cursor: 0, ready: true, max_ttl });
+        (self.state.mailbox_gone, self.state.expiry) = (false, None);
+        self.state.me.relay_epoch += 1;
+        self.state.me.updated_at = env.now;
+        self.state.invites.retain(|_, inv| inv.consumed);
+        let _ = self.announce(env, Some(old), true);
+    }
+
     // --- profile (§3.2) ------------------------------------------------------
 
-    fn profile_update(&self) -> ProfileUpdate {
-        ProfileUpdate { bio: self.state.me.bio.clone(), name: self.state.me.name.clone(), avatar: self.state.me.avatar.clone() }
+    /// The profile data for one peer, including the sender's current relay
+    /// and the peer's token there when the destination (or block state) needs
+    /// it. Ordinary updates carry only name, bio, and avatar.
+    fn profile_update_for(&self, peer: &ProfileKey, destination: bool) -> Result<ProfileUpdate> {
+        let mut up = ProfileUpdate {
+            bio: self.state.me.bio.clone(),
+            name: self.state.me.name.clone(),
+            relay: None,
+            avatar: self.state.me.avatar.clone(),
+            send_token: None,
+            relay_epoch: 0,
+        };
+        if destination {
+            let c = self.creds()?;
+            up.relay = Some(c.destination());
+            up.send_token = Some(c.peer_token(peer));
+            up.relay_epoch = self.state.me.relay_epoch;
+        }
+        Ok(up)
     }
 
     /// Sets name, bio, and avatar (absent ones are cleared) and tells peers,
     /// groups, and the other devices.
     pub fn set_profile(&mut self, env: &mut Env, name: Option<String>, bio: Option<String>, avatar: Option<Vec<u8>>) -> Result<()> {
-        let up = ProfileUpdate { bio, name, avatar };
+        let up = ProfileUpdate { bio, name, relay: None, avatar, send_token: None, relay_epoch: 0 };
         up.validate()?;
         self.ready_creds()?;
         let me = &mut self.state.me;
         (me.name, me.bio, me.avatar, me.updated_at, me.profile_unknown) = (up.name, up.bio, up.avatar, env.now, false);
-        self.announce(env)
+        self.announce(env, None, false)
     }
 
     /// The version key of the settings map (§5.2); clients write it.
@@ -1013,6 +1080,7 @@ impl Core {
             avatar: me.avatar.clone(),
             secret,
             send_token: creds.peer_token(k),
+            relay_epoch: me.relay_epoch,
         })
     }
 
@@ -1091,7 +1159,7 @@ impl Core {
         // While blocked it heard no profile-update, so send the current
         // profile, after the token that signs it.
         if !blocked && let Some(to) = self.peer_recipient(peer).filter(|_| self.knows_profile()) {
-            let body = self.profile_update();
+            let body = self.profile_update_for(peer, true)?;
             let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), peer), kind::PROFILE_UPDATE, &body, &[to])?;
             register = register.then_enqueue(reqs);
         }

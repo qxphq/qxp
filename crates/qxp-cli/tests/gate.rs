@@ -153,6 +153,25 @@ fn recover_then_provision_creates_the_mailbox() {
 }
 
 #[test]
+fn moving_a_profile_to_another_relay_adds_the_inviter() {
+    let first = Net::start();
+    let second = Net::start();
+    first.qxp("a1", &["create"]);
+    first.qxp("a1", &["provision", &first.record()]);
+    first.qxp("a1", &["profile", "--name", "alice"]);
+    first.qxp("c1", &["create"]);
+    first.qxp("c1", &["provision", &second.record()]);
+    first.qxp("c1", &["profile", "--name", "carol"]);
+    let invite = first.qxp("c1", &["invite"]);
+    first.qxp("a1", &["move-relay", invite.trim()]);
+    first.qxp("c1", &["sync"]);
+    first.qxp("a1", &["sync"]);
+    assert_eq!(line_with(&first.qxp("a1", &["whoami"]), "relay ").trim(), second.origin);
+    assert_eq!(first.qxp("a1", &["peers"]).trim(), format!("{} carol", &line_with(&first.qxp("c1", &["whoami"]), "profile ")[..8]));
+    assert_eq!(first.qxp("c1", &["peers"]).trim(), format!("{} alice", &line_with(&first.qxp("a1", &["whoami"]), "profile ")[..8]));
+}
+
+#[test]
 fn two_profiles_two_devices() {
     let net = Net::start();
 

@@ -32,11 +32,13 @@ impl App {
         if changed {
             self.refresh();
         }
-        let ready = self.p.as_ref().is_some_and(|p| p.core.state().relay.as_ref().is_some_and(|r| r.ready));
-        if let Some(inv) = self.invite.take_if(|_| ready)
-            && let Err(e) = self.step(|c, env| c.accept_invite(env, &inv)).and_then(|r| r.map_err(err))
-        {
-            self.error(e);
+        let relay = self.p.as_ref().and_then(|p| p.core.state().relay.as_ref()).filter(|r| r.ready).map(|r| r.origin.clone());
+        let ready = relay.is_some() && (self.invite_origin.is_none() || self.invite_origin == relay);
+        if let Some(inv) = self.invite.take_if(|_| ready) {
+            self.invite_origin = None;
+            if let Err(e) = self.step(|c, env| c.accept_invite(env, &inv)).and_then(|r| r.map_err(err)) {
+                self.error(e);
+            }
         }
         let p = self.p.as_ref().expect("a profile"); // borrows only `p`, not `net`
         self.net.pump(&p.core);

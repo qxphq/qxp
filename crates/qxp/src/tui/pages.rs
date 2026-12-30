@@ -177,7 +177,7 @@ fn settings(app: &App) -> Vec<Entry> {
         item("Model", pref(super::prefs::PREF_STT_MODEL).unwrap_or_else(none), "Enter: load the server's models", Target::SttModel),
         Entry::Blank,
         Entry::Header("Account".into()),
-        item("Relay", s.relay.as_ref().map_or_else(none, |r| r.origin.clone()), "", Target::Relay),
+        item("Relay", s.relay.as_ref().map_or_else(none, |r| r.origin.clone()), "Enter: move to another relay", Target::Relay),
         item(
             "Delete if away for",
             s.expiry.as_ref().map_or_else(|| "…".into(), |e| label(AWAY, e.inactive_after)),

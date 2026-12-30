@@ -1474,8 +1474,8 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await alice.until(`window.copied?.includes('error: log test')`);
     const log = await alice.eval(`window.copied`);
     assert.ok(new TextEncoder().encode(log).length <= 8192 && log.includes('é filler'));
-    // No moving to another relay from the settings any more.
-    assert.ok(!(await alice.eval(`document.body.innerText.includes('Move to another')`)));
+    // Moving to another relay is available from the settings.
+    assert.ok(await alice.eval(`document.body.innerText.includes('Move to another relay')`));
     // Messages of a conversation that is no contact's or group's (an old
     // group the core dropped) go at the next start.
     const orphan = `new Promise((ok) => { const r = indexedDB.open('qxp'); r.onsuccess = () => { const g = r.result.transaction('messages').objectStore('messages').getAll(); g.onsuccess = () => ok(g.result.filter((m) => m.conversation === 'orphan').length); }; })`;

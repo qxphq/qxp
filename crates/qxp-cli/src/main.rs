@@ -52,7 +52,9 @@ profile  (order: create or recover -> provision -> sync)
   recover ORIGIN               restore a profile from the phrase on stdin; if
                                the relay has no mailbox yet, provision it first
   provision RECORD             create the mailbox from a provisioning record or
-                               an invitation (- for stdin; also adds the inviter)
+                               an invitation (- for stdin; also adds the inviter);
+                               if already provisioned, moves to that relay
+  move-relay RECORD            move to a new relay (record or invitation)
   profile [--name N] [--bio B] [--avatar FILE]
                                set all three (a JPEG or WebP avatar of at most
                                48 KiB); omitted ones are cleared
@@ -444,6 +446,13 @@ fn command(app: &mut App, cmd: &str, a: &Args) -> Res<()> {
             // An invitation also adds the inviter, once the mailbox exists.
             let rec = decode(&arg_stdin(a.arg(0)?)?)?;
             if app.step(|c, env| c.provision(env, &rec).map_err(aerr))??.is_some() {
+                app.sync()?;
+                app.step(|c, env| c.accept_invite(env, &rec).map_err(aerr))??;
+            }
+        }
+        "move-relay" => {
+            let rec = decode(&arg_stdin(a.arg(0)?)?)?;
+            if app.step(|c, env| c.move_relay(env, &rec).map_err(aerr))??.is_some() {
                 app.sync()?;
                 app.step(|c, env| c.accept_invite(env, &rec).map_err(aerr))??;
             }

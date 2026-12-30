@@ -749,7 +749,8 @@ and sends `peer-hello` to the invitation's relay, using the invitation token:
 
 ```js
 { "secret": h'32 bytes', "relay": relay_destination,
-  "send_token": h'32 bytes', "name": text?, "bio": text?, "avatar": bytes? }
+  "send_token": h'32 bytes', "relay_epoch": uint?, "name": text?,
+  "bio": text?, "avatar": bytes? }
 ```
 
 `relay` and `send_token` are the initiator's destination and its `peer_token`
@@ -766,7 +767,7 @@ relay with the hello's token:
 
 ```js
 { "relay": relay_destination, "send_token": h'32 bytes',
-  "name": text?, "bio": text?, "avatar": bytes? }
+  "relay_epoch": uint?, "name": text?, "bio": text?, "avatar": bytes? }
 ```
 
 The body is the inviter's current profile data, as in a `profile-update`
@@ -789,24 +790,44 @@ initiator. An invalid `peer-hello` is discarded.
 `profile-update` content tells one peer about a profile change:
 
 ```js
-{ "name": text?, "bio": text?, "avatar": bytes? }
+{ "name": text?, "bio": text?, "relay": relay_destination?, "avatar": bytes?,
+  "send_token": h'32 bytes'?, "relay_epoch": uint? }
 ```
 
 `avatar` is the profile's picture, bytes within the `avatar` bound (§0.2);
-its format is a client convention. Each update is a full snapshot: an absent
-optional field clears the stored value. A profile-update is sent to each
+its format is a client convention. `send_token` is the sender's `peer_token`
+for that peer on `relay`; the two are both present or both absent. A
+`relay_epoch` accompanies a relay move (§3.3); absent means 0, and a peer
+ignores a destination or `relay_epoch` older than the one it holds. Each
+update is a full snapshot for profile text and picture: an absent optional
+field clears the stored value; absent `relay` and `send_token` leave the
+stored destination and its token unchanged. A profile-update is sent to each
 peer and never as a self-copy; the profile's own devices learn the change from
-a `self` sync record (§5.2). A device that
-does not yet know the profile's own profile data MUST NOT send one (§1.2).
+a `self` sync record (§5.2). A device that does not yet know the profile's own
+profile data MUST NOT send one (§1.2).
 
 A profile-update is accepted only from the peer, in the direct conversation,
 and only if its `created_at` is not older than that of the event that set the
-stored profile data (§0.4).
+stored profile data (§0.4), except that a higher `relay_epoch` replaces the
+destination regardless of date.
 
-### 3.3 Relay loss
+### 3.3 Relay loss and move
 
-A profile uses one relay for its lifetime (§2.1); it does not move to
-another one. If that relay is lost or refuses the mailbox, peers cannot reach
+A profile may move to another relay with a provisioning record or an
+invitation for the new relay. The moving device increments the profile's
+`relay_epoch`, creates the new mailbox, registers `self_token`, every active
+peer's send token, and every joined group's send token there, then switches to
+it and tells the other devices, each peer (`profile-update` with the new
+relay, its `relay_epoch`, and the peer's token), each group owner
+(`group-join`), and each peer still without a send token (a contact request
+from the new relay). A device that misses the announcement learns the new
+relay and epoch from the moving device's `self` sync record on the old
+mailbox, even if its own profile data is newer; if the old mailbox is gone
+before it reads, it stays on the old relay with the old epoch and its
+destination updates are ignored by peers. Unconsumed invitations belong to the
+old mailbox and are dropped by the move.
+
+If the relay is lost or refuses the mailbox without a move, peers cannot reach
 the profile any more. Recovering the profile from its phrase on another relay
 (§1.2, §2.1) gives it a new mailbox there. Re-establishing with peers is out
 of band: the profile sends each peer a fresh peer invitation (§3.1). The peer
@@ -957,13 +978,14 @@ it, using `self_token`. `device-sync` content carries records:
 Each record is a snapshot of one item:
 
 ```js
-{ "type": "self", "name": text?, "bio": text?,
-  "avatar": bytes?, "updated_at": uint, "settings": bytes?, "settings_at": uint? }
+{ "type": "self", "name": text?, "bio": text?, "relay": relay_destination?,
+  "relay_epoch": uint?, "avatar": bytes?, "updated_at": uint,
+  "settings": bytes?, "settings_at": uint? }
 
 { "type": "peer", "profile": h'profile_key', "relay": relay_destination?,
-  "send_token": h'32 bytes'?, "name": text?, "bio": text?, "avatar": bytes?,
-  "updated_at": uint, "blocked": bool, "blocked_at": uint,
-  "removed": bool?, "removed_at": uint? }
+  "relay_epoch": uint?, "send_token": h'32 bytes'?, "name": text?,
+  "bio": text?, "avatar": bytes?, "updated_at": uint, "blocked": bool,
+  "blocked_at": uint, "removed": bool?, "removed_at": uint? }
 
 { "type": "invite", "invite": peer_invite, "consumed": bool, "consumed_by": h'profile_key'? }
 
@@ -978,10 +1000,13 @@ Each value carries its own date, and a record changes a stored value only if
 that date is newer (§0.4); the date of the sync event itself does not matter:
 
 - `self`: `updated_at` is when the user last changed it, except `settings`,
-  dated by `settings_at` (0 or absent if never).
-- `peer`, keyed by profile key: `relay`, `send_token`, `name`, `bio`, and
-  `avatar` are the profile data, dated by `updated_at`, the `created_at` they came with
-  (§3.1, §3.2). A record dated 0, for a peer that has not answered yet
+  dated by `settings_at` (0 or absent if never). `relay` is the profile's
+  current destination when the record is sent (§3.3), and `relay_epoch` its
+  move epoch; a higher `relay_epoch` switches the relay regardless of
+  `updated_at`.
+- `peer`, keyed by profile key: `relay`, `send_token`, `relay_epoch`, `name`,
+  `bio`, and `avatar` are the profile data, dated by `updated_at` except that
+  a higher `relay_epoch` replaces the destination (§3.1, §3.2, §3.3). A record dated 0, for a peer that has not answered yet
   (§3.1, §3.4), still fills a stored peer that has no profile data.
   `blocked` is dated by `blocked_at`, when the user last
   changed it (0 if never), and `removed` by `removed_at` (absent means false
@@ -1042,7 +1067,7 @@ Its owner emits
 ```js
 { "v": 0, "group_id": h'32 bytes', "owner": h'profile_key',
   "members": [{ "profile": h'profile_key', "relay": relay_destination?,
-                "send_token": h'32 bytes'? }, ...],
+                "relay_epoch": uint?, "send_token": h'32 bytes'? }, ...],
   "name": text?, "avatar": group_avatar? }
 
 group_avatar = { "id": h'32 bytes', "key": h'32 bytes', "url": origin,
@@ -1059,7 +1084,9 @@ Members are unique, sorted by profile key, and include the owner. The owner
 MUST list only itself and profiles that are its peers. A member's `relay` and
 `send_token` are that member's own destination and `group_token` for this
 group; they are both present or both absent, and are used only to send
-ordinary group content, never to change a peer record. `group-state` and
+ordinary group content, never to change a peer record. A higher
+`relay_epoch` takes precedence over an older member destination; a stale
+state cannot downgrade one. `group-state` and
 `group-join` are sent like direct events: to the recipient's relay with the
 `send_token` from the sender's peer record for it (`self_token` for the
 owner's own copy).
@@ -1093,7 +1120,7 @@ and `send_token` registers its `group_token` and sends the owner `group-join`
 content in the group conversation, sent only to the owner:
 
 ```js
-{ "relay": relay_destination, "send_token": h'32 bytes' }
+{ "relay": relay_destination, "relay_epoch": uint?, "send_token": h'32 bytes' }
 ```
 
 The owner accepts `group-join` only from a member of its current state, and

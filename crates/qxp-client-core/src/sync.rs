@@ -8,8 +8,8 @@
 
 use crate::history::{REQUEST_LIFE, truncate};
 use crate::net::Request;
-use crate::state::{Group, Id, Invite};
-use crate::{ActionError, Core, Env, Result, SYNC_CHUNK};
+use crate::state::{Group, Id, Invite, RelayState};
+use crate::{ActionError, Core, Env, Recipient, Result, SYNC_CHUNK};
 use qxp_protocol::event::{self, Event, kind};
 use qxp_protocol::keys::ProfileKey;
 use qxp_protocol::types::*;
@@ -23,9 +23,11 @@ impl Core {
             bio: self.state.me.bio.clone(),
             name: self.state.me.name.clone(),
             r#type: SelfRecord::TYPE.into(),
+            relay: self.creds().ok().map(|c| c.destination()),
             avatar: self.state.me.avatar.clone(),
             settings: self.state.me.settings.clone(),
             updated_at: self.state.me.updated_at,
+            relay_epoch: self.state.me.relay_epoch,
             settings_at: self.state.me.settings_at,
         })
     }
@@ -45,6 +47,7 @@ impl Core {
             removed_at: p.removed_at,
             send_token: p.send_token,
             updated_at: p.updated_at,
+            relay_epoch: p.relay_epoch,
         }))
     }
 
@@ -99,9 +102,12 @@ impl Core {
         Ok(())
     }
 
-    /// Sends the self record and a profile-update to every peer.
-    pub(crate) fn announce(&mut self, env: &mut Env) -> Result<()> {
-        let to = [self.self_recipient()?];
+    /// Sends the self record (also to `old_self`, the mailbox the other
+    /// devices still read) and a profile-update to every peer; after a relay
+    /// move also the waiting contact requests and new group entries.
+    pub(crate) fn announce(&mut self, env: &mut Env, old_self: Option<Recipient>, moved: bool) -> Result<()> {
+        let mut to = vec![self.self_recipient()?];
+        to.extend(old_self);
         let body = DeviceSync::new(&[self.self_record()]);
         let (_, reqs) = self.event_to(env, event::self_conversation_id(&self.me()), kind::DEVICE_SYNC, &body, &to)?;
         reqs.into_iter().for_each(|r| self.enqueue(r));
@@ -109,8 +115,51 @@ impl Core {
         let peers: Vec<ProfileKey> = self.state.peers.keys().copied().collect();
         for k in peers {
             if let Some(to) = self.peer_recipient(&k) {
-                let body = self.profile_update();
+                let body = self.profile_update_for(&k, moved)?;
                 let (_, reqs) = self.event_to(env, event::dm_conversation_id(&self.me(), &k), kind::PROFILE_UPDATE, &body, &[to])?;
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            }
+        }
+        if !moved {
+            return Ok(());
+        }
+        // A contact that has not answered yet would answer to the old relay,
+        // which this profile no longer reads: ask again from here (§3.3).
+        let creds = self.creds()?;
+        let waiting: Vec<(ProfileKey, Destination)> = self
+            .state
+            .peers
+            .iter()
+            .filter(|(_, p)| p.is_active() && !p.gone && p.send_token.is_none())
+            .filter_map(|(k, p)| Some((*k, p.relay.clone()?)))
+            .collect();
+        for (k, relay) in waiting {
+            let me = &self.state.me;
+            let hello = PeerHello {
+                bio: me.bio.clone(),
+                name: me.name.clone(),
+                relay: creds.destination(),
+                avatar: me.avatar.clone(),
+                secret: None,
+                send_token: creds.peer_token(&k),
+                relay_epoch: me.relay_epoch,
+            };
+            let req = self.request_to(env, &k, &relay, &hello)?;
+            self.enqueue(req);
+        }
+        let joined: Vec<Id> = self.state.groups.iter().filter(|(_, g)| g.status == GroupStatus::Joined).map(|(id, _)| *id).collect();
+        for gid in joined {
+            if self.state.groups[&gid].state.owner == self.me() {
+                let mut st = self.state.groups[&gid].state.clone();
+                let me = self.my_member(&st.group_id)?;
+                if let Ok(i) = st.members.binary_search_by(|m| m.profile.cmp(&me.profile)) {
+                    st.members[i] = me;
+                }
+                let reqs = self.publish(env, st)?;
+                reqs.into_iter().for_each(|r| self.enqueue(r));
+            } else if let Ok(reqs) = self.join_requests(env, &gid) {
+                // An owner this profile cannot reach (blocked, removed, gone)
+                // is skipped; the other groups still learn the new relay.
                 reqs.into_iter().for_each(|r| self.enqueue(r));
             }
         }
@@ -140,6 +189,16 @@ impl Core {
                         self.state.me.settings_at = at;
                     }
                     let at = r.updated_at.min(now);
+                    if r.relay_epoch > self.state.me.relay_epoch
+                        && let Some(d) = r.relay
+                    {
+                        self.state.me.relay_epoch = r.relay_epoch;
+                        if self.state.relay.as_ref().is_none_or(|c| c.origin != d.url) {
+                            self.state.relay = Some(RelayState { origin: d.url, cursor: 0, ready: true, max_ttl: 0 });
+                            (self.state.mailbox_gone, self.state.expiry) = (false, None);
+                            self.state.invites.retain(|_, i| i.consumed);
+                        }
+                    }
                     if at > self.state.me.updated_at {
                         let me = &mut self.state.me;
                         (me.name, me.bio, me.avatar, me.updated_at) = (r.name, r.bio, r.avatar, at);
@@ -148,9 +207,10 @@ impl Core {
                 SyncRecord::Peer(r) => {
                     let p = self.state.peers.entry(r.profile).or_default();
                     let at = r.updated_at.min(now);
+                    if let (Some(relay), Some(token)) = (r.relay.clone(), r.send_token) {
+                        p.apply_destination(at, relay, token, r.relay_epoch);
+                    }
                     if at > p.updated_at || (p.updated_at == 0 && p.relay.is_none()) {
-                        p.relay = r.relay;
-                        p.send_token = r.send_token;
                         p.name = r.name;
                         p.bio = r.bio;
                         p.avatar = r.avatar;

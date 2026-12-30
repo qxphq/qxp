@@ -21,7 +21,7 @@ pub struct SelfProfile {
     /// JPEG or WebP, at most 49152 bytes (§0.2, §3.2).
     #[serde(default, with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
-    /// When the user last changed name, bio, or avatar.
+    /// When the user last changed name, bio, avatar, or relay.
     pub updated_at: u64,
     /// A recovered device that has not learned the profile's own data yet
     /// (§1.2): its snapshots would clear what peers store.
@@ -34,6 +34,10 @@ pub struct SelfProfile {
     /// `updated_at` of `settings`, for device sync (§5.2).
     #[serde(default)]
     pub settings_at: u64,
+    /// Monotone counter for relay moves: a stale device cannot downgrade a
+    /// peer's destination, and a move is learned even after newer edits.
+    #[serde(default)]
+    pub relay_epoch: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -79,6 +83,9 @@ pub struct Peer {
     pub gone: bool,
     #[serde(default)]
     pub gone_at: u64,
+    /// Relay-move epoch of `relay`/`send_token` (§3.3).
+    #[serde(default)]
+    pub relay_epoch: u64,
 }
 
 impl Peer {
@@ -87,11 +94,11 @@ impl Peer {
         !self.blocked && !self.removed
     }
 
-    /// Takes a peer's relay and send token dated `at` (§3.1) unless it holds
-    /// newer profile data.
-    pub(crate) fn apply_destination(&mut self, at: u64, relay: Destination, send_token: [u8; 32]) {
-        if at >= self.updated_at {
-            (self.relay, self.send_token) = (Some(relay), Some(send_token));
+    /// Takes a peer's relay, token, and move epoch (§3.1, §3.3). A higher
+    /// epoch always wins; within one epoch, newer profile data wins.
+    pub(crate) fn apply_destination(&mut self, at: u64, relay: Destination, send_token: [u8; 32], relay_epoch: u64) {
+        if relay_epoch > self.relay_epoch || (relay_epoch == self.relay_epoch && at >= self.updated_at) {
+            (self.relay, self.send_token, self.relay_epoch) = (Some(relay), Some(send_token), relay_epoch);
         }
     }
 
@@ -105,6 +112,9 @@ impl Peer {
     pub(crate) fn apply_profile(&mut self, at: u64, up: ProfileUpdate) {
         if self.gone && at > self.gone_at {
             (self.gone, self.gone_at) = (false, at);
+        }
+        if let (Some(relay), Some(token)) = (up.relay.clone(), up.send_token) {
+            self.apply_destination(at, relay, token, up.relay_epoch);
         }
         if at >= self.updated_at {
             (self.name, self.bio, self.avatar, self.updated_at) = (up.name, up.bio, up.avatar, at);
@@ -197,6 +207,10 @@ pub struct State {
     /// When this device last read its mailbox, to the hour; 0 if never.
     #[serde(default)]
     pub read_at: u64,
+    /// `max_ttl` from the new mailbox's creation answer during a relay move,
+    /// applied once the switch completes (§2.1).
+    #[serde(default)]
+    pub pending_relay_max_ttl: u64,
     /// This device's ID in device records (§5.2), once `start_device` ran.
     #[serde(default)]
     pub device: Option<Id>,

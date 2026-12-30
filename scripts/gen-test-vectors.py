@@ -594,7 +594,7 @@ def main():
     # (CLIENT-CONVENTIONS.md).
     settings = cbor({"v": 1, "accent": "blue"})
     records = [
-        {"type": "self", "name": "Alice", "settings": settings,
+        {"type": "self", "name": "Alice", "relay": alice_dest, "relay_epoch": 1, "settings": settings,
          "updated_at": created_at, "settings_at": created_at},
         {"type": "peer", "profile": B, "relay": bob_dest, "send_token": bob_to_alice_token,
          "name": "Bob", "updated_at": created_at, "blocked": False, "blocked_at": 0},
@@ -628,6 +628,7 @@ def main():
         "profile_update_body": hx(cbor({"name": "Alice"})),
         "avatar": hx(avatar),
         "profile_update_avatar_body": hx(cbor({"name": "Alice", "avatar": avatar})),
+        "profile_update_move_body": hx(cbor({"name": "Alice", "relay": alice_dest, "relay_epoch": 1, "send_token": alice_to_bob_token})),
     }
     v["self_conversation"] = {"alice_self_conversation_id": hx(sha256(b"qxp-self-v0" + A))}
 

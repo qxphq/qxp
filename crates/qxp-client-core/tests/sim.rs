@@ -1333,6 +1333,148 @@ async fn relay_loses_its_log() {
     }
 }
 
+/// §3.3: in-place relay migration creates the new mailbox, registers every
+/// token there, tells peers, group owners, and the other devices, and moves
+/// content to the new relay. It also keeps the old mailbox a moving device
+/// left behind from clobbering the new destination with a stale update.
+#[tokio::test]
+async fn relay_migration_across_distinct_relays() {
+    let mut w = alice_and_bob().await;
+    // Bob owns a group with Alice as a joined member.
+    let alice = w.key("a1");
+    let gid = w.with("b1", |c, env| c.create_group(env, Some("pair".into()), &[alice])).unwrap();
+    w.settle().await;
+    w.with("a1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    // Alice owns a group too: moving re-publishes her own member entry.
+    let bob = w.key("b1");
+    let gid2 = w.with("a1", |c, env| c.create_group(env, Some("mine".into()), &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid2)).unwrap();
+    w.settle().await;
+
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+
+    for d in ["a1", "a2"] {
+        assert_eq!(w.devices[d].core.state().relay.as_ref().unwrap().origin, R2, "{d}");
+    }
+    for d in ["b1", "b2"] {
+        assert_eq!(w.peer(d, "a1").unwrap().relay.unwrap().url, R2, "{d}");
+    }
+    let member = w.devices["b1"].core.state().groups[&gid].state.member(&alice).unwrap().clone();
+    assert_eq!(member.relay.unwrap().url, R2);
+
+    let same = w.provision_record(R2);
+    w.counter += 1;
+    assert_eq!(w.with("a1", |c, env| c.move_relay(env, &same)), Err(ActionError::AlreadyProvisioned));
+
+    let conv = w.dm("a1", "b1");
+    w.send("b1", conv, "to new relay");
+    w.send("b2", gid, "group to new relay");
+    w.settle().await;
+    for d in ["a1", "a2"] {
+        assert!(w.texts(d).contains(&"to new relay".to_string()), "{d}");
+        assert!(w.texts(d).contains(&"group to new relay".to_string()), "{d}");
+    }
+    let member = w.devices["b1"].core.state().groups[&gid2].state.member(&alice).unwrap().clone();
+    assert_eq!(member.relay.unwrap().url, R2);
+    w.send("a1", gid2, "owned after move");
+    w.settle().await;
+    assert!(w.texts("b1").contains(&"owned after move".to_string()));
+}
+
+#[tokio::test]
+async fn a_refused_relay_move_stays_on_the_old_relay() {
+    let mut w = alice_and_bob().await;
+    let bogus = cbor::to_vec(&ProvisioningRecord::new(R2.into(), [9; 32]));
+    assert!(w.with("a1", |c, env| c.move_relay(env, &bogus)).is_ok());
+    w.settle().await;
+    assert_eq!(w.devices["a1"].core.state().relay.as_ref().unwrap().origin, R1);
+    assert_eq!(w.peer("b1", "a1").unwrap().relay.unwrap().url, R1);
+    assert_eq!(w.failed("a1").last(), Some(&401));
+}
+
+#[tokio::test]
+async fn only_one_relay_move_is_in_flight() {
+    let mut w = World::new();
+    w.profile("a1", 1, R1, "Alice").await;
+    let r2 = w.provision_record(R2);
+    w.add_relay(R3);
+    let r3 = w.provision_record(R3);
+    w.with("a1", |c, env| {
+        assert!(c.move_relay(env, &r2).is_ok());
+        assert_eq!(c.move_relay(env, &r3), Err(ActionError::Invalid("relay move in progress")));
+    });
+}
+
+/// A second device that sleeps through the move still switches when it reads
+/// the old mailbox: the self record carries the new relay even over newer
+/// local edits. A stranded device must not point peers or groups back to the
+/// old relay through any destination-carrying path.
+#[tokio::test]
+async fn a_device_left_on_the_old_relay_does_not_point_peers_back() {
+    let mut w = alice_and_bob().await;
+    let bob = w.key("b1");
+    let alice = w.key("a1");
+    let gid = w.with("a1", |c, env| c.create_group(env, Some("pair".into()), &[bob])).unwrap();
+    w.settle().await;
+    w.with("b1", |c, env| c.join_group(env, &gid)).unwrap();
+    w.settle().await;
+    let stale = w.devices["a2"].core.save();
+    w.devices.get_mut("a2").unwrap().online = false;
+
+    let rec = w.provision_record(R2);
+    w.counter += 1;
+    w.with("a1", |c, env| c.move_relay(env, &rec)).unwrap();
+    w.settle().await;
+
+    // A device offline across the move edits its profile later; when it reads
+    // the old mailbox, the higher relay epoch still switches it.
+    w.with("a2", |c, env| c.set_profile(env, Some("Alicia".into()), None, None)).unwrap();
+    w.devices.get_mut("a2").unwrap().online = true;
+    w.settle().await;
+    assert_eq!(w.devices["a2"].core.state().relay.as_ref().unwrap().origin, R2);
+
+    // Restore the stale device (old relay, epoch 0) and erase the move
+    // record from the old mailbox, as a lost old relay would.
+    w.devices.get_mut("a2").unwrap().core = Core::load(&stale).unwrap();
+    let mb = qxp_protocol::relay::RelayCredentials::derive(&[1; 16], R1).unwrap().mailbox_id;
+    w.relays[R1].admin.execute("DELETE FROM packets WHERE mailbox = ?1", [&mb]).unwrap();
+    w.settle().await;
+    assert_eq!(w.devices["a2"].core.state().relay.as_ref().unwrap().origin, R1);
+
+    // Ordinary edit, unblock, invitation hello/accept, and group publish all
+    // carry the old destination with epoch 0; peers keep the newer R2 entry.
+    let before = w.peer("b1", "a1").unwrap().relay.unwrap();
+    w.with("a2", |c, env| c.set_profile(env, Some("Alicia".into()), None, None)).unwrap();
+    w.settle().await;
+    assert_eq!(w.peer("b1", "a1").unwrap().relay.unwrap(), before);
+
+    w.with("a2", |c, env| c.set_blocked(env, &bob, true)).unwrap();
+    w.settle().await;
+    w.with("a2", |c, env| c.set_blocked(env, &bob, false)).unwrap();
+    w.settle().await;
+    assert_eq!(w.peer("b1", "a1").unwrap().relay.unwrap(), before);
+
+    w.with("b1", |c, env| c.create_invite(env)).unwrap();
+    w.settle().await;
+    let invite = w.devices["b1"].effects.iter().rev().find_map(|e| match e {
+        Effect::InviteReady(b) => Some(b.clone()),
+        _ => None,
+    });
+    w.with("a2", |c, env| c.accept_invite(env, &invite.expect("invite"))).unwrap();
+    w.settle().await;
+    assert_eq!(w.peer("b1", "a1").unwrap().relay.unwrap(), before);
+
+    w.with("a2", |c, env| c.set_group_name(env, &gid, Some("renamed".into()))).unwrap();
+    w.settle().await;
+    let member = w.devices["b1"].core.state().groups[&gid].state.member(&alice).unwrap().clone();
+    assert_eq!(member.relay.unwrap().url, R2);
+}
+
 /// §1.2: a recovered device does not assume its mailbox exists; the first
 /// successful relay request confirms it, and an unknown mailbox stays unready.
 #[tokio::test]

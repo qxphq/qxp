@@ -106,6 +106,7 @@ Features by client (`-`: left out on purpose):
 | Export, message cleanup | yes | yes | - |
 | Backup and restore | desktop app | yes | - |
 | Profile photo, account deletion when away | yes | yes | photo |
+| Move to another relay | yes | yes | yes |
 | Transcribing voice messages (own server) | yes | yes | - |
 | Link to the project page, about.qxp.chat | yes | - | - |
 

@@ -18,9 +18,9 @@ impl Core {
     // --- groups (§5.3) -------------------------------------------------------
 
     /// This profile's own member entry for the group `group_id`.
-    fn my_member(&self, group_id: &Id) -> Result<Member> {
+    pub(crate) fn my_member(&self, group_id: &Id) -> Result<Member> {
         let c = self.creds()?;
-        Ok(Member { relay: Some(c.destination()), profile: self.me(), send_token: Some(c.group_token(group_id)) })
+        Ok(Member { relay: Some(c.destination()), profile: self.me(), send_token: Some(c.group_token(group_id)), relay_epoch: self.state.me.relay_epoch })
     }
 
     /// The real `group_id` of the group with conversation ID `conv`.
@@ -90,7 +90,7 @@ impl Core {
                 return Err(ActionError::UnknownPeer);
             }
             let m = old.iter().find(|m| m.profile == *k).cloned();
-            out.push(m.unwrap_or(Member { relay: None, profile: *k, send_token: None }));
+            out.push(m.unwrap_or(Member { relay: None, profile: *k, send_token: None, relay_epoch: 0 }));
         }
         out.sort_by_key(|a| a.profile);
         out.dedup_by(|a, b| a.profile == b.profile);
@@ -99,7 +99,7 @@ impl Core {
 
     /// Owner: sign and store a new state; returns its submissions to the old
     /// and new members and self.
-    fn publish(&mut self, env: &mut Env, st: GroupState) -> Result<Vec<Request>> {
+    pub(crate) fn publish(&mut self, env: &mut Env, st: GroupState) -> Result<Vec<Request>> {
         let gid = event::group_conversation_id(&st.group_id);
         let mut keys: Vec<ProfileKey> = st.members.iter().map(|m| m.profile).collect();
         if let Some(g) = self.state.groups.get(&gid) {
@@ -121,13 +121,13 @@ impl Core {
     }
 
     /// Member: register the group token, then send `group-join` to the owner.
-    fn join_requests(&mut self, env: &mut Env, gid: &Id) -> Result<Vec<Request>> {
+    pub(crate) fn join_requests(&mut self, env: &mut Env, gid: &Id) -> Result<Vec<Request>> {
         let creds = self.creds()?;
         let owner = self.state.groups.get(gid).ok_or(ActionError::UnknownGroup)?.state.owner;
         let to = self.peer_recipient(&owner).ok_or(ActionError::Unreachable)?;
         let group_id = self.group_id(gid)?;
         let me = self.my_member(&group_id)?;
-        let join = GroupJoin { relay: me.relay, send_token: me.send_token };
+        let join = GroupJoin { relay: me.relay, send_token: me.send_token, relay_epoch: me.relay_epoch };
         let (_, reqs) = self.event_to(env, *gid, kind::GROUP_JOIN, &join, &[to])?;
         Ok(vec![Request::new(creds.destination(), Op::Register { token: creds.group_token(&group_id) }).then_enqueue(reqs)])
     }
@@ -185,7 +185,7 @@ impl Core {
     /// other device already did the relay work, so only the state is stored.
     pub(crate) fn accept_group_state(&mut self, env: &mut Env, signed: &[u8], ev: &Event, at: u64, from_sync: bool) {
         let me = self.me();
-        let Ok(st) = ev.body_as::<GroupState>() else { return };
+        let Ok(mut st) = ev.body_as::<GroupState>() else { return };
         if st.validate().is_err() || ev.sender != st.owner || ev.conversation_id != event::group_conversation_id(&st.group_id) {
             return;
         }
@@ -205,6 +205,16 @@ impl Core {
                 (g.status, g.status_at)
             }
         };
+        // A stale device's group state must not downgrade newer member relays.
+        if let Some(old) = self.state.groups.get(&gid) {
+            for m in &mut st.members {
+                if let Some(o) = old.state.member(&m.profile)
+                    && o.relay_epoch > m.relay_epoch
+                {
+                    *m = o.clone();
+                }
+            }
+        }
         // Shown only to members in the group: not while still asked or after leaving.
         if let Some(old) = self.state.groups.get(&gid)
             && status == GroupStatus::Joined
@@ -308,9 +318,10 @@ impl Core {
                 let Some(i) = st.members.iter().position(|m| m.profile == k) else { continue };
                 if join.is_leave() {
                     st.members.remove(i);
-                } else {
+                } else if join.relay_epoch >= st.members[i].relay_epoch {
                     st.members[i].relay = join.relay;
                     st.members[i].send_token = join.send_token;
+                    st.members[i].relay_epoch = join.relay_epoch;
                 }
             }
             if st != g.state

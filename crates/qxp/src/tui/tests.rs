@@ -12,7 +12,7 @@ use qxp_protocol::b64;
 use qxp_protocol::cbor::{self, Value};
 use qxp_protocol::event::dm_conversation_id;
 use qxp_protocol::keys::ProfileKeys;
-use qxp_protocol::types::{Destination, TextBody};
+use qxp_protocol::types::{Destination, PeerInvite, TextBody};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -779,4 +779,24 @@ fn dragging_a_wrapped_message_copies_it_joined() {
     screen(&mut f.app, 40, 30);
     let got = &f.app.selected_text;
     assert!(got.contains(' ') && !got.contains('\n'), "rows of one message join with a space: {got:?}");
+}
+
+#[test]
+fn a_move_invitation_waits_for_the_new_relay() {
+    let mut f = fixture();
+    let inviter = key(4);
+    let invite = PeerInvite {
+        v: 0,
+        bio: None,
+        name: Some("Carol".into()),
+        r#type: PeerInvite::TYPE.into(),
+        relay: Destination { v: 0, url: "https://relay.two".into(), mailbox_id: [7; 32] },
+        secret: [5; 32],
+        profile: inviter,
+        send_token: [6; 32],
+    };
+    f.app.invite = Some(cbor::to_vec(&invite));
+    f.app.invite_origin = Some(invite.relay.url.clone());
+    f.app.after_step();
+    assert!(!f.app.p().core.state().peers.contains_key(&inviter), "accepted on the old relay");
 }

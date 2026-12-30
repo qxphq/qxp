@@ -516,12 +516,19 @@ async function run(engine, persisted) {
     }),
   );
   if (document.visibilityState === 'visible') (present(true), closeNotifications());
-  // Pushes on: register the endpoint again once connected, as the browser
-  // may have renewed it.
-  if (localStorage.getItem(PUSH) === '1' && 'serviceWorker' in navigator) {
-    const off = engine.on(() => {
-      if (!engine.state.relay?.ready) return;
-      off();
+  // Pushes on: register the endpoint once connected and again after a
+  // relay move, as the browser may have renewed it or the mailbox changed.
+  if ('serviceWorker' in navigator) {
+    /** @type {string | null} */
+    let pushOrigin = null;
+    engine.on(() => {
+      if (localStorage.getItem(PUSH) !== '1' || !engine.state.relay?.ready) {
+        pushOrigin = null;
+        return;
+      }
+      const origin = engine.state.relay.origin;
+      if (origin === pushOrigin) return;
+      pushOrigin = origin;
       navigator.serviceWorker
         .register('sw.js', { type: 'module' })
         .then((reg) => engine.pushOn(reg))

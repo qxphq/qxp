@@ -359,6 +359,8 @@ pub struct PeerHello {
     pub secret: Option<Capability>,
     #[serde(with = "serde_bytes")]
     pub send_token: Capability,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
+    pub relay_epoch: u64,
 }
 
 impl PeerHello {
@@ -389,6 +391,8 @@ pub struct PeerAccept {
     pub avatar: Option<Vec<u8>>,
     #[serde(with = "serde_bytes")]
     pub send_token: Capability,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
+    pub relay_epoch: u64,
 }
 
 impl PeerAccept {
@@ -406,13 +410,21 @@ pub struct ProfileUpdate {
     pub bio: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Destination>,
     /// A small square picture, JPEG or WebP (§3.2).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
+    pub send_token: Option<Capability>,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
+    pub relay_epoch: u64,
 }
 
 impl ProfileUpdate {
     pub fn validate(&self) -> Result<()> {
+        both_or_neither(&self.relay, &self.send_token)?;
+        check_dest(&self.relay)?;
         check_text(&self.name, bounds::NAME, "name")?;
         check_text(&self.bio, bounds::BIO, "bio")?;
         check_avatar(&self.avatar)
@@ -429,6 +441,8 @@ pub struct Member {
     pub profile: ProfileKey,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub send_token: Option<Capability>,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
+    pub relay_epoch: u64,
 }
 
 /// A group's picture (§5.3): a sealed blob holding a JPEG or WebP image of
@@ -512,6 +526,8 @@ pub struct GroupJoin {
     pub relay: Option<Destination>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub send_token: Option<Capability>,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
+    pub relay_epoch: u64,
 }
 
 impl GroupJoin {
@@ -801,6 +817,8 @@ pub struct SelfRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Destination>,
     /// A small square picture, JPEG or WebP (§3.2).
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub avatar: Option<Vec<u8>>,
@@ -808,6 +826,8 @@ pub struct SelfRecord {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub settings: Option<Vec<u8>>,
     pub updated_at: u64,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
+    pub relay_epoch: u64,
     /// When the user last changed `settings`; 0 if never.
     #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
     pub settings_at: u64,
@@ -842,6 +862,8 @@ pub struct PeerRecord {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_bytes")]
     pub send_token: Option<B32>,
     pub updated_at: u64,
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "is_zero")]
+    pub relay_epoch: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -916,6 +938,7 @@ impl SyncRecord {
         let ty = map.iter().find(|(k, _)| k.as_text() == Some("type"))?.1.as_text()?;
         Some(match ty {
             "self" => cbor::from_value::<SelfRecord>(v).and_then(|r| {
+                check_dest(&r.relay)?;
                 check_text(&r.name, bounds::NAME, "name")?;
                 check_text(&r.bio, bounds::BIO, "bio")?;
                 if r.settings.as_ref().is_some_and(|s| s.len() > bounds::SETTINGS) {

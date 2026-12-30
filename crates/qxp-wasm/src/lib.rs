@@ -619,6 +619,13 @@ impl Client {
         self.run(|c, env| c.provision(env, &rec)).map(|k| k.map(|k| b64::encode(&k))).map_err(err)
     }
 
+    /// Moves this profile to another relay from a provisioning record or an
+    /// invitation (§3.3). Fails if this device has no own profile data yet.
+    pub fn move_relay(&mut self, record: &str) -> Result<Option<String>, JsError> {
+        let rec = decode(record)?;
+        self.run(|c, env| c.move_relay(env, &rec)).map(|k| k.map(|k| b64::encode(&k))).map_err(err)
+    }
+
     /// Sets name, bio, and avatar (JPEG or WebP, at most 49152 bytes (§0.2)); absent
     /// ones are cleared.
     pub fn set_profile(&mut self, name: Option<String>, bio: Option<String>, avatar: Option<Vec<u8>>) -> Result<(), JsError> {

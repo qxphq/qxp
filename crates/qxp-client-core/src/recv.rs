@@ -269,13 +269,19 @@ impl Core {
             p.removed = false;
             p.removed_at = at;
         }
-        p.apply_destination(at, hello.relay.clone(), hello.send_token);
-        let data = ProfileUpdate { bio: hello.bio, name: hello.name, avatar: hello.avatar };
+        p.apply_destination(at, hello.relay.clone(), hello.send_token, hello.relay_epoch);
+        let data = ProfileUpdate { bio: hello.bio, name: hello.name, relay: None, avatar: hello.avatar, send_token: None, relay_epoch: 0 };
         p.apply_profile(at, data);
         let Ok(creds) = self.creds() else { return };
         let me = &self.state.me;
-        let accept =
-            PeerAccept { bio: me.bio.clone(), name: me.name.clone(), relay: creds.destination(), avatar: me.avatar.clone(), send_token: creds.peer_token(&k) };
+        let accept = PeerAccept {
+            bio: me.bio.clone(),
+            name: me.name.clone(),
+            relay: creds.destination(),
+            avatar: me.avatar.clone(),
+            send_token: creds.peer_token(&k),
+            relay_epoch: me.relay_epoch,
+        };
         let to = [(k, hello.relay, hello.send_token)];
         let conv = event::dm_conversation_id(&self.me(), &k);
         let Ok((_, reqs)) = self.event_to(env, conv, kind::PEER_ACCEPT, &accept, &to) else { return };
@@ -296,8 +302,8 @@ impl Core {
             return;
         }
         if let Some(p) = self.state.peers.get_mut(&ev.sender).filter(|p| p.is_active()) {
-            p.apply_destination(at, accept.relay, accept.send_token);
-            let data = ProfileUpdate { bio: accept.bio, name: accept.name, avatar: accept.avatar };
+            p.apply_destination(at, accept.relay, accept.send_token, accept.relay_epoch);
+            let data = ProfileUpdate { bio: accept.bio, name: accept.name, relay: None, avatar: accept.avatar, send_token: None, relay_epoch: 0 };
             p.apply_profile(at, data);
         }
     }

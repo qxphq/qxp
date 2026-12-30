@@ -72,6 +72,8 @@ pub enum Followup {
     /// The invitation's secret (the capability of §3.1): registered and
     /// synced, so it may be shown.
     InviteReady([u8; 32]),
+    /// The new relay's mailbox and tokens are set up; switch to it (§3.3).
+    SwitchRelay(String),
 }
 
 /// Requests to the same mailbox (a lane) run in order; lanes are independent.

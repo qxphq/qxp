@@ -145,8 +145,9 @@ SETTINGS
                  optional API key, model: Enter loads its models). Voice
                  messages go to it by themselves, on arrival or when
                  shown, one at a time; the text is kept on this device
-  Account        the relay, how long the relay waits before deleting an
-                 unused account, the recovery phrase
+  Account        the relay (Enter moves to another one with a record or
+                 invitation for it), how long the relay waits before deleting
+                 an unused account, the recovery phrase
   Devices        Enter renames; h asks another device for its messages, x
                  removes a lost one. When another of your devices asks for
                  this one's messages, Enter sends every message here, and

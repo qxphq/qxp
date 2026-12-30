@@ -3,7 +3,7 @@
 The qxp client as a state machine (`ARCHITECTURE.md`): everything a client
 decides, with no I/O.
 
-**In scope:** profile creation and recovery, provisioning,
+**In scope:** profile creation and recovery, provisioning and relay moves,
 the outbox and the read cursor, the peer handshake, direct messages, device
 sync, groups with join status, profile updates, blocking, duplicate
 suppression, message history transfer (§5.5), shared settings, the JSON views

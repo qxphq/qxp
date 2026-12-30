@@ -298,6 +298,7 @@ export function settings(app) {
           h('div', { class: 'row' }, h('code', { class: 'grow key' }, st.profile), h('button', { class: 'text-button', onclick: () => copy(app, st.profile) }, t('common.copy'))),
         ),
         labeled(t('settings.relay'), relay),
+        h('div', { class: 'group' }, actionRow(app, t('settings.relay.move'), () => moveRelay())),
         labeled(
           t('settings.away.title'),
           [
@@ -444,6 +445,39 @@ export function settings(app) {
     lastActive.textContent = r?.active_at ? t('settings.away.lastActive', { when: new Date(r.active_at).toLocaleDateString(locale(), { dateStyle: 'medium' }) }) : '';
   }
   app.engine.fetchExpiry().catch(() => {});
+
+  /** Asks for a provisioning record or invitation and moves to that relay (§3.3). */
+  async function moveRelay() {
+    const value = await new Promise((resolve) => {
+      /** @type {string | null} */
+      let out = null;
+      const input = h('textarea', { rows: 4, class: 'key', 'aria-label': t('settings.relay.move') });
+      const close = sheet((closeSheet) => [
+        h('h3', { class: 'section-title' }, t('settings.relay.moveTitle')),
+        h('p', { class: 'muted small' }, t('settings.relay.moveHint')),
+        input,
+        h('div', { class: 'row' },
+          h('button', { class: 'button grow', onclick: closeSheet }, t('common.cancel')),
+          h('button', { class: 'button grow primary', onclick: () => { out = input.value.trim(); closeSheet(); } }, t('settings.relay.moveConfirm')),
+        ),
+      ], { center: true, onClose: () => resolve(out) });
+      setTimeout(() => input.focus());
+    });
+    if (!value) return;
+    try {
+      const before = app.model.state.relay?.origin;
+      const inviter = await app.engine.moveRelay(value);
+      await app.engine.sync();
+      const moved = app.model.state.relay?.origin !== before && !!app.model.state.relay?.ready;
+      if (!moved) return;
+      if (inviter) {
+        await app.engine.acceptInvite(value);
+        app.toast(t('settings.relay.movedInvite'));
+      } else app.toast(t('settings.relay.moved'));
+    } catch (e) {
+      app.toast(explain(e));
+    }
+  }
 
   /** Sync buttons in the device list, disabled while a request is in flight. @type {HTMLButtonElement[]} */
   let syncButtons = [];

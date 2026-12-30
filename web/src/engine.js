@@ -344,6 +344,16 @@ export class Engine {
   }
 
   /**
+   * Moves the profile to another relay from a provisioning record or an
+   * invitation (§3.3). For an invitation, resolve with the inviter's key.
+   * @param {string} record
+   * @returns {Promise<string | undefined>}
+   */
+  moveRelay(record) {
+    return this.#act((c) => c.move_relay(record.trim()));
+  }
+
+  /**
    * Sets name, bio, and picture; null clears one. Without `avatar`, the
    * current picture stays.
    * @param {string | null} name
@@ -1200,7 +1210,7 @@ export class Engine {
 
   /** Sends and reads until a round changes nothing; for tests and refresh. */
   async sync() {
-    for (let round = 0; round < 100; round++) {
+    for (let round = 0; round < 1000; round++) {
       const before = this.client.save();
       this.#pump();
       await this.flush();

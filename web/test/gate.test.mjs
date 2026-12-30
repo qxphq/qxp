@@ -632,6 +632,70 @@ test('an encrypted backup restores messages and files on another device', async 
   delete globalThis.localStorage;
 });
 
+
+
+test('relay migration across two real relays', async () => {
+  await waitForRelay(origin);
+  // A second relay with its own database, reached through plain http locally.
+  const dir2 = mkdtempSync(join(tmpdir(), 'qxp-web-gate-2-'));
+  const db2 = join(dir2, 'relay.db');
+  const port2 = 20000 + Math.floor(Math.random() * 20000);
+  const origin2 = `https://127.0.0.1:${port2}`;
+  const relay2 = spawn(RELAY, ['serve', '--db', db2, '--listen', `127.0.0.1:${port2}`], { stdio: 'inherit' });
+  after(() => relay2.kill());
+  await waitForRelay(origin2);
+  const record2 = () => execFileSync(RELAY, ['provision', '--db', db2, '--origin', origin2]).toString().trim();
+
+  // A member on the second relay offers an invitation: moving with it also
+  // adds the inviter, but only once the relay switch actually completed.
+  const c1 = await Device.create();
+  await c1.engine.provision(record2());
+  await c1.sync();
+  await c1.engine.setProfile('carol', null);
+  await c1.sync();
+  await c1.engine.createInvite();
+  await c1.sync();
+
+  const a1 = await Device.create();
+  await a1.engine.provision(record());
+  await a1.sync();
+  await a1.engine.setProfile('alice', null);
+  await a1.sync();
+  const a2 = await (await Device.recover(a1.engine.recoveryPhrase())).sync();
+
+  const b1 = await Device.create();
+  await b1.engine.provision(record());
+  await b1.sync();
+  await b1.engine.setProfile('bob', null);
+  await b1.sync();
+
+  await a1.engine.createInvite();
+  await a1.sync();
+  await b1.engine.acceptInvite(a1.invite);
+  await b1.sync();
+  await a1.sync();
+  await b1.sync();
+  const dm = b1.state.peers[0].conversation;
+
+  // Move Alice's profile to the second relay, then add the inviter there.
+  const inviter = await a1.engine.moveRelay(c1.invite);
+  await a1.sync();
+  assert.equal(a1.state.relay.origin, origin2);
+  assert.equal(inviter, c1.state.profile);
+  await a1.engine.acceptInvite(c1.invite);
+  await a1.sync();
+  await c1.sync();
+  await b1.sync();
+  await a2.sync();
+  assert.equal(a2.state.relay.origin, origin2);
+  assert.equal(b1.state.peers.find((p) => p.profile === a1.state.profile).relay, origin2);
+  assert.equal(a1.state.peers.find((p) => p.profile === c1.state.profile)?.relay, origin2);
+  await a1.engine.sendText(dm, 'to the new relay');
+  await a1.sync();
+  await b1.sync();
+  assert.deepEqual((await b1.store.messages(dm)).map((m) => m.text).at(-1), 'to the new relay');
+});
+
 test('a message and its reaction in one batch both apply', async () => {
   globalThis.localStorage = memoryStorage();
   const [a1, b1, dm] = await pair();
