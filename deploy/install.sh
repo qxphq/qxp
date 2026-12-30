@@ -301,7 +301,8 @@ if curl -fsS -o /dev/null --max-time 20 "https://$HOST/"; then
 else
     echo "   https://$HOST/ not reachable yet (certificate pending, DNS, or a provider firewall?); see: journalctl -u caddy" >&2
 fi
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X OPTIONS "https://$HOST/v0/blobs/AA")
+# A certificate may still be pending: curl then fails, and the code is empty.
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X OPTIONS "https://$HOST/v0/blobs/AA") || :
 if [ "$code" = 204 ]; then
     echo "   https://$HOST/v0/ reaches the relay"
 else

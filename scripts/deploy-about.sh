@@ -185,7 +185,8 @@ else
 fi
 
 echo "== checking"
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$NAME/")
+# A certificate may still be pending: curl then fails, and the code is empty.
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$NAME/") || :
 if [ "$code" = 200 ]; then
     echo "   https://$NAME/ serves the site"
 else
