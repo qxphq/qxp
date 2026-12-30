@@ -44,8 +44,26 @@ qxp has two numbers (see AGENTS.md, "Versioning"):
    ```
    When code exposes an ambiguity in the spec, fix `SPEC.md` first. A new
    top-level key also needs the table in §8.
-4. `cargo fmt`, then `cargo clippy --all-targets -- -D warnings`, then
-   `cargo test --locked`, then `scripts/test-web.sh`. That is the gate.
+4. The gate: `cargo fmt`, then `cargo clippy --all-targets -- -D warnings`,
+   then `cargo test --locked`, then `scripts/test-web.sh`. That is the gate.
+
+   The gate may be skipped when it already passed on exactly this tree. A
+   passing run leaves its stamp in `target/.ship-gate` (under `target/`, so
+   git-ignored and outside the hash):
+
+   ```sh
+   mkdir -p target
+   stamp() { { git diff HEAD; git ls-files -o --exclude-standard -z | xargs -0 -r sha256sum; } | git hash-object --stdin; }
+   ```
+
+   Run `cargo fmt` first, always — it may rewrite files, so the stamp is
+   taken after it. Then `[ "$(stamp)" = "$(cat target/.ship-gate)" ]`: if
+   equal, the gate already ran on this exact tree and nothing changed since,
+   so skip clippy and both test suites. Otherwise run them all and, on
+   success, `stamp > target/.ship-gate`.
+
+   The stamp covers the diff against `HEAD` and every untracked, unignored
+   file, so any edit, any new file, or the bump in step 1–3 invalidates it.
 5. If `flake.nix` exists and `nix` is on PATH: `nix flake lock`. It adds a
    missing input node and leaves existing ones alone; never `nix flake
    update` during a wrap-up. Stage `flake.lock` only if it changed.
