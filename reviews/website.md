@@ -18,7 +18,10 @@ Verify with depth:
 - Content correctness: every claim about the protocol, an invite, a relay, a
   send token, what a relay sees or needs, expiry, and the versions — against
   `SPEC.md`. Check in particular the handshake steps and who gives which send
-  token, the three requests a relay accepts without a capability, that the
+  token, the requests a relay accepts without a capability (contact request,
+  blob fetch, push key, and minting an invite on a relay with open invites,
+  §2.1), the sources of an invite (a provisioning record, a member's
+  invitation, an invite minted by a relay with open invites), that the
   invite gates a mailbox and not a relay, where the normative vectors live,
   and that the protocol version appears here (`Version 0`, `/v0/` links) the
   same as in the list the ship skill checks. An overclaim ("anonymity" when a
