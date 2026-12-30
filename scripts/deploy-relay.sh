@@ -9,6 +9,12 @@
 # TLS certificate, so <host> must resolve to the server and ports 80 and 443
 # must be reachable. <user> logs in with SSH and needs sudo on the server.
 #
+# The first deploy asks how long the relay keeps packets added with a send
+# token and blobs (QXP_MAX_TTL, a duration like 30s, 1h or 7d, at most 365d;
+# Enter keeps today's 7d) and writes it to /etc/qxp-relay-limits.env on the
+# server. Later deploys reuse that file as it is and never ask again; edit it
+# there and restart the relay to change it.
+#
 # Builds here, uploads, and installs only what differs from what is on the
 # server, so running it again for the same version changes nothing; a new
 # version replaces the binary or files and restarts only what uses them.
@@ -73,6 +79,44 @@ SERVER_GLIBC=$(ssh $SSH_OPTS "$USER_AT" "ldd --version 2>/dev/null | head -1 | a
 if [ -n "$LOCAL_GLIBC" ] && [ -n "$SERVER_GLIBC" ] && [ "$LOCAL_GLIBC" != "$SERVER_GLIBC" ] && [ "$(printf '%s\n%s\n' "$SERVER_GLIBC" "$LOCAL_GLIBC" | sort -V | tail -1)" = "$LOCAL_GLIBC" ]; then
     echo "the local glibc $LOCAL_GLIBC is newer than the server's $SERVER_GLIBC; build on a matching host" >&2
     exit 1
+fi
+
+# The relay keeps packets and blobs for its max_ttl (§2.1, §2.4). The
+# operator sets it once, on the first deploy; later deploys reuse
+# /etc/qxp-relay-limits.env on the server, and install.sh never overwrites it.
+LIMITS=/etc/qxp-relay-limits.env
+# shellcheck disable=SC2086
+if ssh $SSH_OPTS "$USER_AT" "test -f $LIMITS"; then
+    echo "== reusing $LIMITS on $HOST"
+else
+    echo "== setting the relay's limits (written to $LIMITS on $HOST, kept by later deploys)"
+    printf 'max_ttl [7d]: '
+    read -r MAX_TTL || MAX_TTL=
+    MAX_TTL=${MAX_TTL:-7d}
+    # The same rules as the relay's parse_ttl: digits and s, m, h or d, from
+    # 1 s through 365 d.
+    UNIT=${MAX_TTL#"${MAX_TTL%?}"}
+    NUM=${MAX_TTL%"$UNIT"}
+    case $UNIT in
+    s) SECS=1 ;;
+    m) SECS=60 ;;
+    h) SECS=3600 ;;
+    d) SECS=86400 ;;
+    *) SECS=0 ;;
+    esac
+    case $NUM in
+    '' | *[!0-9]*) SECS=0 ;;
+    esac
+    # Leading zeros would make sh read a value as octal.
+    while [ "${NUM#0}" != "$NUM" ]; do NUM=${NUM#0}; done
+    [ -n "$NUM" ] && [ "${#NUM}" -le 12 ] || SECS=0
+    if [ "$SECS" -gt 0 ] && [ $((NUM * SECS)) -ge 1 ] && [ $((NUM * SECS)) -le 31536000 ]; then
+        :
+    else
+        echo "invalid duration: $MAX_TTL (a number and s, m, h or d, at most 365d: 30s, 15m, 1h, 7d)" >&2
+        exit 2
+    fi
+    printf 'QXP_MAX_TTL=%s\n' "$MAX_TTL" > "$STAGE/qxp-relay-limits.env"
 fi
 
 echo "== building"

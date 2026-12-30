@@ -173,6 +173,11 @@ put qxp-relay.service /etc/systemd/system/qxp-relay.service 0644
 printf 'QXP_PUSH_SUBJECT=https://%s\n' "$HOST" > qxp-relay.env
 put qxp-relay.env /etc/qxp-relay.env 0644
 [ $UPDATED = 0 ] || RESTART_RELAY=1
+# The relay's limits are the operator's: written by the first deploy only.
+if [ -f qxp-relay-limits.env ] && [ ! -f /etc/qxp-relay-limits.env ]; then
+    put qxp-relay-limits.env /etc/qxp-relay-limits.env 0644
+    [ $UPDATED = 0 ] || RESTART_RELAY=1
+fi
 put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644
 [ $UPDATED = 0 ] || RESTART_CADDY=1
 systemctl daemon-reload

@@ -49,6 +49,14 @@ hardens the host; the installed files are in `deploy/`.
 Push is on when `QXP_PUSH_SUBJECT` names a contact for push services
 (`https://<host>` or `mailto:...`); the relay keeps its own signing key.
 
+`QXP_MAX_TTL` sets the relay's `max_ttl` (§2.1): how long it keeps packets
+added with a send token, and blobs, a number with `s`, `m`, `h` or `d`
+(`1h`, `7d`), at most 365 days. Unset, it is 7 days. Contact requests keep
+`REQUEST_TTL`, 7 days, whatever it is (§3.4). A device offline longer misses
+packets without notice (§2.3), so keep it well above how long the group's
+devices are usually away. The deploy writes it to
+`/etc/qxp-relay-limits.env` on the first run and reuses it after.
+
 **Tests:** `cargo test -p qxp-relay` (`tests/relay.rs`, one test per area:
 mailboxes, invites, send tokens, positions and expiry, contact requests,
 bounds, long poll, CORS, push, blobs, inactivity, ban).

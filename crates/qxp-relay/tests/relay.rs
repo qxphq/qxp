@@ -36,10 +36,19 @@ impl Harness {
 
     /// With pushes on: also the queue of pushes the relay asks for.
     fn build(push: bool) -> (Self, Option<tokio::sync::mpsc::UnboundedReceiver<PushJob>>) {
+        Self::with(DEFAULT_LIMITS, push)
+    }
+
+    /// With these limits, pushes off.
+    fn limited(limits: Limits) -> Self {
+        Self::with(limits, false).0
+    }
+
+    fn with(limits: Limits, push: bool) -> (Self, Option<tokio::sync::mpsc::UnboundedReceiver<PushJob>>) {
         let now = Arc::new(AtomicU64::new(T0));
         let n = now.clone();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        let mut relay = Relay::open(conn, DEFAULT_LIMITS, Arc::new(move || n.load(Ordering::SeqCst))).unwrap();
+        let mut relay = Relay::open(conn, limits, Arc::new(move || n.load(Ordering::SeqCst))).unwrap();
         let jobs = push.then(|| relay.enable_push([7; 32]).unwrap());
         (Harness { relay: Arc::new(relay), now }, jobs)
     }
@@ -401,6 +410,52 @@ async fn contact_requests() {
     // A removed mailbox takes none.
     assert!(h.relay.ban(&a.id).unwrap());
     assert_eq!(h.call("POST", &path, None, request(6)).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_relay_with_a_short_max_ttl() {
+    use qxp_protocol::blob;
+    let limits = Limits { max_ttl: 3_600_000, ..DEFAULT_LIMITS };
+    let h = Harness::limited(limits);
+    // The creation answer advertises the relay's limits (§2.1).
+    let inv = h.invite(1);
+    let mb = Mb { id: [2; 32], owner: [3; 32] };
+    let create = cbor::to_vec(&CreateMailbox { mailbox_id: mb.id, owner_cap_hash: cap_hash(&mb.owner) });
+    let (s, b) = h.call("POST", "/v0/mailboxes", Some(&inv), create).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cbor::from_slice::<CreateMailboxResponse>(&b, bounds::OBJECT).unwrap().limits, limits);
+
+    // A packet's ttl is clamped to max_ttl (§2.3), and then it is gone.
+    let t = [100; 32];
+    h.token_op(&mb, "", &mb.owner, &t).await;
+    let p = h.submit(&mb, &t, vec![1], DAY).await.unwrap();
+    assert_eq!(p.expires_at, T0 + limits.max_ttl);
+    h.advance(limits.max_ttl);
+    assert_eq!(h.read(&mb, "").await.unwrap().0.items.len(), 0);
+
+    // Blobs expire with the same ttl (§2.4).
+    let (id, ct) = blob::seal(b"a photo", &[5; 32]).unwrap();
+    let put = format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&mb.id), b64::encode(&id));
+    let get = format!("/v0/blobs/{}", b64::encode(&id));
+    assert_eq!(h.call("PUT", &put, Some(&mb.owner), ct).await.0, StatusCode::OK);
+    h.advance(limits.max_ttl - 1000);
+    assert_eq!(raw_status(&h, &get).await, StatusCode::OK);
+    h.advance(1000);
+    assert_eq!(raw_status(&h, &get).await, StatusCode::NOT_FOUND);
+
+    // A contact request keeps 7 days whatever max_ttl is (§3.4).
+    let path = format!("/v0/mailboxes/{}/requests", b64::encode(&mb.id));
+    let now = T0 + 2 * limits.max_ttl;
+    assert_eq!(h.call("POST", &path, None, cbor::to_vec(&SubmitRequest { packet: vec![2] })).await.0, StatusCode::OK);
+    h.advance(limits.max_ttl - 1);
+    let (r, _) = h.read(&mb, "").await.unwrap();
+    assert_eq!(r.items.len(), 1);
+    assert_eq!(r.items[0].expires_at, now + REQUEST_TTL);
+}
+
+async fn raw_status(h: &Harness, path: &str) -> StatusCode {
+    let req = Request::builder().method("GET").uri(path).body(Body::empty()).unwrap();
+    router(h.relay.clone()).oneshot(req).await.unwrap().status()
 }
 
 #[tokio::test]

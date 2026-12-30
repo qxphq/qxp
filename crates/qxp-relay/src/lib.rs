@@ -218,11 +218,13 @@ impl Drop for ReadGuard<'_> {
 
 impl Relay {
     /// `limits.max_packet` must be at least 66560 (§2.1) and small enough
-    /// that one item always fits in a read response.
+    /// that one item always fits in a read response. `max_ttl` must be
+    /// positive and small enough that `now + max_ttl` cannot overflow.
     pub fn open(conn: Connection, limits: Limits, clock: Clock) -> rusqlite::Result<Self> {
         assert!(limits.max_packet >= bounds::PACKET as u64, "max_packet below 66560");
         assert!(limits.max_packet as usize <= bounds::READ_BODY - READ_OVERHEAD - ITEM_OVERHEAD, "max_packet does not fit a read response");
         assert!(limits.max_ttl > 0, "max_ttl must be positive");
+        assert!(limits.max_ttl <= INACTIVE_MAX, "max_ttl above 365 days");
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
         Ok(Relay { db: Mutex::new(conn), limits, clock, appended: Notify::new(), push: None, reading: Mutex::default(), waits: Default::default() })

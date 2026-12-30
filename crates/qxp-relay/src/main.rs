@@ -2,7 +2,7 @@
 //! ban), the push sender (`push_worker`, §6), and the expiry purge task it
 //! starts.
 
-use qxp_protocol::types::ProvisioningRecord;
+use qxp_protocol::types::{Limits, ProvisioningRecord};
 use qxp_protocol::{b64, cbor, origin};
 use qxp_relay::push::{PushJob, vapid_header};
 use qxp_relay::{DEFAULT_LIMITS, Relay, router, system_clock};
@@ -15,7 +15,10 @@ const USAGE: &str = "usage:
       Serve plain HTTP on ADDR (e.g. 127.0.0.1:8080). Put a TLS proxy in front:
       clients only accept https:// origins. With QXP_PUSH_SUBJECT set to a
       contact for push services (https://<host> or mailto:...), it also
-      sends Web Push wake-ups.
+      sends Web Push wake-ups. QXP_MAX_TTL sets the relay's max_ttl (§2.1),
+      how long it keeps packets added with a send token and blobs: a number
+      with a unit, s, m, h or d (30s, 15m, 1h, 7d); default 7d, at most
+      365d. Contact requests keep 7 days regardless (§3.4).
   qxp-relay provision --db PATH --origin ORIGIN
       Create a one-time provisioning invite and print the provisioning record
       as unpadded base64url of its CBOR. Needed only for the first member:
@@ -48,6 +51,59 @@ fn random32() -> Result<[u8; 32], String> {
     let mut b = [0u8; 32];
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|e| e.to_string())?;
     Ok(b)
+}
+
+/// Milliseconds from a duration: digits and a unit, `s`, `m`, `h` or `d`
+/// (`30s`, `15m`, `1h`, `7d`). The unit is required.
+fn parse_ttl(s: &str) -> Result<u64, String> {
+    let bad = || format!("{s}: not a duration like 30s, 15m, 1h or 7d");
+    let (digits, unit) = ["s", "m", "h", "d"].iter().find_map(|u| s.strip_suffix(u).map(|d| (d, *u))).ok_or_else(bad)?;
+    let unit: u64 = match unit {
+        "s" => 1_000,
+        "m" => 60_000,
+        "h" => 3_600_000,
+        _ => 86_400_000,
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad());
+    }
+    digits.parse::<u64>().ok().and_then(|n| n.checked_mul(unit)).ok_or(format!("{s}: too large"))
+}
+
+/// The limits `serve` runs with, from the value of `QXP_MAX_TTL`: unset
+/// keeps `DEFAULT_LIMITS`; a shorter `max_ttl` loses packets and blobs a
+/// device did not read in time (§2.3, §2.4). `max_packet` stays at its
+/// protocol minimum, which every valid packet meets (§0.2, §2.1). Contact
+/// requests keep `REQUEST_TTL` whatever this is (§3.4).
+fn limits_from(max_ttl: Option<&str>) -> Result<Limits, String> {
+    let mut limits = DEFAULT_LIMITS;
+    if let Some(s) = max_ttl {
+        let ms = parse_ttl(s).map_err(|e| format!("QXP_MAX_TTL: {e}"))?;
+        if ms == 0 {
+            return Err("QXP_MAX_TTL: must be more than 0s".into());
+        }
+        if ms > qxp_protocol::types::INACTIVE_MAX {
+            return Err("QXP_MAX_TTL: at most 365d".into());
+        }
+        limits.max_ttl = ms;
+    }
+    Ok(limits)
+}
+
+fn limits_from_env() -> Result<Limits, String> {
+    limits_from_os(std::env::var_os("QXP_MAX_TTL"))
+}
+
+fn limits_from_os(v: Option<std::ffi::OsString>) -> Result<Limits, String> {
+    match v {
+        None => limits_from(None),
+        // An empty value is how an operator clears the line.
+        Some(v) => match v.to_str() {
+            Some("") => limits_from(None),
+            Some(s) => limits_from(Some(s)),
+            None => Err("QXP_MAX_TTL: not valid UTF-8".into()),
+        },
+    }
 }
 
 /// Sends pushes one by one: an empty Web Push (§6), so the push service
@@ -89,12 +145,12 @@ fn run() -> Result<(), String> {
         let i = args.iter().position(|a| a == name).ok_or(format!("missing {name}\n{USAGE}"))?;
         args.get(i + 1).map(String::as_str).ok_or(format!("missing value for {name}"))
     };
-    let open = || -> Result<Relay, String> {
+    let open = |limits: Limits| -> Result<Relay, String> {
         let conn = rusqlite::Connection::open(opt("--db")?).map_err(|e| e.to_string())?;
         conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| e.to_string())?;
         // An operator command and serve wait for each other's write lock.
         conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
-        Relay::open(conn, DEFAULT_LIMITS, system_clock()).map_err(|e| e.to_string())
+        Relay::open(conn, limits, system_clock()).map_err(|e| e.to_string())
     };
     match cmd.as_str() {
         "provision" => {
@@ -103,12 +159,12 @@ fn run() -> Result<(), String> {
                 return Err(format!("invalid relay origin: {origin}"));
             }
             let cap = random32()?;
-            open()?.add_invite(&cap).map_err(|e| format!("{e:?}"))?;
+            open(DEFAULT_LIMITS)?.add_invite(&cap).map_err(|e| format!("{e:?}"))?;
             println!("{}", b64::encode(&cbor::to_vec(&ProvisioningRecord::new(origin.into(), cap))));
             Ok(())
         }
         "mailboxes" => {
-            for m in open()?.members().map_err(|e| format!("{e:?}"))? {
+            for m in open(DEFAULT_LIMITS)?.members().map_err(|e| format!("{e:?}"))? {
                 let joined = m.joined_at.map_or("joined before records".into(), |t| format!("joined {}", utc(t)));
                 let by = match (m.joined_at, m.invited_by) {
                     (_, Some(b)) => format!("invited by {}", b64::encode(&b)),
@@ -123,7 +179,7 @@ fn run() -> Result<(), String> {
         "ban" => {
             let id = args.iter().skip(1).find(|a| !a.starts_with("--") && Some(a.as_str()) != opt("--db").ok());
             let id = id.and_then(|a| b64::decode32(a)).ok_or(format!("missing or invalid MAILBOX_ID\n{USAGE}"))?;
-            if !open()?.ban(&id).map_err(|e| format!("{e:?}"))? {
+            if !open(DEFAULT_LIMITS)?.ban(&id).map_err(|e| format!("{e:?}"))? {
                 return Err("no such mailbox".into());
             }
             println!("banned {}", b64::encode(&id));
@@ -131,7 +187,9 @@ fn run() -> Result<(), String> {
         }
         "serve" => {
             let listen = opt("--listen")?.to_owned();
-            let mut relay = open()?;
+            let limits = limits_from_env()?;
+            let mut relay = open(limits)?;
+            eprintln!("qxp-relay keeps packets and blobs for {} ms", limits.max_ttl);
             let subject = std::env::var("QXP_PUSH_SUBJECT").ok().filter(|s| !s.is_empty());
             if let Some(s) = subject.as_ref().filter(|s| !(s.starts_with("https://") || s.starts_with("mailto:")) || s.contains(['"', '\\'])) {
                 return Err(format!("QXP_PUSH_SUBJECT must be https://... or mailto:..., not {s}"));
@@ -168,5 +226,44 @@ fn run() -> Result<(), String> {
             })
         }
         _ => Err(USAGE.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ttl_is_digits_and_a_unit() {
+        assert_eq!(parse_ttl("30s"), Ok(30_000));
+        assert_eq!(parse_ttl("15m"), Ok(900_000));
+        assert_eq!(parse_ttl("1h"), Ok(3_600_000));
+        assert_eq!(parse_ttl("7d"), Ok(604_800_000));
+        for bad in ["", "60", "1w", "d", "h1", "1.5h", "-5m", " 1h", "1h ", "1é", "é", "1💥", "99999999999999999999d"] {
+            assert!(parse_ttl(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_limits_are_the_defaults_unless_max_ttl_is_set() {
+        assert_eq!(limits_from(None), Ok(DEFAULT_LIMITS));
+        assert_eq!(limits_from(Some("1h")), Ok(Limits { max_ttl: 3_600_000, ..DEFAULT_LIMITS }));
+        assert_eq!(limits_from(Some("365d")), Ok(Limits { max_ttl: 365 * 86_400_000, ..DEFAULT_LIMITS }));
+        for bad in ["0s", "60", "", "366d", "18446744073709551s", "99999999999999999999d"] {
+            assert!(limits_from(Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_or_undecodable_env_value() {
+        // Empty is how the line looks once cleared; it means the default.
+        assert_eq!(limits_from_os(Some("".into())), Ok(DEFAULT_LIMITS));
+        assert_eq!(limits_from_os(Some("1h".into())), Ok(Limits { max_ttl: 3_600_000, ..DEFAULT_LIMITS }));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = std::ffi::OsString::from_vec(vec![b'1', b'h', 0xff]);
+            assert!(limits_from_os(Some(bad)).is_err());
+        }
     }
 }

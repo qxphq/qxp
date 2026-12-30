@@ -7,6 +7,9 @@ User=qxp-relay
 Group=qxp-relay
 # QXP_PUSH_SUBJECT (install.sh) turns on Web Push.
 EnvironmentFile=-/etc/qxp-relay.env
+# The relay's limits (QXP_MAX_TTL), the operator's: written by the first
+# deploy and never overwritten by a later one.
+EnvironmentFile=-/etc/qxp-relay-limits.env
 ExecStart=/usr/local/bin/qxp-relay serve --db /var/lib/qxp-relay/relay.db --listen 127.0.0.1:8080
 Restart=on-failure
 StateDirectory=qxp-relay
