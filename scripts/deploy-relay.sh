@@ -113,7 +113,7 @@ STAMP=$(
         sed 's/^version = "[^"]*"$/version = ""/' Cargo.toml
         awk '/^name = "qxp/{q=1} /^version = /{if(q){print "version = \"\"";q=0;next}} {print}' Cargo.lock
         git ls-files -z -- crates/qxp-relay crates/qxp-protocol crates/qxp-client-core \
-            crates/qxp-wasm web deploy scripts/build-wasm.sh | xargs -0 sha256sum
+            crates/qxp-wasm web deploy scripts/build-wasm.sh scripts/deploy-relay.sh | xargs -0 sha256sum
     } | sha256sum | cut -c1-12
 )
 
