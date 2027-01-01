@@ -35,7 +35,11 @@ qxp has two numbers (see AGENTS.md, "Versioning"):
    `SPEC.md` alone keeps the version. Pre-1.0 semver: patch for a fix,
    refactor, doc or internal change; minor for a new user-facing capability;
    a breaking change bumps minor too, until `1.0.0` is declared. Stage
-   `Cargo.lock` with it; the workspace bumps it.
+   `Cargo.lock` with it; the workspace bumps it. The bump does not deploy:
+   `scripts/deploy-relay.sh` skips a server that already has the same
+   content stamp, which leaves the version out, so a bump alone redeploys
+   nothing and a change outside the relay, the wasm crates and `web/` leaves
+   a relay as it is.
 3. If the protocol or a vector changed, regenerate and check the normative
    `test-vectors.json` (needs the `cryptography` Python package):
    ```sh

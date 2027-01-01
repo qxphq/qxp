@@ -310,6 +310,7 @@ else
 fi
 
 install -m 0644 VERSION "/usr/local/share/$NAME.version"
+install -m 0644 stamp "/usr/local/share/$NAME.stamp"
 if [ $CHANGED = 0 ]; then
     echo "== up to date ($(cat VERSION))"
 else

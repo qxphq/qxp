@@ -94,7 +94,11 @@ Two numbers, one place each.
   Settings and compared to offer a reload), and `qxp-cli --version` and
   `qxp --version` print it with the protocol version. Pre-1.0 semver: patch
   for a fix, refactor, doc or internal change; minor for a new user-facing
-  capability or a breaking change, until `1.0.0`.
+  capability or a breaking change, until `1.0.0`. The version does not
+  deploy: `deploy-relay.sh` skips a server that already has the same content
+  stamp, a hash of the sources the relay and the web app are built from with
+  the version left out, so a version bump alone redeploys nothing and a fix
+  in the CLI or the TUI never touches a relay.
 - Every commit is dated midnight UTC of its own day, author and committer,
   and carries no `Co-Authored-By` trailer: history holds no time of day, no
   timezone and no tool. The ship skill checks and repairs this.

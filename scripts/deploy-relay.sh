@@ -32,12 +32,13 @@
 # relay to change it.
 #
 # Builds here, uploads, and installs only what differs from what is on the
-# server. When the server already has this exact version, and the relay's
-# open-invites argument matches, the deploy changes nothing, so it is skipped
-# before the build, the limits questions and the host hardening: remove
-# /usr/local/share/$NAME.version on the server to force a full run. A dirty
-# tree (VERSION-dirty) is never skipped. A new version replaces the binary or
-# files and restarts only what uses them.
+# server. When the server already has this tree (its content stamp, a hash
+# of the sources the relay and the web app are built from, which leaves the
+# app version out) and the relay's open-invites argument matches, the deploy
+# changes nothing, so it is skipped before the build, the limits questions
+# and the host hardening: remove /usr/local/share/$NAME.stamp on the server
+# to force a full run. A dirty tree (VERSION-dirty) is never skipped. New
+# files replace the binary or files and restart only what uses them.
 # The relay database is never touched. The previous binary is kept as
 # /usr/local/bin/qxp-relay.prev; if the new one does not start, go back with
 #   ssh -t <user>@<host> 'sudo cp /usr/local/bin/qxp-relay.prev /usr/local/bin/qxp-relay && sudo systemctl restart qxp-relay'
@@ -102,6 +103,20 @@ case $(git -C "$REPO" status --porcelain) in
 *) VERSION="$VERSION-dirty" ;;
 esac
 
+# The deploy stamp: the files the server runs and serves, by their content —
+# the relay and wasm crates, the web app, the deploy scripts and the
+# dependency lock. The app version is left out, with the version lines of
+# Cargo.toml and of the workspace crates in Cargo.lock blanked: a bare
+# version bump ships nothing, so it must not deploy.
+STAMP=$(
+    {
+        sed 's/^version = "[^"]*"$/version = ""/' Cargo.toml
+        awk '/^name = "qxp/{q=1} /^version = /{if(q){print "version = \"\"";q=0;next}} {print}' Cargo.lock
+        git ls-files -z -- crates/qxp-relay crates/qxp-protocol crates/qxp-client-core \
+            crates/qxp-wasm web deploy scripts/build-wasm.sh | xargs -0 sha256sum
+    } | sha256sum | cut -c1-12
+)
+
 STAGE=$(mktemp -d)
 # One SSH connection for all steps: the firewall limits new ones.
 SSH_OPTS="-o ControlMaster=auto -o ControlPath=$STAGE.ssh -o ControlPersist=120"
@@ -126,27 +141,30 @@ if [ -n "$LOCAL_GLIBC" ] && [ -n "$SERVER_GLIBC" ] && [ "$LOCAL_GLIBC" != "$SERV
     exit 1
 fi
 
-# What the server has of this relay now: the version install.sh recorded and
-# whether it hands out invites (- when the relay is not there). The same
-# version and the same open-invites argument: this deploy would change
-# nothing, so it does not run. A -dirty tree never skips.
+# What the server has of this relay now: the version and the content stamp
+# install.sh recorded, and whether it hands out invites (- when the relay is
+# not there). The same stamp and the same open-invites argument: this deploy
+# would change nothing, so it does not run. A -dirty tree never skips.
 # shellcheck disable=SC2086
 STATE=$(ssh $SSH_OPTS "$USER_AT" sh -s -- "$NAME" <<'PROBE'
 v=-
 [ -f "/usr/local/share/$1.version" ] && v=$(cat "/usr/local/share/$1.version")
+s=-
+[ -f "/usr/local/share/$1.stamp" ] && s=$(cat "/usr/local/share/$1.stamp")
 o=-
 if [ -f "/etc/$1.env" ]; then
     o=0
     grep -q '^QXP_OPEN_INVITES=1$' "/etc/$1.env" && o=1
 fi
-printf '%s %s\n' "$v" "$o"
+printf '%s %s %s\n' "$v" "$s" "$o"
 PROBE
 )
 SERVER_VERSION=${STATE%% *}
 SERVER_OPEN=${STATE##* }
+SERVER_STAMP=$(printf '%s\n' "$STATE" | cut -d' ' -f2)
 OPEN_BIT=$([ -n "$OPEN" ] && echo 1 || echo 0)
-if [ "$VERSION" = "$SERVER_VERSION" ] && [ "${VERSION%-dirty}" = "$VERSION" ] && [ "$OPEN_BIT" = "$SERVER_OPEN" ]; then
-    echo "== $NAME on $HOST is at $VERSION already; nothing to deploy"
+if [ "$STAMP" = "$SERVER_STAMP" ] && [ "${VERSION%-dirty}" = "$VERSION" ] && [ "$OPEN_BIT" = "$SERVER_OPEN" ]; then
+    echo "== $NAME on $HOST already serves this tree ($SERVER_VERSION); nothing to deploy"
     exit 0
 fi
 
@@ -318,6 +336,8 @@ GIPHY_KEY=$(sed -n 's/^GIPHY_KEY=//p' .env 2>/dev/null | tail -n 1)
 [ -n "$GIPHY_KEY" ] && printf '{"giphy_key":"%s"}\n' "$GIPHY_KEY" > "$STAGE/web/config.json"
 # The app version: the workspace version in Cargo.toml, read above.
 echo "$VERSION" > "$STAGE/VERSION"
+# What this bundle was built from; the next deploy reads it to skip.
+echo "$STAMP" > "$STAGE/stamp"
 # Shown in the web client's Settings, and compared to offer a reload after a
 # deploy.
 echo "$VERSION" > "$STAGE/web/version.txt"
