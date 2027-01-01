@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 
+pub mod metrics;
 pub mod push;
 use axum::routing::{get, post, put};
 use push::Push;
@@ -231,6 +232,8 @@ pub struct Relay {
     /// Invites minted this hour: when its hour began, and how many. In
     /// memory only: a restart forgets them.
     minted: Mutex<(u64, u32)>,
+    /// Request counts for `GET /v0/metrics`. In memory only.
+    requests: metrics::Requests,
 }
 
 #[derive(Default)]
@@ -283,6 +286,7 @@ impl Relay {
             sent: Mutex::default(),
             open_invites: false,
             minted: Mutex::default(),
+            requests: Default::default(),
         })
     }
 
@@ -327,6 +331,32 @@ impl Relay {
     /// device ID. For tests of long polling.
     pub fn waits(&self) -> usize {
         self.waits.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// `GET /v0/metrics`: Prometheus text. Operator surface, not protocol;
+    /// the deploy's proxy gates it.
+    pub fn metrics(&self) -> String {
+        let now = (self.clock)();
+        let db = self.db();
+        let one = |sql: &str, now: Option<u64>| -> u64 {
+            let q = |r: &rusqlite::Row<'_>| r.get::<_, i64>(0);
+            let v = match now {
+                Some(n) => db.query_row(sql, params![n], q),
+                None => db.query_row(sql, [], q),
+            };
+            v.unwrap_or(0).max(0) as u64
+        };
+        let mailboxes = one("SELECT count(*) FROM mailboxes", None);
+        let packets = one("SELECT count(*) FROM packets WHERE expires_at > ?1", Some(now));
+        let blob_bytes = one("SELECT COALESCE(sum(length(data)), 0) FROM blobs WHERE expires_at > ?1", Some(now));
+        let gauges = [
+            ("qxp_relay_open_reads", "Reads in progress now.", self.open_reads() as u64),
+            ("qxp_relay_waits", "Reads waiting now.", self.waits() as u64),
+            ("qxp_relay_mailboxes", "Mailboxes stored.", mailboxes),
+            ("qxp_relay_packets", "Packets stored and not expired.", packets),
+            ("qxp_relay_blob_bytes", "Bytes of blobs stored and not expired.", blob_bytes),
+        ];
+        self.requests.render(&gauges, env!("CARGO_PKG_VERSION"))
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -815,14 +845,35 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .route(&path("/mailboxes/{id}/expiry"), put(set_expiry).get(get_expiry))
         // §2.4: the owner capability uploads; fetching needs none.
         .route(&path("/mailboxes/{id}/blobs/{blob}"), put(put_blob))
-        .route(&path("/blobs/{blob}"), get(get_blob));
+        .route(&path("/blobs/{blob}"), get(get_blob))
+        // Operator metrics, Prometheus text: no capability, the deploy's
+        // proxy gates it.
+        .route(&path("/metrics"), get(metrics));
     // §2.1: a relay that hands out invites has it. Elsewhere the path does
     // not exist, so a GET that gets 405 is how a client tells one from the
     // other.
     if relay.open_invites {
         r = r.route(&path("/invites"), post(mint_invite));
     }
-    r.fallback(|| async { Fail::NotFound }).layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY)).layer(middleware::from_fn(cors)).with_state(relay)
+    r.fallback(|| async { Fail::NotFound })
+        .layer(DefaultBodyLimit::max(bounds::SUBMIT_BODY))
+        .layer(middleware::from_fn_with_state(relay.clone(), count))
+        .layer(middleware::from_fn(cors))
+        .with_state(relay)
+}
+
+/// Counts every request that reached a route for `GET /v0/metrics`: by route
+/// template (not path, so the label set stays small), method and status.
+async fn count(State(relay): State<Arc<Relay>>, req: axum::extract::Request, next: Next) -> Response {
+    let route = req.extensions().get::<axum::extract::MatchedPath>().map(|p| p.as_str().to_owned()).unwrap_or_else(|| "(unmatched)".to_owned());
+    let method = req.method().clone();
+    let resp = next.run(req).await;
+    relay.requests.count(&route, method.as_str(), resp.status().as_u16());
+    resp
+}
+
+async fn metrics(State(relay): State<Arc<Relay>>) -> Response {
+    ([(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], relay.metrics()).into_response()
 }
 
 /// §2: any web origin may call the relay; preflights need no capability.

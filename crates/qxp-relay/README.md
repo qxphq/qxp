@@ -49,10 +49,19 @@ relay id, adds a second relay on the same server: its own unit
 `qxp-relay-<id>`, database `/var/lib/qxp-relay-<id>/`, port from 8081 up,
 limits file `/etc/qxp-relay-<id>-limits.env` and Caddy site block in
 `/etc/caddy/sites.d/`, sharing the binary, the `qxp-relay` user and the web
-app. A fourth argument, `open-invites`, writes `QXP_OPEN_INVITES=1` into its
+app. A fourth argument, `open-invites`, writes
+`QXP_OPEN_INVITES=1` into its
 `/etc/qxp-relay-<id>.env`, so its front page hands out invites. There is no
 uninstall; remove the unit, `systemctl disable --now` it, and delete its
 database directory, env files and site block.
+
+`GET /v0/metrics` serves Prometheus text: `qxp_relay_requests_total` by
+route template, method and status, and gauges for what the relay holds now
+(mailboxes, packets, blob bytes, open reads, waits). It needs no capability
+— it is for the operator, not the protocol, and `scripts/deploy-relay.sh`
+puts a bearer token in front of it (`/etc/qxp-relay-metrics.env`); its
+`/node-metrics` proxies node_exporter on the same host behind the same
+token.
 
 Push is on when `QXP_PUSH_SUBJECT` names a contact for push services
 (`https://<host>` or `mailto:...`); the relay keeps its own signing key.

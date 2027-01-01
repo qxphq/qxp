@@ -371,6 +371,24 @@ $HOST {
 		max_size 1MB
 	}
 
+	# Operator metrics, Prometheus text: the relay's at /v0/metrics,
+	# node_exporter's (loopback 9100) at /node-metrics. A bearer token set
+	# by install.sh from /etc/qxp-relay-metrics.env gates them; 401 without.
+	@metrics path /v0/metrics /node-metrics
+	handle @metrics {
+		@noauth not header Authorization "Bearer __QXP_METRICS_TOKEN__"
+		header @noauth WWW-Authenticate Bearer
+		respond @noauth "unauthorized" 401
+		handle /node-metrics {
+			reverse_proxy 127.0.0.1:9100 {
+				rewrite * /metrics
+			}
+		}
+		handle {
+			reverse_proxy $ADDR
+		}
+	}
+
 	handle /v0/* {
 		reverse_proxy $ADDR
 	}
@@ -427,6 +445,16 @@ scp -q $SSH_OPTS "$STAGE.tgz" "$USER_AT:$REMOTE/bundle.tgz"
 echo "== installing on $HOST"
 # shellcheck disable=SC2086
 ssh -t $SSH_OPTS "$USER_AT" "cd $REMOTE && tar -xzf bundle.tgz && sudo sh install.sh $HOST $2 $ID $OPEN; status=\$?; rm -rf $REMOTE; exit \$status"
+
+# The metrics gate lives in each relay's Caddy site block, but /v0/metrics in
+# the shared binary. Another relay on this host keeps its older block until
+# it is deployed again: its metrics answer without the token until then.
+# shellcheck disable=SC2086
+OTHERS=$(ssh $SSH_OPTS "$USER_AT" "ls /etc/systemd/system/qxp-relay*.service 2>/dev/null | xargs -n1 basename" || true)
+for u in $OTHERS; do
+    [ "$u" = "$NAME.service" ] && continue
+    echo "note: $u was not redeployed; deploy it too so its /v0/metrics is gated" >&2
+done
 
 if [ -n "$OPEN" ]; then
     cat <<EOF

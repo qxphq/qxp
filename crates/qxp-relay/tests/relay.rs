@@ -1053,3 +1053,57 @@ async fn no_throttle_means_no_cap() {
         let _ = h.mailbox(s).await;
     }
 }
+
+async fn scrape(h: &Harness) -> String {
+    let req = Request::builder().uri("/v0/metrics").body(Body::empty()).unwrap();
+    let resp = router(h.relay.clone()).oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CONTENT_TYPE], "text/plain; version=0.0.4; charset=utf-8");
+    String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap()
+}
+
+/// `GET /v0/metrics`: Prometheus text of request counts by route template
+/// and of what the relay holds now. No capability: the deploy's proxy gates
+/// it.
+#[tokio::test]
+async fn metrics_report_requests_and_stored_state() {
+    use qxp_protocol::blob;
+    let h = Harness::new();
+    let a = h.mailbox(1).await;
+    let t = [100; 32];
+    assert_eq!(h.token_op(&a, "", &a.owner, &t).await, StatusCode::OK);
+    assert!(h.submit(&a, &t, vec![1, 2, 3], DAY).await.is_ok());
+    let (id, ct) = blob::seal(b"a photo", &[5; 32]).unwrap();
+    let put = format!("/v0/mailboxes/{}/blobs/{}", b64::encode(&a.id), b64::encode(&id));
+    assert_eq!(h.call("PUT", &put, Some(&a.owner), ct.clone()).await.0, StatusCode::OK);
+    // A path no route matches is counted under `(unmatched)`.
+    assert_eq!(raw_status(&h, "/v0/nope").await, StatusCode::NOT_FOUND);
+
+    let text = scrape(&h).await;
+    let line = |needle: &str| text.lines().find(|l| l.starts_with(needle)).unwrap_or_else(|| panic!("no line {needle} in:\n{text}")).to_owned();
+    // Requests are counted by route template, method and status.
+    assert_eq!(
+        line("qxp_relay_requests_total{route=\"/v0/mailboxes\",method=\"POST\",status=\"200\"}"),
+        "qxp_relay_requests_total{route=\"/v0/mailboxes\",method=\"POST\",status=\"200\"} 1"
+    );
+    assert!(text.contains("qxp_relay_requests_total{route=\"/v0/mailboxes/{id}/packets\",method=\"POST\",status=\"200\"} 1\n"), "{text}");
+    assert_eq!(
+        line("qxp_relay_requests_total{route=\"(unmatched)\",method=\"GET\",status=\"404\"}"),
+        "qxp_relay_requests_total{route=\"(unmatched)\",method=\"GET\",status=\"404\"} 1"
+    );
+    // Gauges: what the relay holds now.
+    assert!(text.contains("# TYPE qxp_relay_requests_total counter\n"));
+    assert!(text.contains("# TYPE qxp_relay_mailboxes gauge\nqxp_relay_mailboxes 1\n"), "{text}");
+    assert!(text.contains("qxp_relay_packets 1\n"), "{text}");
+    assert!(text.contains(&format!("qxp_relay_blob_bytes {}\n", ct.len())), "{text}");
+    assert!(text.contains("qxp_relay_open_reads 0\n"), "{text}");
+    assert!(text.contains("qxp_relay_waits 0\n"), "{text}");
+    assert!(text.contains(&format!("qxp_relay_build_info{{version=\"{}\"}} 1\n", env!("CARGO_PKG_VERSION"))), "{text}");
+    // Expired packets and blobs are not counted.
+    h.advance(DEFAULT_LIMITS.max_ttl);
+    let text = scrape(&h).await;
+    assert!(text.contains("qxp_relay_packets 0\n"), "{text}");
+    assert!(text.contains("qxp_relay_blob_bytes 0\n"), "{text}");
+    // The scrape just now counted itself: it is the second one.
+    assert!(text.contains("qxp_relay_requests_total{route=\"/v0/metrics\",method=\"GET\",status=\"200\"} 1\n"), "{text}");
+}

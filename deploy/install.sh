@@ -20,6 +20,7 @@ open-invites) [ -n "$ID" ] || { echo "open-invites needs a relay id" >&2; exit 2
 esac
 CHANGED=0
 RESTART_CADDY=0
+RESTART_NODE=0
 # Where the relay listens and keeps its files, as scripts/deploy-relay.sh and
 # the staged unit name them. One relay per id.
 NAME=qxp-relay${ID:+-$ID}
@@ -73,7 +74,7 @@ put caddy.sources /etc/apt/sources.list.d/caddy.sources 0644
 put caddy.pref /etc/apt/preferences.d/caddy 0644
 put apt.conf /etc/apt/apt.conf.d/51-qxp 0644
 need=
-for p in caddy ufw unattended-upgrades; do
+for p in caddy ufw unattended-upgrades prometheus-node-exporter; do
     dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || need="$need $p"
 done
 if [ -n "$need" ]; then
@@ -169,6 +170,34 @@ if id -nG "$ADMIN" | grep -qw lxd; then
     CHANGED=1
 fi
 
+# --- metrics ----------------------------------------------------------------
+
+echo "== metrics"
+# One bearer token per host for the metrics endpoints Caddy serves: the
+# relay's /v0/metrics and node_exporter's /node-metrics. Written once, never
+# overwritten; delete the file to mint a new one.
+METRICS_ENV=/etc/qxp-relay-metrics.env
+NEW_TOKEN=0
+if ! grep -Eq '^QXP_METRICS_TOKEN=[0-9a-f]{32,}$' "$METRICS_ENV" 2>/dev/null; then
+    (
+        umask 077
+        printf 'QXP_METRICS_TOKEN=%s\n' "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$METRICS_ENV"
+    )
+    echo "   wrote $METRICS_ENV"
+    NEW_TOKEN=1
+    CHANGED=1
+fi
+TOKEN=$(sed -n 's/^QXP_METRICS_TOKEN=//p' "$METRICS_ENV")
+# node_exporter listens on loopback only; Caddy proxies it behind the token.
+put node-exporter.conf /etc/systemd/system/prometheus-node-exporter.service.d/qxp.conf 0644
+[ $UPDATED = 0 ] || RESTART_NODE=1
+# The staged Caddyfile(s) carry the token as a placeholder, so the deployed
+# file is the same on every run and Caddy restarts only on a real change.
+for f in Caddyfile "$HOST.Caddyfile"; do
+    [ -f "$f" ] || continue
+    sed "s/__QXP_METRICS_TOKEN__/$TOKEN/g" "$f" > "$f.new" && mv "$f.new" "$f"
+done
+
 # --- qxp -------------------------------------------------------------------
 
 if ! id qxp-relay >/dev/null 2>&1; then
@@ -211,6 +240,11 @@ put caddy.conf /etc/systemd/system/caddy.service.d/qxp.conf 0644
 [ $UPDATED = 0 ] || RESTART_CADDY=1
 systemctl daemon-reload
 systemctl enable -q "$NAME.service"
+if [ $RESTART_NODE = 1 ]; then
+    systemctl restart prometheus-node-exporter.service
+else
+    systemctl start prometheus-node-exporter.service
+fi
 if [ $RESTART_RELAY = 1 ] && [ -f "$BIN.prev" ]; then
     echo "   rollback: cp $BIN.prev $BIN && systemctl restart $NAME.service" >&2
 fi
@@ -256,7 +290,9 @@ if [ -n "$ID" ]; then
     BLOCK=/etc/caddy/sites.d/$HOST.Caddyfile
     OLD=$(mktemp -d)
     [ -f "$BLOCK" ] && cp -p "$BLOCK" "$OLD/block"
-    put "$HOST.Caddyfile" "$BLOCK" 0644
+    put "$HOST.Caddyfile" "$BLOCK" 0640
+    chgrp caddy "$BLOCK"
+    chmod 0640 "$BLOCK"
     [ $UPDATED = 0 ] || RESTART_CADDY=1
     if ! caddy validate --adapter caddyfile --config "$CADDYFILE" >/dev/null; then
         if [ -f "$OLD/block" ]; then cp -p "$OLD/block" "$BLOCK"; else rm -f "$BLOCK"; fi
@@ -271,7 +307,9 @@ else
         echo "   kept the previous Caddyfile as $CADDYFILE.before-qxp"
     fi
     caddy validate --adapter caddyfile --config Caddyfile >/dev/null
-    put Caddyfile "$CADDYFILE" 0644
+    put Caddyfile "$CADDYFILE" 0640
+    chgrp caddy "$CADDYFILE"
+    chmod 0640 "$CADDYFILE"
     [ $UPDATED = 0 ] || RESTART_CADDY=1
 fi
 systemctl enable -q caddy
@@ -307,6 +345,16 @@ if [ "$code" = 204 ]; then
     echo "   https://$HOST/v0/ reaches the relay"
 else
     echo "   https://$HOST/v0/ answered $code (expected 204); see: journalctl -u caddy" >&2
+fi
+
+if [ $NEW_TOKEN = 1 ]; then
+    cat <<TOK
+
+Metrics: Prometheus may scrape https://$HOST/v0/metrics (this relay) and
+https://$HOST/node-metrics (node_exporter on this host), both with
+  Authorization: Bearer <token>
+The token is in $METRICS_ENV on the server; it is not printed here.
+TOK
 fi
 
 install -m 0644 VERSION "/usr/local/share/$NAME.version"
