@@ -666,6 +666,14 @@ div.media.veiled:not([style*="aspect-ratio"]):not(:has(img)) { aspect-ratio: 16 
 /* The one link on the welcome screen: the project page. Its tone and size
    are .small and .muted; only the separation from the buttons is its own. */
 .onboarding > a.about { align-self: center; margin-top: var(--s4); text-decoration: underline; text-underline-offset: 3px; }
+/* What "Start over" costs (main.js): a warning, not a footnote. Its text is
+   the danger color mixed toward the text color, to stay at 4.5:1 on the
+   tint in both themes. */
+.wipe-warning {
+  margin: 0; padding: var(--s3) var(--s4); border-radius: 12px;
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: color-mix(in srgb, var(--danger) 80%, var(--text)); font-size: 0.9375rem;
+}
 .logo { align-self: center; width: 84px; height: 84px; background: url(icon.svg) center / contain no-repeat; }
 /* Lift the column a little, so it sits above the vertical middle: the
    loading screen (index.html) and the welcome. */

@@ -4016,7 +4016,7 @@ dependencies = [
 
 [[package]]
 name = "qxp"
-version = "0.12.5"
+version = "0.12.6"
 dependencies = [
  "chrono",
  "image",
@@ -4034,7 +4034,7 @@ dependencies = [
 
 [[package]]
 name = "qxp-app"
-version = "0.12.5"
+version = "0.12.6"
 dependencies = [
  "gtk",
  "qxp-protocol",
@@ -4047,7 +4047,7 @@ dependencies = [
 
 [[package]]
 name = "qxp-cli"
-version = "0.12.5"
+version = "0.12.6"
 dependencies = [
  "axum",
  "qxp-client-core",
@@ -4061,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "qxp-client-core"
-version = "0.12.5"
+version = "0.12.6"
 dependencies = [
  "argon2",
  "axum",
@@ -4080,11 +4080,11 @@ dependencies = [
 
 [[package]]
 name = "qxp-fs"
-version = "0.12.5"
+version = "0.12.6"
 
 [[package]]
 name = "qxp-protocol"
-version = "0.12.5"
+version = "0.12.6"
 dependencies = [
  "bip39",
  "chacha20poly1305",
@@ -4102,7 +4102,7 @@ dependencies = [
 
 [[package]]
 name = "qxp-relay"
-version = "0.12.5"
+version = "0.12.6"
 dependencies = [
  "axum",
  "http-body-util",
@@ -4117,7 +4117,7 @@ dependencies = [
 
 [[package]]
 name = "qxp-wasm"
-version = "0.12.5"
+version = "0.12.6"
 dependencies = [
  "chacha20poly1305",
  "getrandom 0.2.17",

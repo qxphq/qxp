@@ -2219,3 +2219,88 @@ test('a relay that refuses to mint leaves the invitation to be pasted', { skip: 
     await Promise.all([browser.close(), relay.close()]);
   }
 });
+
+// A boot that fails shows the way out: a reload first, and a start over that
+// says plainly it wipes this device. A device with no profile saved has
+// nothing to wipe, so it is not offered one.
+test('a failed boot offers a reload, and a start over only where a profile is', { skip: !chrome && 'no Chromium found; set QXP_CHROME' }, async () => {
+  const relay = await startRelay();
+  const web = await serveWeb(relay);
+  relay.origin = web.origin;
+  const browser = await launch(chrome);
+  const p = await browser.page('boot', web.url);
+  try {
+    await p.until(`document.body.innerText.includes('Create a profile')`);
+    // A profile, made this far: its state is saved, then broken.
+    await p.click('button', 'Create a profile');
+    await p.until(`document.querySelectorAll('.phrase li').length === 12`);
+    // The profile is saved when the phrase shows (Engine.create persists it).
+    const saved = `new Promise((ok) => {
+      const r = indexedDB.open('qxp');
+      r.onsuccess = () => {
+        const g = r.result.transaction('core').objectStore('core').getKey('state');
+        g.onsuccess = () => (r.result.close(), ok(g.result !== undefined));
+      };
+    })`;
+    await p.eval(`new Promise((ok, fail) => {
+      const r = indexedDB.open('qxp');
+      r.onsuccess = () => {
+        const tx = r.result.transaction('core', 'readwrite');
+        tx.objectStore('core').put(new Uint8Array([0, 1, 2, 3]), 'state');
+        tx.oncomplete = () => (r.result.close(), ok());
+        tx.onerror = () => fail(tx.error);
+      };
+    })`);
+    await p.reload();
+    await p.until(`document.body.innerText.includes('qxp could not start')`);
+    await spaced(p);
+    await p.shot('14-boot-failed');
+    // Reload is the highlighted way out; Start over is a plain button under
+    // the warning that says what it costs.
+    assert.deepEqual(
+      await p.eval(`[...document.querySelectorAll('main.onboarding .button')].map((b) => [b.textContent, b.className])`),
+      [['Reload', 'button primary wide'], ['Start over on this device', 'button wide']],
+    );
+    const warning = await p.eval(`document.querySelector('.wipe-warning')?.textContent`);
+    assert.match(warning, /wipes this device/);
+    assert.match(warning, /recovery phrase/);
+    // The prompt says the same; answering no deletes nothing.
+    await p.eval(`window.confirm = (m) => ((window.asked = m), false)`);
+    await p.click('main.onboarding .button', 'Start over');
+    await sleep(100);
+    assert.match(await p.eval(`window.asked`), /wipes this device[\s\S]*recovery phrase/);
+    assert.equal(await p.eval(saved), true);
+    // Answering yes wipes this device: the welcome screen is back.
+    await p.eval(`window.confirm = () => true`);
+    await p.click('main.onboarding .button', 'Start over');
+    await p.until(`document.body.innerText.includes('Create a profile')`);
+    assert.equal(await p.eval(saved), false);
+    // No profile saved: a boot that fails (here, a store without `core`)
+    // says so and offers the reload only, with no wipe to warn about.
+    await p.eval(`(async () => {
+      await new Promise((ok, fail) => {
+        const r = indexedDB.deleteDatabase('qxp');
+        r.onsuccess = ok; r.onerror = () => fail(r.error); r.onblocked = () => fail(new Error('blocked'));
+      });
+      await new Promise((ok, fail) => {
+        const r = indexedDB.open('qxp', 9);
+        r.onupgradeneeded = () => r.result.createObjectStore('meta');
+        r.onsuccess = () => (r.result.close(), ok()); r.onerror = () => fail(r.error);
+      });
+    })()`);
+    await p.reload();
+    await p.until(`document.body.innerText.includes('qxp could not start')`);
+    await spaced(p);
+    assert.deepEqual(
+      await p.eval(`[...document.querySelectorAll('main.onboarding .button')].map((b) => [b.textContent, b.className])`),
+      [['Reload', 'button primary wide']],
+    );
+    assert.equal(await p.eval(`document.querySelector('.wipe-warning')`), null);
+  } catch (e) {
+    console.log(p.logs.join('\n'));
+    throw e;
+  } finally {
+    web.close();
+    await Promise.all([browser.close(), relay.close()]);
+  }
+});

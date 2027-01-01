@@ -574,6 +574,11 @@ export class IdbStore {
     return this.crypt.open(new Uint8Array(state.sealed));
   }
 
+  /** Whether a profile is saved here: the state's key alone, not its bytes. */
+  async hasState() {
+    return (await result(this.db.transaction('core').objectStore('core').getKey('state'))) !== undefined;
+  }
+
   /**
    * Stores the state with new messages and changed ones in one transaction,
    * so nothing read is lost if the page dies (§4).

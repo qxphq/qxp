@@ -603,18 +603,43 @@ function stateCrypt() {
   return { seal: (state) => seal_state(key, state), open: (sealed) => open_state(key, sealed) };
 }
 
-main().catch((e) => {
-  const startOver = h('button', { class: 'button danger' }, t('main.startOver'));
+main().catch(async (e) => {
+  // Nothing to wipe on a device that never saved a profile: a boot that
+  // fails before one exists (the core, the store's open) says only this.
+  const wipeable = await (async () => {
+    try {
+      const s = await IdbStore.open('qxp');
+      try {
+        return await s.hasState();
+      } finally {
+        s.db.close();
+      }
+    } catch {
+      return false;
+    }
+  })();
+  const startOver = h('button', { class: 'button wide' }, t('main.startOver'));
   startOver.addEventListener('click', async () => {
     if (!confirm(t('main.startOverConfirm'))) return;
     for (const k of Object.keys(localStorage)) if (k.startsWith('qxp')) localStorage.removeItem(k);
     try {
       await IdbStore.destroy('qxp');
     } catch (e) {
-      fill(root, h('main', { class: 'onboarding' }, h('h1', null, t('main.startOverFailed')), h('p', { class: 'error' }, String(e))));
+      fill(root, h('main', { class: 'onboarding flow' }, h('h1', null, t('main.startOverFailed')), h('p', { class: 'error' }, String(e))));
       return;
     }
     location.reload();
   });
-  fill(root, h('main', { class: 'onboarding' }, h('h1', null, t('main.startFailed')), h('p', { class: 'error' }, String(e)), startOver));
+  fill(
+    root,
+    h(
+      'main',
+      { class: 'onboarding flow' },
+      h('div', { class: 'logo', 'aria-hidden': 'true' }),
+      h('h1', null, t('main.startFailed')),
+      h('p', { class: 'error' }, String(e)),
+      h('button', { class: 'button primary wide', onclick: () => location.reload() }, t('common.reload')),
+      ...(wipeable ? [h('p', { class: 'wipe-warning' }, t('main.startOverWarning')), startOver] : []),
+    ),
+  );
 });
