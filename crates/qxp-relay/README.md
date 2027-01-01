@@ -61,7 +61,8 @@ route template, method and status, and gauges for what the relay holds now
 — it is for the operator, not the protocol, and `scripts/deploy-relay.sh`
 puts a bearer token in front of it (`/etc/qxp-relay-metrics.env`); its
 `/node-metrics` proxies node_exporter on the same host behind the same
-token.
+token. `deploy/grafana-dashboard.json` plots them in Grafana, with a switch
+between relays.
 
 Push is on when `QXP_PUSH_SUBJECT` names a contact for push services
 (`https://<host>` or `mailto:...`); the relay keeps its own signing key.
