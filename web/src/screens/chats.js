@@ -179,7 +179,8 @@ function row(app, c, open, folded) {
     'a',
     { class: 'row', href: `#/chat/${c.id}`, 'aria-current': c.id === open && 'page', title: folded && c.title },
     avatarEl,
-    h('div', { class: 'grow' }, h('div', { class: 'line' }, name, time), h('div', { class: 'line' }, previewEl, flagsEl)),
+    h('div', { class: 'grow' }, h('div', { class: 'line' }, name, time), h('div', { class: 'line' }, previewEl)),
+    flagsEl,
   );
   // The row's menu reads its conversation as last updated, not as built.
   let current = c;

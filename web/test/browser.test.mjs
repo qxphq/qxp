@@ -1561,7 +1561,7 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     await bob.until(`document.body.innerText.includes('Club')`);
     // Holding a chat in the list opens its menu: mute it for an hour, then
     // unmute it and pin it.
-    const aliceRow = `[...document.querySelectorAll('a.row')].find((r) => r.textContent.includes('Alice'))`;
+    const aliceRow = `[...document.querySelectorAll('a.row')].find((r) => r.querySelector('.name')?.textContent === 'Alice')`;
     await bob.eval(`window.rowAt = (() => { const r = ${aliceRow}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     const at = await bob.eval(`rowAt`);
     await bob.touch('touchStart', [at]);
@@ -1623,11 +1623,33 @@ test('web client in a browser', { skip: !chrome && 'no Chromium found; set QXP_C
     // The list folds to avatars by its button, and by itself in a narrower window.
     const sideWidth = `document.querySelector('.side').getBoundingClientRect().width`;
     assert.equal(await bob.eval(sideWidth), 340);
+    // A message from a chat that is not open: its count shows, folded, over
+    // the avatar, where the full list has it at the row's end.
+    await bob.go('#/');
+    await alice.go('#/');
+    await alice.click('a.row .name', 'Club');
+    await alice.until(`document.querySelector('.composer:not([hidden]) textarea')`);
+    await alice.type('.composer textarea', 'Folded badge');
+    await alice.click('button.send');
+    await bob.until(`document.querySelector('.side a.row .badge')?.textContent === '1'`, 15000);
     await bob.click('.side-toggle');
     await bob.until(`document.querySelector('.layout.rail') && ${sideWidth} === 78 && !document.querySelector('.side a.row .name')?.offsetParent`);
+    const railBadge = `(() => {
+      const row = [...document.querySelectorAll('.side a.row')].find((r) => r.querySelector('.badge'));
+      const b = row?.querySelector('.badge'), a = row?.querySelector('.avatar');
+      if (!b || !a) return null;
+      const rb = b.getBoundingClientRect(), ra = a.getBoundingClientRect();
+      return [getComputedStyle(b).display !== 'none', rb.width > 0 && rb.left < ra.right && rb.right > ra.left && rb.top < ra.bottom && rb.bottom > ra.top];
+    })()`;
+    assert.deepEqual(await bob.eval(railBadge), [true, true], 'the unread count rides the avatar when folded');
     await bob.shot('17d-folded');
     await bob.click('.side-toggle');
     await bob.until(`!document.querySelector('.layout.rail') && ${sideWidth} === 340`);
+    // Unfolded, the badge is at the row's end again; opening the chat
+    // clears it.
+    assert.equal(await bob.eval(`document.querySelector('.side a.row .badge').offsetParent !== null`), true);
+    await bob.click('a.row .name', 'Club');
+    await bob.until(`document.querySelector('.main .composer') && !document.querySelector('.side a.row .badge')`);
     await bob.resize(750, 800);
     await bob.until(`document.querySelector('.layout.rail') && ${sideWidth} === 78 && document.querySelector('.main .composer')`);
     assert.equal(await bob.eval(`getComputedStyle(document.querySelector('.side-toggle')).display`), 'none');
