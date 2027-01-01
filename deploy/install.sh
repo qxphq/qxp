@@ -290,9 +290,8 @@ if [ -n "$ID" ]; then
     BLOCK=/etc/caddy/sites.d/$HOST.Caddyfile
     OLD=$(mktemp -d)
     [ -f "$BLOCK" ] && cp -p "$BLOCK" "$OLD/block"
-    put "$HOST.Caddyfile" "$BLOCK" 0640
-    chgrp caddy "$BLOCK"
-    chmod 0640 "$BLOCK"
+    put "$HOST.Caddyfile" "$BLOCK" 0644
+    chmod 0644 "$BLOCK"
     [ $UPDATED = 0 ] || RESTART_CADDY=1
     if ! caddy validate --adapter caddyfile --config "$CADDYFILE" >/dev/null; then
         if [ -f "$OLD/block" ]; then cp -p "$OLD/block" "$BLOCK"; else rm -f "$BLOCK"; fi
@@ -307,9 +306,8 @@ else
         echo "   kept the previous Caddyfile as $CADDYFILE.before-qxp"
     fi
     caddy validate --adapter caddyfile --config Caddyfile >/dev/null
-    put Caddyfile "$CADDYFILE" 0640
-    chgrp caddy "$CADDYFILE"
-    chmod 0640 "$CADDYFILE"
+    put Caddyfile "$CADDYFILE" 0644
+    chmod 0644 "$CADDYFILE"
     [ $UPDATED = 0 ] || RESTART_CADDY=1
 fi
 systemctl enable -q caddy
