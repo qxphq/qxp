@@ -375,10 +375,14 @@ $HOST {
 	# node_exporter's (loopback 9100) at /node-metrics. A bearer token set
 	# by install.sh from /etc/qxp-relay-metrics.env gates them; 401 without.
 	@metrics path /v0/metrics /node-metrics
+	@noauth not header Authorization "Bearer __QXP_METRICS_TOKEN__"
 	handle @metrics {
-		@noauth not header Authorization "Bearer __QXP_METRICS_TOKEN__"
-		header @noauth WWW-Authenticate Bearer
-		respond @noauth "unauthorized" 401
+		# handle blocks run in the order written, so the 401 comes first:
+		# respond is ordered after handle by Caddy itself.
+		handle @noauth {
+			header WWW-Authenticate Bearer
+			respond "unauthorized" 401
+		}
 		handle /node-metrics {
 			rewrite * /metrics
 			reverse_proxy 127.0.0.1:9100
