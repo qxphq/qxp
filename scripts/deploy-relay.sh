@@ -380,9 +380,8 @@ $HOST {
 		header @noauth WWW-Authenticate Bearer
 		respond @noauth "unauthorized" 401
 		handle /node-metrics {
-			reverse_proxy 127.0.0.1:9100 {
-				rewrite * /metrics
-			}
+			rewrite * /metrics
+			reverse_proxy 127.0.0.1:9100
 		}
 		handle {
 			reverse_proxy $ADDR
